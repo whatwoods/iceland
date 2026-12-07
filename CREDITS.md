@@ -5,7 +5,7 @@
 ## 自己的项目
 
 - `src/foliage/`：听雨园（tingyuyuan）的树木生成、叶簇图集、叶片/树皮材质和风，经 `games/rain-foliage` 移植。改动：风支持实例化。
-- `src/gtaudio/`：半岛环线（`小工具/GT赛车/app/src/audio/`）的引擎与轮胎合成器。M1 接入六类路面、涉水和隧道参数。
+- `src/gtaudio/`：半岛环线（`小工具/半岛环线/app/src/audio/`）的引擎与轮胎合成器。M1 接入六类路面、涉水和隧道参数。
 - `src/gt/skid.js`、`src/gt/rain.js`，以及 `src/modern.js` 里的水洼涟漪和车漆闪点：取自半岛环线 `app/src/render/` 的 `skid.js`、`rain.js`、`materials.js`、`paint.js`。
 
 ## 第三方

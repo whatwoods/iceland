@@ -10,7 +10,7 @@ from math import sin, cos, pi, exp, sqrt
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(ROOT.parent.parent / "GT赛车/car"))
+sys.path.insert(0, str(ROOT.parent.parent / "半岛环线/car"))
 from meshcodec import encode
 
 sites = json.loads((ROOT / "docs/data/landmarks.json").read_text())
