@@ -1,0 +1,56 @@
+// 公路之旅：沿真实名路从一个地标开到另一个地标，计时、按均速给奖牌
+import locations from '../../docs/data/landmarks.json' with { type: 'json' };
+import { project } from '../world/projection.js';
+import { snapRoad, trip } from '../world/navigation.js';
+import { waypoint } from '../world/itineraries.js';
+import { reward } from './progress.js';
+
+const site = (id) => {
+  const s = locations.find((v) => v.id === id);
+  if (!s) throw Error('未知地标 ' + id);
+  return s;
+};
+// stops：地标 id，或 [lat, lon, 路号] 途经点；pace：金银铜三档平均车速 km/h
+export const trips = [
+  { id: 'capital', name: '机场进城', region: 'capital', stops: ['keflavik-airport', 'hallgrimskirkja'], pace: [88, 74, 60] },
+  { id: 'golden', name: '黄金圈', region: 'golden', stops: ['almannagja', [64.215, -20.812, '365'], 'geysir', 'gullfoss'], pace: [78, 66, 54] },
+  { id: 'falls', name: '南岸瀑布', region: 'south', stops: ['seljalandsfoss', 'skogafoss', 'vikurfjara'], pace: [86, 72, 58] },
+  { id: 'glacier', name: '冰河湖', region: 'southeast', stops: ['skaftafell', 'jokulsarlon', 'diamond-beach'], pace: [88, 74, 60] },
+  { id: 'fjords', name: '蓝教堂', region: 'eastfjords', stops: ['hengifoss', 'seydisfjardarkirkja'], pace: [72, 60, 48] },
+  { id: 'myvatn', name: '米湖', region: 'north', stops: ['godafoss', 'skutustadagigar', 'hverir'], pace: [80, 68, 56] },
+  { id: 'snaefell', name: '草帽山', region: 'snaefellsnes', stops: ['kirkjufell', 'budakirkja', 'gatklettur'], pace: [76, 64, 52] },
+  { id: 'kjolur', name: '克约吕尔', region: 'highlands', stops: ['gullfoss', [64.765, -19.385, '35']], pace: [58, 48, 38] },
+];
+
+const cache = new Map();
+export function tripRoute(roads, t) {
+  if (!cache.has(t.id)) {
+    const hits = t.stops.map((s) =>
+      Array.isArray(s) ? waypoint(roads, s) : snapRoad(roads, ...project(site(s).lat, site(s).lon)),
+    );
+    cache.set(t.id, trip(roads, hits));
+  }
+  const r = cache.get(t.id);
+  r.index = 0;
+  r.progress = 0;
+  return r;
+}
+export const stopName = (s) => (Array.isArray(s) ? '' : site(s).name_zh);
+// 奖牌线：秒
+export function tripMedals(t, meters) {
+  return t.pace.map((v) => (meters / 1000 / v) * 3600);
+}
+// 结算：返回奖牌（0 没有、1 铜、2 银、3 金）和奖励
+export function settleTrip(p, t, meters, seconds) {
+  const lines = tripMedals(t, meters),
+    medal = seconds <= lines[0] ? 3 : seconds <= lines[1] ? 2 : seconds <= lines[2] ? 1 : 0,
+    km = meters / 1000;
+  const best = p.trips[t.id],
+    pb = !best || seconds < best.seconds;
+  const k = [0.4, 0.7, 1, 1.3][medal],
+    money = Math.round(km * 140 * k),
+    xp = Math.round(km * 14 * k);
+  reward(p, money, xp);
+  p.trips[t.id] = { seconds: Math.min(best?.seconds ?? Infinity, seconds), medal: Math.max(best?.medal || 0, medal) };
+  return { medal, money, xp, pb };
+}

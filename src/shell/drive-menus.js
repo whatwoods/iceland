@@ -81,6 +81,11 @@ export function driveMenus({ $, icon, options, settings, changeSetting, show, sh
   cam.setAttribute('aria-label', '拍照');
   cam.innerHTML = icon('camera');
   cam.onclick = () => shell.open('photo');
-  $('.pause').prepend(gear, cam);
+  const homeBtn = document.createElement('button');
+  homeBtn.className = 'icon-btn pause-home';
+  homeBtn.setAttribute('aria-label', '首页');
+  homeBtn.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M6 9v11h12V9"/></svg>';
+  homeBtn.onclick = () => show('home');
+  $('.pause').prepend(gear, cam, homeBtn);
   return sync;
 }

@@ -58,6 +58,9 @@ export function drivingUI({
   shellUI,
   journey,
   photo,
+  startEvent,
+  startTrip,
+  navTo,
 }) {
   let screen = 'drive',
     selection = null,
@@ -67,6 +70,8 @@ export function drivingUI({
     cx,
     cy,
     mapParent = 'drive',
+    settingsParent = 'pause',
+    shellParent = 'pause',
     toastKey = '',
     toastTimer = 0,
     lastHud = -1000,
@@ -293,10 +298,14 @@ export function drivingUI({
     refresh = true;
   }
   function show(name) {
-    if (!['drive', 'map', 'settings', 'pause', 'shell'].includes(name)) throw Error('未知界面 ' + name);
+    if (!['drive', 'map', 'settings', 'pause', 'shell', 'home'].includes(name)) throw Error('未知界面 ' + name);
     if (name !== 'shell') shell?.closeAll();
     if (name === 'map' && screen !== 'map') mapParent = screen;
+    if (name === 'settings' && screen !== 'settings') settingsParent = screen === 'home' ? 'home' : 'pause';
+    if (name === 'shell' && screen !== 'shell') shellParent = screen === 'home' ? 'home' : 'pause';
     screen = name;
+    if (name === 'home') homeUI?.open();
+    else homeUI?.close();
     for (const key of ['drive', 'map', 'pause', 'settings'])
       $(key === 'drive' ? '#hud' : '#' + key).hidden = key !== name;
     if (name === 'map') {
@@ -336,7 +345,7 @@ export function drivingUI({
     '<svg class="wheel" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M6 32h14M44 32h14M32 38v20"/><circle class="hub" cx="32" cy="32" r="7"/><path class="mark" d="M32 3v8"/></svg>';
   for (const b of document.querySelectorAll('.back')) {
     b.innerHTML = icon('back');
-    b.onclick = () => show(screen === 'map' ? mapParent : 'pause');
+    b.onclick = () => show(screen === 'map' ? mapParent : screen === 'settings' ? settingsParent : 'pause');
   }
   $('#camera-button').onclick = () => {
     const modes = ['chase', 'near', 'hood'];
@@ -369,6 +378,24 @@ export function drivingUI({
     camera: photo,
   });
   shell.map.mount($('#map'));
+  const homeUI = shellUI.home({
+    journey,
+    roads,
+    getCar: car,
+    show,
+    fillSign,
+    openShell: (name) => shell.open(name, 'home'),
+    startEvent,
+    startTrip,
+    navTo: (xy) => {
+      try {
+        selectNav(snapRoad(roads, ...xy));
+        show('drive');
+      } catch (err) {
+        console.error(err);
+      }
+    },
+  });
   const sync = shellUI.driveMenus({ $, icon, options, settings, changeSetting, show, journey, shell });
   const fingers = new Map();
   let tap = false;
@@ -436,7 +463,12 @@ export function drivingUI({
   document.body.classList.toggle('landscape', innerWidth > innerHeight);
   sync();
   addEventListener('keydown', (e) => {
-    if (e.code === 'Escape') show(screen === 'drive' || screen === 'settings' || screen === 'shell' ? 'pause' : 'drive');
+    if (e.code !== 'Escape') return;
+    if (screen === 'home') homeUI.back();
+    else if (screen === 'settings') show(settingsParent);
+    else if (screen === 'shell') show(shellParent);
+    else if (screen === 'map') show(mapParent);
+    else show(screen === 'drive' ? 'pause' : 'drive');
   });
   return {
     show,

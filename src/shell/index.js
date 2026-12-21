@@ -1,4 +1,5 @@
 export { driveMenus } from './drive-menus.js';
+export { home } from './home.js';
 // 界面外壳：车库、旅人手记、相册三页，以及地图上的地点图标、筛选和卡片
 import { snapRoad } from '../world/navigation.js';
 import { levelOf } from '../game/progress.js';
@@ -35,9 +36,10 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
   const actions = () => g().actions;
   const progress = () => g().progress;
   const filters = new Set(['event', 'camp', 'find']);
-  let current = null;
+  let current = null,
+    backTo = 'pause';
 
-  const back = () => show('pause');
+  const back = () => show(backTo);
   const ctx = {
     actions: new Proxy({}, { get: (_, k) => actions()[k] }),
     progress,
@@ -79,7 +81,8 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
     photo: photo({ camera, back }),
   };
 
-  function open(name) {
+  function open(name, from = 'pause') {
+    backTo = from;
     for (const [k, page] of Object.entries(pages)) if (k !== name) page.close(true);
     current = name;
     show('shell');

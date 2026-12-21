@@ -14,7 +14,7 @@ const centers = [
   [65.66, -20.28],
   [64.54, -21.91],
 ];
-const points = centers.map((v) => project(...v));
+export const points = centers.map((v) => project(...v));
 export function ringStep(p, car, km, dt, now) {
   if (p.certificate || !car.hit || car.hit.s.edge.attr[0] !== '1' || km <= 0) return;
   if (!p.ring)

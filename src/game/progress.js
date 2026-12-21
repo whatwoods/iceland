@@ -46,6 +46,8 @@ export function newProgress(car = 'D') {
     finishes: {},
     best: {},
     ghosts: {},
+    trips: {},
+    dailyRace: null,
     setup: {},
     liveries: [],
     climate: null,

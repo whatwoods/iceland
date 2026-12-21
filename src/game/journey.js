@@ -8,7 +8,7 @@ import { cars } from '../drivetrain.js';
 import { buildCourse } from './course.js';
 import { Race } from './race.js';
 import { Challenges, Combo } from './activities.js';
-import { award, dailyBook, checkBadges, levelOf, settleRace } from './progress.js';
+import { award, dailyBook, checkBadges, levelOf, settleRace, dateKey } from './progress.js';
 import { RoadSurvey } from './road-survey.js';
 import { gameUI } from './drive-ui.js';
 import { storePostcard } from './album.js';
@@ -363,6 +363,9 @@ export function journey(api) {
         }
         r.reward = settleRace(p, r.event, r.elapsed, r.rank, r.medal, r.success);
         if (r.event.type === 'rally' && r.reward.pb) p.ghosts[r.event.id] = r.trace;
+        // 今日赛事：只记当天成绩
+        const d = p.dailyRace;
+        if (r.success && d && d.id === r.event.id && d.date === dateKey() && (d.best == null || r.elapsed < d.best)) d.best = r.elapsed;
         api.save();
       }
       return;
@@ -399,6 +402,7 @@ export function journey(api) {
     init,
     content,
     sites,
+    eligible,
     get race() {
       return race;
     },

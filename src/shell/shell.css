@@ -973,3 +973,476 @@ body.landscape .photo-bar {
 body.landscape .photo-zoom {
   width: 160px;
 }
+
+/* ===== 首页（只做横屏） ===== */
+.home {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  color: var(--ice);
+  font-family: var(--font);
+}
+.home button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 0;
+}
+.home-front {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(8, 10, 12, 0.55), rgba(8, 10, 12, 0) 42%);
+}
+.home-brand {
+  position: absolute;
+  left: var(--bar-l, 40px);
+  top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.home-brand .wordmark {
+  font-size: 24px;
+}
+.home-wallet {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px 0 5px;
+  margin-right: 8px;
+  background: var(--basalt);
+  border-radius: 22px;
+}
+.home-corner {
+  position: absolute;
+  top: 18px;
+  right: var(--bar-r, 44px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-corner .icon-btn {
+  border: 0;
+}
+.home-menu {
+  position: absolute;
+  left: var(--bar-l, 40px);
+  bottom: max(18px, env(safe-area-inset-bottom));
+  width: 248px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hm-row {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 12px;
+  background: none;
+  border-radius: var(--r);
+  text-align: left;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+.hm-row > span:first-child {
+  display: flex;
+}
+.hm-row .ico {
+  width: 22px;
+  height: 22px;
+  stroke: var(--ice);
+}
+.hm-row b {
+  flex: 1;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.hm-row .n {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ice-2);
+}
+.hm-row .n .ico {
+  width: 16px;
+  height: 16px;
+  stroke: var(--gold);
+}
+.hm-row:hover,
+.hm-row:focus-visible {
+  background: rgba(238, 243, 245, 0.1);
+}
+.hm-row.go {
+  height: 52px;
+  margin-bottom: 8px;
+  background: var(--lava);
+  text-shadow: none;
+}
+.hm-row.go .ico {
+  stroke: #fff;
+  stroke-width: 3;
+}
+.home-where {
+  position: absolute;
+  right: var(--bar-r, 44px);
+  bottom: max(18px, env(safe-area-inset-bottom));
+}
+.home-where .shield:empty {
+  display: none;
+}
+
+/* 子页 */
+.hp {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 10, 12, 0.7);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.hp header {
+  position: absolute;
+  left: var(--bar-l, 40px);
+  top: 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hp header .icon-btn {
+  border: 0;
+}
+.hp h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.hp-body {
+  position: absolute;
+  left: var(--bar-l, 40px);
+  right: var(--bar-r, 44px);
+  top: 76px;
+  bottom: 0;
+  overflow: auto;
+  padding-bottom: 18px;
+}
+.hp-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 12px;
+  scrollbar-width: none;
+}
+.hp-tabs .chip {
+  flex: none;
+}
+.hp-tabs .chip small {
+  font-size: 12px;
+  opacity: 0.6;
+}
+.hp-tabs .ico {
+  width: 16px;
+  height: 16px;
+}
+.hp-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px;
+}
+.hp-row {
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 8px;
+  background: var(--basalt);
+  border-radius: var(--r);
+  border-top: 2px solid var(--line) !important;
+  text-align: left;
+}
+.hp-row.special {
+  border-top-color: var(--lava) !important;
+}
+.hp-row .evico {
+  width: 44px;
+  height: 44px;
+}
+.hp-row .evico.dim {
+  background: rgba(238, 243, 245, 0.1);
+}
+.hp-row .evico .ico {
+  width: 24px;
+  height: 24px;
+}
+.hp-row .nm {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.hp-row .nm b {
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hp-row .sub,
+.hp .map-card .sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.hp-row .medal {
+  width: 12px;
+  height: 12px;
+}
+.hp-row .cls {
+  height: 18px;
+  min-width: 22px;
+  font-size: 11px;
+}
+.region {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ice-2);
+  margin-right: 4px;
+}
+.hp-row .rt {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ice-2);
+}
+.hp-row .lock .ico {
+  width: 18px;
+  height: 18px;
+  stroke: var(--ice-3);
+}
+.hp .medal::before {
+  display: none;
+}
+.hp-sheet {
+  left: auto;
+  right: var(--bar-r, 44px);
+  width: 380px;
+  bottom: 16px;
+  z-index: 2;
+}
+.hp-sheet .stops {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ice-2);
+}
+.hp .tiers {
+  display: flex;
+  gap: 14px;
+  margin: -4px 0 14px;
+  font-size: 14px;
+  font-weight: 800;
+}
+.hp .tiers span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hp .tiers .medal {
+  width: 12px;
+  height: 12px;
+}
+.btns.one .btn {
+  flex: 1;
+}
+.hp-sheet .btns .btn {
+  flex: 1;
+}
+.hp-sheet .ico,
+.hp-panel .btn .ico {
+  width: 20px;
+  height: 20px;
+  stroke: #fff;
+}
+
+/* 环岛、每日：左右两栏 */
+.hp-body:has(.ring-map) {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+.ring-map {
+  flex: 1;
+  min-width: 0;
+  height: calc(100% - 4px);
+  max-height: 100%;
+}
+.ring-map .coast {
+  fill: rgba(238, 243, 245, 0.06);
+  stroke: rgba(238, 243, 245, 0.35);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.ring-map .route {
+  fill: none;
+  stroke: var(--sign);
+  stroke-width: 3;
+  stroke-dasharray: 2 8;
+  stroke-linecap: round;
+}
+.ring-map .stop {
+  fill: var(--basalt-solid);
+  stroke: var(--ice-2);
+  stroke-width: 3;
+}
+.ring-map .stop.on {
+  fill: var(--lava);
+  stroke: var(--lava);
+}
+.ring-map .me {
+  fill: var(--ice);
+  stroke: var(--sign);
+  stroke-width: 4;
+}
+.hp-panel {
+  padding: 16px;
+  width: 340px;
+  flex: none;
+}
+.hp-panel .stats {
+  display: grid;
+  gap: 1px;
+  background: var(--line);
+  margin: 14px 0;
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.hp-panel .stats > div,
+.hp-sheet .stats > div {
+  background: var(--basalt-solid);
+  padding: 10px 12px;
+}
+.hp-panel .stats .v {
+  font-size: 20px;
+  font-weight: 800;
+}
+.hp-panel .stats .v small {
+  font-size: 12px;
+  color: var(--ice-2);
+}
+.hp-panel .stats .k .ico {
+  width: 16px;
+  height: 16px;
+  stroke: var(--ice-2);
+}
+.hp-panel .hd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hp-panel h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+}
+.hp-body:has(.book) {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.book {
+  flex: 1;
+  width: auto;
+}
+.book .hd {
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.book .hd .ico {
+  width: 22px;
+  height: 22px;
+  stroke: var(--ice);
+}
+.book .streak {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 18px;
+}
+.book .streak .ico {
+  stroke: var(--lava);
+}
+.task {
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  font-size: 15px;
+  font-weight: 800;
+}
+.task i {
+  height: 4px;
+  background: var(--ice-3);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.task em {
+  display: block;
+  height: 100%;
+  background: var(--lava);
+}
+.task .num {
+  font-size: 13px;
+  color: var(--ice-2);
+}
+.task.done em {
+  background: var(--gold);
+}
+
+/* 公路之旅计时条 */
+#tripbar {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 6px 6px 16px;
+  color: var(--ice);
+  font-family: var(--font);
+}
+#tripbar b {
+  font-size: 22px;
+  font-weight: 800;
+}
+#tripbar span {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ice-2);
+}
+#tripbar button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: rgba(238, 243, 245, 0.1);
+  color: var(--ice);
+  font-size: 20px;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.pause-home {
+  position: absolute;
+  right: 120px;
+  top: max(95px, calc(var(--bar-top, 44px) + 46px));
+  border: 0;
+}
+body.landscape .pause-home {
+  right: calc(var(--bar-r, 44px) + 104px);
+  top: 46px;
+}
+.hp-panel .sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
