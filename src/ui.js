@@ -457,10 +457,11 @@ export function drivingUI({
     refresh = true;
   };
   addEventListener('resize', () => {
-    document.body.classList.toggle('landscape', innerWidth > innerHeight);
     refresh = true;
+    if (innerHeight > innerWidth && screen === 'drive') show('pause');
   });
-  document.body.classList.toggle('landscape', innerWidth > innerHeight);
+  document.body.classList.add('landscape');
+  window.screen.orientation?.lock?.('landscape').catch(() => {});
   sync();
   addEventListener('keydown', (e) => {
     if (e.code !== 'Escape') return;

@@ -534,58 +534,56 @@ output {
   font: 12px/1.5 monospace;
   text-shadow: 0 1px 3px #000;
 }
-@media (orientation: landscape) {
-  .landscape .hud-pause,
-  .landscape #camera-button {
-    top: var(--bar-top, 14px);
-  }
-  .landscape .hud-pause {
-    left: var(--bar-l, max(44px, env(safe-area-inset-left)));
-  }
-  .landscape #camera-button {
-    left: calc(var(--bar-l, 44px) + 52px);
-  }
-  .landscape .toast-top {
-    max-width: calc(100% - 300px);
-  }
-  .landscape .toast-top .name {
-    font-size: 16px;
-  }
-  .landscape .speed .v {
-    font-size: 52px;
-  }
-  .landscape .speed .rpm {
-    display: none;
-  }
-  .pause {
-    padding: 46px 44px 12px;
-  }
-  .tiles {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .tile,
-  .tile.go {
-    height: clamp(56px, 19vh, 90px);
-  }
-  .tile.go {
-    grid-column: 1/4;
-    height: 46px;
-  }
-  .where {
-    margin-bottom: 8px;
-  }
-  .where .shield {
-    height: 30px;
-    min-width: 30px;
-    font-size: 18px;
-  }
-  .where .name {
-    font-size: 16px;
-  }
-  .map-top,
-  .settings {
-    top: var(--bar-top, 14px);
-  }
+.landscape .hud-pause,
+.landscape #camera-button {
+  top: var(--bar-top, 14px);
+}
+.landscape .hud-pause {
+  left: var(--bar-l, max(44px, env(safe-area-inset-left)));
+}
+.landscape #camera-button {
+  left: calc(var(--bar-l, 44px) + 52px);
+}
+.landscape .toast-top {
+  max-width: calc(100% - 300px);
+}
+.landscape .toast-top .name {
+  font-size: 16px;
+}
+.landscape .speed .v {
+  font-size: 52px;
+}
+.landscape .speed .rpm {
+  display: none;
+}
+.pause {
+  padding: 46px 44px 12px;
+}
+.tiles {
+  grid-template-columns: repeat(3, 1fr);
+}
+.tile,
+.tile.go {
+  height: clamp(56px, 19vh, 90px);
+}
+.tile.go {
+  grid-column: 1/4;
+  height: 46px;
+}
+.where {
+  margin-bottom: 8px;
+}
+.where .shield {
+  height: 30px;
+  min-width: 30px;
+  font-size: 18px;
+}
+.where .name {
+  font-size: 16px;
+}
+.map-top,
+.settings {
+  top: var(--bar-top, 14px);
 }
 
 body.postcard > :not(#world) { visibility: hidden; }
@@ -854,51 +852,49 @@ body.postcard > :not(#world) { visibility: hidden; }
   text-align: right;
   padding: 8px;
 }
-@media (orientation: landscape) {
-  #entry {
-    left: auto;
-    right: max(44px, env(safe-area-inset-right));
-    width: min(390px, 55vw);
-    bottom: 14px;
-    padding: 12px 16px;
-  }
-  #entry .race-icon {
-    float: left;
-    margin-right: 12px;
-  }
-  #entry h2 {
-    margin: 6px 0 16px;
-  }
-  #racebar {
-    top: var(--bar-top, 14px);
-    left: 104px;
-    right: 148px;
-  }
-  #chain {
-    left: 44px;
-    top: 37%;
-  }
-  #race-result {
-    padding: 22px 44px;
-    flex-direction: row;
-    align-items: center;
-    gap: 20px;
-  }
-  .placing strong {
-    font-size: 92px;
-  }
-  #race-result h2 {
-    font-size: 23px;
-  }
-  .winnings {
-    min-width: 280px;
-    margin: auto 0 auto auto;
-  }
-  #freeze img {
-    width: auto;
-    height: 80vh;
-    margin: auto;
-  }
+#entry {
+  left: auto;
+  right: max(44px, env(safe-area-inset-right));
+  width: min(390px, 55vw);
+  bottom: 14px;
+  padding: 12px 16px;
+}
+#entry .race-icon {
+  float: left;
+  margin-right: 12px;
+}
+#entry h2 {
+  margin: 6px 0 16px;
+}
+#racebar {
+  top: var(--bar-top, 14px);
+  left: 104px;
+  right: 148px;
+}
+#chain {
+  left: 44px;
+  top: 37%;
+}
+#race-result {
+  padding: 22px 44px;
+  flex-direction: row;
+  align-items: center;
+  gap: 20px;
+}
+.placing strong {
+  font-size: 92px;
+}
+#race-result h2 {
+  font-size: 23px;
+}
+.winnings {
+  min-width: 280px;
+  margin: auto 0 auto auto;
+}
+#freeze img {
+  width: auto;
+  height: 80vh;
+  margin: auto;
 }
 .lineup {
   z-index: 12;
@@ -931,12 +927,10 @@ body.postcard > :not(#world) { visibility: hidden; }
   right: 0;
   z-index: 1;
 }
-@media (orientation: landscape) {
-  .lineup {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    padding: 24px 16px;
-  }
+.lineup {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  padding: 24px 16px;
 }
 .banked {
   position: absolute;
@@ -1040,21 +1034,19 @@ body.postcard > :not(#world) { visibility: hidden; }
     background: var(--gold);
   }
 }
-@media (orientation: landscape) {
-  #entry .race-icon {
-    width: 32px;
-    height: 32px;
-  }
-  #entry h2 {
-    font-size: 21px;
-    margin: 6px 0;
-  }
-  .race-stats div {
-    padding: 4px 8px;
-  }
-  .tiers {
-    margin: 8px 0;
-  }
+#entry .race-icon {
+  width: 32px;
+  height: 32px;
+}
+#entry h2 {
+  font-size: 21px;
+  margin: 6px 0;
+}
+.race-stats div {
+  padding: 4px 8px;
+}
+.tiers {
+  margin: 8px 0;
 }
 
 #racebar > div:nth-child(2) {
@@ -1071,10 +1063,6 @@ body.postcard > :not(#world) { visibility: hidden; }
 }
 #racebar i {
   grid-column: 1 / -1;
-}
-@media (max-width: 440px) {
-  #racebar[data-event="horses"] b { font-size: 20px; }
-  #racebar[data-event="horses"] span { font-size: 12px; }
 }
 
 /* ===== 虚拟踏板与方向盘：路牌式玻璃板 ===== */
@@ -1218,4 +1206,32 @@ body.postcard > :not(#world) { visibility: hidden; }
 }
 .landscape .minimap {
   bottom: 18px;
+}
+
+#rotate {
+  display: none;
+}
+@media (orientation: portrait) {
+  #rotate {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 14px;
+    background: #0d1014;
+    color: #eef2f4;
+    font-size: 17px;
+    font-weight: 700;
+  }
+  #rotate svg {
+    width: 64px;
+    height: 64px;
+    animation: rotate-hint 2.4s ease-in-out infinite;
+  }
+}
+@keyframes rotate-hint {
+  0%, 25% { transform: rotate(0); }
+  55%, 100% { transform: rotate(-90deg); }
 }

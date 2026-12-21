@@ -223,7 +223,9 @@ async function startGame() {
     gyroActive = false,
     gyroAt = 0;
   const tiltReading = (e) => {
-    gyro = Math.max(-1, Math.min(1, (e.gamma || 0) / 30));
+    const a = window.screen.orientation?.angle ?? window.orientation ?? 90,
+      v = a === 270 || a === -90 ? -(e.beta || 0) : e.beta || 0;
+    gyro = Math.max(-1, Math.min(1, v / 30));
   };
   function gyroChange({ z }) {
     const now = performance.now(),
