@@ -352,6 +352,29 @@ void main(){
     }
   }
   if(v.z>2.5 && v.z<4.5)c=vec3(.16,.17,.18)+grain*.06;
+  // 喷浆岩壁：细碎的凹凸和竖向渗水痕，墙脚是混凝土台。
+  vec3 along_=vec3(0.),round_=N;
+  if(tunnelWall){
+    vec3 dpx=dFdx(local),dpy=dFdy(local),r1=cross(dpy,N),r2=cross(N,dpx);
+    float det=dot(dpx,r1),sg=det<0.?-1.:1.;
+    along_=sg*(dFdx(v.y)*r1+dFdy(v.y)*r2);
+    along_/=max(length(along_),1e-9);
+    // 断面是折线拼的拱，光照按圆顺的法线算，看不出一条条折面。
+    float rise=clamp((v.x-2.)/2.92,0.,1.);
+    vec2 inward=N.xz/max(length(N.xz),1e-4);
+    round_=vec3(inward.x*sqrt(1.-rise*rise),-rise,inward.y*sqrt(1.-rise*rise));
+    float cross_=dot(local.xz+fract(origin*.125)*8.,vec2(-along_.z,along_.x));
+    vec2 q=vec2(v.y,v.x),top=vec2(v.y,cross_);
+    float crown=smoothstep(3.7,4.6,v.x);
+    float lumps=mix(texture2D(field,q*.23).a,texture2D(field,top*.23).a,crown);
+    float grit=mix(texture2D(field,q*.83+.37).r,texture2D(field,top*.83+.37).r,crown);
+    float relief_=.35*lumps+.65*grit;
+    float wet_=smoothstep(.55,.82,texture2D(field,vec2(v.y*.19,v.x*.021)+.6).r);
+    c=mix(vec3(.31,.29,.265),vec3(.42,.40,.36),smoothstep(.25,.75,relief_))*(.9+.2*chips)*(1.-.28*wet_);
+    vec3 slope=sg*(dFdx(relief_)*r1+dFdy(relief_)*r2);
+    Nd=normalize(round_-slope*(.11/max(abs(det),1e-9))*(1.-smoothstep(30.,90.,dist)));
+    if(v.x<.37&&abs(N.y)<.9){c=vec3(.40,.39,.36)*(.9+.2*chips);Nd=N;round_=N;}
+  }
   if(v.z>3.5&&v.z<4.5)c=mix(vec3(.24,.255,.155),vec3(.415,.41,.28),repair)*(.78+.32*chips);
   if(v.z<-.5 || (v.z>-.4 && v.z<0. && lat>1.)){
     // 路缘石一米一块，步道是错缝的混凝土板
@@ -387,11 +410,28 @@ void main(){
   vec3 lampBase=c;moonDiffuse=max(0.,dot(N,moon.xyz));
   vec3 outdoor=illuminate(c,mix(max(.05,dot(Nd,sun)),max(0.,(dot(N,sun)+.30)/1.30),cover_),visibility);
   if(tunnel){
-    // 顶灯按实际里程每 24 米一盏。洞口越远，外光越弱，灯池的照度仍然保留。
-    float lampDistance=mod(v.y+12.,24.)-12.;
-    float pool=exp(-lampDistance*lampDistance*.039);
-    vec3 fixedLight=vec3(.065,.073,.09)+vec3(.26,.216,.162)*pool;
-    c=mix(outdoor,c*fixedLight,cover);
+    // 顶灯按实际里程每 12 米一盏。洞口越远，外光越弱。
+    float lampDistance=mod(v.y+6.,12.)-6.;
+    vec3 fixedLight=vec3(.18,.162,.145),lit;
+    if(tunnelFloor){
+      fixedLight=vec3(.12,.11,.10)+vec3(.95,.72,.44)*exp(-lampDistance*lampDistance*.13);
+      lit=c*fixedLight;
+    }else{
+      // 灯在洞顶中线上；洞壁法线朝里，水平分量指向中线。
+      for(int i=-1;i<=1;i++){
+        float dz=lampDistance+12.*float(i);
+        vec3 to=-along_*dz+vec3(round_.x*3.9,4.8-v.x,round_.z*3.9);
+        float d2=dot(to,to);
+        fixedLight+=vec3(1.30,.96,.58)*(.18+.82*max(0.,dot(Nd,to*inversesqrt(d2+.01))))/(1.+.085*d2);
+      }
+      lit=c*fixedLight;
+      // 灯罩周围一圈暖光晕。
+      lit+=vec3(.55,.36,.14)*exp(-lampDistance*lampDistance*.8-(4.98-v.x)*(4.98-v.x)*40.);
+      // 墙上每 8 米一片反光片。
+      float tag=(1.-smoothstep(.05,.05+fwidth(v.x),abs(v.x-.92)))*(1.-smoothstep(.09,.09+fwidth(v.y),abs(mod(v.y,8.)-4.)));
+      lit=mix(lit,vec3(1.,.86,.52)*(.62+.38*exp(-dist*.02)),tag*(1.-smoothstep(150.,260.,dist)));
+    }
+    c=mix(outdoor,lit,cover);
   }else{
     c=outdoor;
     // 干柏油掠射时也反光：天边的亮度，加太阳在粗糙面上拉开的一片。
@@ -444,7 +484,7 @@ void main(){
     }
   }
   vec3 lampN=normalize(Nd+vec3(aggregate.r-.5,0.,aggregate.a-.5)*.06);
-  extra+=toScene(lampBase*(.8+.5*chips))*headLight(local,lampN,exposed*winter*.18)*mix(1.,.8,cover)*(1.-.58*damp);
+  extra+=toScene(lampBase*(.8+.5*chips))*headLight(local,lampN,exposed*winter*.18)*mix(1.,.35,cover)*(1.-.58*damp);
   if(cover_>.2){vec3 HL=normalize(headP-local);extra+=cover_*(vec3(1.,.93,.80)*iceSparkle(local,V,N,HL,dist)*min(1.,beamLobe(-HL)*2.)*step(.01,headK.x)+(daylight+moon.w*.5)*iceSparkle(local,V,N,keyDir,dist))*.8;}
   if(abs(v.z)<1.5 || earth)c=fordWater(c,local,V);
   c=haze(c,-V,dist*(1.-cover),local.y);
