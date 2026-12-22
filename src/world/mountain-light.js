@@ -105,12 +105,13 @@ vec3 hillAt(vec2 p,vec2 px,vec2 py,float h,vec2 hd,vec2 up,int side,vec2 warp,fl
  slope=along*(s.r-.502)*2.9+up*(s.g-.502)*2.7;
  return vec3(s.b,s.a*2.-1.,0.);
 }
-Hillside hillside(vec2 point,float height,vec3 normal,float dist){
+// 冰舌坡度小，放大后借冲沟坡那张图画出顺流的冰脊和中碛。
+Hillside hillside(vec2 point,float height,vec3 normal,float dist,float ice){
  Hillside hill=Hillside(vec2(0.),0.,.62,0.,0.);
  vec2 grade=vec2(-normal.x,normal.z)/max(.2,normal.y);
  // 200 米格把陡崖摊成了缓坡，远处按原来的陡度补回
  float steep=length(grade);
- grade*=1.+.7*smoothstep(3200.,8000.,dist);steep*=1.+.7*smoothstep(3200.,8000.,dist);
+ grade*=1.+.7*smoothstep(3200.,8000.,dist);steep*=(1.+.7*smoothstep(3200.,8000.,dist))*(1.+2.5*ice);
  vec2 px=dFdx(point),py=dFdy(point),hd=vec2(dFdx(height),dFdy(height));
  hill.amount=smoothstep(.10,.42,steep)*smoothstep(12.,40.,dist)*smoothstep(4.,16.,height);
  if(hill.amount<.004)return hill;
@@ -120,7 +121,7 @@ Hillside hillside(vec2 point,float height,vec3 normal,float dist){
  int side=int(base)&7;
  // 熔岩层整体微倾；再用公里级的噪声错开，避免每 640 米重复。
  vec4 broad=textureLod(field,p*.00009,3.);
- float layered=clamp(layeredBasalt(point)+.45*(broad.a-.5),0.,1.);
+ float layered=clamp(layeredBasalt(point)+.45*(broad.a-.5),0.,1.)*(1.-step(.02,ice));
  float bedded=height+dot(p,vec2(-.021,.013));
  vec2 warp=(broad.ra-.5)*vec2(.95,.10);
  vec2 slope,other;
@@ -176,6 +177,21 @@ void hillsideCover(inout vec3 color,Hillside hill,vec3 normal,float height,float
  // 岩阶之间的草坡比平地更绿
  float ledge=(1.-loose)*(1.-barren)*smoothstep(.15,.5,steep)*(1.-hill.rock);
  color=mix(color,color*vec3(.95,1.02,.86),ledge*amount*.5*(1.-autumn*.7));
+}
+// 平缓草地在一二百米外只剩大色块。补上草丘和排水沟的明暗，沟网借用冲沟坡那张图。
+void plainRelief(inout vec3 color,inout vec3 normal,vec2 point,float slope,float cover,float dist,vec4 mounds){
+ float amount=cover*(1.-smoothstep(.02,.07,slope))*smoothstep(45.,160.,dist)*(1.-smoothstep(2500.,7000.,dist));
+ if(amount<.01)return;
+ vec2 p=mat2(.88,.47,-.47,.88)*(point-vec2(500000.,400000.));
+ vec4 swale=texture(photoResponse,vec3(p*vec2(.00090,.00078)+(mounds.ra-.5)*.012,10.));
+ float wet=1.-smoothstep(.34,.66,2.*swale.a-1.);
+ // 草丘图 32 米一循环，再远就看得出格子
+ float mound=(.55*(mounds.r-.5)+.60*(mounds.g-.55)+.30*(mounds.a-.5))*(1.-smoothstep(160.,620.,dist));
+ color*=1.+amount*(.50*mound-.09*wet);
+ color=mix(color,color*vec3(.86,1.0,.84),amount*wet*.55);
+ vec2 g=(swale.rg-.502)*vec2(.34,.24)*amount;
+ g=transpose(mat2(.88,.47,-.47,.88))*g;
+ normal=normalize(normal+vec3(-g.x,0.,g.y)*.6);
 }
 // 倾斜地层中的局部露头；覆盖由坡度、地表植被与几组断裂共同决定。
 void rockOutcrops(inout vec3 color,inout vec3 normal,vec2 point,float height,float bend,float slope,

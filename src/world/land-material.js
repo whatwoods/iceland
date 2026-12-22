@@ -65,7 +65,7 @@ void main(){
  float coast=localCoast(xy,(255.*coastGrid((xy-gridOrigin)/200.)-127.)*3.);
  float sea=(1.-smoothstep(-2.,2.,coast))*(1.-smoothstep(1.8,5.,altitude));
  vec4 broad=texture(field,xy*.008);
- Hillside hill=hillside(xy,altitude,N,d);
+ Hillside hill=hillside(xy,altitude,N,d,float(id==2));
  float steepness=length(N.xz)/N.y;
  N=hillNormal(N,hill);
  vec3 aerialColor=islandColor(xy);
@@ -103,7 +103,7 @@ void main(){
    float shingle=coastal.x*(1.-smoothstep(14.,68.,coast))*(1.-smoothstep(6.,17.,altitude))*(1.-snow);
    dry=mix(dry,vec3(.31,.34,.34)*(.56+.78*broad.a+.34*ground.g)*(1.-.32*max(wetness,damp)),.76*shingle);
  }
- frozenLand(dry,N,xy,snow,float(id==2),d);
+ frozenLand(dry,N,xy,snow,float(id==2),d,hill);
  float openSky=ambientMap((xy-gridOrigin)/800.)*(.48+.84*hill.hollow)*(1.-.17*smoothstep(.016,.19,-frame.x));
  float visibility=localSunlight(local);
  vec3 lampBase=dry*(.86+.28*grain);
@@ -184,7 +184,7 @@ void main(){
  vec3 facet=normalize(cross(dFdx(local),dFdy(local)));
  if(facet.y<0.)facet=-facet;
  float cliff=1.-smoothstep(.67,.88,mix(n.y,min(n.y,facet.y),.20*(1.-smoothstep(50.,420.,dist))));
- Hillside hill=hillside(xy,altitude,n,dist);
+ Hillside hill=hillside(xy,altitude,n,dist,ice);
  float steepness=length(n.xz)/n.y;
  n=hillNormal(n,hill);
  vec2 provinces=volcanicProvinces(xy);
@@ -304,8 +304,9 @@ void main(){
  float hillCover=bare*(1.-max(inland,sea))*(1.-max(urban,sandCover))*(1.-max(hot,rhyolite));
  float turf=clamp(weight(ids,w,6)+weight(ids,w,7)+moss,0.,1.)*(1.-.76*max(vegetationCover.r,vegetationCover.g));
  rockOutcrops(col,n,xy,altitude,frame.x,slope,hillCover*(1.-steep*.55),turf,dist,macro);
+ plainRelief(col,n,xy,slope,hillCover*(1.-steep),dist,stones);
  hillsideCover(col,hill,n,altitude,steepness,hillCover+rhyolite*.35*bare,dist,macro,stones);
- frozenLand(col,n,xy,snowCover,ice,dist);
+ frozenLand(col,n,xy,snowCover,ice,dist,hill);
  float landAO=ambientMap((xy-gridOrigin)/800.);
  float openSky=landAO*(.48+.84*hill.hollow)*(1.-.19*hollow)*(.88+.12*max(0.,n.y));
  vec2 lightUV=sunlightUV(local);
