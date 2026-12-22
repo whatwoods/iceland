@@ -4,6 +4,13 @@ vec2 volcanicProvinces(vec2 point){
   return 1.-smoothstep(vec2(5000.,430.),vec2(16000.,1800.),
     vec2(length(point-vec2(497063.,387405.)),length(point-vec2(600813.,573100.))));
 }
+// 长满苔藓的熔岩原：雷克雅内斯、辛格维利尔、拉基熔岩。坐标取熔岩流的大致中心和半径。
+float mossyLava(vec2 p){
+  float west=(1.-smoothstep(365000.,390000.,p.x))*(1.-smoothstep(412000.,438000.,p.y));
+  float thing=1.-smoothstep(.72,1.18,length((p-vec2(400500.,419500.))/vec2(11500.,15000.)));
+  float laki=1.-smoothstep(.70,1.20,length((p-vec2(536000.,359000.))/vec2(26000.,15000.)));
+  return max(west,max(thing,laki));
+}
 void silicaSinter(inout vec3 color,inout float relief,vec2 point,vec4 blocks,vec4 fines,float bare){
   vec2 toGeysir=point-vec2(437133.,424148.),toStrokkur=point-vec2(437072.,424038.);
   if(max(abs(toGeysir.x),abs(toGeysir.y))>170.)return;
@@ -31,22 +38,21 @@ void volcanicSurface(inout vec3 color,inout vec4 response,inout float relief,vec
   float detail=1.-smoothstep(48.,580.,dist);
   float regional=1.-max(cover.z,cover.w);
   if(max(cover.x,cover.y)*regional>.002){
-    // 雷克雅内斯的熔岩脊沿东北走向延伸。两米量级的断块与分米量级的碎屑共用现有噪声图。
+    // 熔岩冷却时拱起的小丘、断块和碎屑三级叠加。苔藓盖住高处，低缝和迎风面露出黑岩。
     vec2 strike=mat2(.83,-.56,.56,.83)*point;
-    vec4 flows=texture(field,strike*vec2(.012,.037)+(broad.ra-.5)*.31);
-    float joint=1.-smoothstep(.055,.36,flows.g+.17*(blocks.a-.5));
+    vec4 flows=texture(field,strike*vec2(.0049,.0083)+(broad.ra-.5)*.31+(blocks.ra-.5)*.045);
+    float hump=.40*flows.g+.36*blocks.g+.24*fines.g;
+    float joint=1.-smoothstep(.10,.42,hump);
     float chips=smoothstep(.18,.77,fines.g);
-    vec3 basalt=mix(vec3(.155,.16,.158),vec3(.31,.292,.255),.69*blocks.r+.31*flows.a)*grain;
-    float rim=flows.g+.24*(blocks.a-.5)+.10*shoulder-.13*slope;
-    float mantle=smoothstep(.105,.47,rim);
-    float pores=smoothstep(.085,.55,blocks.g+.19*(fines.a-.5));
-    float lichen=mantle*(.71+.29*pores);
-    float ash=smoothstep(.25,.74,.56*broad.r+.44*flows.a);
-    float fibers=clamp(.34+2.12*dot(color,vec3(.27,.60,.13)),.52,1.48);
-    vec3 cushions=mix(vec3(.386,.419,.322),vec3(.622,.626,.471),ash)*fibers;
-    vec3 lava=mix(basalt*(1.-.27*joint),cushions,lichen);
+    vec3 basalt=mix(vec3(.150,.146,.140),vec3(.300,.280,.248),.55*blocks.r+.45*fines.r)*grain;
+    float hold=hump+.46*(flows.r-.5)+.30*(blocks.a-.5)+.24*(broad.a-.5)+.10*shoulder-.4*slope;
+    float lichen=mix(smoothstep(.33,.55,hold),.66+.7*(flows.r-.5),smoothstep(140.,620.,dist));
+    float ash=smoothstep(.25,.74,.40*broad.r+.34*flows.a+.26*blocks.r);
+    float fibers=clamp(.40+1.9*dot(color,vec3(.27,.60,.13)),.55,1.40);
+    vec3 cushions=mix(vec3(.292,.312,.196),vec3(.500,.486,.342),ash)*fibers*(.66+.52*hump);
+    vec3 lava=mix(basalt*(1.-.27*joint),cushions,clamp(lichen,0.,1.));
     float moss=cover.x*regional;
-    color=mix(color,lava,moss*(.78-.32*smoothstep(200.,3600.,dist)));
+    color=mix(color,lava,moss*(.90-.40*smoothstep(200.,3600.,dist)));
     float talus=smoothstep(.006,.13,slope)*(1.-smoothstep(.25,.47,slope));
     talus=clamp(.20+.52*talus+.27*smoothstep(.01,.17,-bend)+.16*(flows.r-.5),0.,1.);
     vec3 scree=mix(vec3(.255,.238,.205),vec3(.459,.435,.382),.62*chips+.38*blocks.r)*grain;
@@ -54,21 +60,25 @@ void volcanicSurface(inout vec3 color,inout vec4 response,inout float relief,vec
     color=mix(color,mix(basalt*(1.-joint*.20),scree,talus),rock*(.57-.20*smoothstep(200.,3600.,dist)));
     response.a=mix(response.a,.83+.15*lichen-.13*joint,moss*.63);
     response.rg=mix(response.rg,vec2(.5),moss*.15);
-    relief+=detail*(moss*(.14*lichen-.095*joint+.035*chips)+rock*(.07*flows.g+.024*chips*talus));
+    relief+=detail*(moss*(.40*hump+.05*lichen)+rock*(.07*flows.g+.024*chips*talus));
   }
   if(cover.z>.002){
     // 高程和倾斜的地层面相交，形成沿坡展布的蚀变带。层厚和颜色在横向连续变化。
     vec2 local=point-vec2(497063.,387405.);
     vec2 section=vec2(dot(local,vec2(.00037,.00019)),height*.00154+dot(local,vec2(-.000089,.000063)));
     vec4 bed=texture(field,section+(broad.ra-.5)*.23);
-    float iron=smoothstep(.27,.69,bed.r+.10*(blocks.a-.5));
-    float cooled=smoothstep(.38,.71,bed.a+.15*(broad.r-.5))*(.58+.34*bed.g);
-    vec3 ash=mix(vec3(.681,.596,.439),vec3(.507,.287,.177),iron);
-    ash=mix(ash,vec3(.344,.382,.336),cooled);
+    // 蚀变带之间是混着滚下来的碎屑，不是一条清楚的线
+    float mingle=.34*(blocks.r-.5)+.26*(fines.r-.5)+.22*(blocks.a-.5);
+    float iron=smoothstep(.30,.74,bed.r+mingle);
+    float cooled=smoothstep(.40,.92,bed.a+.15*(broad.r-.5)-mingle)*(.52+.34*bed.g);
+    vec3 ash=mix(vec3(.680,.592,.436),vec3(.545,.318,.205),iron);
+    ash=mix(ash,vec3(.335,.372,.325),cooled);
     float slag=smoothstep(.12,.57,slope)*smoothstep(.36,.71,blocks.r+.17*shoulder)*(1.-smoothstep(.11,.45,bed.g));
     ash=mix(ash,vec3(.229,.218,.209),slag*.71);
-    float outcrop=smoothstep(.01,.17,slope);
-    color=mix(color,ash*min(grain,1.12),cover.z*(.57+.29*outcrop));
+    float outcrop=smoothstep(.002,.06,slope);
+    // 谷底是灰褐的河砾和黑曜岩屑，彩色留在坡上
+    ash=mix(mix(vec3(.300,.282,.255),vec3(.420,.388,.335),blocks.r),ash,.22+.78*outcrop);
+    color=mix(color,ash*min(grain,1.12),cover.z*(.62+.24*outcrop));
     relief+=cover.z*detail*(.032*fines.g+.092*bed.g*smoothstep(.02,.27,slope));
   }
   if(cover.w>.002){
@@ -94,7 +104,7 @@ void volcanicLow(inout vec3 color,vec2 point,float height,vec3 normal,float dist
   vec2 zones=volcanicProvinces(point);
   vec4 response=vec4(.5,.5,.8,1.);float relief=0.;
   silicaSinter(color,relief,point,broad,broad,bare);
-  float rock=float(id==3),west=(1.-smoothstep(365000.,390000.,point.x))*(1.-smoothstep(412000.,438000.,point.y));
+  float rock=float(id==3),west=mossyLava(point)*(1.-smoothstep(.06,.17,1.-normal.y));
   float lichen=clamp(float(id==5)+west*(rock+.65*float(id==6)),0.,1.);
   float cliff=1.-smoothstep(.67,.88,normal.y);
   vec4 cover=vec4(lichen*(1.-cliff),rock*(1.-lichen)*(1.-cliff),zones.x*max(rock,cliff),zones.y)*bare;

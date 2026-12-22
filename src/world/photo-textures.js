@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { turfSwatch } from './turf.js';
 import { waveSwatch } from './water-surface.js';
+import { hillsideSwatch } from './mountain-light.js';
 
 function image(name) {
   return new Promise((resolve, reject) => {
@@ -22,7 +23,7 @@ async function arrayMap(name, size, preview) {
   ]);
   const canvas = document.createElement('canvas');
   canvas.width = size;
-  const layers = ground ? 13 : 10;
+  const layers = ground ? 13 : 14;
   canvas.height = size * layers;
   // 用 CPU 画布：上传成纹理时不必从 GPU 回读整张画布
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -42,7 +43,14 @@ async function arrayMap(name, size, preview) {
     for (let i = 0; i < 2; i++)
       ctx.drawImage(shore, i * 256, 256, 256, 256, 0, (9 + i) * size, size, size);
   }
-  if (!ground) ctx.drawImage(waveSwatch(Math.min(256, size)), 0, 9 * size, size, size);
+  if (!ground) {
+    // 9、10 留给路基和碎石，11、12 是岩阶坡和冲沟坡的起伏（mountain-light.js），13 是水面波纹。
+    ctx.drawImage(waveSwatch(Math.min(256, size)), 0, 13 * size, size, size);
+    if (preview) {
+      ctx.fillStyle = 'rgb(128,128,0)';
+      ctx.fillRect(0, 11 * size, size, 2 * size);
+    } else hillsideSwatch(await image('hillside')).forEach((face, i) => ctx.drawImage(face, 0, (11 + i) * size, size, size));
+  }
   // WebGL2 按层从纵向画布上传，避免在驾驶堆上保留两份 RGBA 数组。
   const map = new T.DataArrayTexture(canvas, size, size, layers);
   map.wrapS = map.wrapT = T.RepeatWrapping;

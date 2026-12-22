@@ -7,6 +7,17 @@ float snowRetention(float amount,vec3 N,float bend,float basinNoise,float driftN
   float pocket=.16*smoothstep(.015,.17,-bend)+.10*(basinNoise-.5);
   return clamp(amount*(1.-scour+pocket)-(1.-amount)*.18*scour,0.,1.);
 }
+// 地类和海拔只说明哪里可能有雪。夏天留不留得住看八月的卫星底色，留下的也只在沟里，边缘清楚。
+float snowField(float mapped,float crest,vec3 august,vec3 N,float bend,Hillside hill,float basinNoise,float driftNoise){
+  float kept=smoothstep(.40,.66,dot(august,vec3(.25,.61,.14)));
+  float high=max(mapped,crest);
+  float amount=max(winter,max(high*mix(.34,1.,kept),crest*autumn));
+  float bare=smoothstep(.10,.45,hill.rock);
+  float cover=snowRetention(amount,N,bend+.5*(hill.hollow-.62),basinNoise,driftNoise);
+  float drifts=cover+.62*high*hill.amount*(.56-hill.hollow);
+  float summer=smoothstep(.30,.56,drifts+.16*(driftNoise-.5));
+  return mix(summer,cover,winter)*(1.-.9*bare);
+}
 
 vec2 glacierFissure(vec2 metres,vec2 anchor,vec2 warp,float footprint){
   vec2 size=vec2(34.,79.),grid=anchor/size;
@@ -23,7 +34,7 @@ vec2 glacierFissure(vec2 metres,vec2 anchor,vec2 warp,float footprint){
   return vec2(core,rim*lengthFade)*fade;
 }
 
-void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float dist){
+void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float dist,Hillside hill){
   if(max(snow,ice)<.015)return;
   // 固定基底而后混合两个方向，坡向发生变化时，冰川流纹不会在世界坐标上跳位。
   mat2 turn=mat2(.78,-.626,.626,.78);
@@ -52,6 +63,11 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
     vec3 surface=mix(vec3(.47,.61,.66),vec3(.79,.825,.83),firn)+scanTone;
     surface=mix(surface,vec3(.11,.295,.37)+scanTone*.3,cut*(.95-.32*winter));
     surface+=vec3(.094,.106,.11)*lip;
+    // 冰脊之间的槽里积着火山灰，越往冰舌末端越脏；粒雪线以上看不见。
+    float trough=1.-smoothstep(.34,.60,hill.hollow);
+    float ashes=ablation*(1.-.8*winter)*hill.amount*(1.-.6*snow);
+    surface=mix(surface,vec3(.265,.272,.272),ashes*clamp(.62*trough+.22*smoothstep(.45,.7,drift.a)-.1,0.,.7));
+    surface=mix(surface,vec3(.36,.56,.66),hill.amount*trough*(1.-ashes)*.42);
     col=mix(col,surface,ice);
     // 裂口明暗由槽底与朝一侧突起的冰唇塑造，避免对抗锯齿宽度再次求导。
     relief+=ice*.64*mix(b.a,a.a,xFlow);

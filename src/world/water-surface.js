@@ -1,6 +1,6 @@
 // 水面波纹：一张可平铺的浪坡图（开机按风浪谱叠出来）按三种尺度取样。
 // 坡度的平方也存进图里，缩小后读出被抹掉的那部分粗糙度：远处的水靠粗糙度变亮变散，不靠噪声，所以不闪。
-export const waveLayer = 9;
+export const waveLayer = 13;
 const reach = .55;
 
 export function waveSwatch(size) {

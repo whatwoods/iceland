@@ -51,6 +51,7 @@ SOFTWARE.
 - ESA WorldCover 2021 v200，© ESA WorldCover project 2021，CC BY 4.0。[数据来源](https://esa-worldcover.org/en/data-access)
 
 - 地表真彩色影像使用 ESA WorldCover 2021 Sentinel-2 年度合成图，经 Terrascope 获取，重投影到 ISN93 后裁切、缩放并压缩。© ESA WorldCover project 2021，含修改后的 Copernicus Sentinel 数据（2021）。[数据与说明](https://esa-worldcover.org/en/data-access) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- 有雪和云影的地方改用 NASA Blue Marble: Next Generation 2004 年 8 月影像的颜色，经 NASA GIBS 获取，公有领域。
 
 ## 环境摄影素材
 
