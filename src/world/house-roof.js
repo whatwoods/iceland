@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { skyPhotoGLSL } from './climate.js';
 import { buildingShadow } from './building-material.js';
+import { claddingGLSL } from './building-style.js';
 
 export function roofGeometry(profile) {
   const points = [],
@@ -113,7 +114,8 @@ export function roofGeometry(profile) {
   return g;
 }
 
-const finishes = [0x465055, 0xa65649, 0x899496, 0x54726a, 0x723c36, 0x66696b, 0xb7b8ad, 0x3f575c]
+// 与 building-style.js 的 roofs 同序。
+const finishes = [0x7f342b, 0x8f4a36, 0x2f3335, 0x676e70, 0x3a5b4a, 0x3d5a6d, 0xa3a9aa, 0x5f332d, 0xbfc2bd, 0x5c6b33]
   .map(
     (hex) =>
       'vec3(' +
@@ -137,16 +139,16 @@ export function roofMaterial(climate) {
       cloudPhoto: climate.u.cloudPhoto,
       daylight: climate.u.daylight,
     });
-    const vary = 'varying vec3 roofCoord;varying float part,finishPhase,roofRise;\n';
+    const vary = 'varying vec3 roofCoord;varying float part,finishPhase,roofRise,gableHalf;flat varying float roofLook;\n';
     shader.vertexShader =
       vary +
-      'attribute float roofPart;\n' +
+      'attribute float roofPart,roofStyle;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
       #include <begin_vertex>
       vec3 sz=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-      roofCoord=position*sz;part=roofPart;roofRise=sz.y;
+      roofLook=roofStyle;roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
       // 实例原点按 192 米平移，街区换批时仍取同一块屋面颜色。
       finishPhase=fract(instanceMatrix[3].x/48.+instanceMatrix[3].z/64.+sz.x*.043+sz.z*.088);
     `,
@@ -154,37 +156,75 @@ export function roofMaterial(climate) {
     shader.fragmentShader =
       vary +
       'uniform float winter,wetness,daylight,cloud;uniform vec3 sun;uniform sampler2D field,cloudPhoto;\n' +
-      skyPhotoGLSL +
+      skyPhotoGLSL + claddingGLSL +
       shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',buildingShadow)
         .replace(
           '#include <color_fragment>',
           `
         #include <color_fragment>
-        const vec3 paints[8]=vec3[8](${finishes});
+        const vec3 paints[10]=vec3[10](${finishes});
+        float tone=mod(roofLook,16.),skin=mod(floor(roofLook/16.),8.),whiteTrim=mod(floor(roofLook/128.),2.),skylight=step(256.,roofLook);
+        bool turf=tone>8.5;
         vec2 sheetUV=roofCoord.xz*vec2(.088,.055)+finishPhase;
         vec4 patina=texture2D(field,sheetUV);
+        vec4 run=texture2D(field,roofCoord.xz*vec2(.47,.052)+finishPhase*3.);
+        vec4 grit=texture2D(field,(part>1.5&&part<5.5?roofCoord.zy:roofCoord.xz)*1.3+finishPhase);
         float snow=0., coating=0., glaze=0.;
-        if(part<.5){
-          float pixel=fwidth(roofCoord.x);
-          float ribs=sin(roofCoord.x*71.)*(1.-smoothstep(.016,.060,pixel));
+        vec2 wallTilt=vec2(0.);
+        if(part<.5&&turf){
+          // 草顶：草丛成簇，坡脚更密更湿。
+          float tuft=texture2D(field,roofCoord.xz*.43+finishPhase).r;
+          float pixel=max(fwidth(roofCoord.x),fwidth(roofCoord.z));
+          vec3 lush=mix(vec3(.060,.092,.022),vec3(.155,.170,.052),smoothstep(.2,.8,patina.a));
+          lush=mix(lush,vec3(.20,.175,.075),.55*smoothstep(.55,.9,run.a));
+          diffuseColor.rgb=lush*(.62+.55*tuft+.35*(grit.b-.5)*(1.-smoothstep(.01,.06,pixel)));
+          coating=(.05*tuft+.012*grit.r)*(1.-smoothstep(.02,.2,pixel));
+          snow=winter*(.55+.4*patina.r);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.82,.86),snow);
+        }else if(part<.5){
+          float pixel=fwidth(roofCoord.x),age=fract(finishPhase*5.7);
+          float ribFade=1.-smoothstep(.018,.055,pixel);
+          float ribs=sin(roofCoord.x*68.3)*ribFade;
           float seam=abs(fract(roofCoord.x/.83)-.5)*.83;
           float lap=1.-smoothstep(.006,.023+pixel,seam);
-          float ridge=1.-smoothstep(.035,.092+fwidth(roofCoord.z),abs(roofCoord.z));
+          float ridge=1.-smoothstep(.10,.13+fwidth(roofCoord.z),abs(roofCoord.z));
           float panel=floor(roofCoord.x/.83+.5);
-          float finish=.5+.5*sin(panel*15.37+finishPhase*51.);
+          float finish=roomSeed(vec2(panel,finishPhase*91.));
           float panelFade=1.-smoothstep(.09,.72,pixel);
           lap*=panelFade;
+          // 横向搭接下缘先锈，钉孔往下淌。
+          float down=abs(roofCoord.z)+finishPhase*2.,course=fract(down/2.2)*2.2;
+          float joint=(1.-smoothstep(.012,.03+fwidth(down),course))*(1.-smoothstep(.02,.12,fwidth(down)));
+          float bleed=exp(-course*2.2);
           ridge*=1.-smoothstep(.07,.36,fwidth(roofCoord.z));
-          coating=(.0013*ribs+.005*lap)*panelFade;
-          diffuseColor.rgb=paints[int(finishPhase*8.)]*(.93+.12*patina.a+.065*(finish-.5)*panelFade+.056*ribs-.14*lap+.13*ridge);
-          diffuseColor.rgb*=1.-.20*wetness;
-          snow=winter*(.65+.28*patina.r+.052*cos(roofCoord.z*.46+finishPhase*12.)-.15*ridge);
+          coating=(.0034*ribs+.006*lap-.006*joint)*panelFade;
+          vec3 paint=paints[int(tone)];
+          float luma=dot(paint,vec3(.25,.60,.15));
+          paint=mix(paint,vec3(luma)*.5+paint*.62,(.12+.42*age)*smoothstep(.30,.75,run.r*.5+patina.a*.5));
+          paint*=.90+.18*patina.r+.11*(finish-.5)*panelFade+.10*ribs-.20*lap-.26*joint+.08*ridge;
+          float loss=run.r*.72+patina.a*.24+.16*bleed;
+          float rust=smoothstep(.90-.30*age*age,1.10-.24*age*age,loss)*(tone==6.?.95:.75);
+          paint=rustOn(paint,rust,grit.b);
+          paint*=1.-.22*ridge*step(.5,fract(finishPhase*13.));
+          diffuseColor.rgb=paint*(1.-.24*wetness);
+          if(skylight>.5&&gableHalf>2.4){
+            // 天窗：一侧坡面两扇，深色窗框高出瓦面。
+            vec2 lead=vec2(abs(roofCoord.x-1.35)-1.15,abs(roofCoord.z*(fract(finishPhase*37.)>.5?1.:-1.)-gableHalf*.56));
+            float aaL=clamp(max(pixel,fwidth(roofCoord.z))*.6,.003,.2);
+            vec2 rim=abs(lead)-vec2(.39,.50);
+            float curb=1.-smoothstep(-aaL,aaL,max(rim.x,rim.y)),pane=1.-smoothstep(-aaL,aaL,max(rim.x,rim.y)+.065);
+            diffuseColor.rgb=mix(mix(diffuseColor.rgb,vec3(.055,.058,.058),curb),vec3(.022,.027,.030),pane);
+            coating*=1.-curb;glaze=pane;
+          }
+          snow=winter*(1.-glaze*.6)*(.65+.28*patina.r+.052*cos(roofCoord.z*.46+finishPhase*12.)-.15*ridge);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.82,.86),snow);
         }else if(part<1.5){
-          diffuseColor.rgb=mix(vec3(.24,.263,.268),diffuseColor.rgb,.40);
+          diffuseColor.rgb=mix(mix(vec3(.16,.175,.178),diffuseColor.rgb,.40),vec3(.60,.595,.565),whiteTrim)*(.84+.22*patina.r);
         }else if(part<2.5){
-          float boards=sin(roofCoord.y*47.)*(1.-smoothstep(.025,.105,fwidth(roofCoord.y)));
-          diffuseColor.rgb*=.82+.058*boards;
+          vec2 gable=roofCoord.zy;
+          float rafter=max(0.,roofRise*(1.-abs(gable.x)/max(.5,gableHalf))-gable.y);
+          diffuseColor.rgb=cladding(skin,gable,diffuseColor.rgb,finishPhase,gable.y+3.,patina,run,grit,wetness,wallTilt);
+          diffuseColor.rgb*=1.-.42*exp(-rafter*3.4);
           if(roofRise>1.5){
             vec2 attic=roofCoord.zy-vec2(0.,min(1.04,roofRise*.43));
             vec2 edge=abs(attic)-vec2(clamp(roofRise*.13,.24,.40),.32);
@@ -193,7 +233,7 @@ export function roofMaterial(climate) {
             float pane=1.-smoothstep(-aa,aa,max(edge.x+.055,edge.y+.056));
             float mullion=smoothstep(.012-aa,.022+aa,min(abs(attic.x),abs(attic.y)));
             vec3 glass=mix(vec3(.060,.088,.106),vec3(.11,.137,.15),smoothstep(-.24,.25,attic.y));
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.63,.60),casing);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.63,.60),casing);wallTilt*=1.-casing;
             diffuseColor.rgb=mix(diffuseColor.rgb,glass,pane*mullion);
           }
         }else if(part<3.5){
@@ -204,8 +244,7 @@ export function roofMaterial(climate) {
           snow=winter*(.74+.25*patina.a);
           diffuseColor.rgb=mix(vec3(.092,.104,.102)*(.83+.32*patina.r+.22*overlap),vec3(.80,.84,.86),snow);
         }else if(part<5.5){
-          float ripple=cos(roofCoord.z*54.)*(1.-smoothstep(.022,.10,fwidth(roofCoord.z)));
-          diffuseColor.rgb*=.80+.067*ripple+.12*patina.g;
+          diffuseColor.rgb=cladding(skin,roofCoord.zy,diffuseColor.rgb,finishPhase,roofCoord.y+3.,patina,run,grit,wetness,wallTilt);
         }else if(part<6.5){
           vec2 panel=vec2(roofCoord.x,(abs(roofCoord.z)+roofCoord.y)*.86);
           vec2 joint=abs(fract(panel/vec2(1.19,1.64)+.5)-.5)*vec2(1.19,1.64);
@@ -230,7 +269,8 @@ export function roofMaterial(climate) {
         vec3 gx=cross(dy,normal),gy=cross(normal,dx);
         float det=dot(dx,gx);
         vec3 gradient=(gx*dFdx(coating)+gy*dFdy(coating))*sign(det)/max(abs(det),.000001);
-        normal=normalize(normal-clamp(gradient,vec3(-.18),vec3(.18))*(1.-snow));
+        normal=normalize(normal-clamp(gradient,vec3(-.34),vec3(.34))*(1.-snow));
+        if(part>1.5&&part<5.5)normal=tiltWall(normal,wallTilt,viewMatrix);
         `)
         .replace(
           '#include <opaque_fragment>',

@@ -1,10 +1,12 @@
 import * as T from 'three';
 import { skyPhotoGLSL } from './climate.js';
+import { claddingGLSL } from './building-style.js';
 
 const varyings = `
 varying vec2 wallPoint;
 flat varying vec4 wallFace;
-flat varying vec3 building;
+flat varying vec4 building;
+flat varying vec4 wallSun;
 varying vec3 wallEye;
 `;
 
@@ -12,11 +14,6 @@ const openings = `
 float boxCover(vec2 p,vec2 halfSize,float aa){
   vec2 q=abs(p)-halfSize;
   return 1.-smoothstep(-aa,aa,max(q.x,q.y));
-}
-float roomSeed(vec2 p){
-  vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
-  q+=dot(q,q.yzx+19.19);
-  return fract((q.x+q.y)*q.z);
 }
 float ruled(float coordinate,float pitch,float width){
   float pixel=fwidth(coordinate);
@@ -75,15 +72,35 @@ float buildingPCF(sampler2D sm,vec2 size,float intensity,float bias,float radius
 #endif
 `;
 
+// 踏步、烟囱、檐沟、栏杆：按米铺一层污渍，朝上的面冬天积雪。
+export function fittingMaterial(climate) {
+  const material = new T.MeshLambertMaterial();
+  material.onBeforeCompile = (shader) => {
+    for (const name of ['field', 'winter', 'wetness']) shader.uniforms[name] = climate.u[name];
+    shader.vertexShader = 'varying vec2 stain;varying float upward;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        vec3 metre=position*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        stain=(abs(normal.y)>.5?metre.xz:vec2(metre.x+metre.z,metre.y*.6))*.52+fract(instanceMatrix[3].xz*vec2(.137,.071));
+        upward=normal.y;`);
+    shader.fragmentShader = 'varying vec2 stain;varying float upward;uniform sampler2D field;uniform float winter,wetness;\n' +
+      shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec4 grime=texture2D(field,stain);
+        diffuseColor.rgb*=(.74+.36*grime.r+.10*(grime.b-.5))*(1.-.22*wetness);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.76,.80,.84),winter*step(.5,upward)*(.62+.3*grime.a));`);
+  };
+  return material;
+}
+
 // 同一个窗洞用于遮挡墙面、凹进窗框、室内透视和玻璃反射，窄窗框随像素足迹淡出。
 export function buildingMaterial(climate, maps) {
   const material = new T.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
     for (const name of ['linearOutput','daylight','sun','cloud','wetness','cloudPhoto','field','carReflection','localReflection','reflectionCenter'])
       shader.uniforms[name] = climate.u[name];
-    shader.uniforms.sheetMetal = { value: maps[0] };
-    shader.uniforms.clapboard = { value: maps[1] };
-    shader.vertexShader = varyings + 'attribute vec2 buildingInfo;attribute vec3 buildingStyle;\n' +
+    shader.uniforms.clapboard = { value: maps };
+    shader.vertexShader = varyings + 'uniform vec3 sun;attribute vec2 buildingInfo;attribute vec3 buildingStyle;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
         vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
@@ -98,21 +115,26 @@ export function buildingMaterial(climate, maps) {
         vec3 tangent=normalize(mat3(modelMatrix)*(end?instanceMatrix[2].xyz:instanceMatrix[0].xyz));
         vec3 outward=normalize(mat3(modelMatrix)*(end?sign(normal.x)*instanceMatrix[0].xyz:sign(normal.z)*instanceMatrix[2].xyz+vec3(0.,normal.y,0.)));
         wallEye=vec3(dot(eye,tangent),eye.y,dot(eye,outward));
-        building=buildingStyle;
+        building=vec4(buildingStyle,buildingInfo.x);
+        // 太阳在墙面坐标里的方向；w 是檐口方向（1 有挑檐）和端面标记（2）。
+        wallSun=vec4(dot(sun,tangent),sun.y,dot(sun,outward),float(end?size.z>=size.x:size.x>=size.z)+(end?2.:0.));
       `);
     shader.fragmentShader = varyings +
-      'uniform float linearOutput,daylight,cloud,wetness,localReflection;uniform vec3 sun,reflectionCenter;uniform sampler2D cloudPhoto,sheetMetal,clapboard,field;uniform samplerCube carReflection;\n' +
-      skyPhotoGLSL + openings + shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',buildingShadow)
+      'uniform float linearOutput,daylight,cloud,wetness,localReflection;uniform vec3 sun,reflectionCenter;uniform sampler2D cloudPhoto,clapboard,field;uniform samplerCube carReflection;\n' +
+      skyPhotoGLSL + claddingGLSL + openings + shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',buildingShadow)
       .replace('#include <color_fragment>', `
         #include <color_fragment>
-        float glass=0., lamp=0.;
+        float glass=0., lamp=0., sunlight=1., skyline=0.;
+        vec2 wallTilt=vec2(0.), paneTilt=vec2(0.);
         vec3 emission=vec3(0.);
         if(wallFace.w>=0.){
-          float type=building.x, floors=max(1.,building.z), seed=wallFace.z;
+          float type=mod(building.x,16.), skin=mod(floor(building.x/16.),8.), win=floor(building.x/128.);
+          float floors=max(1.,building.z), seed=wallFace.z;
           bool apartment=type==2., shop=type==3., civic=type==4., factory=type==5., barn=type==6.;
           bool garage=type==7., chapel=type==8., greenhouse=type==9.;
+          bool dormer=type==13., oldWin=win<.5&&!dormer||dormer, flank=wallSun.w>1.5;
           bool shed=factory||barn||garage, publicFront=shop||civic;
-          bool front=wallFace.w>.5;
+          bool front=wallFace.w>.5&&type!=13.;
           float height=wallFace.y, width=wallFace.x, story=height/floors;
           vec2 p=wallPoint;float aa=clamp(max(fwidth(p.x),fwidth(p.y))*.59,.002,.30);
           float row=clamp(floor(p.y/story),0.,floors-1.);
@@ -128,14 +150,15 @@ export function buildingMaterial(climate, maps) {
           float run=doorwayRow?max(.16,moduleWidth*.5-margin):moduleWidth;
           float along=doorwayRow?abs(u)-margin:u+.5*moduleWidth;
           bool display=shop && front && row<.5;
-          float interval=greenhouse?1.15:shed?(garage?3.1:4.5):publicFront?(display?3.6:3.25):apartment?3.15:3.68;
+          float interval=greenhouse?1.15:shed?(garage?3.1:4.5):publicFront?(display?3.6:3.25):apartment?3.15:oldWin?2.35:3.45;
           float count=max(1.,floor(run/interval+.52)), bay=run/count;
           float index=clamp(floor(along/bay),0.,count-1.);
           float code=moduleId*17.+index+(doorwayRow&&u<0.?31.:0.);
           float family=roomSeed(vec2(seed*37.+code,row*8.1+floor(wallFace.w)));
           vec2 center=vec2((index+.5)*bay,row*story+min(story*.54,1.64));
-          float halfWidth=min(bay*.37,(apartment?.81:.64)+.42*step(.47,family));
-          float halfHeight=min(.75,story*.237);
+          float wide=roomSeed(vec2(seed*53.+floor(wallFace.w),7.+floor(index*.5)));
+          float halfWidth=min(bay*.37,oldWin?.47+.17*step(.72,wide):apartment||win==2.?.72+.38*step(.45,wide):.52+.46*step(.48,wide));
+          float halfHeight=oldWin?min(.76,story*.262):min(.66,story*.225);
           if(shop||civic){halfWidth=display?bay*.447:min(bay*.35,1.15);halfHeight=min(story*(display?.33:.244),1.20);}
           if(shed){center.y=height*(garage?.65:.73);halfHeight=garage?.28:min(height*.105,.63);halfWidth=min(bay*.33,1.15);}
           if(chapel){halfWidth=min(.58,bay*.24);halfHeight=min(.98,story*.31);}
@@ -143,40 +166,87 @@ export function buildingMaterial(climate, maps) {
           vec2 point=vec2(along,p.y)-center;
           vec2 hole=vec2(halfWidth,halfHeight);
           float enough=step(1.24,run)*float(!garage||!front);
+          if(dormer){point=vec2(p.x,p.y-.70);center=vec2(0.,.70);hole=vec2(.47,.50);enough=float(!flank);}
           if(barn)enough*=step(.30,family);
           if(factory&&front)enough*=step(4.,run);
+          halfWidth=hole.x;halfHeight=hole.y;
           float window=boxCover(point,hole,aa)*enough;
-          bool joinery=(type==1.||type==11.||type==12.||chapel) && seed<.76;
-          vec2 mould=joinery?vec2(.111,.108):vec2(.067,.071);
+          bool joinery=oldWin&&!shed||chapel;
+          vec2 mould=joinery?vec2(.115,.112):skin==1.||skin==4.?vec2(.030,.030):vec2(.075,.078);
           float casing=boxCover(point,hole+mould,aa)*enough;
 
-          // 只裁取图集中不含门窗的板材区域，让板宽保持实际尺寸，窗洞按建筑用途另行排列。
-          bool boards=!shed&&!publicFront&&!apartment&&seed<.43;
-          vec2 panelUV=p/(boards?vec2(2.85,2.40):vec2(2.35,3.7))+vec2(seed,seed*.71);
-          vec2 sampleUV=vec2(.51,.012)+.478*(1.-abs(2.*fract(panelUV*.5)-1.));
-          vec3 scan=boards?textureGrad(clapboard,sampleUV,.478*dFdx(panelUV),.478*dFdy(panelUV)).rgb:
-            textureGrad(sheetMetal,sampleUV,.478*dFdx(panelUV),.478*dFdy(panelUV)).rgb;
-          float grain=dot(scan,vec3(.26,.59,.15));
+
           vec4 wear=texture2D(field,p*vec2(.22,.19)+vec2(seed,seed*.87));
+          vec4 streak=texture2D(field,p*vec2(.55,.045)+vec2(seed*3.,seed));
+          vec4 grit=texture2D(field,p*1.3+seed);
           vec3 paint=diffuseColor.rgb;
-          vec3 wall=paint*clamp((boards?.62:.70)+grain*(boards?.61:.75),.70,1.22);
-          float seam=ruled(boards?p.y:p.x,boards?.173:.88,boards?.008:.013);
-          if((apartment||civic)&&seed>.32){
-            float slab=ruled(p.y+.10,story,.028);
-            wall=paint*(.89+.24*grain-.088*slab-.045*ruled(p.x,3.6,.017));
-          }else wall*=1.-.11*seam;
-          float edge=abs(p.x)-width*.5+.095;
-          float corner=smoothstep(-aa,aa,edge);
+          float below=1.-smoothstep(-aa,aa,p.y), foot=p.y+building.w*step(p.y,-.02);
+          vec3 wall=cladding(skin,p,paint,seed,dormer?2.:max(p.y,0.),wear,streak,grit,wetness,wallTilt);
+          float grain=.45+.35*wear.r;
+          bool plate=skin==1.||skin==4.;
+          if(plate&&(apartment||publicFront)){
+            float slab=ruled(p.y+.10,story,.030);
+            wall*=1.-.13*slab;
+          }
+          if(skin==2.){
+            // 木板的裂漆用实拍图里不含门窗的一块。
+            vec2 panelUV=p/vec2(2.85,2.40)+vec2(seed,seed*.71);
+            vec2 sampleUV=vec2(.51,.012)+.478*(1.-abs(2.*fract(panelUV*.5)-1.));
+            float scan=dot(textureGrad(clapboard,sampleUV,1.3*dFdx(panelUV),1.3*dFdy(panelUV)).rgb,vec3(.26,.59,.15));
+            wall*=clamp(.52+.70*scan,.62,1.12);
+          }
+          // 檐下接不到天光，雨水又把灰留在这里。
+          float head=height-p.y;
+          wall*=1.-(plate?.30:.36)*exp(-max(head,0.)*3.1)*float(!dormer);
+          float edge=abs(p.x)-width*.5+.105;
+          float corner=smoothstep(-aa,aa,edge)*(1.-smoothstep(-.05-aa,-.05,abs(p.y+.05)-height));
+          vec3 white=mix(vec3(.70,.69,.645),paint,.06)*(.86+.18*wear.r);
           vec3 trim=shed?mix(paint,vec3(.25,.27,.26),.43):publicFront&&height>8.?
-            mix(vec3(.42,.45,.44),paint,.39):mix(vec3(.78,.773,.711),paint,.15);
-          wall=mix(wall,trim*.83,corner*.77);
-          float below=1.-smoothstep(-aa,aa,p.y);
-          float plinthGrain=texture2D(field,p*1.75+seed).r;
-          vec3 plinth=mix(vec3(.123,.132,.122),vec3(.345,.335,.302),.46*wear.a+.54*plinthGrain);
-          wall=mix(wall,plinth,below);
-          wall*=1.-.11*(1.-smoothstep(-.12,.29+.34*wear.a,p.y))*(1.-below)*wear.r;
-          wall*=mix(.86,1.,smoothstep(-.20,.53,p.y))*(1.-.21*(1.-smoothstep(.02,.35,height-p.y)));
-          wall*=1.-wetness*(.045+.13*(1.-smoothstep(-.42,.61,p.y)));
+            mix(vec3(.20,.21,.205),paint,.25):white;
+          if(!shed&&dot(paint,vec3(.33))>.52&&seed>.62&&!chapel)trim=mix(vec3(.10,.115,.115),vec3(.235,.05,.035),step(.82,seed));
+          bool boarded=!plate&&!shed;
+          wall=mix(wall,trim*.92,corner*float(boarded));
+          wallTilt*=1.-corner*float(boarded);
+          // 石基：抹过灰的混凝土，老屋的地下室露半扇窗。
+          vec2 rough;
+          vec3 plinth=cladding(1.,p,mix(vec3(.30,.295,.27),paint,plate?.45:.12),seed,foot,wear,streak,grit,wetness,rough);
+          float ledge=boarded?1.-smoothstep(-aa,aa,abs(p.y+.035)-.035):0.;
+          wall=mix(wall,plinth,below);wallTilt=mix(wallTilt,rough,below);
+          wall=mix(wall,trim*.80,ledge*(1.-below*.0));
+          wall*=1.-.34*exp(min(p.y,0.)*9.)*below*float(boarded);
+          if(below>.5&&building.w>.86&&(type==1.||type==11.||type==12.)){
+            vec2 cellar=vec2(mod(p.x+.5*width,3.1)-1.55,p.y+.40);
+            float room0=step(1.2,width*.5-abs(p.x));
+            float frame0=boxCover(cellar,vec2(.40,.20),aa)*room0,pane0=boxCover(cellar,vec2(.345,.145),aa)*room0;
+            wall=mix(wall,trim*.8,frame0);wall=mix(wall,vec3(.020,.024,.024),pane0);
+            wallTilt*=1.-frame0;
+          }
+          wall*=1.-wetness*.13*(1.-smoothstep(-.42,.61,p.y));
+
+          float banner=0.;
+          if(shop&&front&&row==0.){
+            // 店招：一条色板，夜里从里面打亮。
+            banner=boxCover(vec2(p.x,p.y-story+.30),vec2(width*.5-.35,.21),aa);
+            vec3 hue=seed<.25?vec3(.33,.055,.035):seed<.5?vec3(.045,.12,.22):seed<.75?vec3(.05,.055,.055):vec3(.42,.40,.35);
+            wall=mix(wall,hue,banner);wallTilt*=1.-banner;
+          }
+          vec2 toSun=wallSun.xy/max(.16,wallSun.z);
+          if(doorwayRow&&u<0.)toSun.x=-toSun.x;
+          toSun=clamp(toSun,vec2(-5.),vec2(5.));
+          if(mod(wallSun.w,2.)>.5&&!dormer)sunlight*=smoothstep(-.03-aa,.03+aa,head-toSun.y*(boarded?.26:.16));
+          // 窗套、窗台凸在墙外，按太阳方向把影子投到墙上。
+          float dropped=max(boxCover(point+toSun*.05,hole+mould,aa+.006),
+            boxCover(point+toSun*.10+vec2(0.,halfHeight+.068),vec2(halfWidth+.115,.052),aa+.008))*enough;
+          if(joinery)dropped=max(dropped,boxCover(point+toSun*.09-vec2(0.,halfHeight+.094),vec2(halfWidth+.15,.043),aa+.008)*enough);
+          sunlight*=1.-dropped*(1.-casing);
+          float hug=boxCover(point,hole+mould+.05,.05)*enough*(1.-casing);
+          wall*=1.-.22*hug;
+          // 窗台两角往下淌的水痕。
+          float lower=-(point.y+halfHeight+.12);
+          float run0=exp(-max(lower,0.)*1.25)*step(0.,lower)*enough*(1.-smoothstep(halfWidth+.02,halfWidth+.16,abs(point.x)));
+          run0*=.35+.65*smoothstep(halfWidth*.55,halfWidth+.03,abs(point.x));
+          wall*=1.-(plate?.42:.20)*run0*smoothstep(.30,.72,streak.r)*step(p.y,height);
+          wallTilt*=1.-casing;
 
           float reveal=publicFront?.11:.095;
           vec2 sight=clamp(wallEye.xy/max(.16,wallEye.z),vec2(-3.4),vec2(3.4));
@@ -188,11 +258,12 @@ export function buildingMaterial(climate, maps) {
           vec3 roomColor=vec3(.071,.085,.080);
           if(pane>.003)roomColor=roomInterior(inner,hole,sight,family,display,roomLight);
           float blindLevel=mix(.98,-.47,fract(family*7.31));
-          float blind=smoothstep(blindLevel-.016,blindLevel+.016,room.y)*step(.50,family)*float(!shed&&!greenhouse);
+          float blind=smoothstep(blindLevel-.016,blindLevel+.016,room.y)*step(.66,family)*float(!shed&&!greenhouse);
           float curtain=smoothstep(.53+.29*family,.79+.12*family,abs(room.x+.08*sin(2.6*room.y+seed*6.)))
-            *step(.62,fract(family*9.3))*float(!publicFront&&!shed&&!greenhouse);
+            *step(.42,fract(family*9.3))*float(!publicFront&&!shed&&!greenhouse);
           vec2 cloth=.5+.5*clamp((inner-.10*sight)/max(hole,vec2(.12)),vec2(-1),vec2(1));
           vec3 clothScan=textureGrad(clapboard,vec2(.163,.676)+cloth*vec2(.160,.192),dFdx(inner)*.09,dFdy(inner)*.09).rgb;
+          vec3 deep=roomColor;
           roomColor=mix(roomColor,(vec3(.18,.17,.14)+clothScan*.93)*(.79+.21*cos(room.x*17.)),curtain);
           roomColor=mix(roomColor,mix(vec3(.25,.245,.215),vec3(.47,.45,.39),family)*(1.-.25*ruled(inner.y,.065,.019)),blind);
           if(greenhouse){
@@ -203,28 +274,48 @@ export function buildingMaterial(climate, maps) {
                           mix(vec3(.072,.110,.068),vec3(.18,.256,.115),leaf),greens);
             roomColor*=1.-.33*ruled(inner.x-sight.x*1.35,1.16,.048);
           }
-          float mullion=ruled(inner.x,2.*halfWidth,.068)*step(.70,halfWidth)
-            + (1.-smoothstep(.019,.030+aa,abs(inner.y-halfHeight*(publicFront?.56:.22))))*step(.12,family);
-          mullion=clamp(mullion,0.,1.);
+          // 窗格：老窗中梃加亮子，宽窗一大扇配一条带气窗的窄扇。
+          float bar=joinery?.030:.026,postX=joinery||halfWidth<.6?0.:halfWidth*(wide>.74?.36:-.36);
+          float topY=halfHeight*(publicFront?.56:joinery?.34:.42);
+          bool vent=joinery||(postX==0.||(inner.x-postX)*postX>0.);
+          float post=(1.-smoothstep(bar-aa*.5,bar+aa*.5+.002,abs(inner.x-postX)))*step(.40,halfWidth);
+          float cross0=(1.-smoothstep(bar-aa*.5,bar+aa*.5+.002,abs(inner.y-topY)))*float(vent);
+          vec2 sash=hole-vec2(.041,.047);
+          float rim=1.-boxCover(inner,sash-(joinery?.052:.042),aa);
+          float mullion=clamp(max(max(post,cross0),rim),0.,1.);
+          if(greenhouse||shed)mullion=clamp(ruled(inner.x,2.*halfWidth,.05)+cross0,0.,1.);
+          vec2 paneId=vec2(step(postX,inner.x),step(topY,inner.y)*float(vent));
+          paneTilt=vec2(roomSeed(paneId+vec2(family*31.,row)),roomSeed(paneId+vec2(row*3.,family*57.)))-.5;
+          paneTilt=paneTilt*vec2(.060,.045)+.010*(texture2D(field,inner*.31+family).ra-.5);
           float sill=boxCover(point+vec2(0.,halfHeight+.068),vec2(halfWidth+.115,.052),aa)*enough;
           float drip=boxCover(point+vec2(.018,halfHeight+.146),vec2(halfWidth+.095,.049),aa)*enough;
           wall*=1.-.25*drip;
-          // 保留木料实拍中的漆边和磨损，框内的窗格及室内仍按实际开间生成。
-          vec2 frameUV=clamp(.5+.5*point/(hole+mould),0.,1.);
-          vec3 wornFrame=textureGrad(clapboard,vec2(.120,.602)+vec2(.260,.34)*frameUV,
-            vec2(.13,.17)*dFdx(point)/hole,vec2(.13,.17)*dFdy(point)/hole).rgb;
-          vec3 casingPaint=trim*mix(.84+.12*grain,.63+.59*dot(wornFrame,vec3(.25,.57,.18)),float(!shed&&!greenhouse));
-          wall=mix(wall,casingPaint,casing);wall=mix(wall,trim*.48,window);
+          // 窗套刷漆的平条，外沿一道落差。
+          vec2 lipD=hole+mould-abs(point);
+          vec3 casingPaint=trim*(.93+.12*(wear.r-.5)+.05*(grit.r-.5))*(1.-.16*(1.-smoothstep(.006,.014+aa,min(lipD.x,lipD.y))));
+          wall=mix(wall,casingPaint,casing);
+          // 窗洞侧壁：上沿最暗，迎光的一侧亮。
+          wall=mix(wall,trim*(.40+.22*smoothstep(-halfHeight,halfHeight,-point.y)),window);
           wall=mix(wall,trim*(.88+.22*smoothstep(-.047,.043,point.y+halfHeight+.068)),sill);
           if(joinery){
             float topLip=boxCover(point-vec2(0.,halfHeight+.094),vec2(halfWidth+.15,.043),aa)*enough;
             wall=mix(wall,casingPaint*(.91+.19*smoothstep(.064,.14,point.y-halfHeight)),topLip);
           }
-          wall=mix(wall,mix(roomColor,trim*.83,mullion),pane);
+          // 白天屋里比外面暗得多，只有贴着玻璃的窗帘接得到天光。
+          float veil=max(blind,curtain);
+          vec3 seen=mix(deep*.08,roomColor*.46,veil);
+          float recess=boxCover(inner+toSun*.085,hole,aa+.01);
+          float lintel=1.-.45*exp(-max(halfHeight-inner.y,0.)*9.);
+          sunlight*=mix(1.,recess,pane);
+          wall=mix(wall,mix(seen,trim*.86,mullion)*lintel,pane);
           glass=pane*(1.-mullion);
-          lamp=glass*step(publicFront?.41:.59,family)*float(!barn&&!garage)*(1.-daylight)*(1.-blind*.62);
-          emission=glass*roomColor*.14*daylight+lamp*(roomColor*1.1+.028+roomLight*roomLight*1.32)
-              *mix(vec3(1.0,.62,.34),vec3(.90,.77,.54),family);
+          lamp=glass*step(publicFront?.41:.56,family)*float(!barn&&!garage)*(1.-daylight)*(1.-blind*.55);
+          vec3 bulb=mix(vec3(1.0,.56,.25),vec3(1.,.80,.56),fract(family*5.7));
+          if(fract(family*23.)>.93)bulb=vec3(.52,.70,1.);
+          emission=glass*mix(deep*.085,vec3(0.),veil)*daylight
+            +lamp*(roomColor*2.3+.05+roomLight*roomLight*2.2)*bulb*(.45+1.1*fract(family*11.3));
+          emission+=banner*wall*.75*(1.-daylight);
+          skyline=win>2.5?.03:.13+.20*roomSeed(vec2(floor(p.x*.21+wallSun.x*7.+wallEye.x*.05),seed*17.));
 
           if(front){
             vec2 doorPoint=vec2(u,p.y-entryHeight*.5);
@@ -263,10 +354,11 @@ export function buildingMaterial(climate, maps) {
             float doorPanel=boxCover(innerDoor+vec2(0.,entryHeight*.25),vec2(entryWidth*.32,entryHeight*.12),aa);
             finish*=1.-doorPanel*.18*float(!shed);
             wall=mix(wall,trim,casingD);wall=mix(wall,trim*.32,door);wall=mix(wall,finish,leaf);
+            wallTilt*=1.-casingD;sunlight*=mix(1.,boxCover(innerDoor+toSun*.095,doorSize,aa+.01),door);
             vec2 lightSize=(publicFront||greenhouse)?doorSize*vec2(.83,.78):vec2(entryWidth*.29,entryHeight*.15);
             float glazing=leaf*boxCover(innerDoor-vec2(0.,(publicFront||greenhouse)?.04:entryHeight*.19),lightSize,aa)*float(!shed);
             if(publicFront)glazing*=smoothstep(.024,.047+aa,abs(innerDoor.x));
-            wall=mix(wall,vec3(.046,.055,.054),glazing);
+            wall=mix(wall,vec3(.020,.025,.025),glazing);
             float handle=boxCover(innerDoor-vec2(entryWidth*.33,.98-entryHeight*.5),vec2(.063,.025),aa)*leaf*float(!shed);
             wall=mix(wall,vec3(.48,.47,.40),handle);
             glass=mix(glass,glazing,casingD);emission*=1.-casingD;
@@ -275,14 +367,19 @@ export function buildingMaterial(climate, maps) {
           diffuseColor.rgb=wall;
         }
       `)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if(wallFace.w>=0.)normal=tiltWall(normal,wallTilt,viewMatrix);')
+      .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\n reflectedLight.directDiffuse*=sunlight;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance+=emission;')
       .replace('#include <opaque_fragment>', `
-        outgoingLight+=diffuseColor.rgb*vec3(.117,.131,.15)*daylight*(1.-.62*glass);
+        outgoingLight+=diffuseColor.rgb*vec3(.117,.131,.15)*daylight*(1.-.8*glass);
         if(glass>.002){
           vec3 view=normalize(vViewPosition);
-          vec3 ray=inverseTransformDirection(reflect(-view,normal),viewMatrix);
+          vec3 facet=tiltWall(normal,paneTilt,viewMatrix);
+          vec3 ray=inverseTransformDirection(reflect(-view,facet),viewMatrix);
           vec3 sky=skyPhoto(ray,0.);
-          vec3 environment=mix(vec3(.063,.076,.068),sky*sky,smoothstep(-.15,.15,ray.y));
+          // 天际线以下映着对街的房子和路面。
+          vec3 opposite=mix(vec3(.060,.066,.060),vec3(.135,.135,.128),smoothstep(-.10,.02,ray.y)*step(.05,skyline));
+          vec3 environment=mix(opposite,sky*sky,smoothstep(skyline-.035,skyline+.035,ray.y));
           if(localReflection>.5){
             vec3 pos=cameraPosition-inverseTransformDirection(view,viewMatrix)*length(vViewPosition);
             vec3 offset=pos-reflectionCenter;
@@ -293,8 +390,9 @@ export function buildingMaterial(climate, maps) {
               environment=mix(environment,(linearOutput>.5?street.rgb:pow(max(street.rgb,vec3(0.)),vec3(2.2))),street.a*locality*.85);
             }
           }
-          float fresnel=.16+.63*pow(1.-clamp(dot(normal,view),0.,1.),4.);
+          float fresnel=.23+.70*pow(1.-clamp(dot(normal,view),0.,1.),4.);
           outgoingLight=mix(outgoingLight,environment*(.075+daylight*.925),glass*fresnel*(1.-.67*lamp));
+          outgoingLight+=vec3(1.,.86,.64)*glass*daylight*(1.-cloud)*2.6*sunlight*pow(max(0.,dot(ray,sun)),700.);
         }
         #include <opaque_fragment>`);
   };

@@ -1,7 +1,7 @@
 import { junctionClearance, junctionEnd } from './road-junction.js';
 import { roadJoinNormal, vergeHeight } from './road-section.js';
 import { treeStands } from './tree-stands.js';
-import { buildingMaterial } from './building-material.js';
+import { buildingMaterial, fittingMaterial } from './building-material.js';
 import { roofGeometry, roofMaterial } from './house-roof.js';
 import { drawBuilding } from './building-form.js';
 import { treePlacements, treeModels } from './birch.js';
@@ -159,8 +159,8 @@ export function objects(scene, ground, jobs, climate) {
   const signs = signTexture(),
     board = new T.PlaneGeometry(),
     mat = new T.MeshLambertMaterial({ map: signs.tex, side: T.DoubleSide, alphaTest: 0.45 });
-  const facade = [0, 1].map((i) => new T.TextureLoader().load('./tex/facade-' + i + '.webp'));
-  for (const map of facade) map.colorSpace = T.SRGBColorSpace;
+  const facade = new T.TextureLoader().load('./tex/facade-1.webp');
+  facade.colorSpace = T.SRGBColorSpace;
   const walls = buildingMaterial(climate, facade);
   const wallBox = new T.BoxGeometry();
   const wallInfo = new T.InstancedBufferAttribute(new Float32Array(3200 * 2), 2);
@@ -180,7 +180,7 @@ export function objects(scene, ground, jobs, climate) {
     ['flat', roofGeometry('flat'), roofPaint, 3200],
     ...Object.entries({ utility: 1800, mono: 1200, barrel: 420, glass: 600, tank: 320, spire: 80 })
       .map(([kind, limit]) => [kind, roofGeometry(kind), roofPaint, limit]),
-    ['box', box, new T.MeshLambertMaterial(), 4500],
+    ['box', box, fittingMaterial(climate), 6000],
     ['tunnelLamp', box, new T.MeshBasicMaterial({color:0xffe9bc}), 160],
     ['board', board, mat, 256],
   ]) {
@@ -193,6 +193,7 @@ export function objects(scene, ground, jobs, climate) {
     mesh.receiveShadow = mesh.castShadow;
     root.add(mesh);
     batches[key] = mesh;
+    if (material === roofPaint) geometry.setAttribute('roofStyle', new T.InstancedBufferAttribute(new Float32Array(max), 1));
   }
   const uvSlot = new T.InstancedBufferAttribute(new Float32Array(256), 1);
   board.setAttribute('signSlot', uvSlot);
@@ -225,6 +226,7 @@ export function objects(scene, ground, jobs, climate) {
     staging[key] = {
       matrix: new Float32Array(mesh.instanceMatrix.array.length),
       color: mesh.instanceColor && new Float32Array(mesh.instanceColor.array.length),
+      style: mesh.material === roofPaint && new Float32Array(mesh.instanceMatrix.count),
     };
   }
   const treeLOD = treePlacements(batches);
@@ -235,7 +237,7 @@ export function objects(scene, ground, jobs, climate) {
     const counts = {};
     treeLOD.begin();
     for (const key of Object.keys(batches)) counts[key] = 0;
-    function add(k, px, py, z, w, h, d, a, tint, pitch = 0) {
+    function add(k, px, py, z, w, h, d, a, tint, pitch = 0, style = 0) {
       const group = treeLOD.groups[k], i = counts[k];
       if (!group && i === batches[k].instanceMatrix.count) return;
       temp.position.set(px - x, z, y - py);
@@ -247,6 +249,7 @@ export function objects(scene, ground, jobs, climate) {
       const target = staging[k];
       temp.matrix.toArray(target.matrix, i * 16);
       if (target.color) color.setHex(tint).toArray(target.color, i * 3);
+      if (target.style) target.style[i] = style;
       if (k === 'board') slots[i] = tint;
     }
     const capital = Math.hypot(x - 358000, y - 407500) < 5900;
@@ -388,7 +391,15 @@ export function objects(scene, ground, jobs, climate) {
       styleData[i*3+2] = levels;
       add('walls', px, py, (bottom+top)*.5, w, top-bottom, d, a, tint);
     }
-    const architecture = { x, y, capital, tier, ground, add, wall, plots: new Map() };
+    // 近海的工业楼按渔港配色。
+    const shore = new Map();
+    function coastal(px, py) {
+      const k = Math.floor(px / 128) + ',' + Math.floor(py / 128);
+      if (!shore.has(k)) shore.set(k, [0, 1, 2, 3, 4, 5, 6, 7].some((i) =>
+        ground.geo.type(px + 170 * Math.cos(i * .785), py + 170 * Math.sin(i * .785)) === 0));
+      return shore.get(k);
+    }
+    const architecture = { x, y, capital, tier, ground, add, wall, coastal, plots: new Map() };
     for (const row of buildings(x, y, tier === 0 ? 820 : 1850)) {
       if (id !== version || counts.walls >= wallLimit) break;
       const [px, py, w, d, a, , identity=px+py] = row;
@@ -425,6 +436,11 @@ export function objects(scene, ground, jobs, climate) {
       if (mesh.instanceColor) {
         [mesh.instanceColor.array, target.color] = [target.color, mesh.instanceColor.array];
         mesh.instanceColor.needsUpdate = true;
+      }
+      if (target.style) {
+        const attribute = mesh.geometry.getAttribute('roofStyle');
+        [attribute.array, target.style] = [target.style, attribute.array];
+        attribute.needsUpdate = true;
       }
     }
     [uvSlot.array, slots] = [slots, uvSlot.array];

@@ -112,6 +112,11 @@ export function* houses(x, y, r) {
         if (Math.abs(x - row[0]) <= r && Math.abs(y - row[1]) <= r) yield row;
       }
 }
+export function nearbyBuildingCount(x, y) {
+  let n = 0;
+  for (const row of houses(x, y, 260)) if (row[7] < 14 && ++n > 11) break;
+  return n;
+}
 export function* nearbyFarms(x, y, r) {
   for (const [i, j] of rings(x, y, r))
     for (const p of farms.get(i + j * 8192) || []) if (Math.hypot(p[0] - x, p[1] - y) < r) yield p;
@@ -122,6 +127,27 @@ export function* prepareSettlements(ground) {
     if (hit && hit.d < hit.s.half + Math.max(w, d) * 0.52) return;
     if (ground.geo.type(x, y) < 2 || heroFootprint(x, y)) return;
     add(x, y, w, d, angle, use);
+  }
+  // 农舍旁的草捆和草顶屋。占地进同一张格网，看到的和撞到的一致。
+  function yard(x, y) {
+    const n = Math.floor(x * 3 + y * 7), turn = (n % 63) / 10;
+    function free(px, py, r) {
+      for (const row of houses(px, py, r + 24))
+        if (Math.hypot(px - row[0], py - row[1]) < r + Math.max(row[2], row[3]) * .6) return false;
+      return true;
+    }
+    function put(w, d, use, from) {
+      for (let k = 0; k < 6; k++) {
+        const a = turn + from + k * 1.05, r = 30 + (k * 7 + n) % 19;
+        const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+        if (!free(px, py, Math.max(w, d) * .6 + 3)) continue;
+        const before = cells.get(key(px, py))?.length || 0;
+        place(px, py, w, d, a, use);
+        if ((cells.get(key(px, py))?.length || 0) > before) return;
+      }
+    }
+    if (n % 5 < 3) put(9 + n % 6, 2.8 + 1.35 * (n % 3), 14, 0);
+    if (n % 13 === 4) put(8.5, 5.4, 15, 2.6);
   }
   for (const [, lat, lon] of towns) {
     yield;
@@ -138,10 +164,11 @@ export function* prepareSettlements(ground) {
   }
   for (const [x, y] of extra.farms) {
     yield;
-    if (!houses(x, y, 46).next().done) continue;
+    if (!houses(x, y, 46).next().done) { yard(x, y); continue; }
     const s = ground.roads.nearest(x, y, 65)?.s;
     const a = s ? Math.atan2(s.dy, s.dx) : x % 5;
     place(x, y, 11, 7, a);
     place(x + 26 * Math.cos(a), y + 26 * Math.sin(a), 18, 9, a, 6);
+    yard(x, y);
   }
 }
