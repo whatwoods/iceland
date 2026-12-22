@@ -34,8 +34,27 @@ float swashReach(float phase,float packet,float fetch){
 }
 `;
 
-// 近岸距离来自海岸数据。相同的回流水位决定黑沙颜色、表面粗糙度和浪退后的薄水膜。
 export const shoreGroundGLSL = `
+// 冰水沙原：辫状的旧河道从冰川流向海，淤泥和细砾比黑沙浅，心滩上长着零星苔草。
+void braidedPlain(inout vec3 color,vec2 point,float height,float slope,float amount,vec4 middle){
+ amount*=(1.-smoothstep(.02,.07,slope))*smoothstep(3.,9.,height);
+ if(amount<.01)return;
+ vec2 p=point-vec2(500000.,400000.);
+ vec4 broad=textureLod(field,p*.00011,2.);
+ // 冲沟坡的沟网分了又合，放平拉长就是辫状河道；大小两级，一级主槽，一级岔流。
+ vec2 uv=p*vec2(.00058,.00031)+(broad.ra-.5)*vec2(.55,.2);
+ float wide=2.*texture(photoResponse,vec3(uv,10.)).a-1.;
+ float fine=2.*texture(photoResponse,vec3(uv*3.7+.41,10.)).a-1.;
+ float bed=1.-smoothstep(.36,.62,wide);
+ float rill=(1.-smoothstep(.34,.56,fine))*(.30+.70*bed);
+ float value=.66+1.1*dot(color,vec3(.25,.61,.14));
+ vec3 silt=mix(vec3(.270,.262,.248),vec3(.395,.380,.345),clamp(middle.r+.5*(fine-.5),0.,1.))*value;
+ color=mix(color,silt,amount*clamp(.50*bed+.42*rill+.12*broad.r,0.,1.));
+ color*=1.-amount*.34*bed*(1.-smoothstep(.20,.36,fine));
+ float sward=smoothstep(.58,.80,wide)*smoothstep(.46,.66,.6*broad.a+.4*middle.a);
+ color=mix(color,vec3(.285,.292,.196)*value,amount*sward*.6);
+}
+// 近岸距离来自海岸数据。相同的回流水位决定黑沙颜色、表面粗糙度和浪退后的薄水膜。
 float beachMoisture(float coast,float altitude,float runup,float grain){
  float saturated=1.-smoothstep(runup-1.,runup+5.5,coast);
  float damp=(1.-smoothstep(runup+2.,runup+25.+8.*grain,coast))*.64;
