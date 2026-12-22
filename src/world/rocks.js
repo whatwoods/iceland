@@ -65,7 +65,8 @@ function survey(i, j) {
     if (rise > 15) { chance = Math.max(chance, .20 + .30*patch*Math.min(1, (rise-15)/16)); big = 1.25; moss = Math.max(moss, type === 3 ? .3 : .55); }
     else if (water && type !== 5) { chance = Math.max(chance, .10 + .5*patch); big = .5; round = 1; moss *= .4; }
   }
-  if (lava) { chance *= .25; moss = .95; }
+  // 苔藓熔岩里露头全由苔垫表现；硬棱大石立在苔原上不像。
+  if (lava) return null;
   // 地热光地上没有散石，石锥由 hverir.js 摆。
   if (Math.hypot(x - 600700, y - 573300) < 700) return null;
   if (inRift(x, y, 0) || inLagoon(x, y, 1) || geo.type(x, y) === 1) return null;

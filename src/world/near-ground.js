@@ -278,7 +278,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           if (type === 4) cover[1] = -1;
         } else if (moss || lava) {
           // 蓝湖一带的水面高于地面网格，草丛会浮在水上，不撒。
-          if (value < (lava ? .09 : .30) && Math.hypot(px - 330619, py - 379716) > 900) { kind = 0; size = lava ? .9 : .8; }
+          if (value < (lava ? .02 : .30) && Math.hypot(px - 330619, py - 379716) > 900) { kind = 0; size = lava ? .6 : .8; }
           cover[0] = -1; cover[1] = plant.tussock; cover[2] = .60;
           if (!lava) cover[1] = plant.heath;
         } else if (type === 3 && birchScrub(px, py)*flat > .15 + .85*value) {
