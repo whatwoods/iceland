@@ -6,6 +6,7 @@ import { mountainLightGLSL } from './mountain-light.js';
 import { mineralPools } from './geothermal.js';
 import { meadowGLSL, meadowTerrain, meadowLowTerrain } from './meadow-ground.js';
 import { frozenGroundGLSL } from './frozen-ground.js';
+import { stokksnesGLSL } from './stokksnes.js';
 import { shoreGroundGLSL } from './shore-ground.js';
 import { waterSurfaceGLSL } from './water-surface.js';
 import { harbourGLSL, townDryGLSL } from './harbours.js';
@@ -37,6 +38,7 @@ ${shoreGroundGLSL}
 uniform vec2 carXY,carDir,origin;${carContactGLSL}
 ${waterSurfaceGLSL}
 ${frozenGroundGLSL}
+${stokksnesGLSL}
 uniform bool debugMap,reflecting;uniform sampler2D lakeMirror;
 uniform vec2 hydroSize,aoSize;
 float mapByte(ivec2 p,vec2 size,int offset){
@@ -90,6 +92,7 @@ void main(){
  ${meadowLowTerrain}
  volcanicLow(dry,xy,altitude,N,d,id,(1.-snow)*(1.-mossHabitat)*float(layer!=1&&layer<7),broad);
  hillsideCover(dry,hill,N,altitude,steepness,(1.-snow)*(1.-sea)*float(id!=2),d,broad,texture(field,groundMeters*.013+fract(origin*.013)));
+ dry*=mix(vec3(1.),massifTone(altitude,steepness,d),(1.-snow)*(1.-sea)*float(id!=2));
  vec4 lowResponse=vec4(.5,.5,.78,1.);
  float surge=sin(seconds*.85+.45*sin(xy.x*.02));
  float reach=5.8+5.5*surge,wetEdge=reach;
@@ -322,7 +325,9 @@ void main(){
  rockOutcrops(col,n,xy,altitude,frame.x,slope,hillCover*(1.-steep*.55),turf,dist,macro);
  plainRelief(col,n,xy,slope,hillCover*(1.-steep),dist,stones);
  hillsideCover(col,hill,n,altitude,steepness,hillCover+rhyolite*.35*bare,dist,macro,stones);
+  col*=mix(vec3(1.),massifTone(altitude,steepness,dist),bare*float(id!=2));
  frozenLand(col,n,xy,snowCover,ice,dist,hill);
+ snowLedges(col,hill,altitude,steepness,snowCover*(1.-ice),dist,macro,stones);
  float landAO=ambientMap((xy-gridOrigin)/800.);
  float openSky=landAO*(.48+.84*hill.hollow)*(1.-.19*hollow)*(.88+.12*max(0.,n.y));
  vec2 lightUV=sunlightUV(local);
@@ -358,6 +363,7 @@ void main(){
    film*=mix(1.,.56+.44*smoothstep(.27,.70,swashRip.y),wash);
    col=mix(col,sheen*.86,sand*film*(.045+.74*fres));
  }
+ col=stokksnesMirror(col,xy,V,sand,visibility,fringe,altitude);
  if(carpark>.5)col=illuminate(texture(photoGround,vec3(uvLocal*.73,2.)).rgb*vec3(.68,.66,.65),diffuse,visibility);
  vec2 sk=xy-vec2(474557.9,336455.6);
  float riverAlong=dot(sk,vec2(-.551,-.834)),across=dot(sk,vec2(.834,-.551));
