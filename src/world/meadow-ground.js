@@ -1,4 +1,5 @@
 import towns from '../generated/landuse.js';
+import layout from './imagery-layout.json';
 
 export function fillTownGround(target, offset) {
   const encoded = atob(towns.cells);
@@ -59,9 +60,8 @@ export function cutHay(x, y) {
   return fade * fade * (3 - 2 * fade) * parcelSeed(row, column);
 }
 
-export const meadowGLSL = `
-in vec2 vegetationCover;
-const mat2 windBed=mat2(.030,-.006,.019,.012);
+// 地面和草簇共用同一套底色。
+const turfGLSL = `
 float parcelSeed(ivec2 id){
  uint n=(uint(id.x)*1103515245u)^(uint(id.y)*12345u);
  n=(n^(n>>16))*2246822519u;
@@ -128,6 +128,27 @@ vec3 pastureColor(vec3 meadow,vec3 fieldInfo,float dry){
  vec3 verge=meadow*vec3(.82,.88,.83);
  return mix(crop,verge,fieldInfo.z*.78);
 }
+`;
+
+export const toneUniforms = 'uniform sampler2D field;uniform float seconds,wind,winter,autumn,wetness,daylight,cloud;uniform vec3 sun;\n';
+// 草簇在顶点里按根的世界坐标取地面同一处的底色，噪声频率与 meadowTerrain 一致。
+export const turfToneGLSL = turfGLSL + `
+vec3 turfTone(vec2 xy,float colony,float exposed,vec2 habitat,float worked,float dist,out float dry){
+ mat2 rot=mat2(.81,.586,-.586,.81);
+ vec4 basin=textureLod(field,rot*xy*.000071,0.);
+ vec4 macro=textureLod(field,xy*.00039+basin.ra*.69,0.);
+ vec4 middle=textureLod(field,rot*xy*.0068+macro.ra*.67+basin.ar*.48,1.);
+ dry=smoothstep(.17,.86,.41*macro.r+.33*middle.r+.13);
+ vec2 uv=(xy-vec2(${layout.island[0]}.,${layout.island[1]}.))/vec2(${layout.island[2]-layout.island[0]}.,${layout.island[3]-layout.island[1]}.);
+ float pasture=dot(textureLod(islandPhoto,vec2(uv.x,(1.-uv.y)*.5),1.).rgb,vec3(.25,.57,.18));
+ vec3 canopy=groundPlants(colony,dry,.5,exposed,habitat,dist);
+ if(worked>.001)canopy=pastureColor(canopy,hayField(xy,0.),dry)*mix(vec3(1.),vec3(1.14,.84,.61),autumn*.69);
+ return canopy*(.965+.14*middle.r+clamp((pasture-.32)*.54,-.12,.19));
+}`;
+export const meadowGLSL = `
+in vec2 vegetationCover;
+const mat2 windBed=mat2(.030,-.006,.019,.012);
+` + turfGLSL + `
 vec3 townCell(ivec2 p,ivec2 size,int offset){
  ivec2 cell=clamp(p,ivec2(0),size-1);
  float packedValue=mapByte(ivec2(cell.x>>2,cell.y),vec2(size.x/4,size.y),offset);

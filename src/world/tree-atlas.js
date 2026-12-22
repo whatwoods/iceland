@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { seeded, frondPoint } from './tree-shapes.js';
 
-const tile = 192,
+const tile = 256,
   panels = 4;
 const twigBark = ['#8b8477', '#726d5e', '#696457'];
 function line(ctx, x, y, endX, endY, width, color) {
@@ -24,7 +24,7 @@ function broadSpray(ctx, variant, winter) {
     const width = len * (0.32 + random() * 0.1);
     const nx = -Math.sin(angle) * width,
       ny = Math.cos(angle) * width;
-    const k = 0.72 * value + 0.28 * random();
+    const k = Math.min(1, 0.80 * value + 0.24 * random());
     leaves.push([x, y, dx, dy, nx, ny, k]);
   }
   function shoot(x, y, angle, len, width, depth) {
@@ -32,7 +32,7 @@ function broadSpray(ctx, variant, winter) {
       dy = Math.sin(angle) * len;
     twigs.push([x, y, x + dx, y + dy, width, twigBark[depth]]);
     if (depth < 2) {
-      const steps = depth ? 5 : 7;
+      const steps = depth ? 6 : 8;
       for (let i = 1; i <= steps; i++) {
         const t = (i - 0.27 + random() * 0.2) / steps;
         const side = i % 2 ? 1 : -1;
@@ -48,7 +48,7 @@ function broadSpray(ctx, variant, winter) {
       }
     }
     if (depth > 0) {
-      const n = depth === 2 ? 4 : 5;
+      const n = depth === 2 ? 6 : 7;
       for (let i = 1; i <= n; i++) {
         const t = (i - 0.3 + random() * 0.2) / n,
           side = i % 2 ? 1 : -1;
@@ -56,8 +56,8 @@ function broadSpray(ctx, variant, winter) {
           x + dx * t,
           y + dy * t,
           angle + side * (0.26 + random() * 1.45),
-          4.6 + random() * 5.6,
-          0.26 + 0.55 * (1 - (y + dy * t) / tile) + random() * 0.24,
+          4.2 + random() * 4.2,
+          0.1 + 0.62 * (1 - (y + dy * t) / tile) + 0.34 * random() ** 1.6,
         );
       }
     }
@@ -86,9 +86,10 @@ function broadSpray(ctx, variant, winter) {
   ctx.translate(-tile * 0.5, -tile * 0.946);
   for (const stroke of twigs) line(ctx, ...stroke);
   if (winter) return;
+  leaves.sort((a, b) => a[6] - b[6]);
   for (const [x, y, dx, dy, nx, ny, k] of leaves) {
     ctx.fillStyle =
-      'rgb(' + Math.round(47 + 91 * k) + ',' + Math.round(68 + 91 * k) + ',' + Math.round(28 + 42 * k) + ')';
+      'rgb(' + Math.round(34 + 98 * k) + ',' + Math.round(50 + 104 * k) + ',' + Math.round(24 + 42 * k) + ')';
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.bezierCurveTo(
@@ -101,13 +102,13 @@ function broadSpray(ctx, variant, winter) {
     );
     ctx.bezierCurveTo(x + 0.68 * dx - nx, y + 0.68 * dy - ny, x + 0.08 * dx - nx, y + 0.08 * dy - ny, x, y);
     ctx.fill();
-    ctx.fillStyle = k > 0.52 ? 'rgba(176,185,117,.30)' : 'rgba(41,60,36,.24)';
+    ctx.fillStyle = k > 0.52 ? 'rgba(176,185,117,.16)' : 'rgba(41,60,36,.20)';
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.quadraticCurveTo(x + 0.48 * dx + nx, y + 0.48 * dy + ny, x + dx, y + dy);
     ctx.closePath();
     ctx.fill();
-    if (k > 0.62) line(ctx, x, y, x + dx * 0.73, y + dy * 0.73, 0.43, 'rgba(191,186,111,.48)');
+    if (k > 0.62) line(ctx, x, y, x + dx * 0.73, y + dy * 0.73, 0.43, 'rgba(191,186,111,.30)');
   }
 }
 
@@ -117,7 +118,7 @@ function needleSpray(ctx, variant) {
     const dx = Math.cos(angle) * len,
       dy = Math.sin(angle) * len;
     line(ctx, x, y, x + dx, y + dy, thickness, sideBranch ? '#495445' : '#655d4a');
-    const n = Math.ceil(len / (sideBranch ? 2.7 : 3.6));
+    const n = Math.ceil(len / (sideBranch ? 2.1 : 2.8));
     for (let i = 1; i <= n; i++) {
       const t = i / n;
       for (const side of [-1, 1]) {
@@ -184,7 +185,7 @@ function paintBark(ctx, conifer) {
     const x = random() * tile,
       y = random() * tile,
       s = random();
-    ctx.fillStyle = s < 0.48 ? 'rgba(63,58,51,.46)' : 'rgba(217,211,183,.36)';
+    ctx.fillStyle = s < 0.48 ? 'rgba(52,48,43,.55)' : 'rgba(217,211,183,.36)';
     const w = conifer ? 0.65 + random() * 2 : 2 + random() ** 2 * 18,
       h = conifer ? 3 + random() ** 2 * 29 : 0.65 + random() ** 2 * 2.3;
     ctx.fillRect(x, y, w, h);
@@ -245,7 +246,7 @@ function paintProfile(ctx, model, source, shade, angle, winter) {
 export function treeAtlas(models) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = panels * tile;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   function patch(slot, paint) {
     ctx.save();
     ctx.translate((slot % panels) * tile, Math.floor(slot / panels) * tile);
@@ -275,14 +276,32 @@ export function treeAtlas(models) {
   const sh = shade.getContext('2d');
   sh.drawImage(source, 0, 0);
   sh.globalCompositeOperation = 'source-atop';
-  sh.fillStyle = 'rgba(23,39,37,.41)';
+  sh.fillStyle = 'rgba(16,28,24,.50)';
   sh.fillRect(0, 0, shade.width, shade.height);
   for (const m of models) {
     patch(8 + m.tree, () => paintProfile(ctx, m, source, shade, 0.33, false));
     if (m.tree < 2) patch(12 + m.tree, () => paintProfile(ctx, m, source, shade, 0.33, true));
     else patch(11, () => paintProfile(ctx, m, source, shade, 1.88, false));
   }
-  const texture = new T.CanvasTexture(canvas);
+  // 透明处填上本格的平均色，缩小后的叶缘不发黑。
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height), data = pixels.data;
+  const words = new Uint32Array(data.buffer);
+  for (let slot = 0; slot < panels * panels; slot++) {
+    const from = (slot % panels) * tile + Math.floor(slot / panels) * tile * canvas.width, sum = [0, 0, 0, 1];
+    for (let y = 0; y < tile; y += 3)
+      for (let x = 0; x < tile; x += 3) {
+        const i = 4 * (from + y * canvas.width + x), a = data[i + 3];
+        for (let k = 0; k < 3; k++) sum[k] += data[i + k] * a;
+        sum[3] += a;
+      }
+    const mean = (sum[0] / sum[3]) | ((sum[1] / sum[3]) << 8) | ((sum[2] / sum[3]) << 16);
+    for (let y = 0; y < tile; y++)
+      for (let x = 0, i = from + y * canvas.width; x < tile; x++, i++)
+        if (words[i] >>> 24 < 40) words[i] = (words[i] & 0xff000000) | mean;
+  }
+  const texture = new T.Texture(pixels);
+  texture.needsUpdate = true;
+  texture.userData.canvas = canvas;
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 2;
   return texture;

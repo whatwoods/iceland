@@ -1,4 +1,5 @@
 import cover from '../generated/woodland.js';
+import { project } from './projection.js';
 
 const { west, south, width, height, step } = cover;
 const columns = Math.ceil(width / 16),
@@ -83,6 +84,16 @@ export function woodsNearby(x, y, r) {
 function cell(x, y) {
   if (x < 0 || y < 0 || x >= width || y >= height) return 0;
   return tiles[pages[(x >> 4) + (y >> 4) * columns]][(x & 15) + (y & 15) * 16];
+}
+// 分布图没收进来的熔岩矮桦：辛格维利尔、米湖东岸、胡萨山、兰德的老熔岩。
+const scrubs = [[64.235,-21.08,8.5],[65.595,-16.91,4.5],[64.70,-20.86,6],[64.05,-20.10,7]]
+  .map(([lat, lon, km]) => [...project(lat, lon), km * 1000]);
+export function birchScrub(x, y) {
+  let k = 0;
+  for (const [a, b, r] of scrubs) k = Math.max(k, Math.min(1, 2.2 * (1 - Math.hypot(x - a, y - b) / r)));
+  if (k <= 0) return 0;
+  const wave = 0.5 + 0.28 * Math.sin(x * 0.021 + 1.9 * Math.sin(y * 0.013)) + 0.22 * Math.sin(y * 0.027 - x * 0.009);
+  return k * Math.min(1, Math.max(0, (wave - 0.28) * 2.4));
 }
 export function habitatCorners(x, y, weights) {
   const u = (x - west) / step - 0.5,

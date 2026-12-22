@@ -1,0 +1,243 @@
+import * as T from 'three';
+import { airGLSL, shadowGLSL } from './climate.js';
+import { localSunlightGLSL } from './sunlight.js';
+import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
+import { hash } from './meadow-plants.js';
+import { junctionClearance } from './road-junction.js';
+import { inParking } from './reynis-parking.js';
+import { houses } from './settlement-data.js';
+
+const CELL = 6;
+let scene; // 地形、道路和避让区，nearGround 建立时登记。
+const found = new Map();
+let foundVersion;
+
+export function rockGround(ground, clear) { scene = { ground, clear }; found.clear(); }
+
+// 一格最多一块。来源决定密度、大小和形状：崖脚的崩石、河滩圆石、熔岩块、冰碛、荒原上的散石。
+function survey(i, j) {
+  const { ground, clear } = scene, geo = ground.geo;
+  const x = (i + hash(i, j, 501)) * CELL, y = (j + hash(i, j, 502)) * CELL, u = hash(i, j, 503);
+  if (u > .62) return null;
+  const type = geo.type(x, y);
+  if (type < 3 || type === 8 || type === 9) return null;
+  const patch = .5 + .28*Math.sin(x*.031 + 1.7*Math.sin(y*.023)) + .22*Math.sin(y*.047 - x*.019);
+  let chance, big, round = 0, moss = 0;
+  const west = x < 372000 && y < 427000;
+  if (type === 3) { chance = .02 + .42*patch**3; big = .9; moss = west ? .75 : .12; }
+  else if (type === 5) { chance = .05 + .34*patch**2; big = 1; moss = .85; }
+  else if (type === 4) { chance = .10*Math.max(0, patch-.45); big = .5; round = 1; }
+  else { chance = .004; big = .7; moss = .5; }
+  const h = geo.base(x, y);
+  if (u < .5 && h > 3) {
+    // 上坡一侧有陡坎就是崩积；附近有水面就是河滩。
+    let rise = 0, water = 0, slope = 0;
+    for (const [a, b] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const up = geo.base(x + a*34, y + b*34) - h;
+      rise = Math.max(rise, up);
+      slope = Math.max(slope, Math.abs(geo.base(x + a*6, y + b*6) - h));
+      if (type !== 7 && geo.type(x + a*42, y + b*42) === 1) water++;
+    }
+    if (slope > 5.2) return null;
+    if (rise > 15) { chance = Math.max(chance, .20 + .30*patch*Math.min(1, (rise-15)/16)); big = 1.25; moss = Math.max(moss, type === 3 ? .3 : .55); }
+    else if (water && type !== 5) { chance = Math.max(chance, .10 + .5*patch); big = .5; round = 1; moss *= .4; }
+  }
+  if (u > chance) return null;
+  const f = u/chance, r = .30 + big*(.22*f + 1.05*f**6);
+  const q = ground.roads.nearest(x, y, 14, {});
+  if (q && (q.d - q.s.half < 3.6 + r || junctionClearance(ground.roads, q.s, x, y) < 3.6 + r)) return null;
+  if (inParking(x, y) || clear(x, y, r)) return null;
+  for (const [hx, hy, w, d] of houses(x, y, 40)) if (Math.hypot(hx - x, hy - y) < (w + d)*.6 + r + 2) return null;
+  // [东, 北, 半径, 露出高度, 圆石, 苔量, 种子]
+  const seed = hash(i, j, 507);
+  return [x, y, r, r*(round ? .72 : .95)*(.82 + .36*seed), round, moss*(.55 + .6*hash(i, j, 509)), seed];
+}
+function rockAt(i, j) {
+  if (foundVersion !== scene.ground.geo.version || found.size > 9000) { found.clear(); foundVersion = scene.ground.geo.version; }
+  const key = i*131072 + j;
+  let rock = found.get(key);
+  if (rock === undefined) found.set(key, rock = survey(i, j));
+  return rock;
+}
+// 半径内的实心石头 [东, 北, 半径, 高]，画面和碰撞共用；与相机、画质无关。
+export function solidRocks(x, y, radius = 2) {
+  const rocks = [];
+  if (!scene) return rocks;
+  const reach = radius + 1.8;
+  for (let j = Math.floor((y - reach)/CELL); j <= Math.floor((y + reach)/CELL); j++)
+    for (let i = Math.floor((x - reach)/CELL); i <= Math.floor((x + reach)/CELL); i++) {
+      const rock = rockAt(i, j);
+      if (rock && Math.hypot(rock[0] - x, rock[1] - y) < radius + rock[2]) rocks.push(rock);
+    }
+  return rocks;
+}
+
+// 球面取样的凸多面体：平面切出棱角，圆石只留轻微起伏。
+export function stoneShape(round, detail, seed = 0) {
+  const g = new T.IcosahedronGeometry(1, detail), p = g.attributes.position, v = new T.Vector3(), planes = [];
+  for (let i = 0; i < (round ? 0 : 10); i++) {
+    const a = i*2.39996 + hash(i, seed, 61), h = 1 - 2*(i + .5)/10;
+    planes.push([new T.Vector3(Math.cos(a)*Math.sqrt(1 - h*h), h, Math.sin(a)*Math.sqrt(1 - h*h)), .52 + .36*hash(i, seed, 67)]);
+  }
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).normalize();
+    let r = 1;
+    for (const [n, d] of planes) { const c = v.dot(n); if (c > 0) r = Math.min(r, d/c); }
+    r *= round ? .90 + .07*Math.sin(v.x*2.7 + seed) + .05*Math.sin(v.y*3.1 + v.z*2.2) : 1 + .035*Math.sin(v.x*9 + v.y*7)*Math.sin(v.z*8 - v.y*5);
+    p.setXYZ(i, v.x*r, v.y*r, v.z*r);
+  }
+  if (round) { const n = g.attributes.normal; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).normalize(); n.setXYZ(i, v.x, v.y, v.z); } }
+  else g.computeVertexNormals();
+  g.deleteAttribute('uv');
+  return g;
+}
+
+// 石面：灰岩的细颗粒、气孔和裂纹，顶上积苔，贴地一圈压暗。取图三次。
+export const stoneFragment = airGLSL + shadowGLSL + localSunlightGLSL + `
+uniform highp sampler2DArray photoGround;uniform float cameraRange,ditherPhase;
+varying vec3 pos,norm,body,bodyN;varying vec4 trait;varying float above;
+void main(){
+ ${cameraDiscard}
+ vec3 N=normalize(norm),w=abs(bodyN);
+ vec2 st=w.x>max(w.y,w.z)?body.zy:w.y>w.z?body.xz:body.xy;
+ vec2 dx=dFdx(body.xy+body.zz),dy=dFdy(body.xy+body.zz);
+ vec2 at=st+trait.z*vec2(7.3,3.1);
+ vec4 wear=textureGrad(field,at*.17,dx*.17,dy*.17);
+ float fine=dot(textureGrad(photoGround,vec3(at*.55,11.),dx*.55,dy*.55).rgb,vec3(.33));
+ vec3 moss=textureGrad(photoGround,vec3(at*.46,0.),dx*.46,dy*.46).rgb;
+ vec3 tone=mix(vec3(.27,.267,.26),vec3(.46,.445,.415),fract(trait.z*5.7)*.62+.30*trait.x);
+ float crack=1.-smoothstep(.02,.16,wear.g);
+ vec3 c=tone*(.56+1.05*fine)*(.80+.42*wear.r)*(1.-.42*crack*(1.-trait.x));
+ c=mix(c,vec3(.57,.575,.53),.55*smoothstep(.70,.82,wear.b*.35+wear.r*.75)*(1.-trait.x*.6));
+ float up=N.y+.55*(wear.r-.5)+.30*(moss.g-.4);
+ float cover=trait.y*smoothstep(.92-.85*trait.y,1.20-.62*trait.y,up);
+ c=mix(c,mix(vec3(.45,.485,.345),vec3(.68,.69,.50),wear.a)*(.42+1.35*moss.g)*mix(vec3(1.),vec3(1.13,.80,.62),autumn*.5),cover);
+ c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.35,.75,N.y+.3*(wear.r-.5)));
+ c*=1.-wetness*.34*(1.-winter);
+ float relief=fine*.55+wear.r*.25;
+ vec3 q=dFdx(pos),s=dFdy(pos);
+ vec3 bump=cross(s,N)*dFdx(relief)+cross(N,q)*dFdy(relief);
+ float area=dot(q,cross(s,N));
+ N=normalize(N-clamp(bump*sign(area)*.10/max(abs(area),1e-5),vec3(-.4),vec3(.4))*(1.-smoothstep(12.,40.,length(pos-cameraPosition))));
+ float contact=mix(.34,1.,smoothstep(-.03,.55,above));
+ float visibility=castVisibility(pos)*localSunlight(pos);
+ vec3 lampBase=c;moonDiffuse=max(0.,dot(N,moon.xyz));
+ float diffuse=max(0.,dot(N,sun));
+ vec3 lit=illuminate(c,diffuse,visibility);
+ // 朝下的面只剩地面反光。
+ lit*=mix(.66,1.,clamp(N.y*.62+.55,0.,1.))*mix(contact,1.,.35*diffuse);
+ vec3 V=normalize(cameraPosition-pos);
+ lit+=horizonColor(reflect(-V,N))*wetness*(1.-winter)*(1.-cover)*(.05+.35*pow(1.-max(0.,dot(N,V)),4.));
+ vec3 E=headLight(pos,N,.05);
+ lit=haze(lit,-V,length(pos-cameraPosition),pos.y);
+ gl_FragColor=vec4(finishColor(lit,toScene(lampBase)*E*airTransmit),1.);
+}`;
+
+const capacity = 420;
+export function solidStones(root, climate) {
+  const uniforms = { ...climate.u, cameraRange, ditherPhase, eye: { value: new T.Vector2() }, reach: { value: 120 } };
+  const material = new T.ShaderMaterial({
+    uniforms,
+    vertexShader: `attribute vec4 rockTrait;attribute vec2 rockBed;uniform vec2 eye;uniform float reach;
+varying vec3 pos,norm,body,bodyN;varying vec4 trait;varying float above;
+void main(){
+ mat3 m=mat3(instanceMatrix);vec3 ctr=instanceMatrix[3].xyz;
+ float size=length(m[1]),fade=1.-smoothstep(reach*.8,reach,length(ctr.xz-eye)-size*14.);
+ vec3 p=m*position*fade+ctr;p.y-=(1.-fade)*size;
+ body=position*size;bodyN=normal;trait=rockTrait;
+ norm=m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
+ above=(p.y-rockBed.x)/max(.12,rockBed.y);
+ vec4 wp=modelMatrix*vec4(p,1.);pos=wp.xyz;
+ gl_Position=projectionMatrix*viewMatrix*wp;}`,
+    fragmentShader: stoneFragment,
+  });
+  const shapes = [0, 1].map((round) => {
+    const g = stoneShape(round, 2, 4);
+    g.setAttribute('rockTrait', new T.InstancedBufferAttribute(new Float32Array(capacity*4), 4));
+    g.setAttribute('rockBed', new T.InstancedBufferAttribute(new Float32Array(capacity*2), 2));
+    const m = new T.InstancedMesh(g, material, capacity);
+    m.count = 0;
+    m.frustumCulled = false;
+    m.castShadow = true;
+    root.add(m);
+    return m;
+  });
+  // 石脚的接触暗部：一张贴着坡面的软圆片。
+  const disc = new T.CircleGeometry(1, 14).rotateX(-Math.PI/2);
+  const dark = new T.InstancedMesh(disc, new T.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+    vertexShader: `varying vec2 at;varying float strength;uniform vec2 eye;uniform float reach;
+void main(){at=position.xz;vec3 c=instanceMatrix[3].xyz;strength=1.-smoothstep(reach*.5,reach*.8,length(c.xz-eye));
+gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec2 at;varying float strength;uniform float daylight,winter;
+void main(){float r=length(at);gl_FragColor=vec4(0.,0.,0.,strength*(.58-.2*winter)*(1.-smoothstep(.42,1.,r)));}`,
+  }), capacity*2);
+  dark.count = 0;
+  dark.frustumCulled = false;
+  dark.renderOrder = 1;
+  root.add(dark);
+  const reachOf = [46, 95, 150];
+  const matrix = new T.Matrix4(), spin = new T.Quaternion(), euler = new T.Euler(), at = new T.Vector3(), scale = new T.Vector3();
+  const up = new T.Vector3(0, 1, 0), tilt = new T.Vector3(), sphere = new T.Sphere();
+  let list = [], tag = '', baseX = 0, baseY = 0;
+  // 分帧登记石头，一圈查完才换批。
+  function* gather(x, y, tier, id, ground, height) {
+    const next = [], r = reachOf[tier], n = Math.ceil((r + 20)/CELL), ci = Math.floor(x/CELL), cj = Math.floor(y/CELL);
+    let spent = 0;
+    for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
+      if (++spent % 24 === 0) { yield; if (id !== sequence) return; }
+      const rock = rockAt(ci + i, cj + j);
+      if (!rock || Math.hypot(rock[0] - x, rock[1] - y) > r + 20) continue;
+      const [px, py, size, high, round, moss, seed] = rock, bed = height(px, py, x, y, tilt);
+      next.push({ px, py, size, high, round, moss, seed, bed, nx: tilt.x, ny: tilt.y, nz: tilt.z });
+    }
+    if (id !== sequence) return;
+    list = next;
+    baseX = Math.round(x/1024)*1024;
+    baseY = Math.round(y/1024)*1024;
+    for (const s of list) {
+      // 随机滚转后埋进约三成，露出高度等于碰撞用的高。
+      euler.set(s.seed*17.1, s.seed*41.3, s.seed*29.7);
+      s.matrix = new T.Matrix4().compose(
+        at.set(s.px - baseX, s.bed + s.high - s.size*(s.round ? .62 : .72), baseY - s.py),
+        spin.setFromEuler(s.round ? euler.set(.2*s.seed, s.seed*41.3, .2) : euler),
+        scale.set(s.size*(1.05 + .25*s.seed), s.size*(s.round ? .66 : .86), s.size*(.9 + .2*((s.seed*7) % 1))));
+    }
+  }
+  let sequence = 0;
+  return {
+    update(x, y, ox, oy, tier, ground, jobs, height) {
+      uniforms.reach.value = reachOf[tier];
+      const cx = Math.round(x/18), cy = Math.round(y/18), k = cx + ',' + cy + ',' + tier + ',' + ground.geo.version;
+      if (k !== tag) { tag = k; jobs.add(gather(x, y, tier, ++sequence, ground, height), 0, 'rocks', gather); }
+      for (const m of [...shapes, dark]) m.position.set(baseX - ox, 0, oy - baseY);
+      uniforms.eye.value.set(x - baseX, baseY - y);
+    },
+    cull(frustum) {
+      const dx = shapes[0].position.x, dz = shapes[0].position.z;
+      for (const m of shapes) m.count = 0;
+      dark.count = 0;
+      for (const s of list) {
+        const e = s.matrix.elements, m = shapes[s.round], i = m.count;
+        sphere.center.set(e[12] + dx, e[13], e[14] + dz);
+        // 车旁的石头在画面外也要投影。
+        sphere.radius = s.size*1.5 + 6;
+        if (i >= capacity || !frustum.intersectsSphere(sphere)) continue;
+        m.count++;
+        s.matrix.toArray(m.instanceMatrix.array, i*16);
+        const trait = m.geometry.attributes.rockTrait.array, bed = m.geometry.attributes.rockBed.array;
+        trait[i*4] = s.round; trait[i*4+1] = s.moss; trait[i*4+2] = s.seed;
+        bed[i*2] = s.bed; bed[i*2+1] = s.high;
+        spin.setFromUnitVectors(up, tilt.set(s.nx, s.ny, s.nz));
+        matrix.compose(at.set(e[12], s.bed + .03, e[14]), spin, scale.setScalar(s.size*1.75));
+        matrix.toArray(dark.instanceMatrix.array, dark.count++*16);
+      }
+      for (const m of shapes) {
+        m.instanceMatrix.needsUpdate = m.geometry.attributes.rockTrait.needsUpdate = m.geometry.attributes.rockBed.needsUpdate = true;
+        m.visible = m.count > 0;
+      }
+      dark.instanceMatrix.needsUpdate = true;
+      dark.visible = dark.count > 0;
+    },
+  };
+}

@@ -12,6 +12,12 @@ export function buildSolids(ground, objects, join, x, y, R = 90) {
     const k = [at(-p, -q), at(p, -q), at(p, q), at(-p, q)];
     for (let i = 0; i < 4; i++) wall(...k[i], ...k[(i + 1) & 3], z - 6, z + 14, 'concrete');
   }
+  // 露出不到三十五厘米的石头轮子碾得过去，不挡车。
+  for (const [rx, ry, r, high] of objects.rocks?.(x, y, 48) || []) {
+    if (high < .35) continue;
+    const z = ground.geo.base(rx, ry);
+    o.post(rx - OX, OY - ry, r * .82, { material: 'concrete', y0: z - 1, y1: z + high }); n++;
+  }
   const segs = [...ground.roads.segments(x, y, R)];
   // 匝道和短桥的护栏常伸进旁边那条路的车道：落在别的路面里的整段不建
   const inRoad = (self, px, py, h) => segs.some((q) => {

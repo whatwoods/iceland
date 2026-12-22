@@ -8,6 +8,7 @@ import { landSurface, tune } from '../drivetrain.js';
 import { makeSpec } from './specs.js';
 import { writeSurfaces } from './surfaces.js';
 import { buildSolids } from './solids.js';
+import { solidRocks } from '../world/rocks.js';
 import { createTerrain, OX, OY } from './terrain.js';
 
 export const STEP = 1 / 60;
@@ -127,7 +128,7 @@ export class Motion {
   solids() {
     const { set, ground } = this;
     if (!ground.roads || (set && Math.hypot(this.x - set.cx, this.y - set.cy) < 32 && set.version === ground.geo.version)) return;
-    this.set = buildSolids(ground, { nearBuildings, rail }, roadJoinNormal, this.x, this.y);
+    this.set = buildSolids(ground, { nearBuildings, rail, rocks: solidRocks }, roadJoinNormal, this.x, this.y);
   }
   // 渡口按到中心的距离给水深，野外按水面网格。冬天的湖冻住了，车走在冰上。
   wade(dt) {
