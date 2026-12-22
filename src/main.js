@@ -35,6 +35,7 @@ import { createSkid } from './gt/skid.js';
 import { roadCars } from './world/road-cars.js';
 import { wetMirror } from './world/wet-mirror.js';
 import { Vehicle } from './vehicle.js';
+import { STEP } from './drive/motion.js';
 import { controls } from './controls.js';
 import { surfaces } from './world/classes.js';
 
@@ -52,7 +53,7 @@ import { tripRoute, settleTrip } from './game/trips.js';
 import { clock } from './shell/kit.js';
 import { initStore, writeSave, validate, fresh } from './store.js';
 import { initHost } from './host.js';
-import createAudio from './gtaudio/index.js';
+import { createAudio } from './audio/index.js';
 import { updateLamps } from './world/lamps.js';
 import { nightLights } from './world/night-lights.js';
 const params = new URLSearchParams(location.search);
@@ -230,8 +231,8 @@ async function startGame() {
     ui,
     audio,
     routeRequest = 0;
-  const tel = { speed: 0, gear: 1 },
-    audioSpec = { pitch: 1, filter: 5000 };
+  const pedals = { throttle: 0, brake: 0 },
+    sound = { mode: 'menu', surf: 0, stream: 0, fall: 0 };
   let gyro = 0,
     gyroActive = false,
     gyroAt = 0;
@@ -404,7 +405,7 @@ async function startGame() {
     skid.update(
       car.body,
       active && car.surface === 0 && !car.air
-        ? Math.max(car.slip, tel.brake * Math.min(1, Math.abs(car.speed) / 19))
+        ? Math.max(car.slip, pedals.brake * Math.min(1, Math.abs(car.speed) / 19))
         : 0,
       dt,
       405,
@@ -879,8 +880,6 @@ async function startGame() {
       if (homeCam && name !== 'home') view(settings.camera);
       homeCam = name === 'home';
       if (homeCam) homeArc = null;
-      if (name === 'drive') audio?.resume();
-      else audio?.pause();
     },
   });
   // 首页绕车机位：每 5° 查一次车到机位的连线有没有穿过房子或地面，取最大的空扇区
@@ -1078,8 +1077,9 @@ async function startGame() {
     if (settings.tilt && !user.steer) user.steer = gyro;
     const physicsAt = performance.now();
     let simulatedTime = 0;
-    while (accumulator >= 1 / 90) {
-      simulatedTime += 1 / 90;
+    while (accumulator >= STEP) {
+      simulatedTime += STEP;
+      car.mark();
       const command = drive
         ? pilot(car, nav)
         : game.race
@@ -1089,10 +1089,12 @@ async function startGame() {
             : auto
               ? { ...car.automatic(), pilot: true }
               : user;
-      if (!game.race || (game.race.phase === 'running' && !auto))
-        car.step(1 / 90, !game.race && (drive || auto) ? life.assist(car, command) : command);
-      if (!game.race) life.step(car, 1 / 90, profiles[profile].detail);
-      if (!drive) game.step(1 / 90, auto);
+      if (!game.race || (game.race.phase === 'running' && !auto)) {
+        car.step(STEP, !game.race && (drive || auto) ? life.assist(car, command) : command);
+        audio?.step(car.core);
+      }
+      if (!game.race) life.step(car, STEP, profiles[profile].detail);
+      if (!drive) game.step(STEP, auto);
       if (game.race?.phase === 'result') {
         accumulator = 0;
         break;
@@ -1107,8 +1109,8 @@ async function startGame() {
           drive.stuck = drive.waiting = 0;
         } else if (command.waitingForTraffic) {
           drive.stuck = 0;
-          drive.waiting += 1 / 90;
-        } else drive.stuck += 1 / 90;
+          drive.waiting += STEP;
+        } else drive.stuck += STEP;
         // 停车让行和未沿路线前进分别计时，放行后车辆有时间从静止起步。
         const stalled = drive.stuck > 18 || drive.waiting > 120;
         if (nav.length - nav.progress < 3 || stalled) {
@@ -1117,9 +1119,8 @@ async function startGame() {
           break;
         }
       }
-      tel.throttle = command.gas;
-      tel.brake = command.brake;
-      accumulator -= 1 / 90;
+      pedals.brake = command.brake;
+      accumulator -= STEP;
     }
     timings.physicsMs=performance.now()-physicsAt;
     if (!postcardSession && nav && !drive && !game.race) {
@@ -1153,18 +1154,8 @@ async function startGame() {
       }
       photoCam.aim(homeBearing, a.dist, a.height);
     }
-    tel.speed = Math.abs(car.speed);
-    tel.gear = 1 + Math.floor(tel.speed / 10.5);
-    tel.rpm = 1000 + Math.min(7100, (tel.speed % 10.5) * 540 + (tel.throttle || 0) * 850);
-    tel.offroad = [0, 0.9, 0.6, 0.44, 1, 0.25][car.surface];
-    tel.slip = car.slip;
-    tel.wet = Math.min(1, car.water * 7);
-    tel.wall = car.impact;
-    tel.stalled = !!car.stall;
-    tel.cover = car.hit?.s.edge.attr[5] || 0;
     if (!postcardSession && (ui.screen === 'drive' || ui.screen === 'home') && !transferring)
       env.update(Math.max(0, dtMs / 1000), car.x, car.y);
-    Object.assign(audioSpec, { pitch: car.spec.pitch, filter: car.spec.filter, electric: id === 'ev' });
     const race = game.race;
     if (race?.event.special === 'aurora') env.u.curtain.value = race.brightness;
     if (race?.event.special === 'storm') {
@@ -1176,29 +1167,39 @@ async function startGame() {
       const azimuth = car.heading + .105;
       sun.set(Math.sin(azimuth), Math.tan(race.sunAltitude * rad), -Math.cos(azimuth)).normalize();
     }
-    tel.planeGap = race?.event.special === 'plane' ? race.rival - race.course.progress : Infinity;
+    sound.planeGap = race?.event.special === 'plane' ? race.rival - race.course.progress : Infinity;
     if (audio && now >= ambientAt) {
       ambientAt = now + 150;
       const i = Math.round((car.x - geo.x) / 200), j = Math.round((car.y - geo.y) / 200);
       const distance = (geo.coast[i + j * geo.w] - 127) * 3;
       const shore = geo.relief.coastal.value ? geo.relief.sample(car.x, car.y, distance, 1) : distance;
-      tel.surf = Math.max(0, 1 - Math.abs(shore) / 370) ** 2;
-      let water = land.riverVolume(car.x, car.y);
+      sound.surf = Math.max(0, 1 - Math.abs(shore) / 370) ** 2;
+      let roar = 0;
       for (const [x, y] of falls) {
         const d = Math.hypot(car.x - x, car.y - y);
-        water = Math.max(water, Math.max(0, 1 - d / 360) ** 2);
+        roar = Math.max(roar, Math.max(0, 1 - d / 360) ** 2);
       }
-      tel.stream = water;
+      sound.stream = land.riverVolume(car.x, car.y);
+      sound.fall = roar;
     }
-    audio?.update(dt);
+    Object.assign(sound, {
+      mode: ui.screen !== 'drive' ? (ui.screen === 'pause' || ui.screen === 'map' ? 'quiet' : 'menu') : transferring || postcardSession ? 'quiet' : 'drive',
+      car: car.core, x: car.x, y: car.y, race: game.race, traffic: life.list(), splashes: car.splashes,
+      cover: car.hit?.s.edge.attr[5] ? 1 : 0, stalled: !!car.stall, hood: mode === 'hood',
+      wind: env.u.wind.value, rain: env.u.rain.value, sand: env.u.sand.value,
+    });
+    audio?.frame(dt, sound);
+    car.beginView(Math.min(1, accumulator / STEP));
     updateView(game.race && auto ? dt * playRate : dt, simulatedTime);
     if (frameCount % 4 === 0 && !postcardSession) game.draw();
     ui.tick(now, !transferring && ['chase', 'near', 'hood'].includes(mode));
     generatePeak = Math.max(generatePeak, generateMs);
     if (!transferring || (!geo.pending.size && !sites.pending && !jobs.queue.length)) {
       if (transferring) {
+        car.endView();
         if (!postcardSession) car.reset(car.x, car.y, car.heading);
         snap = true;
+        car.beginView(1);
         updateView(0);
       }
       // 车库等不透明页面盖住世界时，省掉整帧世界渲染
@@ -1238,6 +1239,7 @@ async function startGame() {
       drawProgress(geo.pending.size ? 0.35 : 0.84);
       jobs.wake();
     }
+    car.endView();
     frameCount++;
     if (readyMs === null && !geo.pending.size && !sites.pending && !jobs.queue.length) readyMs = performance.now() - teleportAt;
     if (auto && Math.abs(car.speed) > 1) {
@@ -1273,10 +1275,8 @@ async function startGame() {
   }
   addEventListener('pagehide', save);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      save();
-      audio?.pause();
-    } else if (ui.screen === 'drive') audio?.resume();
+    if (document.hidden) save();
+    audio?.suspend(document.hidden);
     previous = 0;
     accumulator = 0;
   });
@@ -1328,7 +1328,7 @@ async function startGame() {
   // 开机进首页；测量脚本和调试参数直接开车
   ui.show(['auto', 'event', 'at', 'drive', 'debug'].some((k) => params.has(k)) || game.race ? 'drive' : 'home');
   tiltControl();
-  audio = createAudio({ tel, gestureEl: window, spec: audioSpec });
+  audio = createAudio(window);
   document.addEventListener('click', event => {
     if (event.target.closest?.('button:not([data-key])')) audio?.chime('click');
   });

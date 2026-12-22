@@ -6,26 +6,37 @@ import { carGeometry } from '../fleet.js';
 import { cars, colors, finishes, tune } from '../drivetrain.js';
 import { h, svg, num, grade, iconButton, kr } from './kit.js';
 
-// 0–100 km/h 与极速取自 M3 车辆对比表（水平干燥柏油实测积分）
+// 0–100 km/h、极速、柏油和松软路面的侧向加速度（g）。台架写出：node tools/drive/bench.mjs --sheet
 const sheet = {
-  D: [11.6, 103], C: [4.7, 128], box: [7, 122], open: [3.9, 162], pickup: [5.1, 150], camper: [25.7, 101],
-  awd: [3, 184], B: [9, 106], coupe: [3.3, 181], gt: [2.1, 221], buggy: [2.6, 194], ev: [1.5, 228],
-  classic: [2, 218], super: [1.6, 257],
+  D: [10.6, 179, 1.05, 0.68],
+  C: [6.3, 226, 1.1, 0.75],
+  box: [11, 154, 0.98, 0.68],
+  open: [6.1, 209, 1.2, 0.76],
+  pickup: [8.4, 192, 1.01, 0.70],
+  camper: [21, 129, 1, 0.61],
+  awd: [4.2, 232, 1.09, 0.79],
+  B: [7.6, 174, 0.98, 0.72],
+  coupe: [5.3, 231, 1.15, 0.73],
+  gt: [3.4, 291, 1.33, 0.85],
+  buggy: [4, 251, 1.09, 0.85],
+  ev: [3.5, 274, 1.35, 0.85],
+  classic: [3.2, 270, 1.17, 0.89],
+  super: [2.6, 336, 1.47, 0.93],
 };
 const order = Object.keys(cars);
 const relicOnly = ['box', 'camper', 'coupe', 'classic'];
 const clamp = (v) => Math.max(0.04, Math.min(1, v));
 
-function ratings(id, setup) {
-  const s = tune(id, setup),
-    [acc, top] = sheet[id],
-    off = (s.grip[1] + s.grip[2] + s.grip[3] + s.grip[4]) / 4;
+function ratings(id, setup = {}) {
+  const [acc, top, grip, rough] = sheet[id], power = 1 + 0.12 * (setup.power || 0), tyres = setup.tyres || 0;
+  const t = acc / power, v = Math.round(top * Math.cbrt(power)), g = grip * [1, 0.95, 0.92][tyres], off = rough * (tyres === 1 ? 1.1 : 1);
+  const { wade } = tune(id, setup);
   return [
-    ['speed', clamp(top / 260), top + ''],
-    ['bolt', clamp(1 - Math.log(acc / 1.4) / Math.log(27 / 1.4)), acc.toFixed(1)],
-    ['curve', clamp((s.grip[0] - 0.75) / 0.4), s.grip[0].toFixed(2)],
-    ['rough', clamp(off / 1.05), off.toFixed(2)],
-    ['water', clamp(s.wade / 1.3), Math.round(s.wade * 100) + ''],
+    ['speed', clamp(v / 340), v + ''],
+    ['bolt', clamp(1 - Math.log(t / 2.4) / Math.log(23 / 2.4)), t.toFixed(1)],
+    ['curve', clamp((g - 0.8) / 0.7), g.toFixed(2)],
+    ['rough', clamp((off - 0.45) / 0.5), off.toFixed(2)],
+    ['water', clamp(wade / 1.3), Math.round(wade * 100) + ''],
   ];
 }
 

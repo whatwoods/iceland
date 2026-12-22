@@ -1,4 +1,4 @@
-import { roadStateReader, roadGripOf } from './world/road-state.js';
+import { roadStateReader } from './world/road-state.js';
 import * as T from 'three';
 import { applyCarAppearance, wheelFinish } from './car-appearance.js';
 import { lowWheel } from './fleet.js';
@@ -6,9 +6,8 @@ import { airGLSL } from './world/climate.js';
 import { sunlitMaterial } from './world/sunlit-material.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-import { cars, materials, landSurface, tune, colors } from './drivetrain.js';
-import { snapRoad } from './world/navigation.js';
-import { fordDistance, nearBuildings, buildingHit, rail } from './world/objects.js';
+import { cars, colors } from './drivetrain.js';
+import { Motion } from './drive/motion.js';
 
 // 车尾安装面的横向位置、高度和部件。房车避开爬梯，方盒越野车避开外挂备胎。
 const plateMounts = {
@@ -18,16 +17,16 @@ const plateMounts = {
   classic: [0, .52, 'paint'], super: [0, .49, 'trim'],
 };
 
-export class Vehicle {
+// 外观。怎么动在 Motion。
+export class Vehicle extends Motion {
   constructor(ground, model, id, climate) {
-    this.ground = ground;
+    super();
     this.spec = cars[id];
     this.id = id;
     this.coatings = [];
     this.bodyCoat={value:new T.Color(this.spec.paint)};
     this.lowDetail = false;
     this.stripes = { value: 0 };
-    this.settings = { steeringAssist: true, brakeAssist: true };
     this.body = new T.Group();
     this.body.rotation.order = 'YXZ';
     this.finish = { glassOpacity: { value: this.spec.windowOpacity }, dirt: { value: 0 }, wetBody: { value: 0 }, brakeLamp: { value: 0 } };
@@ -175,8 +174,6 @@ export class Vehicle {
       mesh.castShadow = mesh.receiveShadow = true;
       this.body.add(mesh);
     }
-    this.climate = climate;
-    this.roadAt = roadStateReader(climate.u.field.value, climate.u.roadWx.value);
     this.wheels = model.wheels.map((w) => {
       const pivot = new T.Group(),
         spin = new T.Group();
@@ -198,7 +195,7 @@ export class Vehicle {
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.scale.x = Math.sign(w.x);
       }
-      return { ...w, pivot, spin, caliper, compression: 0, contact: { nearest: {} }, road: {} };
+      return { ...w, pivot, spin, caliper };
     });
     const shell = model.geo.rear || model.geo.paint;
     shell.computeBoundingBox();
@@ -295,9 +292,12 @@ export class Vehicle {
       sunlitMaterial(mat, climate, false);
     });
     this.odometer(0);
-    this.centerContact = { nearest: {} };
-    this.floorContact = { nearest: {} };
-    this.km = 0;
+    const { winter, wetness, roadWx, field } = climate.u;
+    this.setupMotion({
+      ground, id, hubs: model.wheels.map((w) => [w.x, w.y, w.z]),
+      climate: { winter: () => winter.value > .5, wet: () => wetness.value, cold: () => roadWx.value.x < 7 },
+      roadAt: roadStateReader(field.value, roadWx.value),
+    });
     this.reset(0, 0, 0);
   }
   odometer(km) {
@@ -341,7 +341,7 @@ export class Vehicle {
     this.body.traverse(mesh => { if (mesh.material) mesh.material.needsUpdate = true; });
   }
   customize(setup = {}) {
-    this.spec = tune(this.id, setup);
+    this.build(setup);
     this.stripes.value = setup.stripe || 0;
     this.bodyCoat.value.setHex(colors[setup.color] ?? this.spec.paint);
     for (const mat of this.coatings) {
@@ -351,27 +351,6 @@ export class Vehicle {
       mat.clearcoat = setup.finish === 2 ? 0.04 : 1;
       mat.clearcoatRoughness = setup.finish === 1 ? 0.045 : 0.105;
     }
-  }
-  reset(x, y, heading) {
-    this.x = x;
-    this.y = y;
-    this.heading = heading;
-    this.h = this.ground.contact(x, y).h + 0.055;
-    this.vx = this.vy = this.vz = this.roll = this.pitch = this.rollRate = this.pitchRate = this.steer = 0;
-    this.speed = this.slip = this.water = this.stall = this.flipTime = this.impact = 0;
-    this.bank = [x, y, heading];
-    this.solids = null;
-    this.collisions = 0;
-    this.righted = 0;
-    this.surface = 0;
-    this.depthMax = 0;
-    this.splashes = 0;
-    this.recoveries = 0;
-    this.air = false;
-    this.hit = null;
-    this.minimumClearance = Infinity;
-    this.finish.brakeLamp.value = 0;
-    for (const w of this.wheels) w.compression = 0.19;
   }
   automatic() {
     const hit = this.ground.roads.nearest(this.x, this.y, 80);
@@ -392,215 +371,14 @@ export class Vehicle {
       brake: clamp((this.speed - target) / 4, 0, 1),
     };
   }
-  step(dt, input) {
-    const sn = Math.sin(this.heading),
-      cs = Math.cos(this.heading),
-      forward = this.vx * sn + this.vy * cs,
-      lateral = this.vx * cs - this.vy * sn;
-    const steering =
-      input.steer *
-      (input.pilot || !this.settings.steeringAssist ? 1 : 1 / (1 + Math.abs(forward) * 0.014));
-    this.steer += (steering * 0.53 - this.steer) * Math.min(1, dt * 9);
-    const ground = this.ground,
-      type = ground.geo.type(this.x, this.y);
-    const contact = ground.contact(this.x, this.y, this.h, this.centerContact);
-    const center = contact.nearest, onRoad = !!contact.hit;
-    this.surface = onRoad ? Number(contact.gravelFraction >= .5) : this.climate.u.winter.value > .5 ? 5 : landSurface[type];
-    const mat = materials[this.surface],
-      ford = fordDistance(this.x, this.y);
-    const wasWet = this.water > 0.025;
-    this.water = 0;
-    if (ford < 15 && !(onRoad && center.s.edge.attr[4])) {
-      this.water = 0.14 * Math.max(0, 1 - (ford / 15) ** 2);
-    } else if (!onRoad && !(this.climate.u.winter.value > .5 && type === 1)) {
-      this.water = ground.geo.waterDepth(this.x, this.y);
-    }
-    if (this.water > 0.025 && !wasWet) this.splashes++;
-    this.depthMax = Math.max(this.depthMax, this.water);
-    if (this.water < 0.015 && !this.air) {
-      this.bank[0] = this.x;
-      this.bank[1] = this.y;
-      this.bank[2] = this.heading;
-    }
-    if (this.water > this.spec.wade) this.stall += dt;
-    else this.stall = 0;
-    if (this.stall > 1.25) {
-      const count = this.recoveries + 1,
-        bank = this.bank,
-        depth = this.depthMax,
-        splash = this.splashes;
-      // 从水中存档恢复时可能没有上一处干地，取最近可通行的道路重新起步。
-      if (ground.geo.waterDepth(bank[0], bank[1]) > this.spec.wade) {
-        const dry = snapRoad(ground.roads, bank[0], bank[1]);
-        this.reset(dry.x, dry.y, Math.atan2(dry.s.dx, dry.s.dy));
-      } else this.reset(...bank);
-      this.recoveries = count;
-      this.depthMax = depth;
-      this.splashes = splash;
-      return;
-    }
-    this.impact = Math.max(0, this.impact - dt * 2);
-    const bump = mat.bump * (onRoad && center.s.edge.highland ? 1.6 : 1);
-    let force = 0,
-      torquePitch = 0,
-      torqueRoll = 0,
-      contacts = 0,
-      paved = 0,
-      roadGrip = 0;
-    for (let i = 0; i < this.wheels.length; i++) {
-      const w = this.wheels[i];
-      const wx = this.x - w.x * cs + w.z * sn,
-        wy = this.y + w.x * sn + w.z * cs;
-      const q = ground.contact(wx, wy, this.h, w.contact);
-      const wheelBase = this.h + w.z * this.pitch + w.x * this.roll;
-      const compression = clamp(q.h + bump * Math.sin(wx * 1.12 + wy * 0.67) + 0.19 - wheelBase, 0, 0.48);
-      if (compression > 0) {
-        const rate = this.vz + w.z * this.pitchRate + w.x * this.rollRate;
-        const f = clamp(compression * 19 - rate * 2.7, 0, 19);
-        force += f;
-        torquePitch += w.z * f;
-        torqueRoll += w.x * f;
-        contacts++;
-        if (q.hit) {
-          paved++;
-          const grip = this.spec.grip;
-          const s = q.hit.s;
-          this.roadAt(w.road, wx, wy, q.h, q.hit.d / s.half, s.edge.attr[2] ? .45 : 1, 0, s.edge.attr[5] ? 1 : 0);
-          roadGrip += (grip[0] + (grip[1] - grip[0]) * q.gravelFraction) * roadGripOf(w.road, this.spec.winterTyre);
-          this.hit = q.hit;
-        }
-      }
-      w.compression = compression;
-    }
-    if (!paved) this.hit = null;
-    this.air = contacts === 0;
-    const traction = (roadGrip + (contacts - paved) * this.spec.grip[this.surface]) / 4;
-    const drive =
-      (this.stall ? 0 : input.gas) *
-      this.spec.power *
-      (1 - Math.min(1, Math.max(0, forward) / this.spec.top));
-    let braking = input.brake;
-    if (!input.pilot && this.settings.brakeAssist && onRoad && forward > 12) {
-      const s = center.s,
-        dir = sn * s.dx + cs * s.dy > 0 ? 1 : -1;
-      const [, , ux, uy] = ground.roads.ahead(center, dir, forward * 1.3);
-      const bend = Math.acos(clamp(ux * sn + uy * cs, -1, 1));
-      braking = Math.max(
-        braking,
-        clamp((forward - Math.sqrt((6 * forward) / Math.max(0.03, bend))) / 8, 0, 0.85),
-      );
-    }
-    this.finish.brakeLamp.value = Math.min(1, braking * 8);
-    const brake = braking * (forward > 0.25 ? -12 : forward < -0.25 ? 8 : -2.4);
-    const drag =
-      (this.id === 'D' || this.id === 'C' || this.id === 'B' ? 0.003 : 0.00075) *
-        forward *
-        Math.abs(forward) +
-      (mat.roll + this.water * (this.stall ? 5 : 1.3)) * forward;
-    let longitudinal = forward + ((drive + brake) * traction - drag) * dt;
-    if (input.hand && Math.abs(longitudinal) > 0)
-      longitudinal = Math.sign(longitudinal) * Math.max(0, Math.abs(longitudinal) - dt * 5 * traction);
-    const drifting = input.hand || (this.slip > 0.22 && Math.abs(steering) > 0.12);
-    const side = lateral * Math.exp(-dt * (drifting ? (this.id === 'coupe' ? 0.72 : 1.4) : 8) * traction);
-    const oldHeading = this.heading;
-    this.heading +=
-      clamp((longitudinal * Math.tan(this.steer)) / 2.55, -1.65, 1.65) *
-      dt *
-      Math.min(1, traction * 1.6) *
-      (input.hand ? 1.4 : 1);
-    const sin = Math.sin(this.heading),
-      cos = Math.cos(this.heading);
-    const transfer = drifting ? 0.12 : Math.min(0.92, traction * 0.91);
-    const gripHeading = oldHeading + (this.heading - oldHeading) * transfer;
-    this.vx = longitudinal * Math.sin(gripHeading) + side * cos + this.stall * 0.38 * dt;
-    this.vy = longitudinal * Math.cos(gripHeading) - side * sin;
-    this.slip = clamp(Math.abs(lateral) / Math.max(3, Math.abs(forward)) + (input.hand ? 0.3 : 0), 0, 1);
-    const nx = this.x + this.vx * dt,
-      ny = this.y + this.vy * dt,
-      dist = Math.hypot(nx - this.x, ny - this.y);
-    const next = ground.contact(nx, ny, this.h, this.floorContact).h;
-    let blocked = false;
-    if (!paved && contacts && dist > 0.001) {
-      const look = 1.1,
-        dx = (this.vx * dt) / dist,
-        dy = (this.vy * dt) / dist;
-      blocked = ground.height(this.x + look * dx, this.y + look * dy) - this.h > look * 0.91;
-    }
-    const cx = Math.round(nx / 48),
-      cy = Math.round(ny / 48);
-    if (!this.solids || cx !== this.solidX || cy !== this.solidY) {
-      this.solids = nearBuildings(nx, ny);
-      this.solidX = cx;
-      this.solidY = cy;
-    }
-    let normal = this.air && this.h > next + 20 ? null : buildingHit(nx, ny, this.solids);
-    if (
-      center.s &&
-      Math.abs(center.d - center.s.half - 0.85) < 1.05 &&
-      Math.abs(this.h - ground.roadHeight(center.s, center.t)) < 1.6
-    ) {
-      const s = center.s,
-        side = Math.sign((this.x - center.x) * -s.dy + (this.y - center.y) * s.dx);
-      const wallSide = center.d < s.half + 0.85 ? -1 : 1;
-      const n = [(-s.dy / s.len) * side * wallSide, (s.dx / s.len) * side * wallSide];
-      if (this.vx * n[0] + this.vy * n[1] < 0 && rail(ground, s, center.t, side)) normal = n;
-    }
-    if (normal) {
-      const vn = this.vx * normal[0] + this.vy * normal[1];
-      if (vn < 0) {
-        if (vn < -0.5) this.collisions++;
-        this.vx -= 1.4 * vn * normal[0];
-        this.vy -= 1.4 * vn * normal[1];
-        this.impact = Math.min(1, -vn / 6);
-      }
-      this.x += normal[0] * 0.025;
-      this.y += normal[1] * 0.025;
-      longitudinal = this.vx * sin + this.vy * cos;
-    } else if (blocked || (dist > 0.005 && next > this.h + 0.19 + dist * 0.88)) {
-      this.collisions++;
-      this.vx *= -0.32;
-      this.vy *= -0.32;
-      longitudinal *= -0.32;
-      this.impact = 1;
-    } else {
-      this.x = nx;
-      this.y = ny;
-      this.km += dist / 1000;
-    }
-    this.vz += (force - 9.81) * dt;
-    this.h += this.vz * dt;
-    const floor = ground.contact(this.x, this.y, this.h, this.floorContact).h;
-    if (this.h < floor) {
-      this.h = floor;
-      this.vz = Math.max(0, this.vz);
-    }
-    this.minimumClearance = Math.min(this.minimumClearance, this.h - floor);
-    this.pitchRate += (torquePitch * 0.53 - this.pitchRate * 0.9) * dt;
-    this.rollRate += (torqueRoll * 1.65 - this.rollRate * 1.3) * dt;
-    this.pitch = clamp(this.pitch + this.pitchRate * dt, -0.8, 0.8);
-    this.roll = clamp(this.roll + this.rollRate * dt, -Math.PI, Math.PI);
-    if (Math.abs(this.roll) > 1.35) {
-      this.flipTime += dt;
-      if (this.flipTime > 2) {
-        this.righted++;
-        this.roll = this.rollRate = this.pitchRate = this.flipTime = 0;
-        this.vx = this.vy = 0;
-        this.h = floor + 0.18;
-      }
-    } else this.flipTime = 0;
-    this.speed = longitudinal;
-  }
   draw(ox, oy, dt) {
-    this.body.position.set(
-      this.x - ox,
-      this.h + this.spec.clearance - cars[this.id].clearance,
-      oy - this.y,
-    );
+    this.body.position.set(this.x - ox, this.h + this.lift, oy - this.y);
     this.body.rotation.set(-this.pitch, Math.PI - this.heading, this.roll, 'YXZ');
-    for (const w of this.wheels) {
-      w.pivot.position.set(w.x, w.y + w.compression - 0.19, w.z);
+    this.wheels.forEach((w, i) => {
+      const core = this.core.wheels[i];
+      w.pivot.position.set(w.x, w.y + this.travel[i] - this.lift, w.z);
       w.pivot.rotation.y = w.front ? -this.steer : 0;
-      w.spin.rotation.x += (this.speed * dt) / w.R;
-    }
+      w.spin.rotation.x += (this.own ? core.omega : this.speed / w.R) * dt;
+    });
   }
 }

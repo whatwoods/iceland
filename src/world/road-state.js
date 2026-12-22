@@ -64,8 +64,3 @@ export function roadStateReader(texture, wx) {
     return out;
   };
 }
-// 相对干路面的抓地。冬胎（改装里的第三副胎）在雪和冰上明显强。
-export function roadGripOf(s, winterTyre) {
-  const snow = winterTyre ? .74 : .52, ice = winterTyre ? .52 : .30;
-  return 1 - s.snow * (1 - snow) - s.ice * (1 - ice) - s.wet * .14;
-}

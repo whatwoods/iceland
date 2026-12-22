@@ -317,10 +317,11 @@ export class Race {
         car.y += push * (lateral ? -d.pose.ux : d.pose.uy);
         this.auto.pose.x = car.x;
         this.auto.pose.y = car.y;
-        car.vx *= 0.94;
-        car.vy *= 0.94;
+        const drag = 0.94 ** (dt * 90);
+        car.vx *= drag;
+        car.vy *= drag;
         car.impact = 0.8;
-        d.speed *= 0.98;
+        d.speed *= 0.98 ** (dt * 90);
       }
     }
     const previous = this.next ? this.checks[this.next - 1] : 0;

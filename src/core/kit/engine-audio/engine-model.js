@@ -1,5 +1,8 @@
 // Physically informed engine sound, rendered offline into short seamless loops (plain JS,
 // Float32Array in, Float32Array out; no Web Audio here, so Node can run it too).
+// From 半岛环线 (app/src/audio/engine_model.js), where it was a cross-plane V8 only;
+// here the cylinders, their firing and how the exhaust is split come from the car's
+// spec.engine (engineLayout): inline 2–6, V6, flat four, V8 cross- or flat-plane, V10, V12.
 //
 // After Baldan, Lachambre, Delle Monache & Boussard, "Physically informed car engine sound synthesis
 // for virtual and augmented environments" (2015), by way of engine-sound-generator
@@ -8,10 +11,11 @@
 // waveguide elements, and three paths with their own gains (intake, engine block, exhaust).
 // Rewritten here for offline rendering with events instead of per-sample cylinder state.
 //
-// The engine: a 90-degree cross-plane V8, firing order 1-8-7-2-6-5-4-3, odd cylinders on the left
-// bank. Each bank fires unevenly (gaps of 180-270-180-90 degrees), and every cylinder has its
-// own header length, so the merged sound carries the half- and first-order lope of a V8 and
-// not a buzz at the firing frequency.
+// The V8 of the original: 90-degree cross-plane, firing order 1-8-7-2-6-5-4-3, odd cylinders
+// on the left bank. Each bank fires unevenly (gaps of 180-270-180-90 degrees), and every
+// cylinder has its own header length, so the merged sound carries the half- and first-order
+// lope of a V8 and not a buzz at the firing frequency. The other layouts follow the same idea:
+// what each collector hears is set by which cylinders feed it and when.
 //
 // Per firing, at the exhaust valve opening the cylinder blows down: the flow is valve area x
 // remaining pressure (a fast rise and an exponential fall, the asymmetric pulse), then the
@@ -108,12 +112,12 @@ function filt(c, x, y, g, add) {
   return y;
 }
 
-// The exhaust system of one bank. inj / refl hold, interleaved per sample (n * 4 + k for
+// The exhaust system of one bank. inj / refl hold, interleaved per sample (n * NR + k for
 // runner k), the wave injected at each exhaust valve and the valve-end reflection; col
 // (optional) is injected at the collector (afterfire). Returns the pressure radiated from
 // the tailpipe. Flat typed arrays: this loop is most of the render time.
 function exhaust(fs, bank, runnerLen, inj, refl, col, N) {
-  const NR = 4; const NM = MUFF.length;
+  const NR = runnerLen.length; const NM = MUFF.length;
   const rD = new Int32Array(NR); const rO = new Int32Array(NR); const rI = new Int32Array(NR);
   let tot = 0;
   for (let k = 0; k < NR; k++) { rD[k] = Math.max(1, Math.round((runnerLen[k] / C_HOT) * fs)); rO[k] = tot; tot += rD[k]; }
@@ -206,24 +210,78 @@ const NOISE = (() => {
   return a;
 })();
 
-// Engine bands (RPM centres), dense where a race spends its time (5000..9000).
+// Engine bands (RPM centres) of the original 9000 rpm V8, dense where a race spends its time.
 export const ENGINE_BANDS = [1100, 1900, 3000, 4200, 5300, 6300, 7200, 8100, 9000];
+
+/** The bands for an engine (spec.engine): the original's spread over its own rev range. */
+export function bandsFor(engine) {
+  const top = engine.redline || 7000, low = (engine.idle || 900) * 1.2;
+  return ENGINE_BANDS.map((r) => Math.round(Math.max(low, (r / 9000) * top)))
+    .filter((r, i, a) => i === 0 || r > a[i - 1] * 1.08);
+}
+
+/**
+ * How an engine fires and where its exhaust goes, from spec.engine: cylinders (4 when absent)
+ * and layout: 'inline' | 'v' | 'flat' | 'flatplane' (a flat-plane V8). The default by count:
+ * 1–6 inline, 8 a cross-plane V, 10 and 12 a V.
+ * Returns { slots: [{ at, bank, runner, cyl? }] in firing order, at: share of the 720° cycle, cyl:
+ * which cylinder's scatter it takes (the slot when absent); pop?: runners the afterfire goes through; banks:
+ * [[runner lengths, m]], one or two; cross: how much of each bank the other ear hears }.
+ */
+export function engineLayout(engine = {}) {
+  const n = Math.max(1, Math.min(12, Math.round(engine.cylinders || 4)));
+  const layout = engine.layout || (n <= 6 ? 'inline' : 'v');
+  const even = (k) => k / n;
+  if (n === 8 && layout !== 'flatplane') {
+    // the original: cross-plane, odd cylinders left; each bank uneven
+    const banks = [[], []], idx = [];
+    for (let cyl = 1; cyl <= 8; cyl++) { const b = cyl & 1 ? 0 : 1; idx[cyl] = banks[b].length; banks[b].push(RUNNER[cyl - 1]); }
+    return { n, banks, cross: 0.62, pop: RUNNER.slice(0, 4), slots: FIRING.map((cyl, s) => ({ at: even(s), bank: cyl & 1 ? 0 : 1, runner: idx[cyl], cyl: cyl - 1 })) };
+  }
+  if (layout === 'flat' && n === 4) {
+    // a boxer four into one collector through very unequal headers: its burble
+    const len = [0.45, 0.95, 0.55, 0.85];
+    return { n, banks: [len], cross: 1, slots: [0, 2, 1, 3].map((r, s) => ({ at: even(s), bank: 0, runner: r })) };
+  }
+  if (layout === 'inline' && n <= 4) {
+    // one collector (a 4-into-1 header): even firing, near-equal runners
+    const len = Array.from({ length: n }, (_, k) => RUNNER[k] * 0.95);
+    const order = n === 4 ? [0, 2, 3, 1] : n === 3 ? [0, 2, 1] : Array.from({ length: n }, (_, k) => k);
+    return { n, banks: [len], cross: 1, slots: order.map((r, s) => ({ at: even(s), bank: 0, runner: r })) };
+  }
+  if (layout === 'inline') {
+    // a straight six (or five): front and back halves each into a collector, firing 1-5-3-6-2-4
+    const half = Math.ceil(n / 2), banks = [[], []], where = [];
+    for (let c = 0; c < n; c++) { const b = c < half ? 0 : 1; where[c] = [b, banks[b].length]; banks[b].push(RUNNER[c]); }
+    const order = n === 6 ? [0, 4, 2, 5, 1, 3] : [0, 1, 3, 4, 2].slice(0, n);
+    return { n, banks, cross: 0.8, slots: order.map((c, s) => ({ at: even(s), bank: where[c][0], runner: where[c][1] })) };
+  }
+  // a V (6, 8 flat-plane, 10, 12) or a flat six: banks fire in turn, each bank evenly
+  const banks = [[], []];
+  const slots = Array.from({ length: n }, (_, s) => {
+    const bank = s % 2, runner = banks[bank].length;
+    banks[bank].push(RUNNER[s % RUNNER.length] * (n >= 10 ? 0.9 : 1));
+    return { at: even(s), bank, runner };
+  });
+  return { n, banks, cross: 0.62, slots };
+}
 
 // One loop at about `rpm`, on load (on) or on the overrun. fs is the render rate (the buffer
 // is played at that rate). Returns { rpm: exact loop RPM, sr: fs, ch: [L, R] }.
 // An overrun loop should get its band's on-load result's `norm` as mix.ref (same scales).
 // `mix` (optional): { ref, ex, in, bl (path gains), nosat, w (warm-up seconds) }.
-export function renderEngineLoop(fs, rpm, on, seed, mix) {
-  const g = engineLoopSteps(fs, rpm, on, seed, mix);
+export function renderEngineLoop(fs, rpm, on, seed, mix, layout) {
+  const g = engineLoopSteps(fs, rpm, on, seed, mix, layout);
   let r = g.next();
   while (!r.done) r = g.next();
   return r.value;
 }
 
-// The same as a generator that yields between its four stages (events, bank A, bank B, mix),
-// so a caller can spread one loop over several idle slices.
-export function* engineLoopSteps(fs, rpm, on, seed, mix) {
+// The same as a generator that yields between its stages (events, each bank, mix), so a caller
+// can spread one loop over several idle slices. layout: from engineLayout (the V8 when absent).
+export function* engineLoopSteps(fs, rpm, on, seed, mix, layout = engineLayout({ cylinders: 8 })) {
   const rnd = rng(seed);
+  const NS = layout.slots.length, NB = layout.banks.length;
   const idle = rpm < 1500;
   const cyc = 120 / rpm; // seconds per cycle
   const nc = Math.max(4, Math.round(0.34 / cyc));
@@ -236,33 +294,31 @@ export function* engineLoopSteps(fs, rpm, on, seed, mix) {
 
   // cylinder constants: small build differences
   const cylAmp = []; const cylDt = [];
-  for (let i = 0; i < 8; i++) { cylAmp.push(1 + (rnd() - 0.5) * 0.16); cylDt.push((rnd() - 0.5) * 0.004); }
+  for (let i = 0; i < NS; i++) { cylAmp.push(1 + (rnd() - 0.5) * 0.16); cylDt.push((rnd() - 0.5) * 0.004); }
   // per cycle and cylinder: combustion strength, timing, noise seed
-  const P = new Float32Array(nc * 8); const J = new Float32Array(nc * 8); const S = new Uint32Array(nc * 8);
+  const P = new Float32Array(nc * NS); const J = new Float32Array(nc * NS); const S = new Uint32Array(nc * NS);
   const cycJ = new Float32Array(nc); // crank speed wobble per cycle
   for (let c = 0; c < nc; c++) cycJ[c] = (rnd() - 0.5) * 0.012;
-  for (let k = 0; k < nc * 8; k++) {
+  for (let k = 0; k < nc * NS; k++) {
     let p;
     if (on) p = 1 + (rnd() - 0.5) * 0.1;
     else if (idle) p = rnd() < 0.08 ? 0.12 : 0.34 + (rnd() - 0.5) * 0.16;
     else { const r = rnd(); p = r < 0.1 ? 0.1 + rnd() * 0.12 : r < 0.3 ? 0.05 + rnd() * 0.04 : 0.025; }
     P[k] = p;
-    J[k] = (rnd() - 0.5) * 0.0028 + cycJ[(k / 8) | 0];
+    J[k] = (rnd() - 0.5) * 0.0028 + cycJ[(k / NS) | 0];
     S[k] = (rnd() * 4294967296) >>> 0;
   }
 
   // per bank: injected wave and valve-end reflection, interleaved per runner
-  const inj = [new Float32Array(N * 4), new Float32Array(N * 4)];
-  const refl = [new Float32Array(N * 4).fill(0.93), new Float32Array(N * 4).fill(0.93)];
-  const runLen = [[], []];
-  const rIdx = new Int8Array(9);
-  for (let cyl = 1; cyl <= 8; cyl++) { const b = cyl & 1 ? 0 : 1; rIdx[cyl] = runLen[b].length; runLen[b].push(RUNNER[cyl - 1]); }
+  const runLen = layout.banks, NRb = runLen.map((r) => r.length);
+  const inj = runLen.map((r) => new Float32Array(N * r.length));
+  const refl = runLen.map((r) => new Float32Array(N * r.length).fill(0.93));
   const intk = new Float32Array(N);
   const blockX = new Float32Array(N); // knock (broadband)
   const thump = new Float32Array(N); // pressure (low)
 
   const kb = 1 / (0.00045 * fs); // blowdown rate at full lift
-  const kd = 0.035 * (rpm / 9000); // displacement flow
+  const kd = 0.035 * (rpm / 9000) * Math.sqrt(8 / NS); // displacement flow (fewer, bigger cylinders push more each)
   const sig = on ? 0.32 : 0.2; // turbulence, relative to the flow
   const thr = on ? 1 : idle ? 0.16 : 0.06; // intake air
   // Shapes over each window, the same for every event of this loop: flow area, lift x piston
@@ -295,13 +351,12 @@ export function* engineLoopSteps(fs, rpm, on, seed, mix) {
 
   for (let c = -cw; c < nc; c++) {
     const cm = ((c % nc) + nc) % nc;
-    for (let s = 0; s < 8; s++) {
-      const cyl = FIRING[s];
-      const k = cm * 8 + s;
-      const b = cyl & 1 ? 0 : 1;
-      const r = rIdx[cyl];
-      const t0 = Math.round(W + (c + s / 8 + J[k] + cylDt[cyl - 1]) * Cs); // firing TDC
-      const p0 = P[k] * cylAmp[cyl - 1];
+    for (let s = 0; s < NS; s++) {
+      const slot = layout.slots[s];
+      const k = cm * NS + s;
+      const b = slot.bank, r = slot.runner, nr = NRb[b], ci = slot.cyl !== undefined ? slot.cyl : s;
+      const t0 = Math.round(W + (c + slot.at + J[k] + cylDt[ci]) * Cs); // firing TDC
+      const p0 = P[k] * cylAmp[ci];
       let q = S[k] & NZ; // noise read position
       const I = inj[b]; const RF = refl[b];
       // exhaust: blowdown + displacement + turbulence
@@ -315,7 +370,7 @@ export function* engineLoopSteps(fs, rpm, on, seed, mix) {
         const u = flow + exD[i];
         const w = NOISE[q = (q + 1) & NZ];
         nz = w + (nz - w) * an;
-        const j = (e0 + i) * 4 + r;
+        const j = (e0 + i) * nr + r;
         I[j] += u * (1 + sig * nz);
         RF[j] = 0.93 - 1.05 * a; // closed 0.93 ... open -0.12
       }
@@ -342,10 +397,9 @@ export function* engineLoopSteps(fs, rpm, on, seed, mix) {
 
   yield 0;
   // exhaust banks
-  const bankOut = [exhaust(fs, BANK[0], runLen[0], inj[0], refl[0], null, N)];
-  yield 1;
-  bankOut.push(exhaust(fs, BANK[1], runLen[1], inj[1], refl[1], null, N));
-  yield 2;
+  const bankOut = [];
+  for (let b = 0; b < NB; b++) { bankOut.push(exhaust(fs, BANK[b], runLen[b], inj[b], refl[b], null, N)); yield b + 1; }
+  if (NB === 1) bankOut.push(bankOut[0]);
   // intake snorkel: plenum end (reflection 0.7) to the open mouth
   const sn = wg(Math.round((0.42 / C_AIR) * fs));
   const intOut = new Float32Array(N);
@@ -387,8 +441,8 @@ export function* engineLoopSteps(fs, rpm, on, seed, mix) {
   for (let n = 0; n < N; n++) {
     const a = bankOut[0][n] / re; const b = bankOut[1][n] / re;
     const m = (gIn * intF[n]) / ri + (gBl * blk[n]) / rb;
-    l[n] = gEx * (a + 0.62 * b) + m;
-    rr[n] = gEx * (b + 0.62 * a) + m;
+    l[n] = gEx * (a + layout.cross * b) + m;
+    rr[n] = gEx * (b + layout.cross * a) + m;
   }
   // big pulses steepen: a little asymmetric saturation (rasp) on load
   const hp = biquadHP(30, 0.7, fs);
@@ -416,7 +470,7 @@ export function* engineLoopSteps(fs, rpm, on, seed, mix) {
 
 // Exhaust pop / afterfire: unburnt fuel lighting in the collector, run through the same
 // pipes from the collector on (runners shut). big: a bang with a boom, else a crackle.
-export function renderPop(sr, seed, big) {
+export function renderPop(sr, seed, big, layout = engineLayout({ cylinders: 8 })) {
   const r = rng(seed);
   const N = Math.round(sr * (big ? 0.16 : 0.09));
   const col = new Float32Array(N);
@@ -432,8 +486,8 @@ export function renderPop(sr, seed, big) {
     }
     t += Math.floor((0.004 + r() * 0.018) * sr);
   }
-  const b = BANK[seed & 1];
-  const y = exhaust(sr, b, RUNNER.slice(0, 4), new Float32Array(N * 4), new Float32Array(N * 4).fill(0.93), col, N);
+  const bank = (seed & 1) % layout.banks.length, runners = layout.pop || layout.banks[bank], nr = runners.length;
+  const y = exhaust(sr, BANK[bank], runners, new Float32Array(N * nr), new Float32Array(N * nr).fill(0.93), col, N);
   const out = filt(biquadHP(big ? 40 : 160, 0.7, sr), y, new Float32Array(N), 1, false);
   // fade the last 10 ms
   const f = Math.round(0.01 * sr);
@@ -441,4 +495,22 @@ export function renderPop(sr, seed, big) {
   const p = peak(out) || 1;
   for (let i = 0; i < N; i++) out[i] *= 0.9 / p;
   return out;
+}
+
+// Gearbox: a dog-ring clunk (a low thud), a metallic click and a short ring (半岛环线 synth.js).
+export function renderShift(sr, seed) {
+  const r = rng(seed);
+  const n = Math.round(sr * 0.14);
+  const x = new Float32Array(n);
+  for (let i = 0; i < 0.004 * sr; i++) x[i] = (r() * 2 - 1) * Math.exp(-i / (0.0012 * sr));
+  const y = filt(biquadBP(3600, 2, sr), x, new Float32Array(n), 1, false);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    y[i] += 0.9 * Math.sin(2 * Math.PI * 48 * t) * Math.exp(-t / 0.03) * Math.min(1, (t * sr) / 40)
+      + 0.18 * Math.sin(2 * Math.PI * 1830 * t) * Math.exp(-t / 0.025)
+      + 0.1 * Math.sin(2 * Math.PI * 2710 * t) * Math.exp(-t / 0.018);
+  }
+  const p = peak(y) || 1;
+  for (let i = 0; i < n; i++) y[i] *= 0.9 / p;
+  return y;
 }

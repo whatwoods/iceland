@@ -11,8 +11,8 @@ const kinds = {
   drop: [.022, .02, .85, .85, .25, 9.8, .05],
   smoke: [.20, 1.5, 1.5, .26, 2.0, -.35, .9],
 };
-const tones = [[.30, .29, .28], [.51, .47, .39], [.29, .27, .24], [.41, .40, .31], [.42, .38, .31], [.84, .89, .93]];
-const water = [.72, .79, .82], dustiness = [0, 1, .57, .16, .40, .75];
+const tones = [[.30, .29, .28], [.51, .47, .39], [.29, .27, .24], [.41, .40, .31], [.42, .38, .31], [.84, .89, .93], [.84, .89, .93]];
+const water = [.72, .79, .82], dustiness = [0, 1, .57, .16, .40, .75, .1];
 export function wake(scene, climate) {
   const N = 640, quad = new T.PlaneGeometry(2, 2), g = new T.InstancedBufferGeometry();
   g.index = quad.index; g.setAttribute('position', quad.attributes.position);
