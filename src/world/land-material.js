@@ -8,7 +8,7 @@ import { meadowGLSL, meadowTerrain, meadowLowTerrain } from './meadow-ground.js'
 import { frozenGroundGLSL } from './frozen-ground.js';
 import { shoreGroundGLSL } from './shore-ground.js';
 import { waterSurfaceGLSL } from './water-surface.js';
-import { harbourGLSL, townDryGLSL } from './harbours.js';
+import { harbourGLSL, harbourPortGLSL, townDryGLSL } from './harbours.js';
 import { volcanicGLSL } from './volcanic-ground.js';
 import { photoGLSL } from './photo-ground.js';
 import { fordGLSL } from './ford.js';
@@ -57,6 +57,7 @@ float reynisSand(vec2 p){
    (1.-smoothstep(-6.,2.,p.y-322088.+.33*(p.x-497730.)))*(1.-smoothstep(8.,14.,altitude));
 }
 ${harbourGLSL}
+${harbourPortGLSL}
 ${townDryGLSL}
 float weight(ivec4 ids,vec4 w,int code){return dot(vec4(equal(ids,ivec4(code))),w);}
 ${meadowGLSL}
@@ -77,7 +78,8 @@ void main(){
  vec3 aerialColor=islandColor(xy);
  float snow=snowField(float(id==9),smoothstep(950.,1220.,altitude),aerialColor,N,frame.x,hill,broad.r,broad.a);
  bool parking=reynisParking(xy);
- int baseLayer=id==4||coast<16.||reynisSand(xy)>.5||parking?1:id==3||id==8?2:id==5?0:3;
+ float port=harbourPort(xy);
+ int baseLayer=(id==4||coast<16.)&&port<.5||reynisSand(xy)>.5||parking?1:id==3||id==8?2:id==5?0:3;
  int layer=id==2?8:id==9||snow>.65?7:baseLayer;
  vec2 groundMeters=vec2(local.x,-local.z);
  float plantPixel=max(length(dFdx(groundMeters)),length(dFdy(groundMeters)));
@@ -99,7 +101,7 @@ void main(){
    reach=mix(reach,swashReach(train.z,train.y,coastal.y),coastal.x);
    wetEdge=max(reach,mix(wetEdge,swashReach(train.z+1.1,train.y,coastal.y)-.7,coastal.x));
  }
- float damp=beachMoisture(coast,altitude,wetEdge,broad.a);
+ float damp=beachMoisture(coast,altitude,wetEdge,broad.a)*(1.-port);
  if(layer==1&&!parking){
    vec4 clods=texture(field,groundMeters*.083+fract(origin*.083));
    volcanicSand(dry,lowResponse,groundMeters,origin,coast,altitude,max(wetness,damp),1.-snow,d,broad,clods);
@@ -109,6 +111,8 @@ void main(){
    float shingle=coastal.x*(1.-smoothstep(14.,68.,coast))*(1.-smoothstep(6.,17.,altitude))*(1.-snow);
    dry=mix(dry,vec3(.31,.34,.34)*(.56+.78*broad.a+.34*ground.g)*(1.-.32*max(wetness,damp)),.76*shingle);
  }
+ dry=mix(dry,vec3(.17,.205,.085)*(.7+.6*broad.a),port*float(id==4)*(1.-snow));
+ dry=mix(dry,quayPaving(xy,broad.a),port*(1.-smoothstep(14.,24.,coast))*(1.-snow));
  // 低档地面也要和高档一样：冰河湖岸是黑灰砂，不是草。
  float lakeShore=(1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.))))*(1.-smoothstep(8.,40.,altitude));
  dry=mix(dry,vec3(.115,.118,.122)*(.75+.55*broad.r),lakeShore*(1.-snow));
@@ -187,6 +191,8 @@ void main(){
  float sea=1.-smoothstep(-2.,2.,coast+shoreNoise-8.);
  float sandCover=max(weight(ids,w,4),1.-smoothstep(9.,45.,coast+shoreNoise-8.));
  if(coastalRelief && altitude<13.)sandCover=max(sandCover,1.-smoothstep(25.,80.,coast));
+ float port=harbourPort(xy);
+ sandCover*=1.-port;
  float carpark=float(reynisParking(xy));
  sandCover=max(sandCover,max(reynisSand(xy),carpark));
  float ice=weight(ids,w,2),snow=weight(ids,w,9);
@@ -297,12 +303,15 @@ void main(){
      wetEdge+=coastal.x*fingers;
    }
  }
- float damp=beachMoisture(fringe,altitude,wetEdge,clods.a);
+ float damp=beachMoisture(fringe,altitude,wetEdge,clods.a)*(1.-port);
  float wet=max(wetness,damp*sandCover);
  float sand=clamp(sandCover*bare*(1.-max(sea,inland))*(1.-carpark)*(1.-steep),0.,1.);
  float sandHeight=volcanicSand(col,material.response,uvLocal,origin,fringe,altitude,wet,sand,dist,middle,clods);
  braidedPlain(col,xy,altitude,slope,sand,middle);
  col*=1.-wet*(.31-.21*sand)*(1.-snowCover);
+ // 港区里归到沙滩类的地面实地是草坡。
+ col=mix(col,vec3(.17,.205,.085)*(.7+.6*middle.r),port*weight(ids,w,4)*(1.-max(sea,inland))*(1.-snowCover));
+ col=mix(col,quayPaving(xy,middle.r),port*(1.-smoothstep(14.,26.,coast+shoreNoise-8.))*(1.-max(sea,inland))*(1.-snowCover));
  vec2 detailN=(material.response.rg-.5)*2.;
  n=normalize(n+vec3(detailN.x,0.,-detailN.y)*(1.-smoothstep(80.,400.,dist))*(.66+cliff*.7));
  float reliefHeight=grassyRelief+sandHeight;

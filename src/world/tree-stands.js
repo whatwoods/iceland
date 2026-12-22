@@ -54,7 +54,14 @@ export function treeStands(ground, x, y, tier, add) {
     }
     return false;
   }
+  // 水里不长树：地表分类是百米格，岸线要按渲染用的海岸距离场判。
+  const relief = ground.geo.relief;
+  const inWater = (px, py) => {
+    const t = ground.geo.type(px, py);
+    return t < 2 || (relief.coastal.value && relief.sample(px, py, 260, 1) < 16);
+  };
   function tree(kind, px, py, base, height, width, rotation, seed) {
+    if (inWater(px, py)) return;
     add(
       kind,
       px,
