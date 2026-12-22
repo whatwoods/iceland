@@ -134,10 +134,11 @@
   },
   {
     "name": "kirkjufellsfoss",
-    "x": 295850,
+    "x": 294950,
     "y": 498410,
-    "size": 65,
-    "coastal": false
+    "size": 241,
+    "coastal": false,
+    "reach": 3000
   },
   {
     "name": "hengifoss",

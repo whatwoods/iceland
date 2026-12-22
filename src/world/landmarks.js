@@ -614,7 +614,7 @@ const sprays = {
 };
 const decorated = sites.filter(
   (s) =>
-    ['kirkjufell', 'jokulsarlon'].includes(s.id) ||
+    s.id === 'jokulsarlon' || // 教会山直接用实测高程，不再盖一个锥体模型
     (!['mountain', 'glacier', 'geothermal'].includes(s.type) &&
       (!['lagoon', 'beach'].includes(s.type) || s.id === 'svartsengi-geothermal-lagoon' || surf[s.id])),
 );
