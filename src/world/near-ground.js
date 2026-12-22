@@ -45,6 +45,7 @@ function plantingHeight(ground, x, y, centerX, centerY, ringHalf, normal) {
   return corner+(u-Number(upper))*dx+(v-Number(upper))*dy;
 }
 const airportApron = project(63.9955, -22.6236);
+const reynisShore = project(63.4028, -19.0435);
 const churchSquare = project(64.1417, -21.9266);
 const clearings = sites.filter(s=>s.kind==='relic' || s.kind==='hotspring').map(s=>[
   ...project(s.lat,s.lon),s.kind==='relic' ? 4.2 : Math.max(2,s.size.width_m*.5)*1.65
@@ -258,7 +259,10 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         const native = Math.max(wet, woods) > pick;
         const moss = !native && (type === 5 || (west && (type === 3 || type === 6)));
         const beach = Math.hypot(px - lagoon[0], py - lagoon[1]) < 3500 && bed < 20;
-        const lupin = bed > 2.5 && bed < 260 && !beach && !(moss && west) ? lupinField(px, py) : 0;
+        // 雷尼斯黑沙滩和柱状崖脚下是光砂砾，不长鲁冰花。
+        const reynis = (px - reynisShore[0]) ** 2 + (py - reynisShore[1]) ** 2 < 520 ** 2;
+        if (reynis && bed < 7) continue;
+        const lupin = bed > 2.5 && bed < 260 && !beach && !reynis && !(moss && west) ? lupinField(px, py) : 0;
         const patch = meadowPatch(px, py);
         const exposed = T.MathUtils.clamp(.67*T.MathUtils.smoothstep(1 - slope.y, .016, .16) + .86*T.MathUtils.smoothstep(bed, 160, 650) - .09, 0, 1);
         const worked = type === 7 && !native;

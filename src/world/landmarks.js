@@ -11,7 +11,7 @@ import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
 import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss } from './falls.js';
 import { waterfall, pools, gorge, breakers } from './site-nature.js';
-import { basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
+import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { fallsGLSL, mistVertex, mistFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
 import { heroSurface } from './hero-material.js';
@@ -138,22 +138,24 @@ function siteMaterial(env) {
     ${heroSurface}
     ${architectureSurface}
     ${fallsGLSL}
+    ${coastGLSL}
     void main(){
       ${cameraDiscard}
       vec3 norm=normalize(n);norm=faceforward(norm,normalize(p-cameraPosition),norm);
       vec3 view=normalize(cameraPosition-p);vec3 color=c;
       float sunshine=localSunlight(p);
-      if(st.z>79.5||abs(st.z-47.)<.3){
+      if(st.z>78.5||abs(st.z-47.)<.3){
         vec3 world=p+vec3(siteOrigin.x,0.,-siteOrigin.y);
         float range=length(p-cameraPosition),level=floor(st.z+.5);
         vec4 seen=vec4(0.,0.,0.,1.);
-        if(level<79.){
+        if(level<78.5){
           float bank=min(st.x,1.-st.x);
           seen.rgb=creekWater(world,view,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,bank),.14+.52*exp(-abs(local.z)*(local.z<0.?.12:.035))*(c.r>.8?1.:smoothstep(-.05,.28,c.b)),c.r>.8?1.:0.,sunshine,range);
           seen.a=smoothstep(0.,.06,bank);
         }else if(level<90.){
           vec3 plain=norm;
-          if(abs(level-86.)<.5){
+          if(level<79.5)color=coastColumn(world,norm,c,range);
+          else if(abs(level-86.)<.5){
             // 草帽山顶：水平岩阶之间长草，颜色和下面的山坡同一来源。
             float ledge=smoothstep(.30,.62,norm.y+.22*(texture2D(field,world.xz*.013).r-.5));
             color=mix(fallCliff(world,norm,vec3(.9,0.,0.),range,3.),slopeTurf(world,range),ledge);
@@ -417,7 +419,12 @@ function* makeSite(s, level, geo, model) {
     } else stapiArch(m, fine);
   } else if (s.type === 'sea_stack') {
     base = 0;
-    seaStacks(m, fine);
+    // 石柱按滩上看过去的位置摆（视线朝向 125°），不挪地标坐标。
+    const [tx, ty] = project(63.40054, -19.03811), aim = 125 * Math.PI / 180;
+    seaStacks(m, fine, (right, away) => {
+      const dx = tx + Math.cos(aim) * right + Math.sin(aim) * away - s.x, dy = ty - Math.sin(aim) * right + Math.cos(aim) * away - s.y;
+      return [dx * s.cs + dy * s.sn, dx * s.sn - dy * s.cs];
+    });
   } else if (s.type === 'columns') {
     basaltCliff(m, fine, (u, v) => elev(u, v) - base);
   } else if (s.id === 'kirkjufell') {
