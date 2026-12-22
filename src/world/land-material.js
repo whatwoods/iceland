@@ -6,6 +6,7 @@ import { mountainLightGLSL } from './mountain-light.js';
 import { mineralPools } from './geothermal.js';
 import { meadowGLSL, meadowTerrain, meadowLowTerrain } from './meadow-ground.js';
 import { frozenGroundGLSL } from './frozen-ground.js';
+import { stokksnesGLSL } from './stokksnes.js';
 import { shoreGroundGLSL } from './shore-ground.js';
 import { waterSurfaceGLSL } from './water-surface.js';
 import { volcanicGLSL } from './volcanic-ground.js';
@@ -36,6 +37,7 @@ ${shoreGroundGLSL}
 uniform vec2 carXY,carDir,origin;${carContactGLSL}
 ${waterSurfaceGLSL}
 ${frozenGroundGLSL}
+${stokksnesGLSL}
 uniform bool debugMap,reflecting;uniform sampler2D lakeMirror;
 uniform vec2 hydroSize,aoSize;
 float mapByte(ivec2 p,vec2 size,int offset){
@@ -353,6 +355,7 @@ void main(){
    film*=mix(1.,.56+.44*smoothstep(.27,.70,swashRip.y),wash);
    col=mix(col,sheen*.86,sand*film*(.045+.74*fres));
  }
+ col=stokksnesMirror(col,xy,V,sand,visibility,fringe,altitude);
  if(carpark>.5)col=illuminate(texture(photoGround,vec3(uvLocal*.73,2.)).rgb*vec3(.68,.66,.65),diffuse,visibility);
  vec2 sk=xy-vec2(474557.9,336455.6);
  float riverAlong=dot(sk,vec2(-.551,-.834)),across=dot(sk,vec2(.834,-.551));

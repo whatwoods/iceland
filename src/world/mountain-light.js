@@ -306,7 +306,7 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
    float high=smoothstep(14.,70.,height+60.*(broad.a-.5)+35.*(grain.r-.5));
    vec3 gabbro=mix(vec3(.128,.126,.118),vec3(.248,.236,.208),smoothstep(.3,.72,broad.r+.6*(grain.a-.5)))*(.80+.8*(grain.r-.5)+.4*grain.a);
    // 碎石顺坡流下，冲沟里颜色浅、脊上深。
-   vec3 fan=mix(vec3(.305,.285,.255),vec3(.500,.445,.385),smoothstep(.30,.72,.55*broad.a+.45*(1.-hill.hollow)+.35*(broad.r-.5)))*(.90+.45*(grain.r-.5));
+   vec3 fan=mix(vec3(.335,.312,.290),vec3(.515,.474,.440),smoothstep(.30,.72,.55*broad.a+.45*(1.-hill.hollow)+.35*(broad.r-.5)))*(.90+.45*(grain.r-.5));
    color=mix(color,mix(fan,gabbro,crag),massif*high);
  }
  float rhy=volcanicProvinces(xy).x*max(bare,.6);
