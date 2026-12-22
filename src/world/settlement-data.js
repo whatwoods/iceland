@@ -26,12 +26,48 @@ function* rings(x, y, r) {
     for (let by = -j; by <= j; by++)
       for (let bx = -j; bx <= j; bx++) if (Math.max(Math.abs(bx), Math.abs(by)) === j) yield [a + bx, b + by];
 }
+// 房屋资料是外接方盒，拐角楼的方盒会压住路。压到路面的一侧收进来，收不出一间房就不建。
+let network = null;
+function offRoad(row, segs) {
+  for (const s of segs) {
+    if (s.edge.attr[5]) continue;
+    const c = Math.cos(row[4]), n = Math.sin(row[4]), dx = s.x - row[0], dy = s.y - row[1];
+    const from = [dx * c + dy * n, -dx * n + dy * c], along = [s.dx * c + s.dy * n, -s.dx * n + s.dy * c], gap = s.half + 0.6;
+    let lo = 0, hi = 1;
+    for (const k of [0, 1]) {
+      const e = row[2 + k] * 0.46 + gap;
+      if (Math.abs(along[k]) < 1e-6) {
+        if (Math.abs(from[k]) >= e) hi = -1;
+        continue;
+      }
+      const a = (-e - from[k]) / along[k], b = (e - from[k]) / along[k];
+      lo = Math.max(lo, Math.min(a, b));
+      hi = Math.min(hi, Math.max(a, b));
+    }
+    if (hi - lo < 1e-4) continue;
+    // 四面里挑收得最少的一面。
+    let axis = 0, side = 1, cut = Infinity;
+    for (const k of [0, 1]) {
+      const p = from[k] + along[k] * lo, q = from[k] + along[k] * hi, e = row[2 + k] * 0.46;
+      const up = e - (Math.min(p, q) - gap), down = Math.max(p, q) + gap + e;
+      if (up < cut) [axis, side, cut] = [k, 1, up];
+      if (down < cut) [axis, side, cut] = [k, -1, down];
+    }
+    cut = cut / 0.92 + 0.02;
+    if (row[2 + axis] - cut < 4) return false;
+    row[2 + axis] -= cut;
+    const shift = -side * cut * 0.46;
+    row[0] += shift * (axis ? -n : c);
+    row[1] += shift * (axis ? c : n);
+  }
+  return true;
+}
 function footprints(i, j) {
   const k = i + j * 8192;
   if (mapped.has(k)) return mapped.get(k);
   const structure = places.structure?.[k];
   if (!places.cells[k] && !extra.cells[k] && !structure) return [];
-  const buildings = [];
+  let buildings = [];
   const rows = [places.cells[k] || []];
   if (extra.cells[k]) rows.push(Uint8Array.from(atob(extra.cells[k]), (c) => c.charCodeAt(0)));
   const data = structure ? Uint8Array.from(atob(structure), (c) => c.charCodeAt(0)) : null;
@@ -101,6 +137,10 @@ function footprints(i, j) {
         }
       } else buildings.push([x, y, w, d, angle, w * d, x + y, use, levels, roof]);
     }
+  if (network) {
+    const segs = [...network.segments((i + .5) * 256, (j + .5) * 256, 210)];
+    buildings = buildings.filter((b) => offRoad(b, segs));
+  }
   if (mapped.size >= 512) mapped.delete(mapped.keys().next().value);
   mapped.set(k, buildings);
   return buildings;
@@ -117,6 +157,8 @@ export function* nearbyFarms(x, y, r) {
     for (const p of farms.get(i + j * 8192) || []) if (Math.hypot(p[0] - x, p[1] - y) < r) yield p;
 }
 export function* prepareSettlements(ground) {
+  network = ground.roads;
+  mapped.clear();
   function place(x, y, w, d, angle, use = 1) {
     const hit = ground.roads.nearest(x, y, Math.max(w, d) * 0.7 + 8);
     if (hit && hit.d < hit.s.half + Math.max(w, d) * 0.52) return;

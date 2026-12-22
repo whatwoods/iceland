@@ -19,7 +19,7 @@ const measure = {
     dpr: 1,
     quality: 'high',
     rate,
-    physicsHz: 90,
+    physicsHz: 60,
     freshProfile: true,
     shaderDiskCache: false,
   },
