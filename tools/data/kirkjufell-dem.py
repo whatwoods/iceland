@@ -3,6 +3,8 @@
 """
 import json
 import math
+import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -30,10 +32,10 @@ height = np.full((size, size), np.nan, np.float32)
 with rasterio.open(url) as ds:
     reproject(rasterio.band(ds, 1), height, dst_transform=from_origin(west - 5, south + size * 10 - 5, 10, 10),
               dst_crs='EPSG:3057', dst_nodata=np.nan, resampling=Resampling.bilinear)
-# 转成从南到北，和游戏里一致；椭球高对齐到原来那块的基准。
+# 游戏里局部地形的第一行在南边，椭球高对齐到原来那块的基准。
 height = height[::-1]
 i0, j0 = 90, 0
-was = old[::-1, :, 0].astype(np.float32) * 25.6 + old[::-1, :, 1] * .1
+was = old[:, :, 0].astype(np.float32) * 25.6 + old[:, :, 1] * .1
 inner = height[j0:j0 + 65, i0:i0 + 65]
 offset = np.nanmedian(inner - was)
 height = np.maximum(0, np.nan_to_num(height - offset))
@@ -46,7 +48,12 @@ edge = full[j0 + np.clip(jj - j0, 0, 64), i0 + np.clip(ii - i0, 0, 64)]
 seam = height[j0 + np.clip(jj - j0, 0, 64), i0 + np.clip(ii - i0, 0, 64)]
 k = np.clip(1 - out / 120, 0, 1)
 height = np.where(out == 0, edge, height + (edge - seam) * k)
-code = np.rint(np.maximum(0, height) * 10).astype(np.uint16)[::-1]
+with tempfile.TemporaryDirectory() as tmp:
+    height.astype(np.float32).tofile(f'{tmp}/in')
+    subprocess.run(['node', str(ROOT / 'tools/data/kirkjufell-blend.mjs'), str(west), str(south), str(size),
+                    f'{tmp}/in', f'{tmp}/out'], check=True)
+    height = np.fromfile(f'{tmp}/out', np.float32).reshape(size, size)
+code = np.rint(np.maximum(0, height) * 10).astype(np.uint16)
 result = np.zeros((size, size, 3), np.uint8)
 result[..., 0] = code >> 8
 result[..., 1] = code & 255
