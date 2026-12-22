@@ -10,7 +10,8 @@ import { cardFragment, cardGeometry, cardSpan, cardVertex, meadowAtlas, plant } 
 import { rockGround, solidRocks, solidStones, stoneFragment, stoneShape } from './rocks.js';
 import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
 import { lagoon } from './ice.js';
-import outcrop from '../generated/outcrop.js';
+import { lavaField } from './lava.js';
+import { mossyLavaAt } from './volcanic-ground.js';
 import * as T from 'three';
 import { project, westLava } from './projection.js';
 import { onPath } from './streets.js';
@@ -59,6 +60,8 @@ function cleared(x, y, r = 0) {
   const dx = x - 474557.9, dy = y - 336455.6, downstream = -.551 * dx - .834 * dy;
   if (downstream > 0 && downstream < 286 &&
       Math.abs(.834 * dx - .551 * dy - downstream * .31 - 8 * Math.sin(downstream * .019)) < 38 + r) return true;
+  // 间歇泉的硅华台地。
+  if ((x - 437072)**2 + (y - 424038)**2 < (38 + r)**2 || (x - 437133)**2 + (y - 424148)**2 < (52 + r)**2) return true;
   return clearings.some(([a,b,c]) => (x-a)**2 + (y-b)**2 < (c+r)**2);
 }
 // 鲁冰花从南岸的公路和村镇往外撒播，按成片的色块长，单株不散落。
@@ -78,6 +81,7 @@ export function nearGround(scene, ground, climate, jobs) {
   const map = { value: meadowAtlas() };
   const patches = [false, true].map((dense) => coverPatch(root, ground, climate, jobs, dense, map));
   const stones = solidStones(root, climate);
+  const lavaRocks = lavaField(root, ground, climate, jobs, cleared);
   const projection = new T.Matrix4(), frustum = new T.Frustum();
   return {
     solidRocks,
@@ -89,12 +93,14 @@ export function nearGround(scene, ground, climate, jobs) {
       frustum.setFromProjectionMatrix(projection);
       for (const patch of patches) if (patch.root.visible) patch.cull(frustum);
       stones.cull(frustum);
+      lavaRocks.cull(frustum);
     },
     update(x, y, ox, oy, tier, on) {
       root.visible = on;
       for (const patch of patches) patch.update(x, y, ox, oy, tier, on);
-      if (on) stones.update(x, y, ox, oy, tier, ground, jobs,
-        (px, py, cx, cy, normal) => plantingHeight(ground, px, py, cx, cy, tier === 0 ? 12 : 32, normal));
+      const height = (px, py, cx, cy, normal) => plantingHeight(ground, px, py, cx, cy, tier === 0 ? 12 : 32, normal);
+      lavaRocks.update(x, y, ox, oy, tier, on, height);
+      if (on) stones.update(x, y, ox, oy, tier, ground, jobs, height);
     },
   };
 }
@@ -123,24 +129,22 @@ function pebbles() {
   return g;
 }
 const at = new T.Vector3();
-const stoneVertex = (outcrops) => `attribute vec4 cover,groundLift;uniform vec2 eye,offset;uniform float reach;
-${outcrops ? '' : 'attribute vec3 stoneCenter;attribute float stoneRound;'}
+const stoneVertex = `attribute vec4 cover,groundLift;uniform vec2 eye,offset;uniform float reach;
+attribute vec3 stoneCenter;attribute float stoneRound;
 varying vec3 pos,norm,body,bodyN;varying vec4 trait;varying float above;
 void main(){
  mat3 m=mat3(instanceMatrix);vec3 ctr=instanceMatrix[3].xyz;float size=length(m[0]);
  float fade=1.-smoothstep(reach*.72,reach,length(ctr.xz-eye));
  if(fade<.02){gl_Position=vec4(2.,2.,2.,1.);return;}
- ${outcrops ? `vec3 p=m*position*fade+ctr;above=(position.y*length(m[1])+.12*size)/(.45*size);
- trait=vec4(0.,cover.y,cover.z,0.);`
-  : `vec2 uv=stoneCenter.xy/${(2.5*.72).toFixed(3)}+.5;
+  vec2 uv=stoneCenter.xy/${(2.5*.72).toFixed(3)}+.5;
  vec3 seat=ctr+m*vec3(stoneCenter.x,0.,stoneCenter.y);
  seat.y+=mix(mix(groundLift.x,groundLift.y,uv.x),mix(groundLift.z,groundLift.w,uv.x),uv.y);
  float keep=step(fract(stoneCenter.z*917.+cover.z*13.),cover.w);
  float s=fade*keep*cover.x;
  vec3 local=position-vec3(stoneCenter.x,0.,stoneCenter.y);
  vec3 p=seat+m*local*s/max(.01,size);above=p.y-seat.y;above/=max(.02,stoneCenter.z*s);
- trait=vec4(mix(stoneRound*.5,1.,cover.y>=1.?1.:0.),cover.y>=1.?cover.y-1.:cover.y,fract(cover.z+stoneCenter.z*37.),0.);`}
- body=${outcrops ? 'position*size' : 'local*cover.x*2.2'};bodyN=normal;
+ trait=vec4(mix(stoneRound*.5,1.,cover.y>=1.?1.:0.),cover.y>=1.?cover.y-1.:cover.y,fract(cover.z+stoneCenter.z*37.),0.);
+ body=local*cover.x*2.2;bodyN=normal;
  norm=m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
  p.xz+=offset;pos=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`;
 
@@ -168,13 +172,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
   });
   const kinds = [[cardGeometry(dense), cards]];
   if (dense) {
-    const mossRock = new T.BufferGeometry();
-    mossRock.setAttribute('position', new T.Float32BufferAttribute(outcrop.points, 3));
-    mossRock.setIndex(outcrop.indices);
-    mossRock.computeVertexNormals();
-    mossRock.computeBoundingSphere();
-    for (const [i, g] of [pebbles(), mossRock].entries())
-      kinds.push([g, new T.ShaderMaterial({ uniforms: u, vertexShader: stoneVertex(i > 0), fragmentShader: stoneFragment })]);
+    kinds.push([pebbles(), new T.ShaderMaterial({ uniforms: u, vertexShader: stoneVertex, fragmentShader: stoneFragment })]);
   }
   const parts = ['matrix', 'cover', 'bed', 'lift'];
   // 散布记录留在 CPU，每帧只把看得见的写进实例缓冲。
@@ -259,6 +257,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         }
         const west = westLava(px, py);
         const native = Math.max(wet, woods) > pick;
+        const lava = (type === 3 || type === 5 || type === 6) && mossyLavaAt(px, py) > .5;
         const moss = !native && (type === 5 || (west && (type === 3 || type === 6)));
         const beach = Math.hypot(px - lagoon[0], py - lagoon[1]) < 3500 && bed < 20;
         const lupin = bed > 2.5 && bed < 260 && !beach && !(moss && west) ? lupinField(px, py) : 0;
@@ -274,11 +273,11 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           cover[2] = type === 4 ? .5 : .52 - .34*patch;
           size = .92 + .30*value;
           if (type === 4) cover[1] = -1;
-        } else if (moss) {
-          if (dense) { kind = value > .16 ? 2 : 0; size = kind ? .30 + 1.05*value**2 : .7; }
-          else if (value < .30) { kind = 0; size = .8; }
-          cover[0] = plant.heath; cover[1] = plant.tussock; cover[2] = .60;
-          if (kind === 0) cover[0] = -1;
+        } else if (moss || lava) {
+          // 蓝湖一带的水面高于地面网格，草丛会浮在水上，不撒。
+          if (value < (lava ? .09 : .30) && Math.hypot(px - 330619, py - 379716) > 900) { kind = 0; size = lava ? .9 : .8; }
+          cover[0] = -1; cover[1] = plant.tussock; cover[2] = .60;
+          if (!lava) cover[1] = plant.heath;
         } else if (type === 3 && birchScrub(px, py)*flat > .15 + .85*value) {
           kind = 0; cover[0] = plant.shrub; cover[1] = pick < .5 ? plant.heath : plant.tussock; cover[2] = .48;
           size = .9 + .5*pick;
@@ -301,6 +300,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           if (worked) { cover[0] = value < .3 ? plant.panicle : plant.grass; cover[1] = plant.grass; cover[3] = .02 + .98*cutHay(px, py); }
           size = (.86 + .30*value)*(1 - .34*exposed);
         } else if (dense) kind = 1;
+        if (Math.hypot(px - 600700, py - 573300) < 700 && (kind === 0 || value < .9)) continue;
         if (kind < 0 || !flat && kind === 0) continue;
         // 熔岩缝里的草偏褐，不是牧场的绿。
         const lean = type === 3 ? Math.max(.85, exposed) : exposed;
@@ -331,11 +331,6 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           cover[1] = (type === 4 ? 1 : 0) + (west ? .45 : .08);
           cover[2] = value;
           cover[3] = type === 4 ? .25 + .6*patch : .42 + .58*patch;
-        } else {
-          dummy.position.y -= size*.10;
-          dummy.scale.set(size*(1 + .5*value), size*(.50 + .34*patch), size*.9);
-          cover[1] = .78 + .22*pick;
-          cover[2] = value;
         }
         dummy.updateMatrix();
         dummy.matrix.toArray(pool.matrix, dst*16);
@@ -344,7 +339,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         let rise = 0;
         for (let c = 0; c < 4; c++) {
           const ax = c%2 ? span : -span, az = c >= 2 ? span : -span;
-          const lift = kind === 2 ? 0 : plantingHeight(ground, px + mat[0]*ax + mat[8]*az, py - mat[2]*ax - mat[10]*az, x, y, ringHalf) - bed;
+          const lift = plantingHeight(ground, px + mat[0]*ax + mat[8]*az, py - mat[2]*ax - mat[10]*az, x, y, ringHalf) - bed;
           pool.lift[dst*4 + c] = lift;
           rise = Math.max(rise, Math.abs(lift));
         }

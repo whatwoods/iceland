@@ -1,6 +1,8 @@
 import { junctionClearance } from './road-junction.js';
 import { houses } from './settlement-data.js';
 import { birchScrub, habitatCorners, mappedTrees, woodsNearby } from './woodland.js';
+import { project as isn } from './projection.js';
+const skaftafell = isn(64.017, -16.97);
 import { meadowPatch } from './meadow-ground.js';
 import { heroFootprint } from './landmarks.js';
 
@@ -143,7 +145,9 @@ export function treeStands(ground, x, y, tier, add) {
             0.24 * Math.sin(py * 0.014 - px * 0.011);
           const stand = 0.68 * colony + 0.32 * shelter;
           const seed = random(col, row, 431);
-          if (seed > woods * Math.min(0.98, 0.08 + 1.75 * Math.max(0, stand - 0.21))) continue;
+          // 斯卡夫塔山的桦林是密的矮林：少留空当，一丛带两株幼树。
+          const thicket = (px - skaftafell[0]) ** 2 + (py - skaftafell[1]) ** 2 < 4500 ** 2;
+          if (seed > woods * (thicket ? 0.98 : Math.min(0.98, 0.08 + 1.75 * Math.max(0, stand - 0.21)))) continue;
           const type = ground.geo.type(px, py);
           if (
             type < 3 ||
@@ -176,14 +180,17 @@ export function treeStands(ground, x, y, tier, add) {
             random(col, row, 311),
           );
           // 林缘和林隙周围的幼株通常成团，旁株的根须单独贴坡并避开路肩。
-          if (!needle && d < 290 && colony > 0.54 && age > 0.45 && random(col, row, 983) < 0.67) {
-            const angle = random(col, row, 389) * 6.283,
+          const clumps = needle || d >= 290 ? 0
+            : thicket && tier > 0 ? (d < 150 ? 2 : 1)
+              : colony > 0.54 && age > 0.45 && random(col, row, 983) < 0.67 ? 1 : 0;
+          for (let n = 0; n < clumps; n++) {
+            const angle = random(col, row, 389) * 6.283 + n * 2.4,
               reach = 2.3 + 2.5 * age;
             const tx = px + Math.cos(angle) * reach,
               ty = py + Math.sin(angle) * reach;
             if (!occupiesRoad(tx, ty, 2.4) && !insideWall(tx, ty) && !heroFootprint(tx, ty)) {
-              const young = h * (0.3 + 0.3 * seed);
-              tree('birch', tx, ty, ground.height(tx, ty), young, young * 1.26, angle, seed);
+              const young = h * (0.3 + 0.3 * seed + (thicket ? 0.2 : 0));
+              tree('birch', tx, ty, ground.height(tx, ty), young, young * 1.26, angle + n, seed);
             }
           }
         }

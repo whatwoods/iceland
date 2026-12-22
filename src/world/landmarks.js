@@ -425,38 +425,16 @@ function* makeSite(s, level, geo, model) {
     seaStacks(m, fine);
   } else if (s.type === 'columns') {
     basaltCliff(m, fine, (u, v) => elev(u, v) - base);
-  } else if (s.id === 'kirkjufell') {
-    base = 0;
   } else if (s.type === 'relic') {
     yield* relic(m, yield* farGeometry(model));
   } else if (s.kind === 'hotspring') {
     base = elev(0,0);
-  } else if (s.type === 'geyser' || s.id === 'svartsengi-geothermal-lagoon') pools(m,s,fine);
-  else if (s.type === 'rift' || s.type === 'canyon') gorge(m, s, (u, v) => elev(u, v) - base, fine);
+  } else if (s.id === 'svartsengi-geothermal-lagoon') pools(m,s,fine);
+  else if (s.type === 'geyser') { /* 间歇泉在 geothermal.js */ }
+  else if (s.type === 'rift') { /* 裂谷岩墙在 rift.js */ }
+  else if (s.type === 'canyon') gorge(m, s, (u, v) => elev(u, v) - base, fine);
   else if (s.id === 'kerid') m.ellipsoid(-12, 3.3, -20, 62, 0.09, 62, 0x335e61, f.pool, fine ? 40 : 16); // 岸线由坑底地形切出来
-  else if (s.id === 'skutustadagigar') {
-    for (let i = 0; i < 7; i++) {
-      const x = (noise(i) - 0.5) * 340,
-        z = (noise(i, 2) - 0.5) * 210,
-        r = 15 + noise(i, 3) * 31,
-        y = elev(x, z) - base;
-      m.rings(
-        x,
-        y - 2,
-        z,
-        [
-          [0, r * 1.6, r * 1.2],
-          [r * 0.4, r, r * 0.74],
-          [r * 0.44, r * 0.82, r * 0.61],
-          [1, r * 0.35, r * 0.24],
-        ],
-        fine ? 28 : 14,
-        0x748045,
-        f.grass,
-        0.5,
-      );
-    }
-  }
+  else if (s.id === 'skutustadagigar') { /* 假火山口在 craters.js */ }
   // 迪霍拉里的浪沿岸线走，条带浪会在深水里画出白弧。
   if (surf[s.id] && s.id !== 'dyrholaey') {
     base = 0;
