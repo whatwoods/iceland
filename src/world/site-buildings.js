@@ -549,11 +549,26 @@ function* stairway(m, grade) {
     m.box(0, top - 1.7, z, wide, 1.7, step + .12, 0x77746d);
     m.box(0, top, z - step * .42, wide, .05, .2, 0xc9c6bc);
     for (const side of [-1, 1]) m.box(side * (wide / 2 + .3), top - 1.7, z, .6, 2.35, step + .08, 0x77746c);
+    const next = Math.max(grade(0, z + step), grade(0, z + step * 1.5)) + .85;
+    if (i < 51 && !landing) {
+      m.grid(1, 1, (u, v) => [(v - .5) * .09, top + (next - top) * u + .92 + (v - .5) * .02, z + step * u], 0xb9bdbc, f.metal);
+      if (i % 3 === 0) m.box(0, top, z, .08, .94, .08, 0x8d9291, f.metal);
+    }
+    for (const side of [-1, 1]) {
+      const x = side * (wide / 2 + 1.25);
+      m.box(x, top - 1.7, z, 1.3, 2.05, step + .1, 0x4d6130);
+      for (let j = 0; j < 3; j++) {
+        const n = Math.sin(i * 12.9 + j * 4.7 + side) * 43758.5, r = n - Math.floor(n);
+        m.box(x + (r - .5) * .85, top + .35, z - .36 + j * .34, .26 + r * .2, .12 + r * .14, .26, r > .82 ? 0xd9b83c : 0xe9e8de);
+      }
+    }
     if (i % 13 === 12) yield;
   }
 }
 const harpaGlass = 50, terminalGlass = 51, recessedGlass = 52;
 const trim = 0xd7d8cc, concrete = 0xbdbab0;
+// 阿库雷里教堂的暖灰抹面：模型面用 73，程序面用 74（不吃模型的烘焙贴图）。
+const warmStone = 74;
 
 // 玻璃留在墙面，窗框和窗洞侧壁向外伸出，侧视也能看到窗深。
 function reveal(m, x, y, z, nx, nz, w, h, depth, tint, pointed = false) {
@@ -598,6 +613,7 @@ function clock(m, nx) {
 }
 
 export function churchMaterial(id, kind, normalZ, z) {
+  if (id === 'akureyrarkirkja' && kind === 22) return warmStone - 1;
   const blue = id === 'seydisfjardarkirkja', vik = id === 'vikurkirkja';
   if ((blue || vik) && (kind === 27 || kind === 30) && Math.abs(normalZ) > .97) {
     const w = blue ? 8.4 : 8.8;
@@ -635,28 +651,27 @@ function* church(m, id, fine) {
     return;
   }
   if (id === 'akureyrarkirkja') {
+    // 塔由一组细扶壁拼成，越靠中间越高；模型里的方塔在 landmarks.js 里剔掉。
     for (const side of [-1, 1]) {
-      const tx = side * 7.4;
-      m.box(tx, 16.85, 10, 5.88, .32, 5.89, concrete);
-      for (let i = -1; i <= 1; i++) {
-        reveal(m, side * 10.23, 12, 10 + i * 1.11, side, 0, .53, 4.0, .18, concrete);
-        if (fine) for (let y = 12.65; y < 16; y += .51) m.box(tx + i, y, 12.98, .54, .10, .18, 0x686a62);
+      const tx = side * 6.9;
+      m.box(tx, -.1, 10.1, 4.4, 19, 4.3, 0x5d584e);
+      for (let k = -2; k <= 2; k++) {
+        const tall = [29, 25.6, 21.8][Math.abs(k)];
+        m.box(tx + k * .96, -.1, 10.2, .8, tall, 5.5 - Math.abs(k) * .45, concrete, warmStone);
+        m.box(tx + k * .96, tall - .1, 10.2, .9, .22, 5.6 - Math.abs(k) * .45, concrete, warmStone);
       }
+      m.box(tx, 9.5, 12.97, .16, 14, .05, 0x23272a);
+      m.box(tx, 29, 10.2, .1, 2.6, .1, 0x4a4c4a);
+      m.box(tx, 30.6, 10.2, .7, .1, .1, 0x4a4c4a);
       for (let i = 0; i < 5; i++) {
         const z = -17.5 + i * 4.48;
         reveal(m, side * 9.02, 2.65, z, side, 0, 1.36, 5.5, .28, concrete);
       }
-      // 阶梯形塔顶：五根高低错落的立柱，把模型里的坡顶包住。
-      for (let k = -2; k <= 2; k++) {
-        const rise = [6.2, 4.1, 2.3][Math.abs(k)];
-        m.box(tx + k * 1.2, 17.1, 10, 1.16, rise, 6.3 - Math.abs(k) * .06, concrete);
-        if (k) m.box(tx + k * 1.2 - Math.sign(k) * .56, 1, 12.95, .16, 16.1 + rise, .3, 0xb4b1a6);
-      }
       yield;
     }
-    m.box(0, 3.41, 10.55, 4.75, .36, 1.46, concrete);
-    // 中间的山墙在照片里是浅色的，顶上一个十字。
-    m.grid(2, 1, (u, v) => [(u - .5) * 9.2, 10.3 + v * 4.55 * (1 - Math.abs(u - .5)), 10.34], concrete);
+    m.box(0, 3.41, 10.55, 4.75, .36, 1.46, concrete, warmStone);
+    // 中间的山墙是浅色的，顶上一个十字。
+    m.grid(2, 1, (u, v) => [(u - .5) * 9.2, 10.3 + v * 4.55 * (1 - Math.abs(u - .5)), 10.34], concrete, warmStone);
     m.box(0, 14.8, 10.2, .16, 1.5, .16, 0x8d8a80);
     m.box(0, 15.7, 10.2, .84, .16, .16, 0x8d8a80);
     for (const [radius, depth, tint] of [[1.05, 0, 0x4d5152], [.9, .03, 0xe8e5da]])
@@ -933,6 +948,7 @@ vec3 buildingLight(float k,vec2 face){
   return vec3(.17,.128,.076)*(.66+.34*cos(floor(face.x*.45)*2.3));
 }
 vec3 churchFinish(float k,vec2 face,vec3 N,vec3 V,float grain){
+  if(k==73.||k==74.)return vec3(.74,.668,.56)*(.93+.05*grain+.05*texture2D(field,face*vec2(.6,.02)).g);
   if(k==62.){
     float streak=texture2D(field,face*vec2(.27,.028)).g;
     float aggregate=texture2D(field,face*3.8).r;

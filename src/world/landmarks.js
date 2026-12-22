@@ -313,7 +313,7 @@ function siteMaterial(env) {
           color=mix(color,vec3(dot(color,vec3(.3,.56,.14)))*vec3(1.42,1.30,1.14),1.-smoothstep(.40,.78,abs(outward.y)));
         }else if(kind>=62.)color=churchFinish(kind,face,norm,view,grain);
         else color=heroColor(kind,face,norm,local,view,grain);
-        if(kind!=43. && st.x>0. && st.y>0. && st.x<1. && st.y<1.){
+        if(kind!=43. && kind!=74. && st.x>0. && st.y>0. && st.x<1. && st.y<1.){
           vec3 bake=texture2D(bakedFace,st.xy).rgb;
           float facing=smoothstep(.12,.65,abs(normalize(objectNormal).z));
           norm=normalize(norm+facing*(axisX*(bake.r-.5)*.56+vec3(0.,(bake.g-.5)*.65,0.)));
@@ -473,6 +473,16 @@ function* makeSite(s, level, geo, model) {
         surface[i * 3] = (model.position[i * 3] - x) / w;
         surface[i * 3 + 1] = (model.position[i * 3 + 1] - y) / h;
       }
+    }
+    // 阿库雷里教堂模型里的两座方塔剔掉，换成程序生成的扶壁塔。
+    if (s.id === 'akureyrarkirkja') {
+      const p = model.position, index = [];
+      for (let i = 0; i < model.index.length; i += 3) {
+        const face = [model.index[i], model.index[i + 1], model.index[i + 2]];
+        if (!(face.every((v) => Math.abs(p[v*3]) > 4.35 && p[v*3+2] > 6.9) && face.some((v) => p[v*3+2] > 10.3))) index.push(...face);
+        if (i % 1536 === 0) yield;
+      }
+      model = { ...model, index: new model.index.constructor(index) };
     }
     let positions = model.position;
     if (s.id === 'hallgrimskirkja') {
