@@ -4,6 +4,7 @@ import { towns } from './itineraries.js';
 import { project } from './projection.js';
 import { heroFootprint } from './landmarks.js';
 import { onHarpaQuay } from './harpa-quay.js';
+import { walkHouses, onWalk } from './streets.js';
 
 const cells = new Map(),
   farms = new Map(),
@@ -14,8 +15,9 @@ for (const p of extra.farms) {
   if (!farms.has(k)) farms.set(k, []);
   farms.get(k).push(p);
 }
-function add(x, y, w, d, angle, use) {
+function add(x, y, w, d, angle, use, paint) {
   const row = [x, y, w, d, angle, w * d, x + y, use, 0, 0];
+  if (paint) row[15] = paint;
   if (network && !offRoad(row, [...network.segments(x, y, Math.max(w, d) + 8)])) return;
   if (wet(row[0], row[1], row[2], row[3], row[4])) return;
   const k = key(row[0], row[1]);
@@ -205,12 +207,28 @@ function footprints(i, j) {
             wing === main,
           ]);
         }
-      } else buildings.push([x, y, w, d, angle, w * d, x + y, use, levels, roof]);
+      } else if (Math.hypot(x - 358000, y - 407500) < 9500 || use > 1 || levels > 2)
+        buildings.push([x, y, w, d, angle, w * d, x + y, use, levels, roof]);
+      else scatter(buildings, x, y, w, d, angle, use, levels, roof);
     }
   if (network) buildings = buildings.filter((b) => offRoad(b, segs));
   if (mapped.size >= 512) mapped.delete(mapped.keys().next().value);
   mapped.set(k, buildings);
   return buildings;
+}
+// 镇上的长条轮廓多半是几户连着画的：拆成隔开的小屋，朝向和位置略微错开，各刷各的漆。
+function scatter(out, x, y, w, d, angle, use, levels, roof) {
+  const long = Math.max(w, d), short = Math.min(w, d), c = Math.cos(angle), s = Math.sin(angle);
+  const n = long > 17 && long < 46 && short < 13 ? Math.ceil(long / 14) : 1;
+  const piece = n > 1 ? long / n - 2.4 : long;
+  for (let k = 0; k < n; k++) {
+    const id = Math.floor(x + y) + k * 37, hash = Math.imul(id ^ (id >>> 7), 0x9e3779b1) >>> 0;
+    const turn = long < 24 || n > 1 ? ((hash % 101) / 100 - 0.5) * 0.3 : 0;
+    const along = ((k + 0.5) / n - 0.5) * long, out_ = (((hash >>> 8) % 101) / 100 - 0.5) * (n > 1 ? 4 : 2);
+    const u = w >= d ? along : out_, v = w >= d ? out_ : along;
+    const a = w >= d ? piece : w, b = w >= d ? d : piece;
+    out.push([x + u * c + v * s, y + u * s - v * c, a, b, angle + turn, a * b, id, use, levels, roof]);
+  }
 }
 export function* houses(x, y, r) {
   for (const [i, j] of rings(x, y, r))
@@ -258,6 +276,30 @@ export function* prepareSettlements(ground) {
     }
     if (n % 5 < 3) put(9 + n % 6, 2.8 + 1.35 * (n % 3), 14, 0);
     if (n % 13 === 4) put(8.5, 5.4, 15, 2.6);
+  }
+  for (const [x, y, w, d, angle, paint] of walkHouses) add(x, y, w, d, angle, 1, paint);
+  // 塞济斯菲厄泽的木屋资料缺得多，沿街按两排补齐。
+  const [sx, sy] = project(65.2616, -14.0085);
+  for (const s of [...ground.roads.segments(sx, sy, 400)]) {
+    yield;
+    const a = Math.atan2(s.dy, s.dx);
+    for (let along = (24 - (s.along % 24)) % 24; along < s.len; along += 24) {
+      const t = along / s.len, k = Math.round((s.along + along) / 24) + s.edge.id;
+      for (const side of [-1, 1])
+        for (const row_ of [13, 34]) {
+          // 间距、退线和朝向都打散。
+          const h = Math.imul((k * 31 + side * 7 + row_) ^ (s.edge.id * 131), 0x9e3779b1) >>> 3;
+          if (h % 100 < 38) continue;
+          const off = row_ + (h % 11) - 5 + s.half, run = ((h >>> 5) % 13) - 6;
+          const px = s.x + s.dx * t + Math.cos(a) * run - Math.sin(a) * side * off;
+          const py = s.y + s.dy * t + Math.sin(a) * run + Math.cos(a) * side * off;
+          if (onWalk(px, py)) continue;
+          let free = true;
+          for (const row of houses(px, py, 40))
+            if (Math.hypot(px - row[0], py - row[1]) < 7 + Math.max(row[2], row[3]) * 0.6) free = false;
+          if (free) place(px, py, 7.6 + ((h >>> 9) % 5), 6 + ((h >>> 12) % 3), a + (((h >>> 15) % 9) - 4) * 0.09 + (h % 5 ? 0 : Math.PI / 2));
+        }
+    }
   }
   for (const [, lat, lon] of towns) {
     yield;

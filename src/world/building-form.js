@@ -38,6 +38,8 @@ function chooseRoof(kind, source, area, span, seed, where) {
   if (kind === 6) return span > 6 && seed % 5 < 2 ? 'barrel' : 'utility';
   if (kind === 7) return seed % 3 ? 'mono' : 'utility';
   if (where === 'old' && [2, 3, 12].includes(kind) && span < 14 && seed % 4) return 'roof';
+  // 小镇的铺子和公房多是坡顶。
+  if (where === 'town' && [2, 3, 4, 12].includes(kind) && span < 16) return seed % 5 ? 'roof' : 'hip';
   if ([2, 3, 4, 12].includes(kind) && area > 205) return 'flat';
   return kind === 1 && span > 6 && where !== 'old' && seed % 7 === 2 ? 'hip' : 'roof';
 }
@@ -103,6 +105,7 @@ export function drawBuilding(row, ctx) {
     parentW = w,
     parentD = d,
     primary = true,
+    paint,
   ] = row;
   const { ground, capital, tier, add, wall } = ctx;
   const decorate = ctx.detail !== false;
@@ -120,7 +123,8 @@ export function drawBuilding(row, ctx) {
     levels = stories(kind, storedLevels, area, seed);
   const look = finish(kind, area, where, seed, kind === 5 && ctx.coastal(parentX, parentY));
   if (kind === 15) Object.assign(look, { wall: 0x4a3d31, clad: 2, win: 0, roof: roofs.turf, trim: 1, code: 1 + 32 });
-  const roof = kind === 15 ? 'roof' : chooseRoof(kind, sourceRoof, area, parentSpan, seed, where);
+  if (paint) Object.assign(look, paint, { trim: 1, code: kind + 16 * paint.clad });
+  const roof = kind === 15 || paint ? 'roof' : chooseRoof(kind, sourceRoof, area, parentSpan, seed, where);
   const farm = kind === 6,
     utility = farm || kind === 5,
     home = kind === 1 || kind === 11 || (kind === 12 && area < 240);

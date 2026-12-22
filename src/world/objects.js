@@ -426,7 +426,7 @@ export function objects(scene, ground, jobs, climate) {
       }
       if (++n % 10 === 0) yield;
     }
-    dressStreets(architecture);
+    dressStreets(architecture, batches);
     yield* planting.populate();
     if (id !== version) return;
     for (const [key, mesh] of Object.entries(batches)) {

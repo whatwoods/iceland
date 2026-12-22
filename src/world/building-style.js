@@ -24,7 +24,7 @@ export const roofs = { red: 0, brick: 1, black: 2, grey: 3, green: 4, blue: 5, z
 const { red, brick, black, grey, green, blue, zinc, brown, pale: light } = roofs;
 const roofMix = {
   old: [red, black, green, zinc, brick, red, grey, blue, brown],
-  town: [red, grey, black, brick, green, light, red, brown, zinc, blue],
+  town: [red, green, black, brick, blue, light, red, grey, red, green],
   suburb: [grey, black, red, brown, zinc, grey, light],
   farm: [red, red, brick, green, red, grey, zinc, blue],
   shed: [zinc, red, light, grey, brick, zinc, green],
@@ -70,7 +70,7 @@ export function finish(kind, area, where, n, harbour) {
     roof = pick([red, red, brick, green, black], dice);
   } else if (where === 'old') {
     const small = area < 250;
-    wall = small ? pick(vivid, dice) : pick(roll < 25 ? vivid : muted, dice);
+    wall = small ? pick(dice % 100 < 30 ? muted : vivid, dice) : pick(roll < 22 ? vivid : muted, dice);
     clad = small ? (roll < 74 ? 0 : roll < 88 ? 2 : 1) : 1;
     win = small || roll < 60 ? 0 : 2;
     roof = pick(roofMix.old, roll);
@@ -84,7 +84,7 @@ export function finish(kind, area, where, n, harbour) {
     clad = roll < 48 ? 1 : roll < 88 ? 0 : 2;
     roof = pick(roofMix.farm, dice);
   } else {
-    wall = roll < 27 ? pick(vivid, dice) : pick(pale, dice);
+    wall = roll < 34 ? pick(vivid, dice) : pick(pale, dice);
     clad = area > 420 ? 1 : roll < 44 ? 0 : roll < 84 ? 1 : 2;
     win = kind === 2 ? 2 : 1;
     roof = pick(roofMix.town, roll);

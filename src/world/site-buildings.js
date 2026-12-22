@@ -16,6 +16,7 @@ export function* architecture(m, s, detail, grade) {
   const id = s.id;
   if (s.type === 'church') {
     yield* church(m, id, detail);
+    if (id === 'akureyrarkirkja') yield* stairway(m, grade);
     return;
   }
   if (id === 'reykjanesviti') {
@@ -72,6 +73,10 @@ export function* architecture(m, s, detail, grade) {
     }
     return;
   }
+  if (id === 'husavikurkirkja') {
+    yield* husavik(m, grade);
+    return;
+  }
   if (id === 'harpa') {
     yield* concertHall(m);
     return;
@@ -126,6 +131,104 @@ export function* architecture(m, s, detail, grade) {
   m.box(0, -1, 5, 115, 2.4, 6, 0x77736b);
 }
 
+// 屋脊横着的山墙屋顶（沿 x），用在十字形的两翼和门廊上。
+function gableX(m, x, y, z, w, h, d, roof, wall) {
+  for (const side of [-1, 1]) {
+    m.grid(1, 1, (u, v) => [x + (v - 0.5) * w, y + h * (1 - u), z + (side * u * d) / 2], roof, f.roof);
+    m.grid(1, 1, (u, v) => [x + (side * w) / 2, y + h * (1 - v), z + (u - 0.5) * d * v], wall);
+  }
+}
+// 尖拱窗：暗玻璃、红木窗套、窗棂。(nx, nz) 是墙面外法线。
+function lancet(m, x, y, z, nx, nz, w, h, frame) {
+  const point = (u, v, out) => [x + nz * u + nx * out, y + v, z - nx * u + nz * out];
+  const flat = (u0, u1, v0, v1, out, color, surface) =>
+    m.grid(1, 1, (u, v) => point(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v, out), color, surface);
+  const arch = (half, base, peak, out, color, surface) =>
+    m.grid(1, 1, (u, v) => point((u - 0.5) * 2 * half * (1 - v), base + v * (peak - base), out), color, surface);
+  flat(-w / 2 - .14, w / 2 + .14, -.14, h, .05, frame);
+  arch(w / 2 + .14, h, h + w * .72, .05, frame);
+  flat(-w / 2, w / 2, 0, h, .09, window, f.glass);
+  arch(w / 2, h, h + w * .55, .09, window, f.glass);
+  flat(-.035, .035, 0, h + w * .4, .12, white);
+  for (const at of [.34, .68]) flat(-w / 2, w / 2, h * at, h * at + .06, .12, white);
+}
+// 胡萨维克的木教堂：白墙红褐色线脚、绿屋顶，十字形平面，正面一座带钟面的高塔。
+function* husavik(m, grade) {
+  const wall = 0xeeebe0, trimRed = 0x7a2b25, roof = 0x3d6a55, stone = 0x8d8a82;
+  const foot = Math.min(grade(0, -12), grade(0, 12), grade(-8, 0), grade(8, 0), 0);
+  m.box(0, foot - .3, -2, 10.2, .9 - foot, 21.4, stone);
+  m.box(0, foot - .3, -3, 17.2, .9 - foot, 8.2, stone);
+  // 中堂与两翼。
+  m.box(0, .6, -2, 9.6, 6.6, 20.8, wall);
+  m.gable(0, 7.2, -2, 10.7, 4.3, 21.6, roof);
+  m.box(0, .6, -3, 16.6, 6.6, 7.6, wall);
+  gableX(m, 0, 7.2, -3, 17.4, 3.9, 8.8, roof, wall);
+  yield;
+  for (const side of [-1, 1]) {
+    for (const z of [-10, 3.6, 6.7]) lancet(m, side * 4.8, 2.2, z, side, 0, .95, 2.6, trimRed);
+    for (const z of [-4.9, -3, -1.1]) lancet(m, side * 8.3, 2.2, z, side, 0, .9, z === -3 ? 3.4 : 2.6, trimRed);
+    lancet(m, side * 8.3, 8.1, -3, side, 0, .8, .9, trimRed);
+    // 线脚：墙角立柱、腰线、檐下。
+    for (const [x, z] of [[4.8, 8.4], [4.8, -12.4], [8.3, .8], [8.3, -6.8]])
+      m.box(side * x, .6, z, .28, 6.6, .28, trimRed);
+    m.box(side * 4.86, 4.95, -2, .1, .16, 20.8, trimRed);
+    m.box(side * 4.86, 7.05, -2, .14, .24, 20.8, trimRed);
+    m.box(side * 8.36, 7.05, -3, .14, .24, 7.6, trimRed);
+    // 两翼山墙上的交叉木架。
+    for (const dir of [-1, 1])
+      m.grid(1, 1, (u, v) => [side * 8.78, 7.45 + u * 3.3 + v * .17, -3 + dir * (3.7 - u * 3.7)], trimRed);
+    m.box(side * 8.78, 7.3, -3, .08, .2, 7.9, trimRed);
+    yield;
+  }
+  // 塔：三段收分，钟面、百叶窗、尖顶。
+  const z = 9.6;
+  m.box(0, foot - .3, z, 5.3, .9 - foot, 5.3, stone);
+  m.box(0, .6, z, 4.8, 12.4, 4.8, wall);
+  m.box(0, 13, z, 5.5, .3, 5.5, trimRed);
+  m.box(0, 13.3, z, 4.0, 4.3, 4.0, wall);
+  m.box(0, 17.6, z, 4.6, .28, 4.6, trimRed);
+  for (const [nx, nz] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
+    lancet(m, nx * 2.02, 14.1, z + nz * 2.02, nx, nz, .72, 1.7, trimRed);
+    gableX(m, nx * 1.4, 17.88, z + nz * 1.4, nx ? 1.5 : 2.5, 1.5, nx ? 2.5 : 1.5, roof, wall);
+    if (nz >= 0) {
+      const at = (r, a, out) => [nx * (2.42 + out) + nz * Math.cos(a) * r, 11.3 + Math.sin(a) * r, z + nz * (2.42 + out) - nx * Math.cos(a) * r];
+      m.grid(20, 1, (u, v) => at(v * .86, u * Math.PI * 2, 0), trimRed);
+      m.grid(20, 1, (u, v) => at(v * .7, u * Math.PI * 2, .03), 0xf2f0e6);
+      m.grid(1, 1, (u, v) => at(v * .56, Math.PI / 2 + (u - .5) * .1, .06), 0x22282a);
+      m.grid(1, 1, (u, v) => at(v * .4, .5 + (u - .5) * .16, .06), 0x22282a);
+    }
+  }
+  for (const x of [-2.4, 2.4])
+    for (const dz of [-2.4, 2.4]) m.box(x, .6, z + dz, .3, 12.4, .3, trimRed);
+  for (const x of [-2, 2])
+    for (const dz of [-2, 2]) {
+      m.box(x, 13.3, z + dz, .24, 4.3, .24, trimRed);
+      m.rings(x * 1.12, 17.9, z + dz * 1.12, [[0, .28, .28], [1.7, 0, 0]], 6, roof);
+    }
+  m.rings(0, 18.4, z, [[0, 2.5, 2.5], [1.1, 1.55, 1.55], [8.4, 0, 0]], 8, roof, f.roof);
+  m.box(0, 26.6, z, .12, 1.6, .12, white);
+  m.box(0, 27.5, z, .8, .12, .12, white);
+  lancet(m, 0, 6.2, z + 2.42, 0, 1, 1.0, 1.9, trimRed);
+  // 正门与台阶。
+  m.box(0, .6, z + 2.45, 2.2, 3.0, .12, trimRed);
+  m.box(0, .6, z + 2.54, 1.6, 2.55, .08, 0x4c3426);
+  gableX(m, 0, 3.7, z + 2.9, 2.8, 1.3, 1.1, roof, wall);
+  for (let i = 0; i < 4; i++) m.box(0, foot - .3, z + 3 + i * .5, 3.4 - i * .1, .9 - foot - i * .18, .55, stone);
+}
+
+// 阿库雷里教堂门前顺坡下到街上的长台阶：中间有平台，两侧矮墙。
+function* stairway(m, grade) {
+  const step = 1.05;
+  for (let i = 0; i < 52; i++) {
+    const z = 15.5 + i * step, landing = i % 13 === 12;
+    const top = Math.max(grade(0, z), grade(0, z + step * .5)) + .85;
+    const wide = landing ? 9.4 : 6.6;
+    m.box(0, top - 1.7, z, wide, 1.7, step + .12, 0xa6a39a);
+    m.box(0, top, z - step * .42, wide, .05, .2, 0xc9c6bc);
+    for (const side of [-1, 1]) m.box(side * (wide / 2 + .3), top - 1.7, z, .6, 2.35, step + .08, 0x77746c);
+    if (i % 13 === 12) yield;
+  }
+}
 const harpaGlass = 50, terminalGlass = 51, recessedGlass = 52;
 const trim = 0xd7d8cc, concrete = 0xbdbab0;
 
@@ -244,6 +347,18 @@ function* church(m, id, fine) {
     if (fine || !black)
       reveal(m, side * (w * .196 + .025), h * .404, w * .79, side, 0, w * .131, h * .153, .1, trim, !black);
     yield;
+  }
+  if (id === 'vikurkirkja') {
+    // 门前的旗杆和冰岛国旗。
+    const x = -w * 1.75, z = w * .9;
+    m.box(x, -.6, z, .14, 9.6, .14, 0xe4e4de);
+    m.box(x + .9, 7.5, z, 1.66, 1.18, .05, 0x22457f);
+    for (const side of [-.035, .035]) {
+      m.box(x + .9, 7.95, z + side, 1.67, .28, .02, 0xf0efe8);
+      m.box(x + .62, 7.5, z + side, .28, 1.19, .02, 0xf0efe8);
+      m.box(x + .9, 8.02, z + side * 1.4, 1.68, .14, .02, 0xb22d2a);
+      m.box(x + .62, 7.5, z + side * 1.4, .14, 1.2, .02, 0xb22d2a);
+    }
   }
   if (blue || id === 'vikurkirkja') {
     m.box(0,h*.945,w*.79,.09,.058*h,.09,slate);
@@ -486,13 +601,15 @@ vec3 churchFinish(float k,vec2 face,vec3 N,vec3 V,float grain){
     float aggregate=texture2D(field,face*3.8).r;
     return vec3(.76,.748,.709)*(.924+.065*streak+.039*grain+.023*aggregate);
   }
-  vec3 tint=k==67.?vec3(.54,.146,.097):k==70.?vec3(.144,.155,.150):
+  vec3 tint=k==67.?vec3(.45,.095,.105):k==70.?vec3(.144,.155,.150):
     k==71.?vec3(.523,.696,.735):vec3(.824,.832,.799);
   if(abs(objectNormal.y)>.19){
     float seam=architectureJoint(local.z*1.68,.028);
     vec3 paint=tint*(.965+.045*grain-.09*seam);
     return mix(paint,vec3(.825,.843,.852),winter*smoothstep(.23,.83,N.y)*.77);
   }
+  // 维克教堂是白灰抹面，没有板缝。
+  if(k!=70.&&k!=71.)return tint*(.95+.05*grain+.035*texture2D(field,face*vec2(.31,.11)).g);
   float boards=face.y*4.25;
   float joint=architectureJoint(boards,.052);
   float edge=architectureJoint(boards-.13,.087);
