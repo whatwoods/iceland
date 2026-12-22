@@ -48,11 +48,11 @@ void braidedPlain(inout vec3 color,vec2 point,float height,float slope,float amo
  float bed=1.-smoothstep(.36,.62,wide);
  float rill=(1.-smoothstep(.34,.56,fine))*(.30+.70*bed);
  float value=.66+1.1*dot(color,vec3(.25,.61,.14));
- vec3 silt=mix(vec3(.270,.262,.248),vec3(.395,.380,.345),clamp(middle.r+.5*(fine-.5),0.,1.))*value;
- color=mix(color,silt,amount*clamp(.50*bed+.42*rill+.12*broad.r,0.,1.));
+ vec3 silt=mix(vec3(.300,.292,.276),vec3(.455,.438,.400),clamp(middle.r+.5*(fine-.5),0.,1.))*value;
+ color=mix(color,silt,amount*clamp(.60*bed+.46*rill+.12*broad.r,0.,1.));
  color*=1.-amount*.34*bed*(1.-smoothstep(.20,.36,fine));
  float sward=smoothstep(.58,.80,wide)*smoothstep(.46,.66,.6*broad.a+.4*middle.a);
- color=mix(color,vec3(.285,.292,.196)*value,amount*sward*.6);
+ color=mix(color,vec3(.285,.292,.196)*value,amount*sward*.4);
 }
 // 近岸距离来自海岸数据。相同的回流水位决定黑沙颜色、表面粗糙度和浪退后的薄水膜。
 float beachMoisture(float coast,float altitude,float runup,float grain){
