@@ -3,6 +3,7 @@ import { profiledRoad } from './road-section.js';
 import { reliefSegments } from './local-relief.js';
 import { cellStep, gridHeight } from './terrain-grid.js';
 import { inParking } from './reynis-parking.js';
+import { inFallsAutumn, inFallsDesert, inFallsMeadow } from './falls-ground.js';
 import { cutHay, meadowPatch, toneUniforms, turfToneGLSL } from './meadow-ground.js';
 import { birchScrub, habitatCorners } from './woodland.js';
 import { hash } from './meadow-plants.js';
@@ -245,8 +246,8 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         remove(k);
         const px = (gx + .42 + .16*hash(gx, gy, 1)) * step,
           py = (gy + .42 + .16*hash(gx, gy, 2)) * step,
-          type = ground.geo.type(px, py);
-        if (type < 3 || type === 8 || type === 9 || cleared(px, py) || inParking(px, py)) continue;
+          type = inFallsMeadow(px, py) ? 6 : ground.geo.type(px, py);
+        if (type < 3 || type === 8 || type === 9 || cleared(px, py) || inParking(px, py) || inFallsDesert(px, py)) continue;
         const value = hash(gx, gy, 23), pick = hash(gx, gy, 67);
         const bed = plantingHeight(ground, px, py, x, y, ringHalf, slope);
         const flat = T.MathUtils.smoothstep(slope.y, .66, .86);
@@ -310,7 +311,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           else size *= .5;
         }
         // 熔岩缝里的草偏褐，不是牧场的绿。
-        const lean = type === 3 ? Math.max(.85, exposed) : exposed;
+        const lean = type === 3 ? Math.max(.85, exposed) : inFallsAutumn(px, py) ? Math.max(.8, exposed) : exposed;
         const q = ground.roads.nearest(px, py, 14, hit);
         let gap = q ? q.d - q.s.half : Infinity;
         if (q) {

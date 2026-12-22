@@ -18,7 +18,9 @@ function gullfoss(m, width, height, groundAt, fine) {
     const [along, level, span, center] = row, k = u * 2 - 1;
     const x = width * (center + k * span * .5);
     const tilt = Math.min(1, Math.max(0, (5 - along) / 47));
-    const z = along + k * (5 + 20 * tilt) + 4.6 * Math.sin(u * 9.1 + .016 * along) + 2.6 * Math.cos(u * 23.7) + 1.4 * Math.sin(u * 47.3 + along * .03);
+    // 上下两级的坎斜向相反，从岸上看是错开的。
+    const still = Math.min(1, Math.max(0, (along - 13) / 25));
+    const z = along + k * ((-12 + 46 * tilt) * (1 - still) + 5 * still) + 4.6 * Math.sin(u * 9.1 + .016 * along) + 2.6 * Math.cos(u * 23.7) + 1.4 * Math.sin(u * 47.3 + along * .03);
     const crest = Math.sin(x * .26) * .55 + Math.sin(x * .47 + along * .21) * .32;
     return [x, height * level + crest + .34 * Math.sin(z * .51 + x * .13), z];
   }
@@ -44,10 +46,11 @@ function gullfoss(m, width, height, groundAt, fine) {
       return [x + Math.cos(angle) * rx * r, y - 1.5 + (ry + 1.5) * Math.sin(v * 1.57), z + Math.sin(angle) * rx * .8 * r];
     }, () => [.8, 0, .2], 87);
   }
-  if (fine) trail(m, groundAt, [[-132, 130], [-112, 80], [-100, 38], [-94, 0], [-95, -50], [-108, -110]], { width: 3.2, rail: 1 });
+  if (fine) trail(m, groundAt, [[-96, 122], [-93, 80], [-91, 38], [-90, 0], [-93, -50], [-108, -110]], { width: 3.2, rail: 1 });
   for (const side of [0, 1]) {
     m.grid(fine ? 9 : 4, rows, (u, v) => {
-      const [x, y, z] = sample(side, v * last);
+      // 右侧的条带在下游末段会压到公路上，提前收住。
+      const [x, y, z] = sample(side, v * (side ? 14.5 : last));
       const spread = 23 + 3.6 * Math.sin(z * .061);
       const xx = x + (side ? 1 : -1) * (u * spread - 7);
       const rim = Math.max(y + 2.6, groundAt(xx, z));

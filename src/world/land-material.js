@@ -1,5 +1,6 @@
 import { carContactGLSL } from './road-cars.js';
 import { parkingGLSL } from './reynis-parking.js';
+import { fallsDesertGLSL } from './falls-ground.js';
 import { basaltGLSL } from './basalt.js';
 import { localSunlightGLSL } from './sunlight.js';
 import { mountainLightGLSL } from './mountain-light.js';
@@ -62,9 +63,11 @@ ${harbourGLSL}
 ${townDryGLSL}
 float weight(ivec4 ids,vec4 w,int code){return dot(vec4(equal(ids,ivec4(code))),w);}
 ${meadowGLSL}
+${fallsDesertGLSL}
 #if LOW_TERRAIN == 1
 void main(){
  int id=int(classAt(xy));
+ if(id<3 && fallsMeadow(xy))id=6;
  if(debugMap){pixel=vec4(palette[id],1.);return;}
  vec3 V=normalize(cameraPosition-local),N=normalize(landNormal);
  float d=length(cameraPosition-local);
@@ -116,6 +119,7 @@ void main(){
  float lakeShore=(1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.))))*(1.-smoothstep(8.,40.,altitude));
  dry=mix(dry,vec3(.115,.118,.122)*(.75+.55*broad.r),lakeShore*(1.-snow));
  frozenLand(dry,N,xy,snow,float(id==2),d,hill);
+ dry=mix(fallsAutumn(desertGravel(dry,xy,groundMeters,d,1.-N.y,altitude),xy,1.-N.y,altitude,winter),dry,snow);
  float openSky=ambientMap((xy-gridOrigin)/800.)*(.48+.84*hill.hollow)*(1.-.17*smoothstep(.016,.19,-frame.x));
  float visibility=localSunlight(local);
  vec3 lampBase=dry*(.86+.28*grain);
@@ -327,6 +331,7 @@ void main(){
  hillsideCover(col,hill,n,altitude,steepness,hillCover+rhyolite*.35*bare,dist,macro,stones);
   col*=mix(vec3(1.),massifTone(altitude,steepness,dist),bare*float(id!=2));
  frozenLand(col,n,xy,snowCover,ice,dist,hill);
+ col=mix(col,fallsAutumn(desertGravel(col,xy,uvLocal,dist,slope,altitude),xy,slope,altitude,winter),(1.-max(sea,inland))*(1.-snowCover));
  snowLedges(col,hill,altitude,steepness,snowCover*(1.-ice),dist,macro,stones);
  float landAO=ambientMap((xy-gridOrigin)/800.);
  float openSky=landAO*(.48+.84*hill.hollow)*(1.-.19*hollow)*(.88+.12*max(0.,n.y));

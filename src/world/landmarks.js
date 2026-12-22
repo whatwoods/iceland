@@ -156,7 +156,7 @@ function siteMaterial(env) {
         vec4 seen=vec4(0.,0.,0.,1.);
         if(level<79.){
           float bank=min(st.x,1.-st.x);
-          seen.rgb=creekWater(world,view,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,bank),.14+.52*exp(-abs(local.z)*(local.z<0.?.12:.035))*(c.r>.8?1.:smoothstep(-.05,.28,c.b)),c.r>.8?1.:0.,sunshine,range);
+          seen.rgb=creekWater(world,view,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,bank),.08+.42*exp(-abs(local.z)*(local.z<0.?.12:.035))*(c.r>.8?1.:smoothstep(-.05,.28,c.b)),c.r>.8?1.:0.,sunshine,range);
           seen.a=smoothstep(0.,.06,bank);
         }else if(level<90.){
           vec3 plain=norm;
@@ -168,7 +168,7 @@ function siteMaterial(env) {
           }else if(level>87.5)color=fallCliff(world,norm,c,range,-1.);
           else if(abs(level-87.)<.5)color=fallCliff(world,norm,c,range,3.)*vec3(.84,.81,.74);
           else if(level>84.5)color=columnFace(world,norm,c,range);
-          else color=abs(level-84.)<.5?shingle(world,norm,range)*vec3(.74,.70,.62):level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
+          else color=abs(level-84.)<.5?desertGravel(vec3(.4,.37,.3),vec2(world.x,-world.z),vec2(local.x,-local.z),range,0.,world.y):level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
           float drift=texture2D(field,world.xz*.017).r+.35*(texture2D(field,world.xz*.11).a-.5);
           color=mix(color,vec3(.80,.84,.88),winter*smoothstep(.30,.72,plain.y)*mix(smoothstep(.22,.50,drift)*.82,1.,smoothstep(60.,320.,world.y)));
           // 崖面凹凸多，背光面也有天光和对岸反上来的光。
@@ -177,7 +177,7 @@ function siteMaterial(env) {
         else if(level<93.5){
           float churn=texture2D(field,local.xz*.06-normalize(local.xz-vec2(0.,4.))*seconds*.05).r;
           float lace=sampleCell(waterAtlas,vec2(1,0),local.xz*.11-normalize(local.xz-vec2(0.,4.))*seconds*.09).g;
-          seen=vec4(illuminate(vec3(.90,.935,.94)*(.82+.2*lace),.6,sunshine),
+          seen=vec4(illuminate(vec3(.945,.925,.885)*(.82+.2*lace),.6,sunshine),
             smoothstep(st.y*st.y*1.05,st.y*st.y*1.05+.45,.30+.45*lace+.45*churn));
         }else if(level>94.5){
           vec2 away=local.xz-vec2(0.,-14.);
@@ -236,6 +236,8 @@ function siteMaterial(env) {
         color*=.80+.22*texture2D(field,vec2(local.x+local.z,local.y*4.)*.84).r;
       }
       if(kind>8.5&&kind<9.5)color=mix(color*(.94+.06*cos(face.x*26.)),vec3(.87,.89,.90),winter*smoothstep(.2,.75,norm.y));
+      // 绿叶按季节换色：秋天转黄，冬天只剩灰褐的枝。
+      if(kind>9.5&&kind<10.5 && c.g>c.r*1.04)color=mix(mix(color,color*vec3(1.45,1.0,.55),.85*autumn),vec3(.20,.165,.13),winter);
       if(kind>9.5&&kind<10.5)color*=.71+.49*grain;
       if(kind>12.5)color*=.69+.43*grain;
       if(kind==12.){
@@ -294,14 +296,14 @@ function siteMaterial(env) {
           bubbles=mix(bubbles,.10+.64*streak+.14*white+.14*low,drop);
         }
         vec3 bed=sampleCell(waterAtlas,vec2(0),local.xz*.64+warp*.03);
-        vec3 water=mix(vec3(.40,.39,.31)*(.7+.6*bed.g),horizonColor(view)*vec3(.62,.66,.62),.22+.45*fres);
+        vec3 water=mix(vec3(.40,.39,.31)*(.7+.6*bed.g),vec3(dot(horizonColor(view),vec3(.27,.61,.12)))*vec3(.66,.66,.60),.22+.45*fres);
         color=mix(water,vec3(.86,.85,.79),bubbles);
       }
       if(kind==46.){
         float jet=sampleCell(waterAtlas,vec2(1),vec2(local.x*.18,local.y*.069+seconds*.56)).g;
         float torn=texture2D(field,vec2(local.x*.09,local.y*.13+seconds*.25)).r;
         alpha=smoothstep(.33,.84,jet+.16*torn)*smoothstep(0.,.26,st.y)*(1.-smoothstep(.89,1.,st.y))*(.18+.48*st.y);
-        color=mix(vec3(.66,.74,.74),vec3(.94,.96,.93),jet);
+        color=mix(vec3(.72,.71,.66),vec3(.96,.95,.91),jet);
       }
       if(kind>=53. && kind<=55.)color=forecourt(kind,c,local.xz,grain);
       if(kind>=20. && kind!=44. && kind!=46. && (kind<50. || kind>=62.)){
@@ -310,7 +312,7 @@ function siteMaterial(env) {
           if(kind==45. && outward.y<0.)outward=-outward;
           color=basaltFace(p+vec3(siteOrigin.x,0.,-siteOrigin.y),outward);
           // 峡谷陡壁是灰褐的柱状岩，苔只留在平处。
-          color=mix(color,vec3(dot(color,vec3(.3,.56,.14)))*vec3(1.42,1.30,1.14),1.-smoothstep(.40,.78,abs(outward.y)));
+          color=mix(color,vec3(dot(color,vec3(.3,.56,.14)))*vec3(2.20,1.78,1.30),1.-smoothstep(.40,.78,abs(outward.y)));
         }else if(kind>=62.)color=churchFinish(kind,face,norm,view,grain);
         else color=heroColor(kind,face,norm,local,view,grain);
         if(kind!=43. && st.x>0. && st.y>0. && st.x<1. && st.y<1.){
@@ -319,6 +321,7 @@ function siteMaterial(env) {
           norm=normalize(norm+facing*(axisX*(bake.r-.5)*.56+vec3(0.,(bake.g-.5)*.65,0.)));
           color*=1.-.45*facing*(1.-bake.b);
         }
+        color=fallsAutumn(color,vec2(p.x+siteOrigin.x,siteOrigin.y-p.z),1.-abs(norm.y),p.y,winter);
       }
       bool glass=(kind>=50. && kind<=52.) || kind==69.;
       vec3 lit=glass ? buildingGlass(kind,face,norm,view,sunshine) : illuminate(color,max(0.,dot(norm,sun)),sunshine);
@@ -595,7 +598,7 @@ const sprays = {
   kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
   svartifoss: { width: 9, depth: 7, out: -8, size: .17, count: 36, strength: .6, rise: .07 },
   hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },
-  dettifoss: { width: 100, depth: 38, out: 6, size: .34, count: 100, strength: .55, rise: .09 },
+  dettifoss: { width: 126, depth: 130, out: 6, size: .48, count: 280, strength: .6, rise: .44 },
   godafoss: { width: 40, depth: 16, out: -18, size: .34, count: 70, strength: .6 },
 };
 const decorated = sites.filter(
