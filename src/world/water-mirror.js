@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { cameraRange } from './camera-fade.js';
 import { onFjordCoast } from './shore-ground.js';
+import { inHarbour } from './harbours.js';
 
 export function waterMirror(renderer, scene, land, geo) {
   const target = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType });
@@ -29,7 +30,7 @@ export function waterMirror(renderer, scene, land, geo) {
           const px = x + r * Math.cos(angle), py = y + r * Math.sin(angle);
           const type = geo.type(px, py);
           if (type === 1) water.push([px, py, geo.base(px, py)]);
-          else if (type === 0 && onFjordCoast(px,py)) water.push([px, py, 0]);
+          else if (type === 0 && (onFjordCoast(px,py) || inHarbour(px,py))) water.push([px, py, 0]);
         }
       }
     }

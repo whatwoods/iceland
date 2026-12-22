@@ -411,7 +411,7 @@ function* makeSite(s, level, geo, model) {
         airport ? 54 : 53,
       );
     }
-    yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base);
+    yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base, geo);
   } else if (s.type === 'arch') {
     base = 0;
     if (s.id === 'dyrholaey') {

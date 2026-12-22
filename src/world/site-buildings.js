@@ -1,5 +1,6 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { harpaWall, harpaPlaza } from './harpa-quay.js';
+import { harbours } from './harbours.js';
 import { finish as f } from './site-mesh.js';
 
 const white = 0xe9e6d8,
@@ -12,7 +13,7 @@ function opening(m, x, y, z, w, h) {
   m.box(x, y + 0.09, z + 0.17, 0.11, h, 0.07, white);
   m.box(x, y + h * 0.62, z + 0.17, w, 0.09, 0.07, white);
 }
-export function* architecture(m, s, detail, grade) {
+export function* architecture(m, s, detail, grade, geo) {
   const id = s.id;
   if (s.type === 'church') {
     yield* church(m, id, detail);
@@ -82,7 +83,7 @@ export function* architecture(m, s, detail, grade) {
     return;
   }
   if (id === 'stykkisholmur-harbour' || id === 'reykjavik-harbour') {
-    yield* fleet(m);
+    yield* harbour(m, s, geo);
     return;
   }
   if (id === 'husavikurkirkja') {
@@ -98,53 +99,18 @@ export function* architecture(m, s, detail, grade) {
     return;
   }
   for (let i = -2; i <= 2; i++) {
-    const x = i * 20,
-      z = Math.sin(i * 2.8) * 4,
-      scale = 0.7 + (i % 2 === 0 ? 0.36 : 0);
-    const timber = id === 'husavik-harbour' && Math.abs(i) < 2;
-    m.box(x, 1, -14 + z, 14, 4.8, 11, timber ? 0x7c3a20 : i % 2 ? 0xb8afa1 : 0x965440);
-    if (timber) for (const side of [-1, 1])
-      m.grid(1, 1, (u, v) => [x + side * 7.3 * (1 - u), 5.8 + u * 3 + v * .25, z - 8.15], white);
-    m.gable(x, 5.8, -14 + z, 14.6, 3, 11.6, slate);
-    for (let j = -1; j <= 1; j++) opening(m, x + j * 3.7, 2.3, z - 8.3, 1.6, 1.7);
-    const boat = z + 20,
-      length = (9 + (i % 2 === 0 ? 4 : 0)) * scale;
-    const beam = 2.45 * scale;
-    m.grid(
-      14,
-      5,
-      (u, v) => {
-        const angle = v * Math.PI;
-        return [
-          x + Math.sin(angle) * beam * (1 - Math.abs(u * 2 - 1) ** 2) * (v > 0.5 ? -1 : 1),
-          0.3 + Math.sin(angle) * 1.2 + Math.abs(u - 0.5) ** 2 * 1.9,
-          boat + (u * 2 - 1) * length,
-        ];
-      },
-      i % 2 ? 0x944e3e : 0x334e55,
-    );
-    m.rings(
-      x,
-      0.34,
-      boat,
-      [
-        [0, beam * 0.58, length * 0.84],
-        [1.5, beam, length],
-        [1.68, beam * 0.94, length * 0.96],
-        [1.68, 0.01, 0.01],
-      ],
-      12,
-      i % 2 ? 0xb65337 : 0x375760,
-    );
-    m.box(x, 1.8, boat - 1, beam * 1.5, 1.6, length * 0.61, white);
-    m.box(x, 2.9, boat - 1, beam * 1.53, 0.65, length * 0.62, window, f.glass);
-    m.box(x, 3.55, boat - 1, beam * 1.64, 0.18, length * 0.64, white);
-    m.box(x, 1.55, boat + length * 0.39, 0.2, 7.3, 0.2, slate);
-    m.box(x, 6.7, boat + length * 0.39, 3, 0.12, 0.12, slate);
-    for (let j = -1; j <= 1; j++) m.box(x + j * 2.6, 1.1, 7, 0.55, 1.0, 0.6, 0x474c49);
+    const x = i * 19 + Math.sin(i * 5.1) * 3,
+      z = Math.sin(i * 2.8) * 7,
+      w = 11 + (i & 1) * 4,
+      tall = i % 2 === 0 ? 4.8 : 3.4;
+    const color = [0xd8d4c6, 0x7c3a20, 0x8a3f22, 0x7c3a20, 0x4a6272][i + 2];
+    m.box(x, 1, -14 + z, w, tall, 11, color);
+    if (Math.abs(i) < 2) for (const side of [-1, 1])
+      m.grid(1, 1, (u, v) => [x + side * (w / 2 + .3) * (1 - u), 1 + tall + u * 3 + v * .25, z - 8.15], white);
+    m.gable(x, 1 + tall, -14 + z, w + .6, 3, 11.6, slate);
+    for (let j = -1; j <= 1; j++) opening(m, x + j * w * .26, 2.3, z - 8.3, 1.6, 1.7);
   }
-  m.box(0, -1, 5, 115, 2.4, 6, 0x77736b);
-  if (id === 'husavik-harbour') schooner(m, 12, 34);
+  yield* harbour(m, s, geo);
 }
 
 // 屋脊横着的山墙屋顶（沿 x），用在十字形的两翼和门廊上。
@@ -302,59 +268,167 @@ function* stykkisholm(m, grade) {
   m.box(0, 26.35, wz, .7, .12, .12, white_);
   for (let i = 0; i < 7; i++) m.box(0, foot - .3, 14.6 + i * .75, 9 - i * .2, .65 - foot - i * .17, .8, 0x9b988f);
 }
-// 渔港：两道浮桥两侧泊着小渔船，外档靠一条渡轮。海面在 y=0 附近（基准抬了 0.35）。
-function* fleet(m) {
-  const hulls = [0xe9e8e0, 0xe9e8e0, 0x2b5584, 0xe9e8e0, 0xb3372c, 0xe9e8e0, 0xd9a127];
-  const trims = [0xbc3a2c, 0x24507e, 0xe9e8e0, 0xd86a22, 0xe9e8e0, 0x2f6b4f, 0x2d3032];
-  const lift = .5;
-  function boat(x, z, along, n) {
-    const L = 7.6 + (n % 4) * 1.1, B = 2.7 + (n % 3) * .25, hull = hulls[n % 7], trim = trims[(n * 3) % 7];
-    const at = (u, v) => (along ? [x + v, z + u] : [x + u, z + v]);
-    const beam = (s) => (B / 2) * (s > .55 ? Math.max(0, 1 - ((s - .55) / .45) ** 2) : 1);
-    for (const side of [-1, 1]) {
-      for (const [y0, y1, color] of [[-.5, .62, hull], [.62, .86, trim]])
-        m.grid(8, 1, (s, v) => {
-          const [px, pz] = at((s - .5) * L, side * beam(s) * (y0 < 0 && v === 0 ? .72 : 1));
-          return [px, y0 + v * (y1 - y0) + s * s * .34 + lift, pz];
-        }, color);
-    }
-    m.grid(8, 1, (s, v) => {
-      const [px, pz] = at((s - .5) * L, (v * 2 - 1) * beam(s));
-      return [px, .82 + s * s * .34 + lift, pz];
-    }, 0xa9aaa2);
-    const block = (u, y, w, h, d, color, surface) => {
-      const [px, pz] = at(u, 0);
-      m.box(px, y + lift, pz, along ? d : w, h, along ? w : d, color, surface);
-    };
-    block(L * .08, .8, L * .26, 1.45, B * .66, 0xe9e8e0);
-    block(L * .09, 1.55, L * .262, .46, B * .67, window, f.glass);
-    block(L * .06, 2.25, L * .3, .14, B * .74, trim);
-    block(L * .05, 2.35, .09, 2.2 + (n % 3) * .7, .09, 0x8a8e8c);
-    block(-L * .36, .9, .7, .55, .9, n % 2 ? 0xd8641f : 0x2f5f9a);
+// 渔港：岸边抛石护坡、石堤、木桩码头，船贴着码头停。海面在 y=0 附近（基准抬了 0.35）。
+function* harbour(m, s, geo) {
+  const h = harbours[s.id];
+  // 港内米制坐标换到地标的局部坐标。
+  const local = ([e, n]) => {
+    const dx = h.x + e - s.x, dy = h.y + n - s.y;
+    return [dx * s.cs + dy * s.sn, dx * s.sn - dy * s.cs];
+  };
+  const noise = (i, k) => Math.abs(Math.sin(i * 91.7 + k * 37.3) * 4375.85) % 1;
+  const stones = [0x45443f, 0x55534c, 0x3a3b38, 0x625e54];
+  let rocks = 0;
+  // 带棱角的毛石：每块的几个角半径和高低都不一样。
+  function rock(e, n, y, r) {
+    const i = rocks++, [x, z] = local([e + noise(i, 1) - .5, n + noise(i, 2) - .5]);
+    const turn = noise(i, 3) * 6.3, tall = r * (.55 + .8 * noise(i, 4));
+    m.grid(5, 2, (u, v) => {
+      const k = Math.round(u * 5) % 5, a = turn + u * Math.PI * 2;
+      const reach = r * (.65 + .65 * noise(i + k, 5)) * (v < .25 ? 1 : v < .75 ? .8 : .05);
+      return [x + Math.cos(a) * reach, y + v * tall * (.7 + .6 * noise(i + k, 6)), z + Math.sin(a) * reach];
+    }, stones[i % 4]);
   }
-  let n = 0;
-  for (const px of [-13, 9]) {
-    m.box(px, -.3, -2, 2.2, 1.2, 40, 0x77736a);
-    for (let i = 0; i < 6; i++) {
-      for (const side of [-1, 1]) {
-        n++;
-        if (n % 9 === 4) continue;
-        boat(px + side * 6, -19 + i * 6.6 + (side > 0 ? 1.4 : 0), false, n);
+  // 抛石护坡沿真实岸线铺。
+  const [ce, cn, reach] = h.calm, step = 2.4, sea = (e, n) => geo.type(h.x + e, h.y + n) === 0;
+  const R = Math.min(reach, 165);
+  for (let n = cn - R; n < cn + R; n += step) {
+    for (let e = ce - R; e < ce + R; e += step) {
+      if (sea(e, n) || Math.hypot(e - ce, n - cn) > R) continue;
+      if (sea(e + step, n) || sea(e - step, n) || sea(e, n + step) || sea(e, n - step)) {
+        rock(e, n, -.8, 1.7);
+        rock(e + 1.1, n - .8, -.5, 1.15);
       }
+    }
+    yield;
+  }
+  const along = (from, to, gap, visit) => {
+    const de = to[0] - from[0], dn = to[1] - from[1], len = Math.hypot(de, dn);
+    for (let d = 0, i = 0; d <= len; d += gap, i++)
+      visit(from[0] + (de * d) / len, from[1] + (dn * d) / len, de / len, dn / len, i, d / len);
+  };
+  for (const line of h.moles)
+    for (let k = 0; k + 1 < line.length; k++) {
+      along(line[k], line[k + 1], 1.6, (e, n, ue, un) => {
+        for (const side of [-1, 0, 1]) rock(e - un * side * 2.4, n + ue * side * 2.4, side ? -.9 : .2, side ? 2.0 : 2.3);
+      });
       yield;
     }
+  // 一段顺着线的长条（可斜放）。
+  const bar = (e0, n0, e1, n1, width, y, thick, color) => {
+    const len = Math.hypot(e1 - e0, n1 - n0), ue = (e1 - e0) / len, un = (n1 - n0) / len;
+    m.grid(1, 1, (u, v) => {
+      const [x, z] = local([e0 + ue * len * u - un * (v - .5) * width, n0 + un * len * u + ue * (v - .5) * width]);
+      return [x, y, z];
+    }, color);
+    for (const side of [-.5, .5])
+      m.grid(1, 1, (u, v) => {
+        const [x, z] = local([e0 + ue * len * u - un * side * width, n0 + un * len * u + ue * side * width]);
+        return [x, y - thick * v, z];
+      }, color);
+  };
+  function boat(e, n, ue, un, k) {
+    const L = 8 + (k % 4) * 1.2, B = 2.7 + (k % 3) * .25;
+    const hull = [0xe9e8e0, 0xe9e8e0, 0x2b5584, 0xe9e8e0, 0xb3372c, 0xe9e8e0, 0xd9a127][k % 7];
+    const trim = [0xbc3a2c, 0x24507e, 0x2d3032, 0xd86a22, 0x2f6b4f][(k * 3) % 5];
+    const at = (u, v, y) => {
+      const [x, z] = local([e + ue * u - un * v, n + un * u + ue * v]);
+      return [x, y, z];
+    };
+    const beam = (t) => (B / 2) * (t > .55 ? Math.max(0, 1 - ((t - .55) / .45) ** 2) : 1);
+    for (const side of [-1, 1])
+      for (const [y0, y1, color] of [[-.45, .6, hull], [.6, .86, trim]])
+        m.grid(8, 1, (t, v) => at((t - .5) * L, side * beam(t) * (y0 < 0 && !v ? .65 : 1), y0 + v * (y1 - y0) + t * t * .34), color);
+    m.grid(8, 1, (t, v) => at((t - .5) * L, (v * 2 - 1) * beam(t), .8 + t * t * .34), 0xa9aaa2);
+    const block = (u, y, long, tall, wide, color, surface) => {
+      for (const side of [-.5, .5]) {
+        m.grid(1, 1, (a, v) => at(u + (a - .5) * long, side * wide, y + v * tall), color, surface);
+        m.grid(1, 1, (a, v) => at(u + side * long, (a - .5) * wide, y + v * tall), color, surface);
+      }
+      m.grid(1, 1, (a, v) => at(u + (a - .5) * long, (v - .5) * wide, y + tall), color, surface);
+    };
+    block(L * .06, .8, L * .26, .75, B * .64, 0xe9e8e0);
+    block(L * .06, 1.55, L * .262, .5, B * .65, window, f.glass);
+    block(L * .06, 2.05, L * .26, .14, B * .64, 0xe9e8e0);
+    block(L * .03, 2.19, L * .31, .1, B * .72, trim);
+    block(-L * .34, .85, .8, .5, .9, k % 2 ? 0xd8641f : 0x2f5f9a);
+    block(L * .03, 2.29, .09, 2.2 + (k % 3) * .8, .09, 0x8a8e8c);
   }
-  // 渡轮 Baldur。
-  const fx = 34, fz = -4;
-  m.box(fx, -.6, fz, 9.5, 3.6, 40, 0xe9e8e0);
-  m.box(fx, 3.0, fz, 9.6, .7, 40.1, 0xd86a22);
-  m.box(fx, 3.7, fz - 3, 8.4, 2.7, 23, 0xe9e8e0);
-  m.box(fx, 4.6, fz - 3, 8.5, .9, 22, window, f.glass);
-  m.box(fx, 6.4, fz + 3, 7.2, 2.3, 8, 0xe9e8e0);
-  m.box(fx, 7.3, fz + 3, 7.3, .9, 7.4, window, f.glass);
-  m.box(fx, 8.7, fz + 3, 7.5, .25, 8.4, 0xd86a22);
-  m.box(fx, 8.9, fz + 2, .25, 6.5, .25, 0x8a8e8c);
-  m.box(fx, 6.4, fz - 10, 2.6, 2.8, 3, 0x2d3032);
+  let k = 0;
+  const moor = (from, to, offset) =>
+    along(from, to, 11.5, (e, n, ue, un, i, t) => {
+      for (const side of [-1, 1]) {
+        k++;
+        if (t < .1 || t > .97 || k % 7 === 3) continue;
+        boat(e - un * side * offset, n + ue * side * offset, ue * (k % 3 ? 1 : -1), un * (k % 3 ? 1 : -1), k);
+      }
+    });
+  for (const [from, to] of h.piers) {
+    bar(...from, ...to, 3.2, 1.05, .35, 0x8a7a66);
+    along(from, to, 3.6, (e, n, ue, un) => {
+      bar(e - un * 1.7, n + ue * 1.7, e + un * 1.7, n - ue * 1.7, .22, 1.08, .12, 0x6b5e4e);
+      for (const side of [-1.5, 1.5]) {
+        const [x, z] = local([e - un * side, n + ue * side]);
+        m.box(x, -1.6, z, .34, 3.3, .34, 0x4a4035);
+      }
+    });
+    moor(from, to, 3.4);
+    yield;
+  }
+  for (const [from, to] of h.berths) {
+    moor(from, to, 8);
+    yield;
+  }
+  if (h.schooner) {
+    const [a, b] = h.schooner.map(local);
+    schooner(m, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[0] - b[0], a[1] - b[1]);
+  }
+  if (h.ferry) {
+    // 渡轮贴着泊位停。
+    const [a, b] = h.ferry, len = Math.hypot(b[0] - a[0], b[1] - a[1]), ue = (b[0] - a[0]) / len, un = (b[1] - a[1]) / len;
+    const slab = (u0, u1, width, y, tall, color, surface) => {
+      const at = (u, v, up) => {
+        const [x, z] = local([a[0] + ue * u - un * v, a[1] + un * u + ue * v]);
+        return [x, up, z];
+      };
+      for (const side of [-.5, .5])
+        m.grid(1, 1, (s_, v) => at(u0 + (u1 - u0) * s_, side * width, y + v * tall), color, surface);
+      for (const u of [u0, u1]) m.grid(1, 1, (s_, v) => at(u, (s_ - .5) * width, y + v * tall), color, surface);
+      m.grid(1, 1, (s_, v) => at(u0 + (u1 - u0) * s_, (v - .5) * width, y + tall), color, surface);
+    };
+    slab(0, len, 8.6, -.6, 3.4, 0xe9e8e0);
+    slab(0, len, 8.7, 2.8, .6, 0xd86a22);
+    slab(len * .12, len * .72, 7.6, 3.4, 2.6, 0xe9e8e0);
+    slab(len * .13, len * .71, 7.7, 4.3, .8, window, f.glass);
+    slab(len * .52, len * .7, 6.6, 6.0, 2.1, 0xe9e8e0);
+    slab(len * .525, len * .695, 6.7, 6.8, .8, window, f.glass);
+    slab(len * .2, len * .28, 2.6, 6.0, 2.4, 0x2d3032);
+    slab(len * .6, len * .61, .3, 8.1, 5.5, 0x8a8e8c);
+  }
+}
+
+function schooner(mesh, ox, oz, ax, az) {
+  // 先按船长沿 x 搭好，再整体转到泊位的朝向。
+  const x = 0, z = 0, len = Math.hypot(ax, az), c = ax / len, sn = az / len;
+  const m = Object.create(mesh);
+  m.grid = (cols, rows, point, ...rest) => mesh.grid(cols, rows, (u, v) => {
+    const [px, py, pz] = point(u, v);
+    return [ox + px * c - pz * sn, py, oz + px * sn + pz * c];
+  }, ...rest);
+  const wood = 0x8a4a1e, black = 0x1f2224;
+  const half = (s) => 3.1 * Math.max(.04, 1 - Math.abs(s * 2 - 1) ** 2.6);
+  const sheer = (s) => .9 * (s * 2 - 1) ** 2;
+  for (const side of [-1, 1])
+    for (const [y0, y1, color, k0] of [[-.4, .9, black, .7], [.9, 1.5, white, 1], [1.5, 2.3, wood, 1]])
+      m.grid(14, 1, (s, v) => [x + (s - .5) * 22, y0 + v * (y1 - y0) + sheer(s), z + side * half(s) * (v ? 1 : k0)], color);
+  m.grid(14, 1, (s, v) => [x + (s - .5) * 22, 2.0 + sheer(s), z + (v * 2 - 1) * half(s)], 0xa07a50);
+  m.box(x + 5, 2.0, z, 4.2, 1.8, 3.0, white);
+  for (const [at, h] of [[-4.5, 17], [2, 14.5]]) {
+    m.box(x + at, 2, z, .28, h, .28, wood);
+    m.box(x + at, 2 + h * .62, z, .14, .14, 6, wood);
+  }
+  m.rings(x - 4.5, 15.6, z, [[0, .62, .62], [1.2, .7, .7]], 10, 0xb0762c);
+  m.grid(1, 1, (u, v) => [x + 11 + u * 4.5, 2.6 + u * 1.5 + v * .16, z], wood);
 }
 
 // 格伦拜尔草皮屋：一排朝前的白色板山墙，黄边框，之间是人字纹草皮墙，屋顶长草。
@@ -421,23 +495,6 @@ function* glaumbaer(m, grade) {
   // 门前石板路。
   for (let k = -18; k < 19; k += 1.1)
     m.box(k, grade(k, 2.6) - .12, 2.6 + Math.sin(k * 2.3) * .2, 1.0, .18, 1.5 + Math.cos(k * 1.7) * .3, 0x8d877a);
-}
-
-function schooner(m, x, z) {
-  const wood = 0x8a4a1e, black = 0x1f2224;
-  const half = (s) => 3.1 * Math.max(.04, 1 - Math.abs(s * 2 - 1) ** 2.6);
-  const sheer = (s) => .9 * (s * 2 - 1) ** 2;
-  for (const side of [-1, 1])
-    for (const [y0, y1, color, k0] of [[-.4, .9, black, .7], [.9, 1.5, white, 1], [1.5, 2.3, wood, 1]])
-      m.grid(14, 1, (s, v) => [x + (s - .5) * 22, y0 + v * (y1 - y0) + sheer(s), z + side * half(s) * (v ? 1 : k0)], color);
-  m.grid(14, 1, (s, v) => [x + (s - .5) * 22, 2.0 + sheer(s), z + (v * 2 - 1) * half(s)], 0xa07a50);
-  m.box(x + 5, 2.0, z, 4.2, 1.8, 3.0, white);
-  for (const [at, h] of [[-4.5, 17], [2, 14.5]]) {
-    m.box(x + at, 2, z, .28, h, .28, wood);
-    m.box(x + at, 2 + h * .62, z, .14, .14, 6, wood);
-  }
-  m.rings(x - 4.5, 15.6, z, [[0, .62, .62], [1.2, .7, .7]], 10, 0xb0762c);
-  m.grid(1, 1, (u, v) => [x + 11 + u * 4.5, 2.6 + u * 1.5 + v * .16, z], wood);
 }
 
 // 阿库雷里教堂门前顺坡下到街上的长台阶：中间有平台，两侧矮墙。
