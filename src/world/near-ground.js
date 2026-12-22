@@ -300,6 +300,8 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           if (worked) { cover[0] = value < .3 ? plant.panicle : plant.grass; cover[1] = plant.grass; cover[3] = .02 + .98*cutHay(px, py); }
           size = (.86 + .30*value)*(1 - .34*exposed);
         } else if (dense) kind = 1;
+        // 米湖南岸贴水的草簇会从水里冒出成片碎点。
+        if (Math.abs(px - 590974) + Math.abs(py - 565134) < 1400 && (ground.geo.type(px + 24, py) < 2 || ground.geo.type(px - 24, py) < 2 || ground.geo.type(px, py + 24) < 2 || ground.geo.type(px, py - 24) < 2)) continue;
         if (Math.hypot(px - 600700, py - 573300) < 700 && (kind === 0 || value < .9)) continue;
         if (kind < 0 || !flat && kind === 0) continue;
         // 熔岩缝里的草偏褐，不是牧场的绿。
