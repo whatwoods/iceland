@@ -208,19 +208,22 @@ export function climate(texture, sun, light, ambient) {
 }
 
 export const skyPhotoGLSL = `
+// 粗糙水面反射天空时按浪坡的散布抬高取样级别，平时为零。
+float skyBlur=0.;
 vec3 skyPhoto(vec3 v,float drift){
  float az=(atan(v.z,v.x)-atan(sun.z,sun.x))/6.2831853+.5;
  float h=asin(clamp(v.y,0.,1.))*.63661977;
  float solar=clamp(asin(clamp(sun.y,-1.,1.))*.63661977,.20,.90);
  float clearH=h<solar ? .533*h/solar : .533+.467*(h-solar)/(1.-solar);
  float height=clamp(h,.003,.997);
- vec3 broken=textureLod(cloudPhoto,vec2(az+drift,.50+height/6.),.50).rgb;
+ vec3 broken=textureLod(cloudPhoto,vec2(az+drift,.50+height/6.),.50+skyBlur).rgb;
  bool heavy=cloud>=.76;
  float halfTurn=fract(az);
- float seam=.55/float(textureSize(cloudPhoto,0).x);
- vec2 clearUV=vec2(clamp(fract(halfTurn*2.),seam,1.-seam),(halfTurn<.5?.25:0.)+clamp(clearH,.003,.997)*.25);
+ vec2 texels=vec2(textureSize(cloudPhoto,0));
+ float seam=.55*exp2(skyBlur)/texels.x,pad=max(.003,2.2*(exp2(skyBlur)-1.)/texels.y);
+ vec2 clearUV=vec2(clamp(fract(halfTurn*2.),seam,1.-seam),(halfTurn<.5?.25:0.)+clamp(clearH,pad,1.-pad)*.25);
  vec2 uv=heavy ? vec2(az+drift,2./3.+height/6.) : clearUV;
- vec3 sky=textureLod(cloudPhoto,uv,0.).rgb;
+ vec3 sky=textureLod(cloudPhoto,uv,skyBlur).rgb;
  float weight=heavy ? smoothstep(.76,.97,cloud) : 1.-smoothstep(.34,.76,cloud);
  return mix(broken,sky,weight);
 }

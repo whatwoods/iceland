@@ -9,7 +9,7 @@ import { project, convergence } from './projection.js';
 import { carGeometry } from '../fleet.js';
 import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
-import { skogafoss, seljalandsfoss } from './falls.js';
+import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss } from './falls.js';
 import { waterfall, arch, basaltShore, pools, gorge, breakers } from './site-nature.js';
 import { fallsGLSL, mistVertex, mistFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
@@ -57,7 +57,7 @@ export function heroFootprint(x, y) {
   });
 }
 // 这些瀑布的崖壁和水由程序长出，不读模型文件。
-const grownFalls = { skogafoss, seljalandsfoss };
+const grownFalls = { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss };
 function siteMaterial(env) {
   const atlas = new T.TextureLoader().load('./tex/landmarks.webp');
   const loader = new T.TextureLoader();
@@ -121,10 +121,10 @@ function siteMaterial(env) {
         vec4 seen=vec4(0.,0.,0.,1.);
         if(level<79.){
           float bank=min(st.x,1.-st.x);
-          seen.rgb=creekWater(world,view,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,bank),.16+.52*exp(-local.z*.03),sunshine,range);
+          seen.rgb=creekWater(world,view,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,bank),.14+.52*exp(-abs(local.z)*(local.z<0.?.12:.035)),c.r>.8?1.:0.,sunshine,range);
           seen.a=smoothstep(0.,.06,bank);
         }else if(level<90.){
-          color=level<80.5?fallCliff(world,norm,c,range):slopeTurf(world,range);
+          color=level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
           color=mix(color,vec3(.80,.84,.88),winter*smoothstep(.35,.75,norm.y));
           seen.rgb=illuminate(color,max(0.,dot(norm,sun)),sunshine);
         }else if(level<92.5)seen=fallingWater(level-90.,c,sunshine);
@@ -135,7 +135,7 @@ function siteMaterial(env) {
             smoothstep(st.y*st.y*1.05,st.y*st.y*1.05+.45,.30+.45*lace+.45*churn));
         }else{
           vec2 away=local.xz-vec2(0.,5.);float far=length(away);
-          seen.rgb=creekWater(world,view,away/max(.1,far),1.5*(1.-st.y),.72*exp(-far*.055),sunshine,range);
+          seen.rgb=creekWater(world,view,away/max(.1,far),1.5*(1.-st.y),.72*exp(-far*.055),0.,sunshine,range);
           seen.a=1.-smoothstep(.90,1.,st.y);
         }
         gl_FragColor=vec4(emitColor(haze(seen.rgb,-view,range,p.y)),seen.a);
@@ -541,21 +541,6 @@ function* makeSite(s, level, geo, model) {
         if (i % 256 === 0) yield;
       }
     }
-    if (s.id === 'skogafoss' || s.id === 'kirkjufellsfoss') {
-      positions = positions.slice();
-      for (let i = 0; i < count; i++) {
-        const k = i * 3, kind = model.mat[i];
-        const x = positions[k], z = positions[k + 2];
-        if (kind === 20 || kind === 26) {
-          const span = Math.max(72, w * 2.8, h * 3.7);
-          const edge = Math.min(1, Math.max(0, (Math.abs(x) / span - .34) / .15));
-          const back = kind === 26 ? Math.min(1, Math.max(0, -z / (h * .78))) : 0;
-          const bury = Math.max(edge, back);
-          positions[k + 1] += (elev(x, z) - base - 2 - positions[k + 1]) * bury * bury;
-        }
-        if (i % 256 === 0) yield;
-      }
-    }
     if (s.id === 'kirkjufell') {
       positions = model.position.slice();
       for (let i = 0; i < count; i++) {
@@ -625,9 +610,9 @@ const sprays = {
   skogafoss: { width: 58, depth: 34, out: 9, size: .34, count: 60, strength: .8 },
   seljalandsfoss: { width: 26, depth: 20, out: 6, size: .22, count: 36, strength: .7 },
   gullfoss: { width: 100, depth: 60, out: 12, size: .62, count: 60, strength: .7 },
-  kirkjufellsfoss: { width: 10, depth: 3, size: .34, count: 16, strength: .75 },
+  kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
   svartifoss: { width: 7, size: .22, count: 14, strength: .7 },
-  hengifoss: { width: 14, size: .12, count: 24, strength: .75 },
+  hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },
   dettifoss: { width: 110, depth: 34, size: .62, count: 70, strength: 1 },
 };
 const decorated = sites.filter(

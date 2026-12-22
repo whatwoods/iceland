@@ -7,9 +7,9 @@ import { cutHay, meadowPatch } from './meadow-ground.js';
 import { habitatCorners } from './woodland.js';
 import { hash, meadow, plantSpan, plantDeformation, plantPigment } from './meadow-plants.js';
 import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
-import { loadHero } from './hero-assets.js';
 import outcrop from '../generated/outcrop.js';
 import * as T from 'three';
+import { lagoon } from './ice.js';
 import { project, convergence } from './projection.js';
 import sites from '../../docs/data/landmarks.json';
 import { airGLSL, shadowGLSL } from './climate.js';
@@ -477,148 +477,5 @@ function coverPatch(scene, ground, climate, jobs, dense) {
         jobs.add(populate(x, y, tier, ++sequence), 0, 'groundCover', populate);
       }
     },
-  };
-}
-const lagoon = project(64.064, -16.208);
-export function icebergs(scene, ground, climate) {
-  const size = 218,
-    g = gravel();
-  const mat = new T.ShaderMaterial({
-    uniforms: {
-      ...climate.u,
-      drifting: { value: 1 },
-      iceBake: { value: new T.TextureLoader().load('./hero/ice-floe.webp') },
-      iceRect: { value: new T.Vector4(-1, 0, 2, 2) },
-      icePhoto: { value: new T.TextureLoader().load('./tex/hero-surfaces.webp') },
-    },
-    vertexShader: `varying vec3 n,p,c,seed;varying float thickness;uniform float seconds,drifting;
- void main(){
- c=position;
- seed=fract((17.+float(gl_InstanceID))*vec3(.618034,.754878,.569840));
- vec2 axis=normalize(vec2(seed.x*2.-1.,.44+seed.y));
- float along=dot(c.xz,axis),cut=along-(seed.y-.5)*1.15;
- float sharp=11.+seed.z*29.,groove=exp(-cut*cut*sharp);
- float t=clamp((c.y+.16)/1.26,0.,1.),top=t*t*(3.-2.*t);
- float slope=(seed.z-.5)*.70,depth=.16+.58*seed.x;
- float height=slope*along-depth*groove;
- vec3 q=c;q.y+=top*height;
- // 法线跟随裂口两侧的坡度，迎光面与倒影都使用同一外形。
- float ny=normal.y/max(.24,1.+6.*t*(1.-t)*height/1.26);
- vec2 gradient=axis*top*(slope+depth*groove*2.*sharp*cut);
- vec3 bent=vec3(normal.x-gradient.x*ny,ny,normal.z-gradient.y*ny);
- vec3 scales=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
- n=normalize(mat3(instanceMatrix)*(bent/(scales*scales)));
- thickness=min(scales.y,sqrt(scales.x*scales.z));
- p=(modelMatrix*instanceMatrix*vec4(q,1.)).xyz;
- p.x+=drifting*1.35*sin(seconds*.036+instanceMatrix[3].x);p.z+=drifting*1.1*cos(seconds*.028+instanceMatrix[3].z);
- gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader:
-      airGLSL + localSunlightGLSL +
-      `uniform sampler2D icePhoto,iceBake;uniform float drifting;uniform vec4 iceRect;
- varying vec3 n,p,c,seed;varying float thickness;void main(){
- vec2 uv=(c.xy+.33*c.zy)*.82+seed.xy;
- vec3 scan=textureGrad(icePhoto,(vec2(1,0)+.012+.976*fract(uv))*.5,dFdx(uv)*.488,dFdy(uv)*.488).rgb;
- vec3 N=normalize(n),V=normalize(cameraPosition-p);
- float facing=clamp(abs(dot(N,V)),0.,1.),rim=pow(1.-facing,3.);
- vec4 grain=texture2D(field,c.xy*.23+c.zy*.17+seed.yz);
- float optical=thickness*(.23+.77*facing)*(.75+.40*grain.r);
- vec3 ice=mix(vec3(.62,.78,.81),vec3(.19,.49,.59),1.-exp(-optical*.74))*(.79+.27*scan.b);
- float frost=smoothstep(.31,.92,N.y+.32*(grain.r-.5))*(.35+.48*grain.a);
- ice=mix(ice,vec3(.84,.90,.91),frost);
- float fault=dot(c,vec3(.72+seed.x,.31,-.46))+(grain.r-.5)*.26+seed.y-.55;
- float aa=max(.002,fwidth(fault));
- float seam=(1.-smoothstep(.002,.009+aa,abs(fault)))*(1.-smoothstep(.014,.072,aa));
- ice=mix(ice,vec3(.22,.39,.44),seam*(.37+.39*grain.a));
- ice+=vec3(.23,.24,.22)*seam*smoothstep(-aa,aa,fault);
- float stripe=c.y-.22-(seed.z-.5)*.7-.17*sin(dot(c.xz,vec2(3.,1.6))+seed.x*6.)-.14*(grain.r-.5);
- float ash=(1.-smoothstep(.008,.040+fwidth(stripe),abs(stripe)))*smoothstep(.40,.79,seed.y)*grain.a;
- vec3 bake=texture2D(iceBake,(c.xy-iceRect.xy)/iceRect.zw).rgb;
- ice=mix(ice,vec3(.20,.24,.25),.69*ash)*( .88+.12*bake.b)+.09*rim;
- float sunlight=localSunlight(p);
- vec3 lit=illuminate(ice,max(0.,dot(N,sun)),sunlight);
- lit+=.10*daylight*sunlight*pow(max(0.,dot(sun,reflect(-V,normalize(N+vec3(bake.rg-.5,0.)*.17)))),28.);
- gl_FragColor=vec4(emitColor(haze(lit,-V,length(p-cameraPosition),p.y)),mix(.65+.34*rim,1.,drifting));}`,
-  });
-  const m = new T.InstancedMesh(g, mat, size),
-    d = new T.Object3D();
-  const site = sites.find((s) => s.id === 'diamond-beach');
-  const shore = project(site.lat, site.lon),
-    angle = Math.PI - ((site.facing_deg - convergence(site.lon)) * Math.PI) / 180;
-  const beachMat = mat.clone();
-  beachMat.uniforms = { ...mat.uniforms, drifting: { value: 0 } };
-  beachMat.transparent = true;
-  beachMat.depthWrite = false;
-  const beach = new T.InstancedMesh(g, beachMat, 116);
-  m.layers.enable(3);
-  beach.layers.enable(3);
-  beach.count = 0;
-  beach.frustumCulled = false;
-  loadHero('ice-floe')
-    .then((data) => {
-      mat.uniforms.iceRect.value.fromArray(data.bake);
-      const ice = new T.BufferGeometry();
-      ice.setAttribute('position', new T.BufferAttribute(data.position, 3));
-      ice.setAttribute('normal', new T.BufferAttribute(data.normal, 3));
-      ice.setIndex(new T.BufferAttribute(data.index, 1));
-      m.geometry = beach.geometry = ice;
-      g.dispose();
-    })
-    .catch((error) => console.error(error));
-  m.count = 0;
-  m.frustumCulled = false;
-  const eastBank = project(64.0492, -16.1809);
-  function placeIce(x, y, s, j, alt) {
-    d.position.set(x - lagoon[0], alt - s * 0.15, lagoon[1] - y);
-    const breadth = hash(j, 7, 41);
-    d.rotation.set((hash(j, 4, 2)-.5)*.57, j*2.4, (hash(j, 3, 3)-.5)*.68);
-    d.scale.set(s*(.88+1.09*breadth), s*(.28+.81*hash(j, 4, 43)**1.5), s*(.72+.49*hash(j, 2, 71)));
-    d.updateMatrix();
-    m.setMatrixAt(m.count++, d.matrix);
-  }
-  for (let j = 0; j < 940 && m.count < size - 58; j++) {
-    const x = lagoon[0] + (hash(j, 1, 3) - 0.5) * 3600,
-      y = lagoon[1] + (hash(j, 6, 7) - 0.5) * 4400;
-    if (ground.geo.type(x, y) !== 1) continue;
-    const s = 1.5 + hash(j, 3, 2) ** 2 * 5.4;
-    placeIce(x, y, s, j, ground.geo.coarseHeight(x, y));
-  }
-  const backgroundCount = m.count;
-  let version;
-  scene.add(m, beach);
-  let shoreVersion;
-  return (x, y, ox, oy, on) => {
-    beach.visible = on && Math.hypot(x - shore[0], y - shore[1]) < 1700;
-    beach.position.set(shore[0] - ox, 0, oy - shore[1]);
-    if (beach.visible && shoreVersion !== ground.geo.version) {
-      shoreVersion = ground.geo.version;
-      beach.count = 0;
-      for (let i = 0; i < 116; i++) {
-        const u = i < 60 ? 73 + (hash(i, 3, 1) - 0.5) * 74 : (hash(i, 3, 1) - 0.5) * 310;
-        const v = i < 60 ? -72 + (hash(i, 4, 3) - 0.5) * 78 : (hash(i, 4, 3) - 0.5) * 146;
-        const dx = u * Math.cos(angle) + v * Math.sin(angle),
-          dy = u * Math.sin(angle) - v * Math.cos(angle);
-        const r = 0.25 + hash(i, 2, 5) ** 3 * 2.1;
-        d.position.set(dx, ground.geo.base(shore[0] + dx, shore[1] + dy), -dy);
-        d.rotation.set(0.18 * Math.sin(i), i * 2.4, 0.21 * Math.cos(i));
-        d.scale.set(r*(.83+.79*hash(i, 3, 41)), r*(.44+.51*hash(i, 4, 43)), r);
-        d.updateMatrix();
-        beach.setMatrixAt(beach.count++, d.matrix);
-      }
-      beach.instanceMatrix.needsUpdate = true;
-    }
-    m.position.set(lagoon[0] - ox, 0, oy - lagoon[1]);
-    m.visible = on && Math.hypot(x - lagoon[0], y - lagoon[1]) < 16000;
-    if (!m.visible || version === ground.geo.version) return;
-    version = ground.geo.version;
-    m.count = backgroundCount;
-    for (let j = 0; j < 58; j++) {
-      const west = 22 + hash(j, 9, 5) ** 1.65 * 230,
-        north = west * (0.23 + hash(j, 4, 7) * 1.6);
-      const px = eastBank[0] - west,
-        py = eastBank[1] + north,
-        s = 0.95 + hash(j, 2, 8) ** 2 * 4.6;
-      placeIce(px, py, s, j + 181, ground.geo.base(px, py));
-    }
-    m.instanceMatrix.needsUpdate = true;
   };
 }

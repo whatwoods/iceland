@@ -18,7 +18,12 @@ vec3 slopeTurf(vec3 world,float dist){
  return surveyColor(turf,mix(islandColor(q),vec3(.262,.292,.150),.72),.34+.50*smoothstep(10.,220.,dist));
 }
 // 灰黑的熔岩层夹着凹进的凝灰层，苔挂在檐口和背阴的湿处，坡脚铺草。
-vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist){
+vec3 barrenCap(vec3 world,float dist){
+ vec2 q=vec2(world.x,-world.z);
+ return surveyColor(texture(photoGround,vec3(q*.17,2.)).rgb,islandColor(q),.4+.5*smoothstep(10.,220.,dist));
+}
+// style：0 苔崖，2 夹红土层，3 几乎不长苔的灰崖。
+vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist,float style){
  vec3 w=abs(N);w.xz=w.xz*w.xz;w.xz/=max(.001,w.x+w.z);
  vec3 broad=texture2D(field,vec2(dot(world.xz,vec2(.0061,-.0047)),world.y*.011)).rga;
  vec2 zy=vec2(world.z,world.y),xy2=vec2(world.x,world.y);
@@ -29,11 +34,17 @@ vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist){
  float green=clamp((mix(far,close,.4).g-mix(far,close,.4).r)*7.+.12,0.,1.);
  N=tilted(N,(a*2.1+b*.55)*(1.-.6*smoothstep(120.,900.,dist)));
  vec3 rock=mix(far,close,.42);
- rock=mix(vec3(luma3(rock)),rock,.38)*vec3(1.02,.97,.93);
+ rock=mix(vec3(luma3(rock)),rock,style>2.5?.08:.38)*(style>2.5?vec3(1.,.985,.95):vec3(1.02,.97,.93));
  float seep=smoothstep(.56,.80,texture2D(field,vec2(dot(world.xz,vec2(.041,.036)),world.y*.0043)).r);
  rock*=(1.-.33*seep)*(.80+.55*broad.z);
  float moss=smoothstep(.20,.66,N.y+.55*(broad.y-.42)+.38*green+.20*paint.z+.95*(broad.x-.5)-.17);
- moss=max(moss,paint.y);
+ if(style>1.)moss*=style>2.5?.16:.34;
+ moss=max(moss,paint.y*(style>2.5?.25:1.));
+ if(style>1.5&&style<2.5){
+  float at=world.y*.094+.5*(broad.x-.5)+.10*(a-.5),band=abs(fract(at)-.5);
+  float clay=(1.-smoothstep(.07,.115,band))*smoothstep(.30,.52,texture2D(field,vec2(floor(at)*.37,dot(world.xz,vec2(.0023,.0019)))).a);
+  rock=mix(rock,vec3(.335,.150,.105)*(.7+.7*b),clay*.86);moss*=1.-.8*clay;
+ }
  vec3 turf=slopeTurf(world,dist);
  vec3 cushion=turf*vec3(.90,.97,.66)*(.50+1.12*h);
  vec3 c=mix(rock*(.62+.75*h),mix(cushion,turf,paint.y),moss*.92);
@@ -76,7 +87,7 @@ vec4 fallingWater(float layer,vec3 tint,float sunshine){
  vec3 lit=illuminate(c,.34+.46*max(0.,dot(normalize(n),sun))+.55*(body-.5),sunshine);
  return vec4(lit,dense*side*(1.-.35*smoothstep(.86,1.,fallen)));
 }
-vec3 creekWater(vec3 world,vec3 V,vec2 flow,float depth,float froth,float sunshine,float dist){
+vec3 creekWater(vec3 world,vec3 V,vec2 flow,float depth,float froth,float silt,float sunshine,float dist){
  vec2 q=vec2(world.x,-world.z),run=vec2(dot(local.xz,vec2(-flow.y,flow.x)),dot(local.xz,flow));
  vec2 warp=texture2D(field,run*.021-vec2(0.,seconds*.017)).ra-.5;
  vec2 uv=run*vec2(.12,.055)+warp*.35-vec2(0.,seconds*.105);
@@ -86,7 +97,7 @@ vec3 creekWater(vec3 world,vec3 V,vec2 flow,float depth,float froth,float sunshi
  vec3 N=normalize(vec3(tilt.x,1.,tilt.y)),R=reflect(-V,N);R.y=abs(R.y);
  float fres=.03+.80*pow(1.-clamp(mix(V.y,dot(V,N),.55),0.,1.),4.3);
  vec3 bed=texture(photoGround,vec3(q*.41+tilt*.25*depth,9.)).rgb*.72;
- vec3 body=illuminate(mix(bed,vec3(.115,.205,.205),1.-exp(-1.9*depth)),.6,sunshine);
+ vec3 body=illuminate(mix(bed,mix(vec3(.115,.205,.205),vec3(.43,.435,.40),silt),1.-exp(-(1.9+6.*silt)*depth)),.6,sunshine);
  vec3 c=mix(body,mix(skyColor(R,sunshine),horizonColor(R),.35),fres);
  c+=vec3(.9,.82,.66)*pow(max(0.,dot(R,sun)),190.)*daylight*sunshine*(1.-cloud*.8)*.8;
  float foam=smoothstep(.72-.62*froth,1.02-.42*froth,.62*a+.38*b+.25*froth);

@@ -116,7 +116,7 @@ void main(){
    vec2 flow=channel>.5?vec2(cos(direction),sin(direction)):vec2(.914,.406);
    vec2 p=groundMeters+(origin-vec2(500000.,400000.));
    float open=sea*(1.-float(id==1));
-   Waves w=waterWaves(p,channel>.5?flow:vec2(-.19,.982),mix(vec3(.18,.42,.60),vec3(.80,.72,.70),open)*(.55+.85*wind+.35*channel),seconds*(1.+channel));
+   Waves w=waterWaves(groundMeters,origin-vec2(500000.,400000.),flow,channel,mix(vec3(.18,.42,.60),vec3(.80,.72,.70),open)*(.55+.85*wind+.35*channel),seconds);
    vec3 wn=waveNormal(w.tilt),R=waveMirror(V,wn,w.rough);
    float cosine=max(.02,mix(V.y,dot(V,wn),.7));
    vec3 body=mix(mix(vec3(.055,.135,.15),vec3(.030,.098,.120),open),vec3(.40,.418,.392),channel*step(127.5,hydro))*(.14+.86*daylight);
@@ -365,21 +365,23 @@ void main(){
    vec2 flow=code>.5 ? vec2(cos(dir),sin(dir)) : vec2(.914,.406);
    vec2 waterP=uvLocal+(origin-vec2(500000.,400000.));
    float turbidity=river*step(127.5,code);
-   float dry=turbidity>.01?gravelBars(waterP,flow,clods.a,dist)*turbidity:0.;
+   float dry=turbidity>.01?gravelBars(waterP,clods.a,dist)*turbidity*(1.-smoothstep(60.,130.,altitude)):0.;
    float localSea=coastal.x*sea*(1.-inland);
    float open=sea*(1.-inland);
-   vec2 course=open>.5?(coastal.x>.5?swellDirection(xy):vec2(-.19,.982)):flow;
+   vec2 course=vec2(-.19,.982);
    vec3 gusts=mix(vec3(.16,.44,.66),vec3(.85,.78,.74),open);
    gusts=mix(gusts,vec3(.10,.95,1.25),river);
    gusts*=(.52+.85*wind)*(.70+.60*macro.r)*mix(1.,.34+.80*coastal.y,localSea);
-   Waves waves=waterWaves(waterP,course,gusts,seconds*(1.+river*1.4));
+   Waves waves=waterWaves(uvLocal,origin-vec2(500000.,400000.),flow,river,gusts,seconds);
    vec2 slopeXY=waves.tilt;
    float swell=filteredWave(dot(waterP,course)*.17-seconds*.73+macro.r*3.5);
    if(localSea>.001)slopeXY+=localSea*coastal.y*course*.054*filteredWave(dot(waterP,course)*.061-seconds*.62+macro.r*2.8);
    vec3 wn=waveNormal(slopeXY);
    vec3 reflected=waveMirror(V,wn,waves.rough);
    float farWater=smoothstep(180.,2600.,dist);
+   skyBlur=min(4.4,log2(1.+sqrt(waves.rough)*.17*float(textureSize(cloudPhoto,0).x)));
    vec3 env=mix(skyColor(reflected,visibility),horizonColor(reflected)*vec3(.76,.86,.92),.12+.49*farWater);
+   skyBlur=0.;
    float fjord=localSea*float(xy.x>600000.);
    if(mirrorValid>.5 && max(inland,fjord)>.2 && abs(altitude-mirrorHeight)<8.){
      vec4 uv=mirrorMatrix*vec4(local.x,mirrorHeight,local.z,1.);

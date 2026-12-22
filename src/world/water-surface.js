@@ -61,24 +61,31 @@ vec3 waveTile(vec2 q,vec2 dx,vec2 dy){
  float full=s.b*${reach};
  return vec3(tilt,max(0.,full*full*1.25-dot(tilt,tilt)));
 }
-// p 米，flow 风向或流向。strength 三个分量是长浪、风浪、细波的轻重。
-Waves waterWaves(vec2 p,vec2 flow,vec3 strength,float t){
- vec2 side=vec2(-flow.y,flow.x),q=vec2(dot(p,flow),dot(p,side));
+// p 是离渲染原点的米数，anchor 是原点本身：分开算小数部分，导数才不带舍入噪声。
+// 坐标轴固定按盛行风：流向逐像素在变，拿它转几十公里外的坐标会把导数撑爆成一片麻点。
+// 河水的细波另按流向推着走，两相交替淡入，推远了就重来。strength 三个分量是长浪、风浪、细波的轻重。
+Waves waterWaves(vec2 p,vec2 anchor,vec2 flow,float current,vec3 strength,float t){
+ const vec2 along=vec2(-.19,.982),side=vec2(-.982,-.19);
+ vec2 q=vec2(dot(p,along),dot(p,side)),run=vec2(dot(flow,along),dot(flow,side)),o=vec2(dot(anchor,along),dot(anchor,side));
  vec2 dx=dFdx(q),dy=dFdy(q);
- vec3 a=waveTile(q/173.-vec2(t*.021,0.),dx/173.,dy/173.);
+ vec3 a=waveTile(q/173.+fract(o/173.)-vec2(t*.021,0.),dx/173.,dy/173.);
  mat2 r=mat2(.891,.454,-.454,.891);
- vec3 b=waveTile(r*q/37.-vec2(t*.062,.31),r*dx/37.,r*dy/37.);
+ vec3 b=waveTile(r*q/37.+fract(r*o/37.)-vec2(t*.062,.31),r*dx/37.,r*dy/37.);
  vec3 c=vec3(0.,0.,.025);
 #if LOW_TERRAIN != 1
  mat2 s=mat2(.777,-.629,.629,.777);
- c=waveTile(s*q/6.7-vec2(t*.19,-.17),s*dx/6.7,s*dy/6.7);
+ vec2 home=s*q/6.7+fract(s*o/6.7);
+ float phase=fract(t*.31),other=fract(t*.31+.5);
+ vec2 shift=current>.01?s*run*phase*7.5/6.7:vec2(t*.19,-.17);
+ c=waveTile(home-shift,s*dx/6.7,s*dy/6.7);
+ if(current>.01)c=mix(c,waveTile(home-s*run*other*7.5/6.7+.43,s*dx/6.7,s*dy/6.7),abs(phase*2.-1.));
 #endif
  b.xy=b.xy*r;
 #if LOW_TERRAIN != 1
  c.xy=c.xy*s;
 #endif
  vec2 m=a.xy*strength.x+b.xy*strength.y+c.xy*strength.z;
- return Waves(flow*m.x+side*m.y,dot(vec3(a.z,b.z,c.z),strength*strength));
+ return Waves(along*m.x+side*m.y,dot(vec3(a.z,b.z,c.z),strength*strength));
 }
 // 粗糙水面的平均反射率：掠射方向上浪坡互相遮挡，天边的海不会亮成一面镜子。
 float waterFresnel(float c,float rough){
@@ -102,13 +109,10 @@ vec3 waveMirror(vec3 V,vec3 wn,float rough){
 }
 vec3 glitterTone(){return mix(vec3(1.,.95,.84),vec3(1.12,.70,.40),gold)*(1.-cloud*.86)*daylight;}
 // 辫状河：水流在砂砾滩上分成几股又汇合。返回露出水面的程度。
-float gravelBars(vec2 p,vec2 flow,float broad,float dist){
- vec2 q=vec2(dot(p,flow),dot(p,vec2(-flow.y,flow.x)));
- vec2 bend=texture(field,q*vec2(.0011,.0017)).ra-.5;
- vec2 uv=q*vec2(.0031,.0105)+bend*vec2(.22,.60);
- float a=texture(field,uv).r,b=texture(field,uv*vec2(2.3,2.1)+.37).a;
- float thread=min(abs(a-.5),abs(b-.52)*.8+.03);
- return smoothstep(.060,.125,thread+.05*(broad-.5))*(1.-smoothstep(1800.,6000.,dist)*.55);
+float gravelBars(vec2 p,float broad,float dist){
+ vec2 bend=texture(field,p*.0014).ra-.5;
+ float a=texture(field,p*.0041+bend*.34).r;
+ return smoothstep(.50,.60,a+.10*(broad-.5))*(1.-smoothstep(1800.,6000.,dist)*.55);
 }
 // 泡沫的花边：两层翻滚的细泡互相啃边，amount 越大连成片。
 float foamLace(vec2 p,float amount,float t){

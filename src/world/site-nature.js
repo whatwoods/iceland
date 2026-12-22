@@ -1,4 +1,5 @@
 import { finish as f, noise } from './site-mesh.js';
+import { sheet, boil, creek } from './falls.js';
 
 export function waterfall(m, s, fine, groundAt) {
   const h = s.size.height_m,
@@ -7,110 +8,22 @@ export function waterfall(m, s, fine, groundAt) {
     gullfoss(m, w, h, groundAt, fine);
     return;
   }
-  const hex = s.id === 'svartifoss';
-  const horseshoe = s.id === 'godafoss',
-    split = s.id === 'kirkjufellsfoss';
-  function curtain(x, z, width, height, base, curve, diagonal = 0) {
-    for (let layer = 0; layer < 3; layer++)
-      m.grid(
-        fine ? 36 : 8,
-        fine ? 14 : 5,
-        (u, v) => {
-          const k = (u - 0.5) * 2,
-            t = 1 - v;
-          return [
-            x + k * width * 0.5 * (1 + (0.17 + 0.085 * layer) * t),
-            base + height * v + 0.12 * layer + 0.37 * Math.sin(u * 32) * v + Math.sin(u * 31) * 0.28 * (1 - v),
-            z +
-              Math.sin(u * 9) * width * 0.028 +
-              layer * (0.28 + 0.026 * height * t) +
-              diagonal * k +
-              curve * k * k +
-              Math.sqrt(t) * Math.max(1.2, height * 0.16) +
-              t * 0.35 * Math.sin(u * 43),
-          ];
-        },
-        s.id === 'dettifoss' ? 0xb2b3a5 : 0xdde8e5,
-        14 + layer,
-      );
-    m.grid(
-      32,
-      4,
-      (u, v) => {
-        const k = 2 * u - 1;
-        return [
-          x + k * width * 0.5,
-          base + height + 0.34 * Math.sin(Math.PI * v) + 0.28 * Math.sin(32 * u),
-          z + curve * k * k + diagonal * k + Math.sin(u * 9) * width * 0.028 - 2.3 * v,
-        ];
-      },
-      0xefede0,
-      f.foam,
-    );
-    m.grid(
-      30,
-      7,
-      (u, v) => {
-        const k = 2 * u - 1;
-        const zFoot = z + diagonal * k + curve * k * k + height * 0.16;
-        const spread = (3 + height * 0.11) * (1 - k * k) * (0.8 + 0.19 * Math.sin(u * 32));
-        return [
-          x + k * width * 0.63,
-          base + 0.18 + 0.12 * Math.sin(u * 42 + v * 11),
-          zFoot + (v - 0.34) * spread,
-        ];
-      },
-      0xd7e0de,
-      f.foam,
-    );
-  }
-  if (split) {
-    for (let i = -1; i <= 1; i++) {
-      const width = w * (i === 0 ? .27 : .34);
-      const center = i * w * .32;
-      m.grid(18, 24, (u, v) => {
-        const x = center + (u - .5) * width * (1 + .18 * v);
-        const lip = -.7 + 1.15 * Math.sin(x * .41) + .45 * Math.sin(x * 1.17);
-        const t = Math.max(0, (v - .34) / .66);
-        return [x, h * (1 - t * t) + .13 * Math.sin(x * 1.4 + v * 2),
-          lip + Math.min(0, v - .34) * 20 + t * 2.4];
-      }, 0xe7ece6, 19);
-    }
-  } else if (horseshoe) {
-    for (let i = -1; i <= 1; i++) curtain(i * w * .39, 3 + i * i * 4, w * (i === 0 ? .23 : .36), h, 0, 2.3);
-  } else curtain(0, 1, w, h, 0, hex ? .2 : 1.5);
-
-  if (s.id === 'skogafoss') {
-    const reach = 285;
-    m.grid(24, 86, (u, v) => {
-      const z = 4 + v * reach;
-      const width = 30 + 4 * Math.sin(z * .056) + 6 * Math.sin(z * .017);
-      const x = z * .31 + 8 * Math.sin(z * .019) + (u - .5) * width;
-      const depth = Math.min(1, 7 * Math.min(u, 1 - u));
-      return [x, groundAt(x, z) + .07 + depth * (.46 + .12 * Math.sin(x * .61 + z * .23)), z];
-    }, 0x789094, 47);
-    for (let i = 0; i < (fine ? 62 : 24); i++) {
-      const z = 8 + noise(i, 2) * reach;
-      const width = 30 + 4 * Math.sin(z * .056) + 6 * Math.sin(z * .017);
-      const x = z * .31 + 8 * Math.sin(z * .019) + (i % 2 ? 1 : -1) * (width * .47 + noise(i) * 10);
-      const r = .12 + noise(i, 4) ** 3 * .53;
-      m.ellipsoid(x, groundAt(x, z) + .18, z, r, r * .53, r * .79, 0x77766a, 34, 6);
-    }
+  // 戈达、斯瓦蒂瀑布的崖壁是模型，这里只出水。
+  const horseshoe = s.id === 'godafoss';
+  const fall = (x, z, width, curve) => sheet(m, (u) => {
+    const k = 2 * u - 1;
+    return [x + k * width * .5, h + .22 * Math.sin(k * 7 + x) + .14 * Math.sin(k * 17), z + curve * k * k + .5 * Math.sin(k * 5 + x)];
+  }, { drop: h, fine, throwOut: Math.max(1.2, h * .13), spread: horseshoe ? .06 : .3, volume: horseshoe ? 1.6 : .85 });
+  if (horseshoe) {
+    for (let i = -1; i <= 1; i++) fall(i * w * .39, 3 + i * i * 4, w * (i === 0 ? .23 : .36), 2.3);
+    boil(m, 0, 7, w * .62, 7, groundAt(0, 7) + .45, fine);
   } else {
-    m.grid(
-      fine ? 12 : 4,
-      24,
-      (u, v) => {
-        const z = h * 0.18 + v * (split ? 36 : Math.min(120, h * 2.4)),
-          x = (u - 0.5) * w * (0.87 - 0.34 * v + 0.1 * Math.sin(v * 12)) + Math.sin(v * 5.1) * h * 0.34 * v;
-        return [x, groundAt(x, z) + 0.37 + 0.07 * Math.sin(x * 0.61 + z * 0.65), z];
-      },
-      0x587471,
-      split ? 47 : 17,
-    );
+    fall(0, 1, w * .8, .2);
+    boil(m, 0, 5, 6, 4, groundAt(0, 5) + .4, fine);
+    creek(m, groundAt, { from: 4, reach: 62, fine, center: (z) => -z * .16 + 2.4 * Math.sin(z * .13), width: (z) => 6.5 + Math.sin(z * .3) });
   }
 }
-// 用同一条横断面同时生成两岸、河床和水面，瀑唇与跌落面共用位置。
+
 function gullfoss(m, width, height, groundAt, fine) {
   const sections = [
     [-153, 1.09, .94, -.20], [-84, 1.04, .90, -.16], [-45, 1, .84, -.10],
