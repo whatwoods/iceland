@@ -431,7 +431,7 @@ function* makeSite(s, level, geo, model) {
     base = elev(0,0);
   } else if (s.type === 'geyser' || s.id === 'svartsengi-geothermal-lagoon') pools(m,s,fine);
   else if (s.type === 'rift' || s.type === 'canyon') gorge(m, s, (u, v) => elev(u, v) - base, fine);
-  else if (s.id === 'kerid') m.ellipsoid(0, 0.75, 0, 47, 0.09, 29, 0x335e61, f.pool);
+  else if (s.id === 'kerid') m.ellipsoid(-12, 3.3, -20, 62, 0.09, 62, 0x335e61, f.pool, fine ? 40 : 16); // 岸线由坑底地形切出来
   else if (s.id === 'skutustadagigar') {
     for (let i = 0; i < 7; i++) {
       const x = (noise(i) - 0.5) * 340,

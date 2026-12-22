@@ -398,6 +398,9 @@ void main(){
    float cosine=max(.02,mix(V.y,dot(V,wn),.72));
    float reflectance=waterFresnel(cosine,waves.rough);
    deep=mix(deep,vec3(.177,.283,.292),inland*lagoonShore*.90);
+   // 蓝湖：硅土把水染成不透明的乳蓝。
+   float silica=inland*(1.-smoothstep(260.,420.,length(xy-vec2(330619.,379716.))));
+   deep=mix(deep,vec3(.40,.66,.71),silica);
    vec3 waterBody=deep*(.14+.86*daylight);
    // 浅处透出湿沙；拍岸浪把泥沙搅起来，近岸一带是浑浊的灰绿。
    float seaDepth=max(0.,-fringe)*.042;
@@ -409,7 +412,7 @@ void main(){
    float nearBank=1.-smoothstep(.48,.87,inland);
    // 岸线处水深为零，按百米格的坡度往里加深。
    float lakeDepth=max(0.,inland-.485)*100.*(.030+.035*macro.r);
-   float clearBed=river*(1.-turbidity)*(.26+.63*bar)+inland*exp(-lakeDepth*1.15)*(1.-river);
+   float clearBed=river*(1.-turbidity)*(.26+.63*bar)+inland*exp(-lakeDepth*(1.15+30.*silica))*(1.-river);
    vec3 bed=mix(vec3(.129,.142,.122),vec3(.32,.291,.231),stones.g)*(.75+.36*clods.r);
    if(clearBed>.025 && dist<185.){
      vec2 st=uvLocal*.63+fract(origin*.63)+wn.xz*.075;
