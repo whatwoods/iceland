@@ -116,7 +116,7 @@ void main(){
     vec3 asphalt=tar.rgb*(.95+.24*repair+.10*(shoulder-.5))+.10*(h-.5)*close;
     // 两条车道分两次摊铺，深浅略有不同
     float lane=hash(vec2(floor(q.y/170.+.05*shoulder),step(.17,q.x)));
-    asphalt*=(1.-.17*polish-.09*drip)*(.95+.10*lane);
+    asphalt*=(1.-.24*polish-.11*drip)*(.95+.10*lane);
     asphalt=mix(asphalt,vec3(dot(asphalt,vec3(.333)))*vec3(1.02,1.,.97),.4);
     cavity=mix(answer.a,1.,.35*polish);
     float flatten_=1.-.45*polish;
@@ -184,8 +184,8 @@ void main(){
       tilt=mix(tilt,back*tilt,mixB);
       // 各地的料不同：玄武岩灰、氧化的红褐、夹细土的黄褐
       float quarry=texture2D(field,xy*.00039).a;
-      stone*=mix(mix(vec3(.96,.965,.98),vec3(1.04,1.01,.95),smoothstep(.25,.55,quarry)),vec3(1.08,.985,.92),smoothstep(.64,.82,quarry));
-      stone*=(.90+.22*repair)*mix(1.,.86,track)+.05*(shoulder-.5);
+      stone*=mix(mix(vec3(.96,.965,.98),vec3(1.04,1.01,.95),smoothstep(.25,.55,quarry)),vec3(1.05,.985,.935),smoothstep(.64,.82,quarry));
+      stone*=(.90+.22*repair)*mix(1.,.95,track)+.05*(shoulder-.5);
       vec3 flow=cross(dFdy(local),N)*dFdx(v.y)+cross(N,dFdx(local))*dFdy(v.y);flow/=max(length(flow),.000001);
       if(v.z>.5){
         // 搓板：半米多一道，只在颠出来的路段；车辙压出浅槽
@@ -234,7 +234,7 @@ void main(){
     vec4 rubble=pixel<.05?cobbles(p,.10+.22*lat,1.-smoothstep(.02,.05,pixel)):vec4(0.);
     if(lat>exposure+.21*(chips-.5)+.34*(h-.5)*close+.09*(aggregate.a-.5)+.16*rubble.z)discard;
     float quarry=texture2D(field,xy*.00039).a;
-    vec3 warm=mix(mix(vec3(.96,.965,.98),vec3(1.04,1.01,.95),smoothstep(.25,.55,quarry)),vec3(1.08,.985,.92),smoothstep(.64,.82,quarry));
+    vec3 warm=mix(mix(vec3(.96,.965,.98),vec3(1.04,1.01,.95),smoothstep(.25,.55,quarry)),vec3(1.05,.985,.935),smoothstep(.64,.82,quarry));
     c=gravel.rgb*warm*(.86+.24*repair+.16*(shoulder-.5)+.12*lat);
     c=mix(c,vec3(.30,.285,.262)*(.72+.75*rubble.w)*(.86+.28*h),rubble.z*.9);
     vec2 tilt=mix((gr.rg-.5)*2.,rubble.xy,rubble.z);
