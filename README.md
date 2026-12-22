@@ -17,7 +17,7 @@ pnpm dev
 
 ## 构建
 
-安装 Python 3 后运行 `pnpm build`。网页构建产物在 `dist/`，小红书小工具包在 `release/iceland-ring.zip`。`pnpm build:bili` 再从同一份产物出 B 站 Toy 包 `release/iceland-ring-bili.zip`（只打包，不上传）。
+安装 Python 3 后运行 `pnpm build`。网页构建产物在 `dist/`，B 站 Toy 包在 `release/iceland-ring-bili.zip`（上限 50 MB）。只打包，不上传。
 
 ## 检查
 

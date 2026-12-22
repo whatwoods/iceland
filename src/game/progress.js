@@ -159,7 +159,7 @@ export function checkBadges(p, sites) {
   }
 }
 
-export const PHYS = 2;
+export const PHYS = 3;
 export function settleRace(p, event, seconds, place, medal, success) {
   // 换过物理：旧的用时不和新的比，奖牌和名次留着。
   const best = p.finishes[event.id],

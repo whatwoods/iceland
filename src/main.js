@@ -18,7 +18,8 @@ import { Roads } from './world/roads.js';
 import { Ground } from './world/ground.js';
 import { landscape, atmosphere, clipmapGeometry } from './world/landscape.js';
 import { pavement } from './world/pavement.js';
-import { carGeometry } from './fleet.js';
+import { carGeometry, loadCar } from './fleet.js';
+import { loadCockpit } from './cockpit.js';
 import { climate } from './world/climate.js';
 import { createSunlight } from './world/sunlight.js';
 import { photoTextures } from './world/photo-textures.js';
@@ -109,7 +110,7 @@ async function startGame() {
       drawProgress(0.05 + 0.78 * p);
     }, focus),
     jobs.add(roads.build(graph), 0, 'roads'),
-    jobs.add(carGeometry(id), 4, 'car'),
+    loadCar(id).then((file) => jobs.add(carGeometry(file), 4, 'car')),
     jobs.add(surfaceField(), 0, 'surfaceField'),
     photoTextures(),
     jobs.add(clipmapGeometry(12), 0, 'terrainLow'),
@@ -194,7 +195,7 @@ async function startGame() {
     road = pavement(scene, ground, jobs, env);
   land.lowDetail(profile === 'low');
   atmosphere(scene, env);
-  const life = roadLife(scene, ground, env);
+  const life = roadLife(scene, ground, env, jobs);
   const sites = landmarks(scene, geo, env, jobs);
   const scenery = objects(scene, ground, jobs, env),
     particles = wake(scene, env);
@@ -324,6 +325,33 @@ async function startGame() {
     teleportAt = performance.now();
     readyMs = null;
   }
+  // 舱内要的座舱文件用到才下载；没到之前先用车头镜头。
+  let seat = null;
+  async function sitInside() {
+    const owner = car;
+    if (mode !== 'cockpit') {
+      owner.setInside(null);
+      return;
+    }
+    if (!owner.cockpit) {
+      if (seat === owner) return;
+      seat = owner;
+      try {
+        const cabin = await loadCockpit(owner.id, jobs, env);
+        if (car !== owner) return cabin.dispose();
+        cabin.group.traverse((o) => o.layers.enable(4));
+        owner.cabin = cabin;
+      } catch (error) {
+        console.error(error);
+        return;
+      } finally {
+        if (seat === owner) seat = null;
+      }
+    }
+    if (mode !== 'cockpit') return;
+    owner.setInside(owner.cabin);
+    owner.body.visible = snap = true;
+  }
   function view(v = 'chase', h = 600, bearing = 270, distance = 6, pitch = -5, lateral = 0) {
     mode = v;
     alt = h;
@@ -334,6 +362,7 @@ async function startGame() {
     snap = true;
     land.uniforms.debugMap.value = v === 'surface';
     car.body.visible = ['chase', 'near'].includes(v) || (v === 'photo' && distance > 0);
+    sitInside();
     scenery.root.visible = v !== 'surface';
     road.mesh.visible = v !== 'surface';
   }
@@ -371,7 +400,7 @@ async function startGame() {
     car.draw(ox, oy, dt);
     land.update(car.x, car.y, ox, oy, car.heading);
     const roadStart = performance.now();
-    road.update(car.x, car.y, ox, oy, car.h, car.heading, car.wheels[0], car.body.visible || mode === 'hood', car.speed);
+    road.update(car.x, car.y, ox, oy, car.h, car.heading, car.wheels[0], car.body.visible || mode === 'hood' || mode === 'cockpit', car.speed);
     scenery.update(car.x, car.y, ox, oy, profiles[profile].detail);
     generateMs += performance.now() - roadStart;
     const tier = profiles[profile].detail;
@@ -464,7 +493,7 @@ async function startGame() {
         turn = Math.max(-1.1, Math.min(1.1, Math.atan2(Math.sin(target - car.heading), Math.cos(target - car.heading))));
       }
       driveFov = chase.update(camera, car, ox, oy, dt, {
-        mode, snap, turn, look: cam.orbit, tilt: cam.tilt, rear: cam.rear,
+        mode: mode === 'cockpit' && !car.inside ? 'hood' : mode, snap, turn, look: cam.orbit, tilt: cam.tilt, rear: cam.rear,
         count: race?.phase === 'countdown', high: !!race?.ai.length, fov: special === 'plane' ? 14 : 0,
         aim: special === 'plane' ? 11 * Math.min(.55, 28 / Math.max(20, race.rival - race.course.progress + 9)) : 0,
       });
@@ -476,7 +505,7 @@ async function startGame() {
       camera.fov = fov;
       camera.updateProjectionMatrix();
     }
-    cameraRange.value = ['near','chase'].includes(mode) ? Math.max(3,Math.hypot(camera.position.x-x,camera.position.z-z)-1.5) : mode === 'hood' ? 2 : 0;
+    cameraRange.value = ['near','chase'].includes(mode) ? Math.max(3,Math.hypot(camera.position.x-x,camera.position.z-z)-1.5) : mode === 'hood' || mode === 'cockpit' ? 2 : 0;
     if (!drawRace && (game?.race || game?.beacon)) drawRace = raceWorld(scene, ground, jobs, env);
     drawRace?.(game?.race, car, ox, oy, game?.beacon, camera);
     weatherParticles(camera, car, tier, active && effects.precipitation, ox, oy, dt, snap);
@@ -515,7 +544,7 @@ async function startGame() {
   }
   function wetPass(force) {
     const show = car.body.visible;
-    markCars(car, nearCars(), ox, oy, camera.position, show || mode === 'hood');
+    markCars(car, nearCars(), ox, oy, camera.position, show || mode === 'hood' || mode === 'cockpit');
     const hit = car.hit, on = profile !== 'low' && hit && env.u.wetness.value > .12 && env.u.winter.value < .5 && car.surface < 2 && !hit.s.edge.attr[5];
     let slope = 0, tx = 0, tz = -1, h = car.h;
     if (hit) {
@@ -795,8 +824,8 @@ async function startGame() {
     map: () => game.race || ui.show('map'),
     photo: () => game.race || ui.openPhoto(),
     camera() {
-      const modes = ['chase', 'near', 'hood'];
-      changeSetting('camera', modes[(modes.indexOf(settings.camera) + 1) % 3]);
+      const modes = ['chase', 'near', 'hood', 'cockpit'];
+      changeSetting('camera', modes[(modes.indexOf(settings.camera) + 1) % 4]);
       ui.sync();
     },
   };
@@ -853,7 +882,8 @@ async function startGame() {
   }
   async function switchCar(target,request=routeRequest) {
     if (target !== id) {
-      const m = await jobs.add(carGeometry(target), 2, 'car');
+      const file = await loadCar(target);
+      const m = await jobs.add(carGeometry(file), 2, 'car');
       if (request !== routeRequest) return snapshot();
       const replacement = new Vehicle(ground, m, target, env);
       replacement.reset(car.x, car.y, car.heading);
@@ -864,6 +894,7 @@ async function startGame() {
       renderer.compile(replacement.body, camera, scene);
       scene.remove(car.body);
       car.plateTex.dispose();
+      car.cabin?.dispose();
       const disposed = new Set();
       car.body.traverse((o) => {
         for (const resource of [o.geometry, o.material])
@@ -875,6 +906,7 @@ async function startGame() {
       car = replacement;
       id = target;
       scene.add(car.body);
+      sitInside();
     }
   }
   async function load(obj) {
@@ -1283,14 +1315,14 @@ async function startGame() {
     Object.assign(sound, {
       mode: ui.screen !== 'drive' ? (ui.screen === 'pause' || ui.screen === 'map' ? 'quiet' : 'menu') : transferring || postcardSession ? 'quiet' : 'drive',
       car: car.core, x: car.x, y: car.y, race: game.race, traffic: life.list(), splashes: car.splashes,
-      cover: car.hit?.s.edge.attr[5] ? 1 : 0, stalled: !!car.stall, hood: mode === 'hood',
+      cover: car.hit?.s.edge.attr[5] ? 1 : 0, stalled: !!car.stall, hood: mode === 'hood' || mode === 'cockpit',
       wind: env.u.wind.value, rain: env.u.rain.value, sand: env.u.sand.value,
     });
     audio?.frame(dt, sound);
     car.beginView(Math.min(1, accumulator / STEP));
     updateView(game.race && auto ? dt * playRate : dt, simulatedTime);
     if (frameCount % 4 === 0 && !postcardSession) game.draw();
-    ui.tick(now, !transferring && ['chase', 'near', 'hood'].includes(mode));
+    ui.tick(now, !transferring && ['chase', 'near', 'hood', 'cockpit'].includes(mode));
     generatePeak = Math.max(generatePeak, generateMs);
     if (!transferring || (!geo.pending.size && !sites.pending && !jobs.queue.length)) {
       if (transferring) {
@@ -1440,6 +1472,7 @@ async function startGame() {
     game,
     lineup,
     vehicle: () => car,
+    car: (target) => switchCar(target),
     event: (key) => game.start(key, true),
     gpuFrames: gpu.request,
     traffic: () => life.nearby(car),

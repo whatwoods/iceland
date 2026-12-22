@@ -6,7 +6,7 @@ import * as T from 'three';
 import surf from '../generated/surf.json';
 import records from '../../docs/data/landmarks.json';
 import { project, convergence } from './projection.js';
-import { carGeometry } from '../fleet.js';
+import { farGeometry, loadCar } from '../fleet.js';
 import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
 import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss } from './falls.js';
@@ -314,55 +314,24 @@ function mistGeometry(env) {
   mesh.renderOrder = 10;
   return { mesh, pos, seeds };
 }
-function* relic(m, model) {
-  function* append(geo, dx, dy, dz, kind, side = 1, ends) {
-    const a = geo.attributes.position,
-      b = m.positions.length / 3, indices = geo.index.array;
-    let vertices = ends ? 0 : a.count;
-    const finish = ends && new Uint8Array(a.count);
-    // 代理依次存车漆、玻璃、其余部件及缺失的前轮。最后一段仅供完整赛车使用。
-    const count = ends ? ends[2] : indices.length;
-    for (let i = 0; i < count; i += 3) {
-      const v0 = indices[i], v1 = indices[i + 1], v2 = indices[i + 2];
-      if (ends) {
-        const surface = i < ends[0] ? f.rust : i < ends[1] ? f.glass : f.solid;
-        finish[v0] = finish[v1] = finish[v2] = surface;
-        vertices = Math.max(vertices, v0 + 1, v1 + 1, v2 + 1);
-      }
-      if (side < 0) m.indices.push(b + v0, b + v2, b + v1);
-      else m.indices.push(b + v0, b + v1, b + v2);
-      if (i % 1536 === 0) yield;
-    }
-    for (let i = 0; i < vertices; i++) {
-      const x = dx + side * a.getX(i), z = dz + a.getZ(i), surface = ends ? finish[i] : kind;
-      m.positions.push(x, a.getY(i) * .97 + dy - .37 - x * .14 - z * .054, z);
-      if (surface === f.rust) m.colors.push(.54, .61, .53);
-      else if (surface === f.glass) m.colors.push(.25, .32, .31);
-      else if (ends) {
-        const color = geo.attributes.color;
-        m.colors.push(color.getX(i), color.getY(i), color.getZ(i));
-      } else m.colors.push(.22, .21, .19);
-      m.surfaces.push(0, 0, surface);
-      if (i % 256 === 0) yield;
-    }
+// 遗车：车漆锈掉、玻璃发灰，缺左前轮，朝一侧歪着。用减面版整车。
+function* relic(m, { geometry, ends }) {
+  const at = geometry.attributes.position, color = geometry.attributes.color, paint = geometry.attributes.bodyPaint.array;
+  const indices = geometry.index.array, b = m.positions.length / 3, used = new Uint8Array(at.count);
+  for (let i = 0; i < ends[2]; i++) {
+    m.indices.push(b + indices[i]);
+    used[indices[i]] = 1;
+    if (i % 4608 === 4607) yield;
   }
-  if (model.geo.proxy) {
-    yield* append(model.geo.proxy, 0, 0, 0, f.solid, 1, model.relicEnds);
-    model.geo.proxy.dispose();
-    return;
+  for (let i = 0; i < at.count; i++) {
+    const x = at.getX(i), z = at.getZ(i);
+    m.positions.push(x, used[i] ? at.getY(i) * .97 - .37 - x * .14 - z * .054 : 0, z);
+    if (paint[i]) m.colors.push(.54, .61, .53);
+    else m.colors.push(color.getX(i), color.getY(i), color.getZ(i));
+    m.surfaces.push(0, 0, paint[i] ? f.rust : f.solid);
+    if (i % 512 === 511) yield;
   }
-  for (const [key,geo] of Object.entries(model.geo)) {
-    const kind = key === 'glass' ? f.glass : key === 'paint' || key === 'rear' ? f.rust : f.solid;
-    yield* append(geo, 0, 0, 0, kind);
-    geo.dispose();
-    yield;
-  }
-  for (const w of model.wheels.slice(1)) {
-    yield* append(model.wheelGeo.tyre, w.x, w.y, w.z, 0, Math.sign(w.x));
-    yield* append(model.wheelGeo.rim, w.x, w.y, w.z, f.metal, Math.sign(w.x));
-    yield;
-  }
-  for (const geo of Object.values(model.wheelGeo)) geo.dispose();
+  geometry.dispose();
 }
 const isWater = (kind) => (kind >= 14 && kind <= 16) || kind === 44 || kind === 46 || kind === 47 || kind >= 90;
 function* makeSite(s, level, geo, model) {
@@ -425,8 +394,7 @@ function* makeSite(s, level, geo, model) {
   } else if (s.id === 'kirkjufell' || s.id === 'jokulsarlon') {
     base = 0;
   } else if (s.type === 'relic') {
-    const body = yield* carGeometry(relicModels.get(s.id), !fine);
-    yield* relic(m, body);
+    yield* relic(m, yield* farGeometry(model));
   } else if (s.kind === 'hotspring') {
     base = elev(0,0);
   } else if (s.type === 'geyser' || s.id === 'svartsengi-geothermal-lagoon') pools(m,s,fine);
@@ -676,7 +644,7 @@ export function landmarks(scene, geo, env, jobs) {
           slot = { level: 0, version: -1, token: 0, mesh: null };
           pool.set(s, slot);
           if (
-            s.kind === 'hotspring' ||
+            s.kind === 'hotspring' || s.type === 'relic' ||
             (s.type === 'waterfall' && !grownFalls[s.id]) ||
             s.type === 'church' ||
             [
@@ -689,7 +657,7 @@ export function landmarks(scene, geo, env, jobs) {
           ) {
             pending++;
             slot.loading = true;
-            loadHero(s.kind === 'hotspring' ? 'spring-basin' : s.id)
+            (s.type === 'relic' ? loadCar(relicModels.get(s.id), '-far') : loadHero(s.kind === 'hotspring' ? 'spring-basin' : s.id))
               .then(async (model) => {
                 if (pool.get(s) !== slot) return;
                 slot.model = model;
@@ -710,7 +678,7 @@ export function landmarks(scene, geo, env, jobs) {
               })
               .catch((error) => console.error(error))
               .finally(() => {
-                if (!pool.has(s)) releaseHero(s.kind === 'hotspring' ? 'spring-basin' : s.id);
+                if (!pool.has(s) && s.type !== 'relic') releaseHero(s.kind === 'hotspring' ? 'spring-basin' : s.id);
                 pending--;
                 slot.loading = false;
                 last = '';
@@ -770,7 +738,7 @@ export function landmarks(scene, geo, env, jobs) {
             root.remove(slot.mesh);
             slot.mesh.geometry.dispose();
           }
-          if (slot.model && !slot.loading) releaseHero(s.kind === 'hotspring' ? 'spring-basin' : s.id);
+          if (slot.model && !slot.loading && s.type !== 'relic') releaseHero(s.kind === 'hotspring' ? 'spring-basin' : s.id);
           if (slot.paint) {
             slot.paint.uniforms.bakedFace.value.dispose();
             slot.paint.dispose();

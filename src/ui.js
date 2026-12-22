@@ -109,6 +109,7 @@ export function drivingUI({
         ['chase', '追尾远'],
         ['near', '追尾近'],
         ['hood', '车头'],
+        ['cockpit', '车内'],
       ],
     ],
     ['difficulty','赛事难度',[['easy','简单'],['normal','普通'],['hard','困难']]],
@@ -338,8 +339,8 @@ export function drivingUI({
     b.onclick = () => show(screen === 'map' ? mapParent : screen === 'settings' ? settingsParent : 'pause');
   }
   $('#camera-button').onclick = () => {
-    const modes = ['chase', 'near', 'hood'];
-    changeSetting('camera', modes[(modes.indexOf(settings().camera) + 1) % 3]);
+    const modes = ['chase', 'near', 'hood', 'cockpit'];
+    changeSetting('camera', modes[(modes.indexOf(settings().camera) + 1) % 4]);
   };
   $('#open-map').onclick = () => show('map');
   $('#pause-button').onclick = () => show('pause');

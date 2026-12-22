@@ -27,7 +27,7 @@ const key = 'iceland.ring.m1',
 const choices = {
   quality: ['auto', 'high', 'mid', 'low'],
   difficulty: ['easy', 'normal', 'hard'],
-  camera: ['chase', 'near', 'hood'],
+  camera: ['chase', 'near', 'hood', 'cockpit'],
   padSteer: ['gentle', 'normal', 'quick'],
 };
 // 设置逐项看：坏掉的一项退回默认，不拖累整份存档。

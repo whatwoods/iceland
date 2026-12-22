@@ -1,6 +1,7 @@
 import * as T from 'three';
-import { applyCarAppearance, carAppearanceReady, wheelFinish } from '../car-appearance.js';
-import { carGeometry } from '../fleet.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { showCar } from '../car-looks.js';
+import { carGeometry, loadCar } from '../fleet.js';
 import { cars } from '../drivetrain.js';
 
 export async function lineup() {
@@ -18,50 +19,22 @@ export async function lineup() {
     cam = new T.PerspectiveCamera(30, 320 / 174, 0.1, 60);
   const sun = new T.DirectionalLight(0xfff6df, 2.6);
   sun.position.set(-3, 7, -5);
-  scene.add(sun, new T.HemisphereLight(0xf2f5ff, 0x999681, 2));
+  scene.add(sun, new T.HemisphereLight(0xf2f5ff, 0x999681, .8));
+  const pmrem = new T.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
   try {
     for (const c of Object.values(cars)) {
-      const it = carGeometry(c.id);
+      const it = carGeometry(await loadCar(c.id));
       let step;
       do {
         step = it.next();
       } while (!step.done);
-      const model = step.value,
-        group = new T.Group(),
-        owned = new Set();
-      function mesh(g, color, part, wheel=false) {
-        const glass=part==='glass';
-        const m = wheel ? wheelFinish(part,model.wheels[0].R,['box','B','buggy','pickup'].includes(c.id)) : applyCarAppearance(new T.MeshStandardMaterial({
-          color,
-          vertexColors: true,
-          roughness: 0.42,
-          metalness: 0.25,
-          transparent: glass,
-          opacity: glass ? c.windowOpacity : 1,
-        }),c.id,part);
-        owned.add(m);
-        owned.add(g);
-        const obj = new T.Mesh(g, m);
-        group.add(obj);
-        return obj;
-      }
-      for (const [part, g] of Object.entries(model.geo))
-        mesh(
-          g,
-          part === 'paint' || part === 'rear' ? c.paint : part === 'glass' ? 0x778c92 : 0xffffff,
-          part,
-        );
-      for (const w of model.wheels)
-        for (const [part,g] of Object.entries(model.wheelGeo)) {
-          const m = mesh(g, 0xffffff,part,true);
-          m.position.set(w.x, w.y, w.z);
-          m.scale.x = Math.sign(w.x);
-        }
+      const group = showCar(c.id, step.value, { color: c.paint });
       group.rotation.y = -0.7;
       scene.add(group);
-      cam.position.set(3.8, 2.2, 6.0).multiplyScalar(c.id === 'camper' ? 1.22 : 1);
+      cam.position.set(3.8, 2.2, 6.0).multiplyScalar(['camper', 'buggy', 'pickup', 'B'].includes(c.id) ? 1.22 : 1);
       cam.lookAt(0, 0.86, 0);
-      await carAppearanceReady(c.id);
       renderer.render(scene, cam);
       const fig = document.createElement('figure'),
         canvas = document.createElement('canvas');
@@ -73,7 +46,7 @@ export async function lineup() {
       fig.append(canvas, label);
       screen.append(fig);
       scene.remove(group);
-      for (const resource of owned) resource.dispose();
+      group.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
       await new Promise(requestAnimationFrame);
     }
   } finally {

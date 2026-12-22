@@ -1,9 +1,9 @@
 // 一次启动连拍多个机位。用法：
 //   node tools/look.mjs <静态目录> <输出目录> '<机位>;<机位>' [quality=high] [size=1280x592] [query=...]
-// 机位：名字|纬度,经度,朝向|时刻|天气|季节|机位参数。后四项可空；机位参数是 __g.view 的参数，
+// 机位：名字|纬度,经度,朝向|时刻|天气|季节|机位参数|车。后五项可空；机位参数是 __g.view 的参数，
 //   空 = 追车；photo,1.6,朝向,0,俯仰 = 人眼（不带车）；photo,40,朝向,0,-12 = 航拍。
 // 天气名见 climate.js 的 weather：clear cloudy rain fog wind sandstorm snow；季节 summer autumn winter。
-// 同一台机器最多两份同时跑，多的排队。
+// 同一台机器最多两份同时跑，多的排队；环境变量 LOOK_SLOTS 改份数。
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -16,7 +16,7 @@ const [width, height] = (opt.size || '1280x592').split('x').map(Number);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let slot;
 for (const t0 = Date.now(); !slot; await wait(1000)) {
-  for (let i = 0; i < 2 && !slot; i++) {
+  for (let i = 0; i < (+process.env.LOOK_SLOTS || 2) && !slot; i++) {
     const f = path.join(os.tmpdir(), 'longroad-look-' + i);
     try { process.kill(+fs.readFileSync(f, 'utf8'), 0); } catch (e) { if (e.code !== 'EPERM') fs.rmSync(f, { force: true }); }
     try { fs.writeFileSync(f, String(process.pid), { flag: 'wx' }); slot = f; } catch { /* 有人在用 */ }
@@ -44,17 +44,19 @@ try {
   await page.waitForFunction(() => window.__g, null, { timeout: 200000, polling: 200 });
   await page.addStyleTag({ content: '#hud,.icon-btn{display:none!important}' });
   console.log('启动', Date.now() - t0, 'ms');
-  for (const [name, at, t, weather, season, cam] of scenes) {
+  for (const [name, at, t, weather, season, cam, car] of scenes) {
     const from = Date.now();
-    await page.evaluate(([at, t, weather, season, cam]) => {
+    await page.evaluate(async ([at, t, weather, season, cam, car]) => {
       const g = window.__g;
+      if (car) await g.car(car);
       g.view('chase');
       if (season) g.setSeason(season);
       if (weather) g.setWeather(weather);
       if (t) g.setTime(+t);
       g.teleport(...at.split(',').map(Number));
       if (cam) g.view(...cam.split(',').map((v, i) => i ? +v : v));
-    }, [at, t, weather, season, cam]);
+    }, [at, t, weather, season, cam, car]);
+    if (cam === 'cockpit') await page.waitForFunction(() => window.__g.vehicle().inside, null, { timeout: 60000, polling: 100 });
     await page.waitForFunction(() => window.__g.stats().teleportReadyMs !== null, null, { timeout: 90000, polling: 200 });
     // 曝光和时间抗锯齿跟上要几帧。
     const n = await page.evaluate(() => window.__g.stats().frames);

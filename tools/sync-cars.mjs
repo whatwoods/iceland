@@ -1,0 +1,208 @@
+// 从车模库取 14 台车，重编码成 public/cars/<id>.bin（近）、<id>-far.bin（对手和遗车）、
+// <id>-cabin.bin 和 .jpg（舱内视角，原样照搬），尺寸写进 src/generated/garage.js。
+// 环境变量 ZOPFLI=1 试跑时快些。
+// 用法：node tools/sync-cars.mjs [车模库目录] [只重做哪几台，逗号分隔]。车模库里改了车就重跑。
+// 文件：4 字节头长、JSON 头（chunks）、deflate 流。
+import fs from 'node:fs';
+import path from 'node:path';
+import { inflateRawSync } from 'node:zlib';
+import { createRequire } from 'node:module';
+import { decodeVertex, decodeIndex, walk, readChunks, GRID, COLOR, MIRROR, UPSIDE } from '../src/car-mesh.js';
+const zopfli = createRequire(import.meta.url)('@gfx/zopfli');
+const library = path.resolve(process.argv[2] || new URL('../../car-models', import.meta.url).pathname);
+// tyre：换大轮胎的倍数；lift：车身抬高（米）
+const roster = {
+  D: 'suzuki-jimny', C: 'golf-gti-mk1', box: 'land-rover-defender', open: 'mazda-mx5', pickup: 'kia-tasman', camper: 'toyota-hiace',
+  awd: 'subaru-22b', B: 'hummer-h1', coupe: 'nissan-240z', gt: 'aston-vantage', buggy: 'ford-raptor-r', ev: 'tesla-model-3',
+  classic: 'audi-quattro-s1', super: 'lamborghini-huracan',
+};
+const change = { B: { tyre: 1.12, lift: .05 } };
+const lin = (c) => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+const zig = (d) => ((d << 1) ^ (d >> 31)) & 0xffff;
+const lampGroups = /^(lamp|lampFace|lampLight|bowl|reflector|tailLamp|tailFace|turnF)$/;
+
+function slot(part, group, mat, corner) {
+  if (part === 'caliper') return 'cal' + corner;
+  if (part === 'wheel') return group === 'tyre' || group === 'lodWheel' ? 'tyre' : 'rim';
+  if (group === 'paint') return 'paint';
+  if (group === 'glass' || group === 'windshield') return 'glass';
+  if (group === 'brake') return 'brake';
+  return mat.transparent ? 'lens' : 'detail';
+}
+function read(def) {
+  const raw = inflateRawSync(Buffer.from(def.data, 'base64')), list = [];
+  let at = 0;
+  const take = (n) => raw.subarray(at, at += n);
+  for (const [part, group, corner, flags, nv, ni, ns, lp, ln, lc, li] of def.g) {
+    const sp = take(lp), sn = take(ln), sc = take(lc), si = take(li), mat = def.mats[group];
+    if (part === 'steer') continue;
+    const pb = new Uint8Array(nv * 8), nb = new Uint8Array(nv * ns), cb = new Uint8Array(nv * 4), idx = new Uint32Array(ni);
+    decodeVertex(pb, nv, 8, sp); decodeVertex(nb, nv, ns, sn); decodeIndex(idx, ni, si);
+    if (flags & 1) decodeVertex(cb, nv, 4, sc);
+    const p = new Int16Array(pb.buffer), n = ns === 4 ? new Int8Array(nb.buffer) : new Int16Array(nb.buffer);
+    const tint = mat.color === undefined ? [1, 1, 1] : [16, 8, 0].map((s) => lin((mat.color >> s & 255) / 255));
+    // 蜂窝网不单独画，压成平均色
+    if (mat.hex) tint.forEach((v, k) => { tint[k] = v * .9; });
+    const lamp = group === 'glow' ? 255 : lampGroups.test(group) ? 128 : 0;
+    list.push({
+      part: slot(part, group, mat, corner), flags: (flags & 1 ? COLOR : 0) | (flags & 2 ? MIRROR : 0), nv, ni, idx, si,
+      pos: Int32Array.from({ length: nv * 3 }, (_, i) => Math.round(p[(i / 3 | 0) * 4 + i % 3] * def.grid / GRID)),
+      nor: Int32Array.from({ length: nv * 2 }, (_, i) => { const o = (i >> 1) * 4; return Math.round(n[o + (i & 1)] / n[o + 2] * UPSIDE); }),
+      ao: Uint8Array.from({ length: nv }, (_, i) => p[i * 4 + 3] >> 1),
+      rgb: Uint8Array.from({ length: nv * 3 }, (_, i) => cb[(i / 3 | 0) * 4 + i % 3]),
+      look: [mat.rough ?? .5, mat.metal ?? 0].map((v) => Math.round(v * 255)).concat(lamp, tint.map((v) => Math.round(v * 255)), Math.round((mat.opacity ?? 1) * 255)),
+    });
+  }
+  return list;
+}
+async function pack(list) {
+  const P = [], N = [], A = [], C = [], I = [], meta = [];
+  for (const m of list) {
+    const { nv, pos, nor, ao, rgb } = m, used = new Uint8Array(nv);
+    for (const v of m.idx) used[v] = 1;
+    for (let v = 0; v < nv; v++) if (!used[v]) { pos.fill(0, v * 3, v * 3 + 3); nor.fill(0, v * 2, v * 2 + 2); rgb.fill(0, v * 3, v * 3 + 3); ao[v] = 0; }
+    const p = [0, 1, 2, 3, 4, 5].map(() => Buffer.alloc(nv)), n = [Buffer.alloc(nv), Buffer.alloc(nv)], a = Buffer.alloc(nv), c = [0, 1, 2].map(() => Buffer.alloc(nv));
+    let i = 0;
+    for (const _ of walk(m.idx, nv, (v, x, y, far) => {
+      for (let k = 0; k < 3; k++) {
+        const base = x < 0 ? 0 : far < 0 ? (pos[x * 3 + k] + pos[y * 3 + k]) >> 1 : pos[x * 3 + k] + pos[y * 3 + k] - pos[far * 3 + k];
+        const d = zig(pos[v * 3 + k] - base);
+        p[k * 2][i] = d; p[k * 2 + 1][i] = d >> 8;
+        c[k][i] = zig(rgb[v * 3 + k] - (x < 0 ? 0 : rgb[x * 3 + k]));
+      }
+      for (let k = 0; k < 2; k++) n[k][i] = zig(nor[v * 2 + k] - (x < 0 ? 0 : (nor[x * 2 + k] + nor[y * 2 + k]) >> 1));
+      a[i] = zig(ao[v] - (x < 0 ? 0 : (ao[x] + ao[y]) >> 1));
+      i++;
+    })) { /* 走完 */ }
+    P.push(...p); N.push(...n); A.push(a); I.push(m.si);
+    if (m.flags & COLOR) C.push(...c);
+    meta.push([m.part, m.flags, nv, m.ni, m.si.length, ...m.look]);
+  }
+  const raw = Buffer.concat([...P, ...N, ...A, ...C, ...I]);
+  let step; const it = readChunks(raw, meta);
+  do step = it.next(); while (!step.done);
+  step.value.forEach((r, k) => {
+    for (const key of ['idx', 'pos', 'nor', 'ao']) if (Buffer.compare(Buffer.from(r[key].buffer), Buffer.from(list[k][key].buffer))) throw Error('解出来不一样 ' + key);
+    if (r.rgb && Buffer.compare(Buffer.from(r.rgb), Buffer.from(list[k].rgb))) throw Error('解出来不一样 rgb');
+  });
+  return file({ size: raw.length, chunks: meta }, await zopfli.deflateAsync(raw, { numiterations: +process.env.ZOPFLI || 15 }));
+}
+function file(head, body) {
+  const json = Buffer.from(JSON.stringify(head)), size = Buffer.alloc(4);
+  size.writeUInt32LE(json.length);
+  return Buffer.concat([size, json, body]);
+}
+// 车牌挂在车尾最平的一块：把车尾投成高度图，在每个高度拟合一块 46×13 厘米的平面，取最平、最靠外的。
+function plateSpot(list, lift) {
+  const W = 61, H = 100, X0 = -.305, Y0 = .3, C = .01, map = new Float32Array(W * H).fill(9);
+  for (const m of list) if (m.part === 'paint' || m.part === 'detail') for (const side of m.flags & MIRROR ? [1, -1] : [1]) for (let t = 0; t < m.idx.length; t += 3) {
+    const v = [0, 1, 2].map((k) => { const i = m.idx[t + k] * 3; return [m.pos[i] * GRID * side, m.pos[i + 1] * GRID, m.pos[i + 2] * GRID]; });
+    if (v.every((q) => q[2] > 0)) continue;
+    const [a, b, c] = v, area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    if (Math.abs(area) < 1e-9) continue;
+    const box = [0, 1].map((k) => [Math.min(a[k], b[k], c[k]), Math.max(a[k], b[k], c[k])]);
+    for (let j = Math.max(0, Math.ceil((box[1][0] - Y0) / C)); j < H && Y0 + j * C <= box[1][1]; j++) for (let i = Math.max(0, Math.ceil((box[0][0] - X0) / C)); i < W && X0 + i * C <= box[0][1]; i++) {
+      const x = X0 + i * C, y = Y0 + j * C;
+      const u = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / area, w = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / area;
+      if (u < 0 || w < 0 || u + w > 1) continue;
+      map[j * W + i] = Math.min(map[j * W + i], a[2] + u * (b[2] - a[2]) + w * (c[2] - a[2]));
+    }
+  }
+  const tail = Math.min(...map);
+  let best = [1e9];
+  for (let j = 7; j < H - 7; j++) {
+    let n = 0, sz = 0, szy = 0, syy = 0, miss = 0;
+    for (let y = -6; y <= 6; y++) for (let i = 7; i < W - 7; i += 2) { const z = map[(j + y) * W + i]; if (z > 5) { miss++; continue; } n++; sz += z; szy += z * y * C; syy += (y * C) ** 2; }
+    if (miss > 6) continue;
+    const mean = sz / n, tilt = szy / syy;
+    let err = 0, front = 9;
+    for (let y = -6; y <= 6; y++) for (let i = 7; i < W - 7; i += 2) { const z = map[(j + y) * W + i], e = z - mean - tilt * y * C; if (z < 5) { err += e * e; front = Math.min(front, e); } }
+    if (Math.abs(tilt) > .45) continue;
+    const score = Math.sqrt(err / n) + (mean - tail) * .02 + Math.abs(Y0 + j * C - .75) * .004;
+    if (score < best[0]) best = [score, Y0 + j * C + lift, mean + Math.max(front, -.03), tilt];
+  }
+  return best.slice(1).map((v) => +v.toFixed(3));
+}
+// 车库的内衬有几处顶穿了引擎盖和门板：俯视高度图上高出外壳不到 12 厘米的顶点压到外壳下面，大三角中间还顶出来的整片往下挪。敞篷车没有这层壳，不会误伤。
+function tuck(lining, shell) {
+  const C = .015, map = new Map(), P = (m, i, side) => [m.pos[i * 3] * GRID * side, m.pos[i * 3 + 1] * GRID, m.pos[i * 3 + 2] * GRID];
+  for (const m of shell) for (const side of m.flags & MIRROR ? [1, -1] : [1]) for (let t = 0; t < m.idx.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => P(m, m.idx[t + k], side));
+    const area = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
+    if (Math.abs(area) < 1e-8) continue;
+    for (let i = Math.ceil(Math.min(a[0], b[0], c[0]) / C); i * C <= Math.max(a[0], b[0], c[0]); i++) for (let j = Math.ceil(Math.min(a[2], b[2], c[2]) / C); j * C <= Math.max(a[2], b[2], c[2]); j++) {
+      const x = i * C, z = j * C, u = ((x - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (z - a[2])) / area, w = ((b[0] - a[0]) * (z - a[2]) - (x - a[0]) * (b[2] - a[2])) / area;
+      if (u < -.01 || w < -.01 || u + w > 1.01) continue;
+      const y = a[1] + u * (b[1] - a[1]) + w * (c[1] - a[1]), k = i * 4096 + j;
+      if (!(map.get(k) > y)) map.set(k, y);
+    }
+  }
+  let moved = 0;
+  for (const m of lining) for (let i = 0; i < m.pos.length / 3; i++) {
+    const [x, y, z] = P(m, i, 1), top = map.get(Math.round(x / C) * 4096 + Math.round(z / C));
+    if (top > .5 && y > top - .02 && y < top + .12) { m.pos[i * 3 + 1] = Math.round((top - .025) / GRID); moved++; }
+  }
+  const spots = [[1/3, 1/3, 1/3], [.5, .5, 0], [0, .5, .5], [.5, 0, .5], [.7, .15, .15], [.15, .7, .15], [.15, .15, .7]];
+  for (let turn = 0; turn < 4; turn++) for (const m of lining) {
+    const drop = new Float32Array(m.pos.length / 3);
+    for (let t = 0; t < m.idx.length; t += 3) {
+      const v = [0, 1, 2].map((k) => P(m, m.idx[t + k], 1));
+      let most = 0;
+      for (const w of spots) {
+        const [x, y, z] = [0, 1, 2].map((k) => v[0][k] * w[0] + v[1][k] * w[1] + v[2][k] * w[2]), top = map.get(Math.round(x / C) * 4096 + Math.round(z / C));
+        if (top > .5 && y > top - .004 && y < top + .12) most = Math.max(most, y - top + .012);
+      }
+      if (most) for (let k = 0; k < 3; k++) drop[m.idx[t + k]] = Math.max(drop[m.idx[t + k]], most);
+    }
+    drop.forEach((d, i) => { if (d) { m.pos[i * 3 + 1] -= Math.round(d / GRID); moved++; } });
+  }
+  return moved;
+}
+const target = new URL('../public/cars/', import.meta.url), table = new URL('../src/generated/garage.js', import.meta.url);
+fs.mkdirSync(target, { recursive: true });
+const load = async (file) => (await import('file://' + path.join(library, 'cars', file + '.js'))).default;
+const extent = (list) => {
+  let x = 0, z0 = 9, z1 = -9, y = 0;
+  for (const m of list) if (!/^(tyre|rim|cal)/.test(m.part)) for (let i = 0; i < m.pos.length; i += 3) {
+    x = Math.max(x, Math.abs(m.pos[i])); y = Math.max(y, m.pos[i + 1]); z0 = Math.min(z0, m.pos[i + 2]); z1 = Math.max(z1, m.pos[i + 2]);
+  }
+  return [x * 2, y, z1 - z0].map((v) => +(v * GRID).toFixed(3));
+};
+// 路上的车流：[编号, 车模, 类别, 常见程度]。类别 car 轿车，suv 越野车（高地公路只有它们），heavy 大车。中模 <编号>-far.bin，小模 <编号>-dot.bin。
+const roadside = [
+  ['yaris', 'toyota-gr-yaris', 'car', 5], ['camry', 'toyota-camry', 'car', 4], ['ev', 'tesla-model-3', 'car', 6], ['mini', 'mini-cooper-s', 'car', 2], ['civic', 'honda-civic-ek9', 'car', 2],
+  ['cruiser', 'toyota-land-cruiser', 'suv', 7], ['D', 'suzuki-jimny', 'suv', 5], ['box', 'land-rover-defender', 'suv', 4], ['pickup', 'kia-tasman', 'suv', 3], ['bronco', 'ford-bronco', 'suv', 2],
+  ['camper', 'toyota-hiace', 'car', 5], ['truck', 'box-truck', 'heavy', 4], ['tractor', 'man-tgx', 'heavy', 2], ['bus', 'town-bus', 'heavy', 3],
+];
+const only = process.argv[3]?.split(','), out = {};
+await Promise.all(Object.entries(roster).filter(([id]) => !only || only.includes(id)).map(async ([id, name]) => {
+  const [def, far, cabin, driver] = await Promise.all([load(name), load(name + '/lod1'), load(name + '/silhouette'), load(name + '/driver')]);
+  const outside = read(def), lining = read(cabin).map((m) => ({ ...m, part: 'cabin' })), moved = tuck(lining, outside), body = [...outside, ...lining], { tyre = 1, lift = 0 } = change[id] || {};
+  const [width, height, length] = extent(body), rear = def.wheel.rear || [1, 1];
+  const radius = [0, 1, 2, 3].map((i) => (def.wheel.radii?.[i] ?? def.wheel.r) * tyre);
+  const [near, low] = await Promise.all([pack(body), pack(read(far))]);
+  fs.writeFileSync(new URL(id + '.bin', target), near);
+  fs.writeFileSync(new URL(id + '-far.bin', target), low);
+  const { g, mats, steer, atlasGroups, grainRects, grid, display, n } = driver;
+  fs.writeFileSync(new URL(id + '-cabin.bin', target), file({ size: n, grid, g, mats, steer, atlasGroups, grainRects, display }, Buffer.from(driver.data, 'base64')));
+  fs.writeFileSync(new URL(id + '-cabin.jpg', target), Buffer.from(driver.atlas.split(',')[1], 'base64'));
+  out[id] = {
+    source: name, width, height: +(height + lift).toFixed(3), length, lift, tyre, rear: rear.map((v) => +v.toFixed(4)),
+    hubs: def.wheel.pos.map(([x, , z], i) => [+x.toFixed(4), +radius[i].toFixed(4), +z.toFixed(4)]),
+    eye: def.cockpit.eye, paint: def.paint, plate: plateSpot(outside, lift),
+  };
+  console.log('内衬压低', String(moved).padEnd(5), id.padEnd(8), name.padEnd(20), `${width}×${height}×${length}`, '轴距', (def.wheel.pos[0][2] - def.wheel.pos[2][2]).toFixed(2), 'KB', near.length >> 10, low.length >> 10, '漆 0x' + def.paint.toString(16), '牌', out[id].plate.join(','));
+}));
+// 可以分几路同时跑：写之前重读一遍，只换自己做的那几台
+const flow = await Promise.all(roadside.map(async ([id, name, kind, share]) => {
+  const own = !roster[id], [def, mid, dot] = await Promise.all([load(name), load(name + '/lod1'), load(name + '/lod2')]);
+  if (!only || only.includes(id)) {
+    if (own) fs.writeFileSync(new URL(id + '-far.bin', target), await pack(read(mid)));
+    fs.writeFileSync(new URL(id + '-dot.bin', target), await pack(read(dot).filter((m) => m.part !== 'brake')));
+  }
+  const [width, height, length] = extent(read(def)), radius = [0, 1, 2, 3].map((i) => def.wheel.radii?.[i] ?? def.wheel.r);
+  return { id, kind, share, width: +(width * .93).toFixed(3), height, length, ...own && { lift: 0, tyre: 1, rear: def.wheel.rear || [1, 1], hubs: def.wheel.pos.map(([x, , z], i) => [+x.toFixed(4), +radius[i].toFixed(4), +z.toFixed(4)]) } };
+}));
+fs.writeFileSync(new URL('../src/generated/traffic.js', import.meta.url), 'export default ' + JSON.stringify(flow) + ';\n');
+const known = fs.existsSync(table) ? (await import(table + '?' + Date.now())).default : {};
+fs.writeFileSync(table, 'export default ' + JSON.stringify(Object.fromEntries(Object.keys(roster).map((id) => [id, out[id] || known[id]])), null, 1) + ';\n');

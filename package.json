@@ -4,8 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "vite build --mode m3 && python3 tools/package.py",
-    "build:bili": "pnpm build && node tools/package-bili.mjs",
+    "build": "vite build --mode m3 && node tools/package-bili.mjs",
     "data": "pnpm --dir tools/data install --frozen-lockfile && node --max-old-space-size=5800 tools/data/build.mjs && node tools/data/check.mjs"
   },
   "dependencies": {

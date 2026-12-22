@@ -8,12 +8,16 @@
 - 分工：我规划、写任务书（`docs/tasks/`）、验收；Astra 做主线。用户离开期间全权推进，落地后汇报。界面外壳（`src/shell/`、`ui.js`、`ui.css`）由我亲手做。
 - 全局只做横屏（2026-12-21），不写竖屏样式；body 恒有 `landscape` 类，竖屏只显示 `#rotate` 提示。
 - 界面风格「路牌与等高线」：玄武岩黑、冰川白、熔岩橙、路牌蓝、铜银金（样张 `docs/ui/`）。
-- 音乐先用半岛环线的海岸曲；9.5 MiB 包里给音乐留 0.6 MiB。
-- 画质：程序化材质到不了照片质感，允许 WebP/JPG 贴图（image_gen 生成地表正射照片做平铺）；车用本机 Blender 脚本建模。
+- 目标平台是 B 站 Toy，压缩后包体上限 50 MB（2026-12-22）。小红书的 10 MB 和文件类型限制不再管；`release/iceland-ring.zip` 是最后一版小红书包。
+- 音乐先用半岛环线的海岸曲。
+- 14 台车全用车模库的真车，已获授权，不署名（2026-12-22）。
+- 画质：程序化材质到不了照片质感，允许 WebP/JPG 贴图（image_gen 生成地表正射照片做平铺）；车从车模库取。
 
 ## 约束与经验
 
-- 小红书 zip 只收 html/css/js/图片/woff/json，`.bin` 整包被拒 → 高程存无损 PNG（R+G 16 位）。不用 Worker（会被标高消耗、只在 Android 13+ 跑）。
+- Toy：入口 index.html 解压后不到 1 MB，图片单边不到 10000 像素，可以 `fetch` 包内的 `.bin`。提交前先让用户看预览并明确同意。
+- 首屏要快：按地点、按车用到才下载，没到时先显示粗的，到了再换。
+- 换车、加车：`node tools/sync-cars.mjs [车模库目录] [车号]`，车单在脚本开头；尺寸写进 `src/generated/garage.js`，`src/drive/specs.js` 里的 `size` 要跟着改，再跑 `tools/drive/bench.mjs --sheet` 更新车库性能表。座舱和近景车身是 `public/cars/` 里的单独文件，切到车内视角才下载座舱。
 - 采样器上限每程序 ≤ 14（手机 16）。
 - `photoGround`、`photoResponse` 的层号表在 `photo-textures.js`：地形、路面、水面共用，加层先看那里，别各自往后排。
 - 草簇改颜色后要和裸地对色：同一机位有草、没草各拍一张，框内比值应在 0.94–1.06（`meadow-cards.js` 的 `away`）。

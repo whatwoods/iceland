@@ -1,21 +1,12 @@
 import { roadStateReader } from './world/road-state.js';
 import * as T from 'three';
-import { applyCarAppearance, wheelFinish } from './car-appearance.js';
-import { lowWheel } from './fleet.js';
+import { carMaterial, tyreMaterial, coatFinish, offroad } from './car-looks.js';
 import { airGLSL } from './world/climate.js';
 import { sunlitMaterial } from './world/sunlit-material.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 import { cars, colors } from './drivetrain.js';
 import { Motion } from './drive/motion.js';
-
-// 车尾安装面的横向位置、高度和部件。房车避开爬梯，方盒越野车避开外挂备胎。
-const plateMounts = {
-  box: [.455, .83, 'paint'], open: [0, .51, 'paint'], pickup: [0, 1, 'paint'],
-  camper: [.22, 1.20, 'metal'], awd: [0, .49, 'paint'], coupe: [0, .56, 'paint'],
-  gt: [0, .50, 'trim'], buggy: [0, .56, 'trim'], ev: [0, .54, 'paint'],
-  classic: [0, .52, 'paint'], super: [0, .49, 'trim'],
-};
 
 // 外观。怎么动在 Motion。
 export class Vehicle extends Motion {
@@ -29,82 +20,18 @@ export class Vehicle extends Motion {
     this.stripes = { value: 0 };
     this.body = new T.Group();
     this.body.rotation.order = 'YXZ';
-    this.finish = { glassOpacity: { value: this.spec.windowOpacity }, dirt: { value: 0 }, wetBody: { value: 0 }, brakeLamp: { value: 0 } };
-    const colors = {
-      paint: this.spec.paint,
-      rear: this.spec.paint,
-      glass: 0xa0b4b5,
-      head: 0xf4f2e6,
-      tail: 0xffddd5,
-      lens: 0x962017,
-    };
+    this.finish = { glassOpacity: { value: this.spec.windowOpacity }, dirt: { value: 0 }, wetBody: { value: 0 }, brakeLamp: { value: 0 }, lampNight: { value: 0 } };
+    this.eye = model.eye;
+    this.eyeLift = model.lift;
+    this.panels = {};
+    const looks = { color: this.spec.paint, night: this.finish.lampNight, brake: this.finish.brakeLamp };
     for (const [name, geo] of Object.entries(model.geo)) {
-      if (!geo.attributes.position.count) continue;
-      const coated = name === 'paint' || name === 'rear';
-      const Material = coated ? T.MeshPhysicalMaterial : T.MeshStandardMaterial;
-      const material = new Material({
-        color: colors[name] || 0xffffff,
-        vertexColors: true,
-        roughness: name === 'glass' ? 0.19 : coated ? 0.25 : 0.63,
-        metalness: coated ? 0.3 : 0.12,
-      });
-      if (coated) {
-        this.coatings.push(material);
-        material.clearcoat = 1;
-        material.clearcoatRoughness = 0.105;
-        material.metalness = 0.4;
-      }
-      if (name === 'glass') {
-        material.transparent = true;
-        material.opacity = 0.57;
-        material.depthWrite = false;
-      }
-      if (name === 'head' || name === 'tail') {
-        material.emissive.setHex(name === 'tail' ? 0xc0170c : 0xfff0ba);
-        material.emissiveIntensity = name === 'tail' ? 0.63 : 0.78;
-        const points = geo.attributes.position;
-        // 两侧灯共用一格图集，按单侧灯罩的实际宽高展开。
-        geo.computeBoundingBox();
-        const { min, max } = geo.boundingBox;
-        let left = Infinity;
-        for (let i = 0; i < points.count; i++) left = Math.min(left, Math.abs(points.getX(i)));
-        const bottom = min.y, spanX = Math.max(-min.x, max.x) - left, spanY = max.y - min.y;
-        const uv = new T.BufferAttribute(new Float32Array(points.count * 2), 2);
-        for (let i = 0; i < points.count; i++)
-          uv.setXY(i, (Math.abs(points.getX(i)) - left) / spanX, (points.getY(i) - bottom) / spanY);
-        geo.setAttribute('uv', uv);
-      }
-      if (['cabin', 'head', 'tail'].includes(name)) {
-        const cell = name === 'cabin' ? 'vec2(0.,0.)' : name === 'head' ? 'vec2(.5,.5)' : 'vec2(0.,.5)';
+      const material = carMaterial(name, looks), base = material.onBeforeCompile.bind(material), key = material.customProgramCacheKey();
+      if (name === 'paint') this.coatings.push(material);
+      if (name !== 'brake' && name !== 'cabin') {
+        const glass = name === 'glass', paint = name === 'paint', lens = name === 'lens';
         material.onBeforeCompile = (shader) => {
-          shader.vertexShader =
-            'varying vec3 lensPoint;\n' +
-            shader.vertexShader.replace(
-              '#include <begin_vertex>',
-              '#include <begin_vertex>\n lensPoint=' + (name === 'cabin' ? 'position;' : 'vec3(uv,0.);'),
-            );
-          shader.fragmentShader =
-            'varying vec3 lensPoint;uniform sampler2D cabinPhoto;uniform float brakeLamp;\n' +
-            shader.fragmentShader.replace(
-              '#include <color_fragment>',
-              `#include <color_fragment>
-            vec2 cellUV=${name === 'cabin' ? 'fract(lensPoint.xy*2.8+lensPoint.zy*1.2)' : 'clamp(lensPoint.xy,.002,.998)'};
-            vec3 lens=texture2D(cabinPhoto,${cell}+(.012+.476*cellUV)).rgb;
-            diffuseColor.rgb*=pow(lens,vec3(1.5));`,
-            );
-          if (name !== 'cabin')
-            shader.fragmentShader = shader.fragmentShader.replace(
-              '#include <emissivemap_fragment>',
-              '#include <emissivemap_fragment>\n totalEmissiveRadiance*=lens*lens;' +
-                (name === 'tail' ? 'totalEmissiveRadiance*=.34+4.2*brakeLamp;' : ''),
-            );
-        };
-        material.customProgramCacheKey = () => name;
-      }
-      if (['paint', 'rear', 'glass', 'trim', 'metal'].includes(name)) {
-        const glass = name === 'glass',
-          paint = coated;
-        material.onBeforeCompile = (shader) => {
+          base(shader);
           shader.vertexShader =
             'varying vec3 panel,panelBend;\n' +
             shader.vertexShader.replace(
@@ -154,7 +81,12 @@ export class Vehicle extends Motion {
               : paint ? `
               float gloss=1.-smoothstep(.22,.83,roughness);
               float clearReflection=(.080+.46*grazing)*mix(.12,1.,gloss);
-              outgoingLight=outgoingLight*(.91+.07*fleck)+env*clearReflection;` : ''}
+              outgoingLight=outgoingLight*(.91+.07*fleck)+env*clearReflection;` : lens ? `
+              float reflection=.05+.6*grazing;
+              diffuseColor.a=mix(diffuseColor.a,1.,reflection);
+              outgoingLight=mix(outgoingLight,env,reflection/max(.05,diffuseColor.a));` : `
+              float polish=(1.-roughnessFactor)*(1.-roughnessFactor);
+              outgoingLight+=env*mix(vec3(.04+.4*grazing),diffuseColor.rgb*1.15,metalnessFactor)*polish;`}
             float arch=exp(-pow((abs(panel.z)-1.24)*2.8,2.))*smoothstep(.48,.87,abs(panel.x));
             float grime=clamp((.74-panel.y+arch*.28+(texture2D(field,panel.zy*.38).r-.5)*.34)*2.,0.,1.);
             outgoingLight*=1.-wetBody*grime*.35;
@@ -168,92 +100,75 @@ export class Vehicle extends Motion {
             }
             #include <alphamap_fragment>`);
         };
-        material.customProgramCacheKey = () => name === 'rear' ? 'paint' : name;
+        material.customProgramCacheKey = () => key + '|' + name;
       }
-      const mesh = new T.Mesh(geo, material);
-      mesh.castShadow = mesh.receiveShadow = true;
+      const mesh = this.panels[name] = new T.Mesh(geo, material);
+      mesh.position.y = model.lift;
+      mesh.castShadow = name === 'paint' || name === 'detail' || name === 'glass';
+      mesh.receiveShadow = name !== 'brake';
+      if (name === 'brake') mesh.renderOrder = 2;
       this.body.add(mesh);
     }
+    const metal = carMaterial('detail', looks);
     this.wheels = model.wheels.map((w) => {
-      const pivot = new T.Group(),
-        spin = new T.Group();
-      pivot.scale.setScalar(this.spec.scale);
+      const pivot = new T.Group(), spin = new T.Group();
       pivot.add(spin);
       this.body.add(pivot);
-      let caliper;
-      for (const k of ['tyre', 'rim', 'cal']) {
-        const geo = model.wheelGeo[k];
+      for (const part of ['tyre', 'rim', 'cal']) {
+        const geo = part === 'cal' ? w.cal : model.wheelGeo[part];
         if (!geo) continue;
-        const mesh = new T.Mesh(
-          geo,
-          wheelFinish(k, w.R, ['box','B','buggy','pickup'].includes(id)),
-        );
-        if (k === 'cal') {
-          caliper = mesh;
-          pivot.add(mesh);
-        } else spin.add(mesh);
+        const mesh = new T.Mesh(geo, part === 'tyre' ? (this.rubber ||= tyreMaterial(w.R, offroad(id))) : metal);
         mesh.castShadow = mesh.receiveShadow = true;
-        mesh.scale.x = Math.sign(w.x);
+        if (part === 'cal') pivot.add(mesh);
+        else { mesh.scale.set(...w.scale); spin.add(mesh); }
       }
-      return { ...w, pivot, spin, caliper };
+      return { ...w, pivot, spin };
     });
-    const shell = model.geo.rear || model.geo.paint;
-    shell.computeBoundingBox();
-    const bounds = shell.boundingBox,
-      plateCanvas = document.createElement('canvas');
+    const plateCanvas = document.createElement('canvas');
     plateCanvas.width = 192;
     plateCanvas.height = 56;
     this.plateCtx = plateCanvas.getContext('2d');
     this.plateTex = new T.CanvasTexture(plateCanvas);
     this.plateTex.colorSpace = T.SRGBColorSpace;
-    const plate = new T.Mesh(
+    const plate = this.plate = new T.Mesh(
       new T.PlaneGeometry(0.44, 0.13),
       new T.MeshLambertMaterial({ map: this.plateTex, emissive: 0x393930, emissiveMap: this.plateTex }),
     );
-    const [mountX, height, mountPart] = plateMounts[id] || [0, model.plateHeight, 'trim'];
-    plate.position.set(mountX, height, bounds.min.z - 0.012);
-    plate.rotation.y = Math.PI;
-    const support = this.body.children.find(mesh => mesh.geometry === model.geo[mountPart]);
-    const ray = new T.Raycaster(new T.Vector3(mountX, height, bounds.min.z - 2), new T.Vector3(0, 0, 1));
-    const hit = ray.intersectObject(support, false)[0];
-    if (hit) {
-      const normal = hit.face.normal.clone();
-      // 居中的牌面沿车身横轴放平，避免跟随曲面中心单个三角片左右歪斜。
-      if (mountX === 0) normal.set(0, normal.y, normal.z).normalize();
-      plate.position.copy(hit.point).addScaledVector(normal, .006);
-      plate.quaternion.setFromUnitVectors(new T.Vector3(0, 0, -1), normal);
-      plate.rotateY(Math.PI);
-    }
+    // 挂点由 tools/sync-cars.mjs 在车尾找最平的一块
+    plate.position.set(0, model.plate[0], model.plate[1] - .012);
+    plate.rotation.set(Math.atan(model.plate[2]), Math.PI, 0, 'YXZ');
     plate.receiveShadow = true;
     sunlitMaterial(plate.material, climate, false);
     this.body.add(plate);
     // 流畅档各车身部件共用一套轻量光照，保留车漆、条纹和刹车灯。
+    const done = new Set();
     this.body.traverse(mesh => {
       const mat = mesh.material;
-      if (!mat || mat.map === this.plateTex) return;
+      if (!mat || mat.map === this.plateTex || mesh === this.panels.brake || done.has(mat)) return;
+      done.add(mat);
       const compile = mat.onBeforeCompile.bind(mat);
       const key = mat.customProgramCacheKey();
       const part = Object.keys(model.geo).find(name => model.geo[name] === mesh.geometry);
-      const panelKind = { value: ({ paint: 1, rear: 1, tail: 3, glass: 4, cabin: 5 })[part] || 0 };
-      mat.customProgramCacheKey = () => this.lowDetail ? 'touring-low' : key;
+      const panelKind = { value: ({ paint: 1, detail: 2, lens: 3, glass: 4, cabin: 5 })[part] || (mat === metal ? 2 : 0) };
+      const lamps = mat.vertexColors && mesh.geometry.attributes.finish && part !== 'cabin';
+      mat.customProgramCacheKey = () => this.lowDetail ? 'touring-low' + (part === 'lens' ? '-lens' : lamps ? '-lamp' : '') : key;
       mat.onBeforeCompile = (shader, renderer) => {
         // Three 会复用已编译的程序；画质来回切换时，两套程序都需要当前材质的同一组绑定。
         Object.assign(shader.uniforms, climate.u, this.finish, { stripeMode: this.stripes, panelKind });
         if (!this.lowDetail) return compile(shader, renderer);
-        shader.vertexShader = `varying vec3 n,c,p,toEye;
-          void main(){
+        shader.vertexShader = `${lamps ? 'attribute vec4 finish;' : ''}varying vec3 n,p,toEye;varying vec4 c;varying float lampy;
+          void main(){lampy=${lamps ? 'finish.z' : '0.'};
           #include <begin_vertex>
-          p=position;c=color.rgb;n=mat3(modelMatrix)*normal;
+          p=position;c=${mat.vertexColors ? part === 'lens' ? 'color' : 'vec4(color.rgb,1.)' : 'vec4(1.)'};n=mat3(modelMatrix)*normal;
           toEye=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;
           #include <project_vertex>
           }`;
         shader.fragmentShader = `uniform vec3 diffuse,sun,emissive;
-          uniform float opacity,daylight,cloud,gold,winter,roughness,stripeMode,panelKind,brakeLamp,glassOpacity;
-          varying vec3 n,c,p,toEye;
-          void main(){vec3 normal=normalize(n),base=diffuse*c,emission=emissive;
+          uniform float opacity,daylight,cloud,gold,winter,roughness,stripeMode,panelKind,lampNight,glassOpacity;
+          varying vec3 n,p,toEye;varying vec4 c;varying float lampy;
+          void main(){vec3 normal=normalize(n),base=diffuse*c.rgb,emission=emissive+c.rgb*(smoothstep(.25,.5,lampy)*lampNight*1.6+smoothstep(.75,1.,lampy)*.9);
           bool painted=panelKind==1.;
-          float clearcoat=1.-smoothstep(.25,.83,roughness),alpha=opacity;
-          if(panelKind==3.)emission*=.34+4.2*brakeLamp;
+          float clearcoat=1.-smoothstep(.25,.83,roughness),alpha=opacity*c.a;
           if(painted && stripeMode>.5 && p.y>.55){
             float d=abs(abs(p.x+(stripeMode>3.?.32:0.))-.15*mod(stripeMode,3.));
             base=mix(base,vec3(.72),1.-smoothstep(.045,.065,d));
@@ -288,9 +203,9 @@ export class Vehicle extends Motion {
           #include <colorspace_fragment>
           }`;
       };
-      applyCarAppearance(mat,id,part,this.bodyCoat);
       sunlitMaterial(mat, climate, false);
     });
+    this.night = climate.u.daylight;
     this.odometer(0);
     const { winter, wetness, roadWx, field } = climate.u;
     this.setupMotion({
@@ -323,21 +238,6 @@ export class Vehicle extends Motion {
   setLowDetail(on) {
     if (this.lowDetail === on) return;
     this.lowDetail = on;
-    if (on && !this.wheels[0].lowMesh) {
-      const tyre = this.wheels[0].spin.children[0].geometry;
-      tyre.computeBoundingBox();
-      const geometry = lowWheel(this.wheels[0].R, tyre.boundingBox.max.x, this.id === 'C' ? 7 : 5);
-      for (const wheel of this.wheels) {
-        const mesh = wheel.spin.children[0].clone(false);
-        mesh.geometry = geometry;
-        wheel.spin.add(mesh);
-        wheel.lowMesh = mesh;
-      }
-    }
-    for (const wheel of this.wheels) {
-      for (const mesh of wheel.spin.children) mesh.visible = (mesh === wheel.lowMesh) === on;
-      if (wheel.caliper) wheel.caliper.visible = !on;
-    }
     this.body.traverse(mesh => { if (mesh.material) mesh.material.needsUpdate = true; });
   }
   customize(setup = {}) {
@@ -346,10 +246,7 @@ export class Vehicle extends Motion {
     this.bodyCoat.value.setHex(colors[setup.color] ?? this.spec.paint);
     for (const mat of this.coatings) {
       mat.color.copy(this.bodyCoat.value);
-      mat.roughness = [0.25, 0.16, 0.83][setup.finish || 0];
-      mat.metalness = [0.4, 0.62, 0.05][setup.finish || 0];
-      mat.clearcoat = setup.finish === 2 ? 0.04 : 1;
-      mat.clearcoatRoughness = setup.finish === 1 ? 0.045 : 0.105;
+      Object.assign(mat, coatFinish[setup.finish || 0]);
     }
   }
   automatic() {
@@ -371,7 +268,17 @@ export class Vehicle extends Motion {
       brake: clamp((this.speed - target) / 4, 0, 1),
     };
   }
+  /** 舱内视角：装上座舱，收起从车外看的内衬和玻璃。cabin 为空就是在车外。 */
+  setInside(cabin) {
+    if (cabin && !this.cockpit) { this.cockpit = cabin; cabin.group.position.y = this.eyeLift; this.body.add(cabin.group); }
+    const inside = !!cabin && cabin === this.cockpit;
+    this.inside = inside;
+    if (this.cockpit) this.cockpit.group.visible = inside;
+    for (const part of ['cabin', 'glass']) if (this.panels[part]) this.panels[part].visible = !inside;
+  }
   draw(ox, oy, dt) {
+    this.cockpit?.turn(this.steer);
+    this.finish.lampNight.value = this.night ? 1 - .96 * this.night.value : 0;
     this.body.position.set(this.x - ox, this.h + this.lift, oy - this.y);
     this.body.rotation.set(-this.pitch, Math.PI - this.heading, this.roll, 'YXZ');
     this.wheels.forEach((w, i) => {

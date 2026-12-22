@@ -1,6 +1,9 @@
 import { fadeScenery } from './camera-fade.js';
 import { sunlitMaterial } from './sunlit-material.js';
 import * as T from 'three';
+import fleet from '../generated/traffic.js';
+import { farGeometry, loadCar } from '../fleet.js';
+import { rivalMaterial } from '../game/rival-material.js';
 import { SiteMesh, noise } from './site-mesh.js';
 import { nearbyFarms } from './settlement-data.js';
 import { roundaboutTraffic } from './roundabout.js';
@@ -8,53 +11,17 @@ import { junctionClearance } from './road-junction.js';
 import { roadDirection, roundabouts, singleLane } from './directions.js';
 import { project } from './projection.js';
 
-const lengths = [4.1, 5.9, 8.4, 10.4, 4.5],
-  widths = [1.72, 2.02, 2.4, 2.42, 1.89];
-const capital = project(64.13, -21.87);
-export function vehicleShape(type, parked = false) {
-  const m = new SiteMesh(),
-    w = widths[type],
-    l = lengths[type],
-    heavy = type === 2 || type === 3;
-  const tire = heavy ? 0.5 : type === 4 ? 0.43 : 0.32;
-  m.box(0, tire * 0.65, 0, w, 0.51, l, 0xb7b9b2);
-  const roof = type === 0 ? 1.48 : type === 4 ? 1.9 : type === 1 ? 2.61 : 3.1;
-  const cabL = type === 2 ? 2.4 : type === 3 ? l * 0.97 : l * 0.62;
-  const cabZ = type === 2 ? l * 0.5 - cabL / 2 : type === 3 ? 0 : -l * 0.07;
-  m.box(0, 0.59, cabZ, w * 0.94, roof - 0.59, cabL, 0xc8c8bf);
-  m.box(0, 1.01, cabZ + cabL * 0.5, w * 0.83, Math.min(0.85, roof - 1.13), 0.07, 0x374c52);
-  for (const side of [-1, 1]) {
-    const windows = type === 3 ? 8 : type === 1 ? 3 : 2;
-    for (let i = 0; i < windows; i++)
-      m.box(
-        side * w * 0.477,
-        1.0,
-        cabZ + ((i + 0.5) / windows - 0.5) * cabL,
-        0.055,
-        Math.min(0.84, roof - 1.16),
-        (cabL * 0.85) / windows,
-        0x354750,
-      );
-    for (const z of [-0.32, 0.3]) {
-      if (parked) {
-        // 停放车轮的外侧用八边形轮廓，轮毂和轮胎共用一个截面。
-        m.grid(8, 2, (u, v) => {
-          const r = v === 1 ? .001 : tire;
-          return [side * (w * .48 + (v > 0 ? .09 : -.09)), tire + r * Math.cos(u * Math.PI * 2), z * l + r * Math.sin(u * Math.PI * 2)];
-        }, 0x343536);
-        continue;
-      }
-      m.ellipsoid(side * w * 0.47, tire, z * l, 0.17, tire, tire, 0x242423, 0, 10);
-      m.ellipsoid(side * (w * 0.47 + 0.135), tire, z * l, 0.055, tire * 0.52, tire * 0.52, 0x888c89, 0, 8);
-    }
-    m.box(side * w * 0.35, 0.48, l * 0.506, w * 0.22, 0.17, 0.09, 0xffe8bc);
-    m.box(side * w * 0.39, 0.56, -l * 0.505, w * 0.13, 0.17, 0.09, 0xa43427);
-  }
-  if (type === 2) m.box(0, 0.84, -1.09, w * 1.02, 2.55, l - 2.43, 0x9ca698);
-  if (type === 1) m.box(0, roof - 0.16, 0.12, w, 0.39, l * 0.8, 0xe5e3d8);
-  if (type === 4) m.box(0, roof + 0.04, -0.3, w * 0.75, 0.16, l * 0.48, 0x424643);
-  return m.geometry();
+const lengths = fleet.map((c) => c.length),
+  widths = fleet.map((c) => c.width);
+const everyday = [0xf1f2ef, 0xf1f2ef, 0xa9adb0, 0x54595e, 0x1b1d20, 0x1b1d20, 0x7c1a1c, 0x23405f, 0x8f8a78, 0x3d4a42];
+/** 按常见程度挑一辆；高地公路只有越野车。 */
+function pick(seed, highland) {
+  const share = (c) => (highland && c.kind !== 'suv' ? 0 : c.share);
+  let at = noise(seed, 7) * fleet.reduce((sum, c) => sum + share(c), 0);
+  return Math.max(0, fleet.findIndex((c) => (at -= share(c)) < 0));
 }
+const shade = (type, seed) => ({ bus: 0xf0b310, truck: 0xf2f2ee, camper: 0xf2f2ee, tractor: noise(seed, 4) > .5 ? 0xb3271e : 0xeef0ef })[fleet[type].id] ?? everyday[Math.floor(noise(seed, 4) * everyday.length)];
+const capital = project(64.13, -21.87);
 export function animalShape(horse, head) {
   const m = new SiteMesh(),
     h = horse ? 1.34 : 0.66,
@@ -141,11 +108,27 @@ function contact(car, v, following = false) {
   }
   return { depth, nx, ny };
 }
-export function roadLife(scene, ground, climate) {
+export function roadLife(scene, ground, climate, jobs) {
   const root = new T.Group();
   scene.add(root);
   const mat = sunlitMaterial(fadeScenery(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })), climate);
-  const vehicles = lengths.map((_, i) => instance(root, vehicleShape(i), mat, 22));
+  // 五十米内用中模，远处用小模；车型第一次出现时才下载
+  const carPaint = sunlitMaterial(rivalMaterial(climate), climate), vehicles = new Map();
+  function carMesh(type, near) {
+    const key = type + (near ? '-far' : '-dot');
+    let mesh = vehicles.get(key);
+    if (!mesh) {
+      mesh = instance(root, new T.BufferGeometry(), carPaint, 22);
+      mesh.ready = false;
+      vehicles.set(key, mesh);
+      loadCar(fleet[type].id, near ? '-far' : '-dot').then((file) => jobs.add(farGeometry(file), 1, 'traffic')).then(({ geometry }) => {
+        mesh.geometry.dispose();
+        mesh.geometry = geometry;
+        mesh.ready = true;
+      }).catch((error) => { vehicles.delete(key); root.remove(mesh); console.error(error); });
+    }
+    return mesh;
+  }
   const animals = [false, true].map((h) => instance(root, animalShape(h), mat, 48));
   const heads = [false, true].map((h) => instance(root, animalShape(h, true), mat, 48));
   const fenceGeo = new SiteMesh();
@@ -164,7 +147,6 @@ export function roadLife(scene, ground, climate) {
     tmp = new T.Object3D(),
     color = new T.Color();
   const junctions = roundaboutTraffic(roads);
-  const tones = [0xfffaf0, 0x808c97, 0xa98872, 0x6e8896, 0xc8bfae];
   function refresh(car, quality) {
     const cx = Math.floor(car.x / 300),
       cy = Math.floor(car.y / 300);
@@ -203,15 +185,18 @@ export function roadLife(scene, ground, climate) {
         continue;
       const direction = roadDirection(hit.s.edge.id) || (noise(seed, 8) > 0.5 ? 1 : -1);
       if (!allowed(hit.s, direction) || roundabouts.has(hit.s.edge.id)) continue;
-      const type = hit.s.edge.highland ? 4 : Math.floor(noise(seed, 7) * 5);
+      const type = pick(seed, hit.s.edge.highland);
       const v = {
         ...hit,
         id: sequence,
         type,
         length: lengths[type],
+        width: widths[type],
+        heavy: fleet[type].kind === 'heavy',
+        electric: fleet[type].id === 'ev',
         dir: direction,
         speed: 9,
-        shade: tones[Math.floor(noise(seed, 4) * tones.length)],
+        shade: shade(type, seed),
         touch: false,
         yieldOffset: 0,
         pullOver: 0,
@@ -478,8 +463,12 @@ export function roadLife(scene, ground, climate) {
     if (!active) return;
     tier = quality;
     fields(car, season);
-    for (const v of traffic)
-      draw(vehicles[v.type], v.x - ox, oy - v.y, v.h, Math.atan2(v.ux, -v.uy), v.shade);
+    for (const v of traffic) {
+      const d = Math.hypot(v.x - car.x, v.y - car.y);
+      v.near = d < (v.near ? 58 : 50);
+      const far = carMesh(v.type, false), near = d < 90 && carMesh(v.type, true);
+      draw(v.near && near.ready ? near : far, v.x - ox, oy - v.y, v.h, Math.atan2(v.ux, -v.uy), v.shade);
+    }
     for (const a of herd) {
       const dist = Math.hypot(a.x - car.x, a.y - car.y);
       if (dist > 720) continue;

@@ -1,7 +1,10 @@
-import bounds from '../generated/rivals.js';
+import garage from '../generated/garage.js';
 import { coursePoint } from './course.js';
 import { follow } from '../world/navigation.js';
 
+// 碰撞盒取半宽、半长，后视镜不算
+const bounds = {};
+for (const [id, c] of Object.entries(garage)) bounds[id] = { width: c.width * .46, length: c.length * .5 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const entrants = {
   D: ['C', 'box', 'D', 'open', 'camper', 'pickup'],

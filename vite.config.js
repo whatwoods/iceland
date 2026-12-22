@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { deflateRawSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, defineConfig } from 'vite';
@@ -98,35 +97,9 @@ function classicScript() {
   };
 }
 
-// 先压每辆车的二进制流，再放入发行脚本。切换车辆时只展开所选车型。
-function packCarStreams(source) {
-  const records=JSON.parse(source.trim().slice('export default '.length,-1));
-  for (const model of Object.values(records)) {
-    const groups=model.parts ? Object.values(model.parts) : model.proxy ? [model.proxy] : [];
-    if (!groups.length) continue;
-    const chunks=[], shared=new Map();
-    let offset=0;
-    for (const streams of groups) {
-      for (let i=0;i<streams.length;i++) {
-        const encoded=streams[i];
-        if (!shared.has(encoded)) {
-          if (offset%2) { chunks.push(Buffer.alloc(1)); offset++; }
-          const bytes=Buffer.from(encoded,'base64');
-          shared.set(encoded,[offset,bytes.length]);
-          chunks.push(bytes);
-          offset+=bytes.length;
-        }
-        streams[i]=shared.get(encoded);
-      }
-    }
-    model.packed=deflateRawSync(Buffer.concat(chunks),{level:9}).toString('base64');
-  }
-  return 'export default '+JSON.stringify(records)+';';
-}
-
 // 单独的普通脚本由宿主按序执行，归档中可以分别计量代码与路网。
 function dataScripts() {
-  const names = ['manifest', 'roads', 'places', 'rivers', 'landuse', 'woodland', 'fleet', 'touring', 'rivals', 'events', 'settlements'],
+  const names = ['manifest', 'roads', 'places', 'rivers', 'landuse', 'woodland', 'garage', 'traffic', 'events', 'settlements'],
     urls = {};
   return {
     name: 'island-data',
@@ -140,8 +113,7 @@ function dataScripts() {
       urls.codec='js/car-codec-'+createHash('sha256').update(source).digest('hex').slice(0,10)+'.js';
       this.emitFile({type:'asset',fileName:urls.codec,source});
       for (const name of names) {
-        const data = fs.readFileSync(new URL('./src/generated/' + name + '.js', import.meta.url), 'utf8');
-        const source = ['fleet','touring','rivals'].includes(name) ? packCarStreams(data) : data;
+        const source = fs.readFileSync(new URL('./src/generated/' + name + '.js', import.meta.url), 'utf8');
         urls[name] =
           'js/' + name + '-' + createHash('sha256').update(source).digest('hex').slice(0, 10) + '.js';
         this.emitFile({

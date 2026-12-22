@@ -7,7 +7,8 @@ import { drawBuilding } from './building-form.js';
 import { treePlacements, treeModels } from './birch.js';
 import { fadeScenery } from './camera-fade.js';
 import { sunlitMaterial } from './sunlit-material.js';
-import { vehicleShape } from './road-life.js';
+import { farGeometry, loadCar } from '../fleet.js';
+import { rivalMaterial } from '../game/rival-material.js';
 import * as T from 'three';
 import { houses as buildings, prepareSettlements } from './settlement-data.js';
 import places from '../generated/places.js';
@@ -130,6 +131,9 @@ function signTexture() {
     },
   };
 }
+// 路边停的车：小模，进游戏后再下载
+const parkedCars = ['yaris', 'camry', 'ev', 'cruiser', 'D', 'camper'];
+const curbTones = [0xf1f2ef, 0xa9adb0, 0x54595e, 0x1b1d20, 0x7c1a1c, 0x23405f, 0xf1f2ef];
 export function objects(scene, ground, jobs, climate) {
   jobs.add(prepareSettlements(ground), 1, 'settlements');
   const root = new T.Group();
@@ -170,8 +174,9 @@ export function objects(scene, ground, jobs, climate) {
   const roofPaint = roofMaterial(climate);
   const trees = treeModels(climate);
   const batches = {};
+  const curbPaint = rivalMaterial(climate);
   for (const [key, geometry, material, max] of [
-    ['parked', vehicleShape(0, true), new T.MeshLambertMaterial({ vertexColors: true }), 180],
+    ...parkedCars.map((id) => ['parked-' + id, new T.BufferGeometry(), curbPaint, 60]),
     ...trees.batches,
     ['marker', marker, new T.MeshLambertMaterial({ vertexColors: true }), 2400],
     ['walls', wallBox, walls, 3200],
@@ -209,8 +214,12 @@ export function objects(scene, ground, jobs, climate) {
   };
   for (const material of new Set(Object.values(batches).map(mesh => mesh.material))) {
     if (!material.isMeshBasicMaterial) sunlitMaterial(material, climate, true, material === mat ? '1.3' : material === batches.marker.material ? '(.35+3.*step(diffuseColor.b*3.,diffuseColor.r))' : '');
-    fadeScenery(material);
+    if (material !== curbPaint) fadeScenery(material);
   }
+  for (const id of parkedCars) loadCar(id, '-dot').then((file) => jobs.add(farGeometry(file), -1, 'parked')).then(({ geometry }) => {
+    batches['parked-' + id].geometry.dispose();
+    batches['parked-' + id].geometry = geometry;
+  }).catch(console.error);
   let revision = 0, version = 0,
     tag = '',
     bx = 0,
@@ -309,7 +318,8 @@ export function objects(scene, ground, jobs, climate) {
             const cx = px + uy * sign * 2,
               cy = py - ux * sign * 2;
             if (junctionClearance(ground.roads,s,cx,cy)<2.4) continue;
-            add('parked', cx, cy, z - 0.13, 1, 1, 1, Math.PI - a, k % 2 ? 0xb9c9c9 : 0xb8836a);
+            const spin = Math.abs(Math.round(cx * 7 + cy * 13));
+            add('parked-' + parkedCars[spin % parkedCars.length], cx, cy, z - .02, 1, 1, 1, Math.PI - a, curbTones[spin % curbTones.length]);
           }
         }
       }

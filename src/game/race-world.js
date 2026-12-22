@@ -2,7 +2,7 @@ import * as T from 'three';
 import { SiteMesh } from '../world/site-mesh.js';
 import { fadeScenery } from '../world/camera-fade.js';
 import { sunlitMaterial } from '../world/sunlit-material.js';
-import { carGeometry } from '../fleet.js';
+import { farGeometry, loadCar } from '../fleet.js';
 import { coursePoint } from './course.js';
 import { rivalMaterial } from './rival-material.js';
 import { aircraft, pony, horseLeg, lavaFlow, magmaMaterial } from './showcase-mesh.js';
@@ -45,14 +45,11 @@ export function raceWorld(scene, ground, jobs, env) {
       const mesh = batch(new T.BufferGeometry(), 7, paint);
       mesh.castShadow = true;
       fleet.set(id, mesh);
-      jobs.add(carGeometry(id, true), 2, 'raceFleet').then(({ geo, relicEnds }) => {
-        // 简模按材质分段，赛车涂装仅覆盖车漆，保留灯色、玻璃和轮胎。
-        const colors = new Uint8Array(geo.proxy.attributes.position.count);
-        for (let i = 0; i < relicEnds[0]; i++) colors[geo.proxy.index.array[i]] = 1;
-        geo.proxy.setAttribute('bodyPaint', new T.BufferAttribute(colors, 1));
+      // 赛车涂装只盖车漆（bodyPaint），保留灯色、玻璃和轮胎。
+      loadCar(id, '-far').then((file) => jobs.add(farGeometry(file), 2, 'raceFleet')).then(({ geometry }) => {
         mesh.geometry.dispose();
-        mesh.geometry = geo.proxy;
-      });
+        mesh.geometry = geometry;
+      }).catch((error) => { fleet.delete(id); console.error(error); });
     }
     return fleet.get(id);
   }

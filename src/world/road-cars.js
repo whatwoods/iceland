@@ -38,7 +38,6 @@ vec3 lampGlint(vec3 pos,vec3 wn,vec3 V,float a){
  }
  return sum;
 }`;
-const sizes = [[.86, 2.05], [1.01, 2.95], [1.2, 4.2], [1.21, 5.2], [.95, 2.25]];
 export function roadCars(u) {
   const at = Array.from({ length: 4 }, () => new Vector4()), way = at.map(() => new Vector4());
   const lamp = Array.from({ length: 6 }, () => new Vector4()), tint = lamp.map(() => new Vector3());
@@ -57,9 +56,8 @@ export function roadCars(u) {
     for (let i = 1; i < 4; i++) {
       const v = list[i - 1];
       if (!v) { at[i].w = 0; continue; }
-      const [w, l] = sizes[v.type] || sizes[0];
       at[i].set(v.x - ox, v.h, oy - v.y, 1);
-      way[i].set(v.ux ?? Math.sin(v.heading), v.uy ?? Math.cos(v.heading), w, l);
+      way[i].set(v.ux ?? Math.sin(v.heading), v.uy ?? Math.cos(v.heading), v.width / 2, v.length / 2);
     }
     let n = 0;
     function add(k, head, power) {

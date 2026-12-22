@@ -9,8 +9,7 @@ const { Geography } = await at('world/data.js');
 const { Jobs } = await at('world/jobs.js');
 const { Roads } = await at('world/roads.js');
 const { Ground } = await at('world/ground.js');
-const { default: touring } = await at('generated/touring.js');
-const { default: fleet } = await at('generated/fleet.js');
+const { default: garage } = await at('generated/garage.js');
 export const { cars } = await at('drivetrain.js');
 export const { Motion, STEP } = await at('drive/motion.js');
 export const { OX, OY } = await at('drive/terrain.js');
@@ -91,7 +90,7 @@ export async function world() {
 export function motion(ground, id, extra = {}) {
   const m = new Motion();
   m.settings = { steeringAssist: true, brakeAssist: false };
-  m.setupMotion({ ground, id, hubs: (touring[id] || fleet[id]).hubs, ...extra });
+  m.setupMotion({ ground, id, hubs: garage[id].hubs, ...extra });
   return m;
 }
 export const run = (m, sec, f) => {

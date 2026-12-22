@@ -1,4 +1,5 @@
 // 追车镜头：内核的 fh6 镜头，加上房屋、地标和坡的避让，以及后视。
+import { Vector3 } from 'three';
 import { createCamera } from '../core/kit/camera.js';
 import { OX, OY } from '../drive/terrain.js';
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -36,12 +37,28 @@ export function boom(ax, ay, bx, by, solids, marks, pad = 0.35) {
 export function chaseView(ground, near) {
   const cam = createCamera({ profile: 'fh6' }), o = cam.options, pose = {}, tel = { contacts: [], vLat: 0, hit: 0, impact: 0 };
   let id = '', keep = 1, start = 0, rear = false, hood = false, qx = Infinity, qy = 0, solids = [], marks = [], distance = 0, height = 0;
+  // 舱内：眼睛钉在车身上，头随加速度轻微后仰、侧倾；看后面就转过头去。
+  const eye = new Vector3(), aim = new Vector3(), up = new Vector3(), head = [0, 0];
+  function inside(camera, car, ox, oy, dt, opt) {
+    id = '';
+    const t = car.core.tel, q = car.body.quaternion, k = opt.snap ? 1 : 1 - Math.exp(-dt * 7);
+    head[0] += (Math.max(-1, Math.min(1, (t.ax || 0) / 14)) - head[0]) * k;
+    head[1] += (Math.max(-1, Math.min(1, (t.az || 0) / 12)) - head[1]) * k;
+    const yaw = wrap((opt.look || 0) + (opt.turn || 0) + (opt.rear ? Math.PI : 0)), tilt = (opt.tilt || 0) - .035;
+    eye.set(car.eye[0] + head[0] * .035, car.eye[1] + car.eyeLift, car.eye[2] - head[1] * .03).applyQuaternion(q);
+    aim.set(Math.sin(yaw) * Math.cos(tilt), Math.sin(tilt), Math.cos(yaw) * Math.cos(tilt)).applyQuaternion(q);
+    camera.position.set(car.x - ox, car.h + car.lift, oy - car.y).add(eye);
+    camera.up.copy(up.set(0, 1, 0).applyQuaternion(q));
+    camera.lookAt(aim.add(camera.position));
+    return 54 + (opt.fov || 0) * .5;
+  }
   return {
     /** 每个物理步：把撞击交给镜头。 */
     step(core) { cam.step(core.tel, core.spec.mass); },
     /** 写 camera 的位置、朝向和视角。opt：mode、look、tilt、rear、count、high、fov、turn、aim、snap */
     update(camera, car, ox, oy, dt, opt) {
       const spec = car.core.spec;
+      if (opt.mode === 'cockpit') return inside(camera, car, ox, oy, dt, opt);
       if (id !== car.id) {
         id = car.id;
         cam.fit(spec);

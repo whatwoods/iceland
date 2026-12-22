@@ -48,8 +48,8 @@ export function createNear() {
         put(d, FAMILY[d.model], p.x, p.y, p.ux, p.uy, d.speed, a < -1 ? 0 : 0.85, dt, true);
       }
       else for (const v of traffic) {
-        if (Math.abs(v.x - x) > 130 || Math.abs(v.y - y) > 130) continue;
-        put(v, v.type === 2 || v.type === 3 ? 'truck' : 'i4', v.x, v.y, v.ux, v.uy, v.speed, v.target > v.speed ? 0.5 : 0.15, dt, false);
+        if (v.electric || Math.abs(v.x - x) > 130 || Math.abs(v.y - y) > 130) continue;
+        put(v, v.heavy ? 'truck' : 'i4', v.x, v.y, v.ux, v.uy, v.speed, v.target > v.speed ? 0.5 : 0.15, dt, false);
       }
       for (const [k, e] of pool) if (e.seen < tick - 120) pool.delete(k);
       return list;

@@ -1,105 +1,99 @@
 import * as T from 'three';
 import codec from './car-codec.js';
-import proxies from './generated/rivals.js';
-import touring from './generated/touring.js';
-import models from './generated/fleet.js';
-import { touringWheels } from './touring-wheels.js';
+import garage from './generated/garage.js';
+import traffic from './generated/traffic.js';
+import { readChunks, mergeChunks } from './car-mesh.js';
 
-export function lowWheel(radius, halfWidth, spokes) {
-  const profile = [
-    [0, -.94], [.87, -1], [1, -.68], [1, .68], [.89, 1], [.69, 1],
-    [.68, 1.05], [.57, 1.01], [.23, 1.02], [.17, 1.09], [0, 1.09],
-  ];
-  const segments = spokes * 4;
-  const geometry = new T.LatheGeometry(
-    profile.map(([r, x]) => new T.Vector2(r * radius, x * halfWidth)), segments,
-  ).rotateZ(-Math.PI / 2);
-  const colors = new Uint8Array(geometry.attributes.position.count * 3);
-  for (let step = 0; step <= segments; step++) {
-    for (let ring = 0; ring < profile.length; ring++) {
-      const metal = ring === 6 || ring >= 9 || (ring >= 7 && step % 4 === 0);
-      colors.set(metal ? [145, 153, 156] : [24, 25, 26], (step * profile.length + ring) * 3);
-    }
-  }
-  geometry.setAttribute('color', new T.BufferAttribute(colors, 3, true));
-  return geometry;
+const files = new Map(), build = (id) => garage[id] || traffic.find((c) => c.id === id);
+// 车身文件：4 字节头长、JSON 头、deflate 流。kind：空 近景，'-far' 对手、遗车和近处车流，'-dot' 远处车流，'-cabin' 座舱。
+export function loadCar(id, kind = '') {
+  const key = id + kind;
+  if (!files.has(key)) files.set(key, fetch('./cars/' + key + '.bin').then((r) => {
+    if (!r.ok) throw Error('车身读取失败 ' + key);
+    return r.arrayBuffer();
+  }).then((buffer) => {
+    const size = new DataView(buffer).getUint32(0, true);
+    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, size)));
+    return { id, ...head, stream: new Uint8Array(buffer, 4 + size) };
+  }).catch((error) => { files.delete(key); throw error; }));
+  return files.get(key);
 }
 
 // 分段解压：每推一段压缩数据交还一次执行权，冷启动时整块解压要 4 毫秒
-function* inflateSteps(raw, step = 3072) {
-  const parts = [];
-  let size = 0;
-  const stream = new codec.Inflate((chunk) => {
-    parts.push(chunk);
-    size += chunk.length;
-  });
+export function* inflateSteps(raw, size, step = 3072) {
+  const out = new Uint8Array(size);
+  let at = 0;
+  const stream = new codec.Inflate((chunk) => { out.set(chunk, at); at += chunk.length; });
   for (let i = 0; i < raw.length; i += step) {
     stream.push(raw.subarray(i, i + step), i + step >= raw.length);
     yield;
   }
-  const out = new Uint8Array(size);
-  let at = 0;
-  for (const part of parts) {
-    out.set(part, at);
-    at += part.length;
+  return out;
+}
+export function geometry({ position, normal, color, finish, index }) {
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(position, 3));
+  g.setAttribute('normal', new T.BufferAttribute(normal, 3, true));
+  g.setAttribute('color', new T.BufferAttribute(color, color.length / position.length * 3, true));
+  if (finish) g.setAttribute('finish', new T.BufferAttribute(finish, 4, true));
+  g.setIndex(new T.BufferAttribute(index, 1));
+  return g;
+}
+
+/** 近景车身。file 来自 loadCar(id)。geo 按部位分，轮子的几何以轮心为原点、朝左。 */
+export function* carGeometry(file) {
+  const chunks = yield* readChunks(yield* inflateSteps(file.stream, file.size), file.chunks);
+  const geo = {}, wheelGeo = {}, { hubs, lift, tyre, rear, plate, eye } = garage[file.id];
+  for (const part of new Set(chunks.map((c) => c.part))) {
+    const g = geometry(yield* mergeChunks(chunks.filter((c) => c.part === part), part === 'lens'));
+    if (part === 'tyre' || part === 'rim' || part.startsWith('cal')) wheelGeo[part] = g;
+    else geo[part] = g;
+    yield;
   }
-  return out;
+  const wheels = hubs.map(([x, y, z], i) => {
+    const back = i > 1, r = tyre * (back ? rear[1] : 1);
+    return { x, y, z, front: !back, R: y, scale: [Math.sign(x) * (back ? rear[0] : 1) * tyre, r, r], cal: wheelGeo['cal' + ['FL', 'FR', 'RL', 'RR'][i]] };
+  });
+  return { geo, wheelGeo, wheels, lift, plate, eye };
 }
 
-function bytes(stream) {
-  const source = atob(stream);
-  const out = new Uint8Array(source.length);
-  for (let i = 0; i < out.length; i++) out[i] = source.charCodeAt(i);
-  return out;
-}
-
-function unpack(stream, Type, components, packed) {
-  const delta = packed ? new Type(packed.buffer, packed.byteOffset+stream[0], stream[1]/Type.BYTES_PER_ELEMENT)
-    : new Type(bytes(stream).buffer);
-  const out = new Type(delta.length);
-  const count = delta.length / components;
-  for (let axis = 0; axis < components; axis++) {
-    let value = 0;
-    for (let i = 0; i < count; i++) {
-      value += delta[axis * count + i];
-      out[i * components + axis] = value;
+/** 整车一份几何，给对手和遗车。ends：车漆、玻璃、其余（缺左前轮）、全部，各段在索引里的结尾。 */
+export function* farGeometry(file) {
+  const chunks = yield* readChunks(yield* inflateSteps(file.stream, file.size), file.chunks);
+  const { hubs, lift, tyre, rear } = build(file.id), order = ['paint', 'detail', 'brake'];
+  const parts = [];
+  for (const part of order) {
+    const list = chunks.filter((c) => c.part === part);
+    if (list.length) parts.push({ part, m: yield* mergeChunks(list, false), at: [0, lift, 0], scale: [1, 1, 1] });
+  }
+  // 小模的轮子已并进车身
+  const tyres = chunks.filter((c) => c.part === 'tyre'), wheel = tyres.length && (yield* mergeChunks(tyres, false));
+  for (const i of wheel ? [3, 2, 1, 0] : []) {
+    const [w, r] = i > 1 ? rear : [1, 1];
+    parts.push({ part: 'wheel', m: wheel, at: hubs[i], scale: [Math.sign(hubs[i][0]) * w * tyre, r * tyre, r * tyre] });
+  }
+  const nv = parts.reduce((n, p) => n + p.m.position.length / 3, 0), ni = parts.reduce((n, p) => n + p.m.index.length, 0);
+  const position = new Float32Array(nv * 3), normal = new Int8Array(nv * 3), color = new Uint8Array(nv * 3), index = new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
+  const paint = new Uint8Array(nv), ends = [0, 0, 0, ni];
+  let v = 0, e = 0;
+  for (const { part, m, at, scale } of parts) {
+    const n = m.position.length / 3;
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) {
+      position[(v + i) * 3 + k] = m.position[i * 3 + k] * scale[k] + at[k];
+      normal[(v + i) * 3 + k] = m.normal[i * 3 + k] * (k ? 1 : Math.sign(scale[0]));
+      color[(v + i) * 3 + k] = part === 'brake' ? [120, 6, 4][k] : m.color[i * 3 + k];
     }
-  }
-  return out;
-}
-
-// 车身位置量化到 1/1800 米，法线和带烘焙遮蔽的顶点色保持归一化整数。
-export function* carGeometry(id, proxy = false) {
-  const record = touring[id] || models[id], { hubs } = record;
-  const source=proxy ? (id==='C' ? touring.rival : proxies[id]) : record;
-  const parts=source.parts || { proxy:source.proxy };
-  // 解压、造轮子各占一片，不和后面的网格展开挤在同一帧
-  yield;
-  const raw=source.packed ? bytes(source.packed) : null;
-  yield;
-  const data=raw ? yield* inflateSteps(raw) : null;
-  yield;
-  const geo = {};
-  const wheelGeo = !proxy && touring[id] && id !== 'rival' ? yield* touringWheels(id,hubs[0][1]) : {};
-  for (const [group, record] of Object.entries(parts)) {
-    const g = new T.BufferGeometry();
-    const packed = unpack(record[0], Int16Array, 3, data);
-    const pos = new Float32Array(packed.length);
-    for (let i = 0; i < pos.length; i++) {
-      pos[i] = packed[i] / 1800;
-      if (i % 8192 === 8191) yield;
+    if (part === 'paint') paint.fill(1, v, v + n);
+    const flip = scale[0] < 0;
+    for (let t = 0; t < m.index.length; t += 3) {
+      index[e++] = m.index[t] + v; index[e++] = m.index[t + (flip ? 2 : 1)] + v; index[e++] = m.index[t + (flip ? 1 : 2)] + v;
     }
-    g.setAttribute('position', new T.BufferAttribute(pos, 3));
-    yield;
-    g.setAttribute('normal', new T.BufferAttribute(unpack(record[1], Int8Array, 3, data), 3, true));
-    yield;
-    g.setAttribute('color', new T.BufferAttribute(unpack(record[2], Uint8Array, 3, data), 3, true));
-    yield;
-    g.setIndex(new T.BufferAttribute(unpack(record[3], Uint16Array, 1, data), 1));
-    if (group === 'rim' || group === 'tyre') wheelGeo[group] = g;
-    else geo[group] = g;
+    v += n;
+    if (part === 'paint') ends[0] = ends[1] = e;
+    if (e < ni) ends[2] = e;
     yield;
   }
-  return { geo, wheelGeo, plateHeight: record.plateHeight, wheels: hubs.map(([x, y, z]) => ({ x, y, z, front: z > 0, R: y })),
-    relicEnds: proxy ? (id === 'C' ? touring.rival : proxies[id]).relicEnds : undefined };
+  const g = geometry({ position, normal, color, index });
+  g.setAttribute('bodyPaint', new T.BufferAttribute(paint, 1));
+  return { geometry: g, ends };
 }

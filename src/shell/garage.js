@@ -1,27 +1,27 @@
 // 车库：转台上的实车、性能条、车漆、改装、选用或购买
 import * as T from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { applyCarAppearance, wheelFinish } from '../car-appearance.js';
-import { carGeometry } from '../fleet.js';
+import { showCar } from '../car-looks.js';
+import { carGeometry, loadCar } from '../fleet.js';
 import { cars, colors, finishes, tune } from '../drivetrain.js';
 import { h, svg, num, grade, iconButton, kr } from './kit.js';
 
 // 0–100 km/h、极速、柏油和松软路面的侧向加速度（g）。台架写出：node tools/drive/bench.mjs --sheet
 const sheet = {
-  D: [10.6, 179, 1.05, 0.68],
-  C: [6.3, 226, 1.1, 0.75],
-  box: [11, 154, 0.98, 0.68],
-  open: [6.1, 209, 1.2, 0.76],
+  D: [10.4, 181, 1.06, 0.69],
+  C: [6.5, 226, 1.1, 0.76],
+  box: [11, 154, 1, 0.71],
+  open: [6.1, 209, 1.19, 0.77],
   pickup: [8.4, 192, 1.01, 0.70],
-  camper: [21, 129, 1, 0.61],
-  awd: [4.2, 232, 1.09, 0.79],
+  camper: [20.6, 129, 1.01, 0.61],
+  awd: [4.2, 232, 1.11, 0.81],
   B: [7.6, 174, 0.98, 0.72],
-  coupe: [5.3, 231, 1.15, 0.73],
+  coupe: [5.2, 231, 1.13, 0.73],
   gt: [3.4, 291, 1.33, 0.85],
-  buggy: [4, 251, 1.09, 0.85],
-  ev: [3.5, 274, 1.35, 0.85],
-  classic: [3.2, 270, 1.17, 0.89],
-  super: [2.6, 336, 1.47, 0.93],
+  buggy: [3.7, 252, 1.12, 0.84],
+  ev: [3.5, 274, 1.33, 0.85],
+  classic: [3.3, 270, 1.17, 0.89],
+  super: [2.5, 336, 1.45, 0.94],
 };
 const order = Object.keys(cars);
 const relicOnly = ['box', 'camper', 'coupe', 'classic'];
@@ -127,7 +127,7 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
 
   async function model(id) {
     if (cache.has(id)) return cache.get(id);
-    const it = carGeometry(id);
+    const it = carGeometry(await loadCar(id));
     let s,
       n = 0;
     do {
@@ -136,18 +136,6 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
     } while (!s.done);
     cache.set(id, s.value);
     return s.value;
-  }
-
-  function paintMaterial(id, setup) {
-    const f = setup.finish || 0;
-    return new T.MeshPhysicalMaterial({
-      color: colors[setup.color] ?? cars[id].paint,
-      vertexColors: true,
-      roughness: [0.25, 0.16, 0.83][f],
-      metalness: [0.4, 0.62, 0.05][f],
-      clearcoat: f === 2 ? 0.04 : 1,
-      clearcoatRoughness: f === 1 ? 0.045 : 0.105,
-    });
   }
 
   function disposeGroup() {
@@ -163,25 +151,8 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
     const m = await model(id);
     if (ticket !== loading || root.hidden) return;
     disposeGroup();
-    group = new T.Group();
     const setup = preview || progress().setup[id] || {};
-    const bodyCoat={value:new T.Color(colors[setup.color] ?? cars[id].paint)};
-    for (const [part,g] of Object.entries(m.geo)) {
-      const glass=part==='glass';
-      const mat=part==='paint' || part==='rear' ? paintMaterial(id,setup) :
-        new T.MeshStandardMaterial({color:glass?0x536168:0xffffff,vertexColors:true,
-          roughness:glass?.1:.51,metalness:glass?.10:.18,transparent:glass,opacity:glass?cars[id].windowOpacity:1});
-      group.add(new T.Mesh(g,applyCarAppearance(mat,id,part,bodyCoat)));
-    }
-    const finishes=new Map();
-    for (const w of m.wheels)
-      for (const [part, g] of Object.entries(m.wheelGeo)) {
-        if (!finishes.has(part)) finishes.set(part,wheelFinish(part,w.R,['box','B','buggy','pickup'].includes(id)));
-        const mesh = new T.Mesh(g,finishes.get(part));
-        mesh.position.set(w.x, w.y, w.z);
-        mesh.scale.x = Math.sign(w.x);
-        group.add(mesh);
-      }
+    group = showCar(id, m, { color: colors[setup.color] ?? cars[id].paint, finish: setup.finish });
     const box = new T.Box3().setFromObject(group),
       size = box.getSize(new T.Vector3());
     group.position.y = -box.min.y;
