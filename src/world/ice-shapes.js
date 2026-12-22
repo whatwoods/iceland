@@ -29,18 +29,39 @@ function cell(x, y, z, s) {
   return Math.sqrt(best);
 }
 
-function sphere(detail) {
-  const raw = new T.IcosahedronGeometry(1, detail).attributes.position, seen = new Map(), points = [], index = [];
-  for (let i = 0; i < raw.count; i++) {
-    const x = raw.getX(i), y = raw.getY(i), z = raw.getZ(i);
-    const key = Math.round(x * 2048) + ',' + Math.round(y * 2048) + ',' + Math.round(z * 2048);
-    let id = seen.get(key);
-    if (id === undefined) {
-      id = points.length;
-      seen.set(key, id);
-      points.push([x, y, z]);
+// 二十面体细分成带索引的球。一面一停，细模好分帧算。
+const golden = (1 + Math.sqrt(5)) / 2;
+const corners = [[-1, golden, 0], [1, golden, 0], [-1, -golden, 0], [1, -golden, 0], [0, -1, golden], [0, 1, golden],
+  [0, -1, -golden], [0, 1, -golden], [golden, 0, -1], [golden, 0, 1], [-golden, 0, -1], [-golden, 0, 1]];
+const faces = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+  3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
+function* sphere(detail) {
+  const n = detail + 1, seen = new Map(), points = [], index = [];
+  for (let f = 0; f < 60; f += 3) {
+    const a = corners[faces[f]], b = corners[faces[f + 1]], c = corners[faces[f + 2]];
+    const rows = [];
+    for (let i = 0; i <= n; i++) {
+      const row = [];
+      for (let j = 0; j <= n - i; j++) {
+        const u = i / n, v = j / n, w = 1 - u - v;
+        const x = a[0] * w + b[0] * u + c[0] * v, y = a[1] * w + b[1] * u + c[1] * v, z = a[2] * w + b[2] * u + c[2] * v;
+        const l = Math.hypot(x, y, z);
+        const key = Math.round(x / l * 2048) * 16785409 + Math.round(y / l * 2048) * 4099 + Math.round(z / l * 2048);
+        let id = seen.get(key);
+        if (id === undefined) {
+          id = points.length;
+          seen.set(key, id);
+          points.push([x / l, y / l, z / l]);
+        }
+        row.push(id);
+      }
+      rows.push(row);
     }
-    index.push(id);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) {
+      index.push(rows[i][j], rows[i + 1][j], rows[i][j + 1]);
+      if (j < n - i - 1) index.push(rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]);
+    }
+    yield;
   }
   return { points, index };
 }
@@ -85,17 +106,20 @@ const recipes = [
    { center: [.42, .02, .2], size: [.5, .7, .42], planes: [face(.4, 1, 0, .6), face(0, -1, 0, .4), ...ring(5, .6, 1, 1.1, 73)], rough: .18, pit: .07, pitScale: 3.5, flute: 0, notch: 0 }],
 ];
 
-export function iceShape(kind, detail) {
+// 生成器：每算几十个点让一次，调用方按时间片推进。
+export function* iceShapeSteps(kind, detail) {
   const positions = [], cavity = [], index = [];
   let seed = 101 + kind * 19;
   for (const part of recipes[kind]) {
     const { center = [0, 0, 0], size = [1, 1, 1], planes, rough, pit, flute, notch, pitScale = 5.5 } = part;
     const start = positions.length / 3;
-    const ball = sphere(Math.max(2, Math.round(detail * Math.max(.45, size[0]))));
+    const ball = yield* sphere(Math.max(detail > 2 ? 2 : detail, Math.round(detail * Math.max(.45, size[0]))));
+    let done = 0;
     seed += 7;
     // 低模够不着细坑，只留大起伏，远近外形一致。
     const fine = detail >= 8;
     for (const d of ball.points) {
+      if ((++done & 63) === 0) yield;
       let sum = 0;
       for (const [n, h] of planes) {
         let c = Math.max(0, d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / h;
@@ -136,8 +160,17 @@ export function iceShape(kind, detail) {
   g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
   g.setAttribute('cavity', new T.Float32BufferAttribute(cavity, 1));
   g.setIndex(index);
+  yield;
   g.computeVertexNormals();
   return g;
+}
+
+export function iceShape(kind, detail) {
+  const steps = iceShapeSteps(kind, detail);
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
 }
 
 // 冰面细节：R、G 是细扇贝坑的坡度，B 是坑的高低，A 是另一套更细的气泡颗粒。
