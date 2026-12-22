@@ -70,7 +70,8 @@ void volcanicSurface(inout vec3 color,inout vec4 response,inout float relief,vec
     // 和 lava.js 的苔同色，团与团之间由低处的苔连起来。
     vec3 cushions=mix(vec3(.270,.250,.175),vec3(.375,.355,.285),ash)*fibers*(.35+1.05*smoothstep(.15,.75,hump));
     float west=(1.-smoothstep(365000.,390000.,point.x))*(1.-smoothstep(412000.,438000.,point.y));
-    vec3 lava=mix(basalt*(1.-.27*joint),cushions*(1.-.40*west),clamp(lichen-.3*west,0.,1.));
+    float rift=1.-smoothstep(600.,1100.,length(point-vec2(397015.,419068.)));
+    vec3 lava=mix(basalt*(1.-.27*joint),cushions*(1.-.40*west-.34*rift),clamp(lichen-.3*west,0.,1.));
     float moss=cover.x*regional;
     color=mix(color,lava,moss*(.95-.22*smoothstep(400.,3600.,dist)));
     float talus=smoothstep(.006,.13,slope)*(1.-smoothstep(.25,.47,slope));

@@ -248,7 +248,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
       new T.Quaternion().setFromUnitVectors(up, normal).multiply(new T.Quaternion().setFromAxisAngle(up, hash(i, j, salt + 6) * 6.28)),
       new T.Vector3(r * (.85 + .4 * hash(i, j, salt + 7)), tall, r * (.75 + .35 * hash(i, j, salt + 8))));
     const tone = hash(i >> 2, j >> 2, salt + 9) * .6 + hash(i, j, salt + 10) * .4;
-    return [matrix, [rocky ? .55 + .4 * hash(i, j, salt + 11) : (west ? .46 : 0), tone, hash(i, j, salt + 12), west ? 1 : 0],
+    return [matrix, [rocky ? .55 + .4 * hash(i, j, salt + 11) : (west ? .46 : 0), tone, hash(i, j, salt + 12), west ? 1 : Math.hypot(px - 397015, py - 419068) < 900 ? .85 : 0],
       Math.floor(hash(i, j, salt + 13) * variants), r, px, py];
   }
 
