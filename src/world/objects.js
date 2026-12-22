@@ -4,6 +4,7 @@ import { treeStands } from './tree-stands.js';
 import { buildingMaterial, fittingMaterial } from './building-material.js';
 import { roofGeometry, roofMaterial } from './house-roof.js';
 import { drawBuilding } from './building-form.js';
+import { dressStreets } from './streets.js';
 import { treePlacements, treeModels } from './birch.js';
 import { fadeScenery } from './camera-fade.js';
 import { sunlitMaterial } from './sunlit-material.js';
@@ -552,6 +553,7 @@ export function objects(scene, ground, jobs, climate) {
       }
       if (++n % 10 === 0) yield;
     }
+    dressStreets(architecture);
     yield* planting.populate();
     if (id !== version) return;
     for (const [key, mesh] of Object.entries(batches)) {

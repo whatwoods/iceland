@@ -13,6 +13,7 @@ import { lagoon } from './ice.js';
 import outcrop from '../generated/outcrop.js';
 import * as T from 'three';
 import { project, westLava } from './projection.js';
+import { onPath } from './streets.js';
 import sites from '../../docs/data/landmarks.json';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -51,6 +52,8 @@ const clearings = sites.filter(s=>s.kind==='relic' || s.kind==='hotspring').map(
 ]);
 // 遗迹、温泉、停机坪、教堂广场和斯科加瀑布前的河滩不长草也不放石头。
 function cleared(x, y, r = 0) {
+  // 彩虹步道上不长草。
+  if (onPath(x, y)) return true;
   if (Math.abs(x - airportApron[0]) < 177 + r && Math.abs(y - airportApron[1]) < 141 + r) return true;
   if (Math.hypot(x - churchSquare[0], y - churchSquare[1]) < 64 + r) return true;
   const dx = x - 474557.9, dy = y - 336455.6, downstream = -.551 * dx - .834 * dy;

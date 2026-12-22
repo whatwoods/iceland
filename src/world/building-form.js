@@ -1,5 +1,5 @@
 import { district, finish, roofs } from './building-style.js';
-import { nearbyBuildingCount } from './settlement-data.js';
+import { nearbyBuildingCount, seaUnder } from './settlement-data.js';
 
 const pipeColors = [0x707b77, 0x87908d, 0x626c6b];
 const gutterRange = [72, 112, 138];
@@ -38,6 +38,8 @@ function chooseRoof(kind, source, area, span, seed, where) {
   if (kind === 6) return span > 6 && seed % 5 < 2 ? 'barrel' : 'utility';
   if (kind === 7) return seed % 3 ? 'mono' : 'utility';
   if (where === 'old' && [2, 3, 12].includes(kind) && span < 14 && seed % 4) return 'roof';
+  // 小镇的铺子和公房多是坡顶。
+  if (where === 'town' && [2, 3, 4, 12].includes(kind) && span < 16) return seed % 5 ? 'roof' : 'hip';
   if ([2, 3, 4, 12].includes(kind) && area > 205) return 'flat';
   return kind === 1 && span > 6 && where !== 'old' && seed % 7 === 2 ? 'hip' : 'roof';
 }
@@ -103,6 +105,7 @@ export function drawBuilding(row, ctx) {
     parentW = w,
     parentD = d,
     primary = true,
+    paint,
   ] = row;
   const { ground, capital, tier, add, wall } = ctx;
   const decorate = ctx.detail !== false;
@@ -120,7 +123,8 @@ export function drawBuilding(row, ctx) {
     levels = stories(kind, storedLevels, area, seed);
   const look = finish(kind, area, where, seed, kind === 5 && ctx.coastal(parentX, parentY));
   if (kind === 15) Object.assign(look, { wall: 0x4a3d31, clad: 2, win: 0, roof: roofs.turf, trim: 1, code: 1 + 32 });
-  const roof = kind === 15 ? 'roof' : chooseRoof(kind, sourceRoof, area, parentSpan, seed, where);
+  if (paint) Object.assign(look, paint, { trim: 1, code: kind + 16 * paint.clad });
+  const roof = kind === 15 || paint ? 'roof' : chooseRoof(kind, sourceRoof, area, parentSpan, seed, where);
   const farm = kind === 6,
     utility = farm || kind === 5,
     home = kind === 1 || kind === 11 || (kind === 12 && area < 240);
@@ -158,6 +162,9 @@ export function drawBuilding(row, ctx) {
         bottom = Math.min(bottom, ground.height(px + u * cos + v * sin, py + u * sin - v * cos) - 0.36);
       }
   }
+  // 岸线资料比码头粗：仍落在海面上的房子垫一块水泥码头。
+  if (primary && seaUnder(px, py, width, depth, a))
+    add('box', px, py, (z + 0.12 - 1.6) / 2, width + 4, z + 0.12 + 1.6, depth + 4, a, 0x8a877e);
   function part(type, along, across, h, xsize, ysize, zsize, color, angle = roofAngle) {
     add(
       type,

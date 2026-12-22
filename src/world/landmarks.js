@@ -21,6 +21,11 @@ import { seaTrainGLSL } from './shore-ground.js';
 
 export const sights = new Map(records.filter((s) => s.kind === 'sight').map((s) => [s.id, s]));
 const supplemental = [
+  ['husavikurkirkja', 'building', 66.04578, -17.34215, 0, 27, 17],
+  ['glaumbaer', 'building', 65.61147, -19.5047, 100, 6, 36],
+  ['stykkisholmskirkja', 'building', 65.0739, -22.7218, 320, 27, 30],
+  ['stykkisholmur-harbour', 'building', 65.07918, -22.7243, 75, 8, 70],
+  ['reykjavik-harbour', 'building', 64.1531, -21.9392, 130, 8, 70],
   ['vikurkirkja', 'church', 63.42052, -19.00291, 207, 18, 10],
   ['halsanefshellir', 'columns', 63.4025, -19.04069, 197, 18, 48],
   ['strokkur', 'geyser', 64.3128, -20.3007, 0, 26, 10],
@@ -53,7 +58,7 @@ export function heroFootprint(x, y) {
       along = dx * s.sn - dy * s.cs;
     const half = s.size.width_m * 0.52;
     return (
-      Math.abs(across) < half + 2 && Math.abs(along) < (s.type === 'church' ? half * 1.8 : half * 0.55) + 2
+      Math.abs(across) < half + 2 && Math.abs(along) < (s.type === 'church' || s.id.endsWith('kirkja') ? half * 1.8 : half * 0.55) + 2
     );
   });
 }

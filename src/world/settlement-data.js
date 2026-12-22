@@ -3,6 +3,8 @@ import places from '../generated/places.js';
 import { towns } from './itineraries.js';
 import { project } from './projection.js';
 import { heroFootprint } from './landmarks.js';
+import { onHarpaQuay } from './harpa-quay.js';
+import { walkHouses, onWalk } from './streets.js';
 
 const cells = new Map(),
   farms = new Map(),
@@ -13,9 +15,11 @@ for (const p of extra.farms) {
   if (!farms.has(k)) farms.set(k, []);
   farms.get(k).push(p);
 }
-function add(x, y, w, d, angle, use) {
+function add(x, y, w, d, angle, use, paint) {
   const row = [x, y, w, d, angle, w * d, x + y, use, 0, 0];
+  if (paint) row[15] = paint;
   if (network && !offRoad(row, [...network.segments(x, y, Math.max(w, d) + 8)])) return;
+  if (wet(row[0], row[1], row[2], row[3], row[4])) return;
   const k = key(row[0], row[1]);
   if (!cells.has(k)) cells.set(k, []);
   cells.get(k).push(row);
@@ -28,6 +32,57 @@ function* rings(x, y, r) {
     for (let by = -j; by <= j; by++)
       for (let bx = -j; bx <= j; bx++) if (Math.max(Math.abs(bx), Math.abs(by)) === j) yield [a + bx, b + by];
 }
+// 画面里的水：河湖是 100 米地类格，海面按 200 米的岸距场，和房屋轮廓对不齐。
+// 只用开机就读齐的粗资料，同一栋房任何时候算出来的位置相同。
+let terrain = null;
+function waterAt(x, y) {
+  const g = terrain, u = (x - g.x) / 100, v = (y - g.y) / 100, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  const lake = (i, j) => {
+    const pair = g.classes[j * g.w + (i >> 1)];
+    return +((i % 2 ? pair & 15 : pair >> 4) === 1);
+  };
+  if ((lake(i, j) * (1 - a) + lake(i + 1, j) * a) * (1 - b) + (lake(i, j + 1) * (1 - a) + lake(i + 1, j + 1) * a) * b > 0.47) return 2;
+  const p = Math.floor(u / 2), q = Math.floor(v / 2), s = u / 2 - p, t = v / 2 - q, at = q * g.w + p;
+  const c = (g.coast[at] * (1 - s) + g.coast[at + 1] * s) * (1 - t) + (g.coast[at + g.w] * (1 - s) + g.coast[at + g.w + 1] * s) * t;
+  // 0 是还没读进来的格子。
+  return c > 0 && (c - 127) * 3 < 1 && g.coarseHeight(x, y) < 5 && !onHarpaQuay(x, y) ? 1 : 0;
+}
+function wet(x, y, w, d, angle) {
+  if (!terrain) return 0;
+  const c = Math.cos(angle), n = Math.sin(angle);
+  let worst = 0;
+  for (let i = -2; i <= 2; i++)
+    for (let j = -2; j <= 2; j++) {
+      const u = i * w * 0.23, v = j * d * 0.23;
+      worst = Math.max(worst, waterAt(x + u * c + v * n, y + u * n - v * c));
+    }
+  return worst;
+}
+/** 泡在水里的房子就近挪上岸：[dx, dy]。挪不上去的，港区浅水里留着（画面给它垫码头），其余返回 null。 */
+function ashore(x, y, w, d, angle, others, segs) {
+  const kind = wet(x, y, w, d, angle);
+  if (!kind) return [0, 0];
+  const size = Math.hypot(w, d) * 0.46;
+  for (let r = 6; r <= 66; r += 6)
+    for (let k = 0; k < 16; k++) {
+      const a = (k * Math.PI) / 8, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      if (wet(px, py, w + 3, d + 3, angle)) continue;
+      const row = [px, py, w, d, angle];
+      if (!offRoad(row, segs) || row[2] !== w || row[3] !== d) continue;
+      if (others.some((o) => Math.hypot(o[0] - px, o[1] - py) < (size + Math.hypot(o[2], o[3]) * 0.46) * 0.8)) continue;
+      return [px - x, py - y];
+    }
+  return kind === 1 && terrain.coarseHeight(x, y) < 4 && !wet(x, y, w + 130, d + 130, angle) ? [0, 0] : quayside(x, y) ? [0, 0] : null;
+}
+// 离岸不过一个多街区的海上房子多半本来就在码头填海地上。
+function quayside(x, y) {
+  if (waterAt(x, y) !== 1) return false;
+  for (let k = 0; k < 8; k++)
+    if (!waterAt(x + Math.cos(k * 0.785) * 90, y + Math.sin(k * 0.785) * 90)) return true;
+  return false;
+}
+export const seaUnder = (x, y, w, d, angle) => wet(x, y, w, d, angle) === 1;
+
 // 房屋资料是外接方盒，拐角楼的方盒会压住路。压到路面的一侧收进来，收不出一间房就不建。
 let network = null;
 function offRoad(row, segs) {
@@ -90,8 +145,15 @@ function footprints(i, j) {
     if (length) rows.push(data.subarray(cursor, cursor + length));
     cursor += length;
   }
+  // 本格原始占地，挪房时不叠到别家。
+  const taken = [];
+  for (const row of rows)
+    for (let n = 0; n < row.length; n += 5) taken.push([i * 256 + row[n], j * 256 + row[n + 1], row[n + 2], row[n + 3]]);
+  const segs = network ? [...network.segments((i + .5) * 256, (j + .5) * 256, 290)] : [];
+  let index = -1;
   for (const row of rows)
     for (let n = 0; n < row.length; n += 5) {
+      index++;
       const flags = data ? integer() : 0,
         use = flags & 15,
         levels = (flags >> 4) & 63,
@@ -106,12 +168,20 @@ function footprints(i, j) {
           wings.push([dx, dy, data[cursor++], data[cursor++]]);
         }
       }
-      const x = i * 256 + row[n],
+      let x = i * 256 + row[n],
         y = j * 256 + row[n + 1];
       if (heroFootprint(x, y)) continue;
       const w = row[n + 2],
         d = row[n + 3],
         angle = (row[n + 4] * Math.PI) / 128;
+      const self = taken[index];
+      const shift = ashore(x, y, w, d, angle, taken.filter((o) => o !== self), segs);
+      if (!shift) continue;
+      x += shift[0];
+      y += shift[1];
+      self[0] = x;
+      self[1] = y;
+      if (heroFootprint(x, y)) continue;
       wings ??= extra.wings?.[k]?.find(
         ([px, py]) => Math.abs(px - row[n]) + Math.abs(py - row[n + 1]) < 4,
       )?.[2];
@@ -137,15 +207,28 @@ function footprints(i, j) {
             wing === main,
           ]);
         }
-      } else buildings.push([x, y, w, d, angle, w * d, x + y, use, levels, roof]);
+      } else if (Math.hypot(x - 358000, y - 407500) < 9500 || use > 1 || levels > 2)
+        buildings.push([x, y, w, d, angle, w * d, x + y, use, levels, roof]);
+      else scatter(buildings, x, y, w, d, angle, use, levels, roof);
     }
-  if (network) {
-    const segs = [...network.segments((i + .5) * 256, (j + .5) * 256, 210)];
-    buildings = buildings.filter((b) => offRoad(b, segs));
-  }
+  if (network) buildings = buildings.filter((b) => offRoad(b, segs));
   if (mapped.size >= 512) mapped.delete(mapped.keys().next().value);
   mapped.set(k, buildings);
   return buildings;
+}
+// 镇上的长条轮廓多半是几户连着画的：拆成隔开的小屋，朝向和位置略微错开，各刷各的漆。
+function scatter(out, x, y, w, d, angle, use, levels, roof) {
+  const long = Math.max(w, d), short = Math.min(w, d), c = Math.cos(angle), s = Math.sin(angle);
+  const n = long > 17 && long < 46 && short < 13 ? Math.ceil(long / 14) : 1;
+  const piece = n > 1 ? long / n - 2.4 : long;
+  for (let k = 0; k < n; k++) {
+    const id = Math.floor(x + y) + k * 37, hash = Math.imul(id ^ (id >>> 7), 0x9e3779b1) >>> 0;
+    const turn = long < 24 || n > 1 ? ((hash % 101) / 100 - 0.5) * 0.3 : 0;
+    const along = ((k + 0.5) / n - 0.5) * long, out_ = (((hash >>> 8) % 101) / 100 - 0.5) * (n > 1 ? 4 : 2);
+    const u = w >= d ? along : out_, v = w >= d ? out_ : along;
+    const a = w >= d ? piece : w, b = w >= d ? d : piece;
+    out.push([x + u * c + v * s, y + u * s - v * c, a, b, angle + turn, a * b, id, use, levels, roof]);
+  }
 }
 export function* houses(x, y, r) {
   for (const [i, j] of rings(x, y, r))
@@ -165,6 +248,7 @@ export function* nearbyFarms(x, y, r) {
 }
 export function* prepareSettlements(ground) {
   network = ground.roads;
+  terrain = ground.geo;
   mapped.clear();
   function place(x, y, w, d, angle, use = 1) {
     const hit = ground.roads.nearest(x, y, Math.max(w, d) * 0.7 + 8);
@@ -192,6 +276,30 @@ export function* prepareSettlements(ground) {
     }
     if (n % 5 < 3) put(9 + n % 6, 2.8 + 1.35 * (n % 3), 14, 0);
     if (n % 13 === 4) put(8.5, 5.4, 15, 2.6);
+  }
+  for (const [x, y, w, d, angle, paint] of walkHouses) add(x, y, w, d, angle, 1, paint);
+  // 塞济斯菲厄泽的木屋资料缺得多，沿街按两排补齐。
+  const [sx, sy] = project(65.2616, -14.0085);
+  for (const s of [...ground.roads.segments(sx, sy, 400)]) {
+    yield;
+    const a = Math.atan2(s.dy, s.dx);
+    for (let along = (24 - (s.along % 24)) % 24; along < s.len; along += 24) {
+      const t = along / s.len, k = Math.round((s.along + along) / 24) + s.edge.id;
+      for (const side of [-1, 1])
+        for (const row_ of [13, 34]) {
+          // 间距、退线和朝向都打散。
+          const h = Math.imul((k * 31 + side * 7 + row_) ^ (s.edge.id * 131), 0x9e3779b1) >>> 3;
+          if (h % 100 < 38) continue;
+          const off = row_ + (h % 11) - 5 + s.half, run = ((h >>> 5) % 13) - 6;
+          const px = s.x + s.dx * t + Math.cos(a) * run - Math.sin(a) * side * off;
+          const py = s.y + s.dy * t + Math.sin(a) * run + Math.cos(a) * side * off;
+          if (onWalk(px, py)) continue;
+          let free = true;
+          for (const row of houses(px, py, 40))
+            if (Math.hypot(px - row[0], py - row[1]) < 7 + Math.max(row[2], row[3]) * 0.6) free = false;
+          if (free) place(px, py, 7.6 + ((h >>> 9) % 5), 6 + ((h >>> 12) % 3), a + (((h >>> 15) % 9) - 4) * 0.09 + (h % 5 ? 0 : Math.PI / 2));
+        }
+    }
   }
   for (const [, lat, lon] of towns) {
     yield;
