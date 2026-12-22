@@ -16,7 +16,8 @@ float snowField(float mapped,float crest,vec3 august,vec3 N,float bend,Hillside 
   float cover=snowRetention(amount,N,bend+.5*(hill.hollow-.62),basinNoise,driftNoise);
   float drifts=cover+.62*high*hill.amount*(.56-hill.hollow);
   float summer=smoothstep(.30,.56,drifts+.16*(driftNoise-.5));
-  return mix(summer,cover,winter)*(1.-.9*bare);
+  // 冬天缓坡和半山连成一片白，只有陡崖和迎风脊露黑。
+  return mix(summer,smoothstep(.02,.64,cover),winter)*(1.-.9*bare);
 }
 
 vec2 glacierFissure(vec2 metres,vec2 anchor,vec2 warp,float footprint){
@@ -35,6 +36,8 @@ vec2 glacierFissure(vec2 metres,vec2 anchor,vec2 warp,float footprint){
 }
 
 void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float dist,Hillside hill){
+  // 雪盖不住的地方是枯草黄和石头灰，不是夏天的绿。
+  col=mix(col,dot(col,vec3(.26,.56,.18))*vec3(1.07,.96,.78),.85*winter*(1.-ice));
   if(max(snow,ice)<.015)return;
   // 固定基底而后混合两个方向，坡向发生变化时，冰川流纹不会在世界坐标上跳位。
   mat2 turn=mat2(.78,-.626,.626,.78);
@@ -101,9 +104,10 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
     vec4 pack=textureGrad(field,q*freq+fract(anchor*freq)+(drift.ar-.5)*.31,qx*freq,qy*freq);
 #endif
     float dune=smoothstep(.28,.76,pack.a);
-    float grain=clamp((dot(col,vec3(.26,.56,.18))-.60)*.52,-.17,.14);
+    // 冬天底色暗（城镇、山体）不再把雪粉一起拖灰。
+    float grain=clamp((dot(col,vec3(.26,.56,.18))-.60)*.52,mix(-.17,-.05,winter),.14);
     vec3 powder=mix(vec3(.61,.68,.72),vec3(.83,.86,.85),.33+.40*drift.r+.25*dune)+grain;
-    col=mix(col,powder,cover*.77);
+    col=mix(col,powder,cover*mix(.77,.93,winter));
     // 风纹的坡：隔 1.6 个纹素取差分。8 位纹理放大后逐像素求导，每个纹素一块，雪面会出砖纹。
     vec2 e=1.6/256./freq;
     float ax=textureGrad(field,q*freq+fract(anchor*freq)+(drift.ar-.5)*.31+vec2(1.6/256.,0.),qx*freq,qy*freq).a;
@@ -177,3 +181,18 @@ vec3 frozenWater(vec3 liquid,vec2 xy,vec3 V,vec2 flow,float inland,float channel
   return mix(liquid,lit,winter*inland*sheet);
 }
 `;
+
+// 雪面单独打光（地面、路面、草尖共用）：雪里散射强、相机按雪曝光；背阴偏蓝，低太阳的受光面淡金。
+// 实测平地冬季正午原先的受光量只有反照率的 0.62/0.56/0.52（红多蓝少），白雪因此读成褐色。
+export const snowLightGLSL = `
+vec3 snowLight(vec3 albedo,vec3 lit,vec3 N,float visibility,float open){
+ float k=winter*smoothstep(.12,.70,daylight);
+ if(k<=0.)return lit;
+ float overcast=smoothstep(.36,.90,cloud);
+ vec3 fill=mix(vec3(.72,.82,1.01),vec3(.93,.965,1.03),overcast)*open*mix(.86,1.,smoothstep(-.03,.04,sun.y));
+ float facing=smoothstep(-.22,.42,dot(N,sun));
+ vec3 beam=mix(vec3(1.),beamTint,mix(.85,.45,smoothstep(.0,.12,sun.y)))*vec3(1.08,.90,.66)*.48*facing*(.35+.65*visibility)*(1.-overcast);
+ vec3 bright=albedo*(fill+beam);
+ bright=min(bright,.90+.2*max(bright-.90,0.));
+ return mix(lit,bright,k);
+}`;

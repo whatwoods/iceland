@@ -1,4 +1,5 @@
 import { fordGLSL } from './ford.js';
+import { snowLightGLSL } from './frozen-ground.js';
 import { localSunlightGLSL } from './sunlight.js';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { roadStateGLSL, snowGLSL } from './road-state.js';
@@ -9,7 +10,7 @@ import { roadCarsGLSL } from './road-cars.js';
 export const pavementGLSL = airGLSL +
 localSunlightGLSL +
 shadowGLSL +
-roadStateGLSL + snowGLSL +
+roadStateGLSL + snowGLSL + snowLightGLSL +
 fordGLSL +
 roadCarsGLSL +
 `uniform vec3 keyDir;uniform highp sampler2DArray photoResponse,roadDetail;uniform float roadHD;varying vec3 roadData;varying vec3 local;uniform vec3 car;uniform vec2 driveWater;uniform sampler2D carHorizon;uniform vec2 forward,origin,axle;uniform float routeAt,routeSpeed,lapLength,carVisible;
@@ -326,7 +327,7 @@ void main(){
       // 草尖从雪里戳出来；路基往外雪色略沉，和两边田野接上。
       cover_*=1.-.55*grassy*(1.-berm)*smoothstep(.56,.78,aggregate.a+.3*(d1.g-.5));
       // 路基往外和田野雪色接近，和地表相交处不露出撕纸似的硬边。
-      packed*=mix(vec3(1.),vec3(.70,.705,.72)*(.86+.28*d1.g),smoothstep(1.14,1.55,side_+.24*(d1.a-.5)));
+      packed*=mix(vec3(1.),vec3(.93,.935,.95)*(.92+.16*d1.g),smoothstep(1.14,1.55,side_+.24*(d1.a-.5)));
     }else{
       // 柏油上顺风向拖出的薄雪条，轮迹里压没了
       vec2 along=vec2(v.y,v.x*3.3+.05*v.y);
@@ -383,7 +384,17 @@ void main(){
     Nd=normalize(round_-slope*(.11/max(abs(det),1e-9))*(1.-smoothstep(30.,90.,dist)));
     if(v.x<.37&&abs(N.y)<.9){c=vec3(.40,.39,.36)*(.9+.2*chips);Nd=N;round_=N;}
   }
-  if(v.z>3.5&&v.z<4.5)c=mix(vec3(.24,.255,.155),vec3(.415,.41,.28),repair)*(.78+.32*chips);
+  // 人行道和路缘石上也积雪，踩实处露一点灰。
+  if(v.z<-.5&&N.y>.6){
+    float walk_=winter*smoothstep(.02,.35,roadWx.y)*(.62+.3*smoothstep(.35,.65,aggregate.a+.3*(shoulder-.5)));
+    cover_=walk_;c=mix(c,vec3(.74,.78,.83),walk_);
+  }
+  if(v.z>3.5&&v.z<4.5){
+    // 隧道口上面的草坡，冬天按同一个雪量变白，草尖零星戳出来。
+    c=mix(vec3(.24,.255,.155),vec3(.415,.41,.28),repair)*(.78+.32*chips);
+    float drift_=smoothstep(.02,.35,roadWx.y)*(1.-.75*smoothstep(.56,.74,aggregate.a+.35*(shoulder-.5)));
+    cover_=max(cover_,drift_*winter);c=mix(c,vec3(.76,.80,.84)*(.92+.16*repair),drift_*winter);
+  }
   if(v.z<-.5 || (v.z>-.4 && v.z<0. && lat>1.)){
     // 路缘石一米一块，步道是错缝的混凝土板
     bool face=N.y<.5;
@@ -417,6 +428,8 @@ void main(){
   float visibility=castVisibility(local+N*(N.y<.5?.16:.03))*localSunlight(local);
   vec3 lampBase=c;moonDiffuse=max(0.,dot(N,moon.xyz));
   vec3 outdoor=illuminate(c,mix(max(.05,dot(Nd,sun)),max(0.,(dot(N,sun)+.30)/1.30),cover_),visibility);
+  // 压实的路面雪比野地的新雪灰一些，按路面本身的朝向打光。
+  if(exposed>0.)outdoor=mix(outdoor,snowLight(c*.90,outdoor,normalize(mix(N,Nd,.25)),visibility,1.),cover_);
   if(tunnel){
     // 顶灯按实际里程每 12 米一盏。洞口越远，外光越弱。
     float lampDistance=mod(v.y+6.,12.)-6.;
