@@ -21,7 +21,7 @@ import { seaTrainGLSL } from './shore-ground.js';
 export const sights = new Map(records.filter((s) => s.kind === 'sight').map((s) => [s.id, s]));
 const supplemental = [
   ['vikurkirkja', 'church', 63.42052, -19.00291, 207, 18, 10],
-  ['halsanefshellir', 'columns', 63.4018, -19.0404, 216, 18, 48],
+  ['halsanefshellir', 'columns', 63.4025, -19.04069, 197, 18, 48],
   ['strokkur', 'geyser', 64.3128, -20.3007, 0, 26, 10],
 ];
 const sites = records
@@ -124,8 +124,15 @@ function siteMaterial(env) {
           seen.rgb=creekWater(world,view,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,bank),.14+.52*exp(-abs(local.z)*(local.z<0.?.12:.035)),c.r>.8?1.:0.,sunshine,range);
           seen.a=smoothstep(0.,.06,bank);
         }else if(level<90.){
-          color=level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
-          color=mix(color,vec3(.80,.84,.88),winter*smoothstep(.35,.75,norm.y));
+          vec3 plain=norm;
+          if(level>85.5){
+            // 草帽山顶：水平岩阶之间长草，颜色和下面的山坡同一来源。
+            float ledge=smoothstep(.30,.62,norm.y+.22*(texture2D(field,world.xz*.013).r-.5));
+            color=mix(fallCliff(world,norm,vec3(.9,0.,0.),range,3.),slopeTurf(world,range),ledge);
+          }else if(level>84.5)color=columnFace(world,norm,c,range);
+          else color=level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
+          float drift=texture2D(field,world.xz*.017).r+.35*(texture2D(field,world.xz*.11).a-.5);
+          color=mix(color,vec3(.80,.84,.88),winter*smoothstep(.30,.72,plain.y)*mix(smoothstep(.22,.50,drift)*.82,1.,smoothstep(60.,320.,world.y)));
           seen.rgb=illuminate(color,max(0.,dot(norm,sun)),sunshine);
         }else if(level<92.5)seen=fallingWater(level-90.,c,sunshine);
         else if(level<93.5){
@@ -218,16 +225,6 @@ function siteMaterial(env) {
       }
       float alpha=1.;
       if(kind==44.)alpha=clamp(smoothstep(.22,.62,.5+.5*cos(breakWave.x))*smoothstep(.02,.30,breakWave.y)+.0,0.,1.);
-      if(kind>=14. && kind<=16.){
-        float layer=kind-14.,down=1.-st.y;
-        vec2 flow=vec2(local.x*(.081+.011*layer)+layer*.21,local.y*.029+seconds*(.39+.103*layer));
-        flow.x+=.04*sin(st.y*7.+layer+seconds*.47)+grain*.039;
-        float sheet=sampleCell(waterAtlas,vec2(1),flow).g;
-        float billow=texture2D(field,vec2(local.x*.061,local.y*.048+seconds*.33+layer)).r;
-        float margin=min(st.x,1.-st.x);
-        alpha=smoothstep(-.035,.064,margin-(.016+.094*down)*billow)*(.16+.64*sheet+.22*down);
-        color=mix(vec3(.43,.54,.58),vec3(.94,.975,.97),smoothstep(.09,.88,sheet+.33*down+.13*billow));
-      }
       if(kind==7. || kind==17.){
         vec3 rapids=sampleCell(waterAtlas,vec2(1,0),local.xz*vec2(.083,.054)+vec2(grain*.87,-seconds*.11));
         color=kind==7.?mix(vec3(.50,.60,.58),vec3(.94,.96,.93),rapids.g):mix(vec3(.13,.22,.23),rapids*.77,smoothstep(.34,.82,rapids.g));
@@ -424,7 +421,7 @@ function* makeSite(s, level, geo, model) {
         f.foam,
       );
   } else if (s.type === 'columns') {
-    basaltShore(m, fine);
+    basaltShore(m, fine, (u, v) => elev(u, v) - base);
   } else if (s.id === 'kirkjufell' || s.id === 'jokulsarlon') {
     base = 0;
   } else if (s.type === 'relic') {
@@ -547,7 +544,7 @@ function* makeSite(s, level, geo, model) {
         const k = i * 3;
         const shell = Math.min(1, positions[k + 1] / 35);
         positions[k + 1] = Math.max(positions[k + 1], elev(positions[k], positions[k + 2]) + shell * 5 - 1);
-        surface[k + 2] = 38;
+        surface[k + 2] = 86;
         if (i % 256 === 0) yield;
       }
     }

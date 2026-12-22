@@ -18,6 +18,20 @@ vec3 slopeTurf(vec3 world,float dist){
  return surveyColor(turf,mix(islandColor(q),vec3(.262,.292,.150),.72),.34+.50*smoothstep(10.,220.,dist));
 }
 // 灰黑的熔岩层夹着凹进的凝灰层，苔挂在檐口和背阴的湿处，坡脚铺草。
+// 单根石柱：横向节理每隔一两米一道，海浪溅得到的下半截发黑，柱头落着鸟粪和地衣。
+vec3 columnFace(vec3 world,inout vec3 N,vec3 paint,float dist){
+ vec2 q=vec2(world.x*.8+world.z*.6,world.y);
+ float cellId=floor(q.x/1.3),wear=texture2D(field,q*vec2(.21,.13)).r;
+ float joint=abs(fract(q.y*.62+texture2D(field,vec2(cellId*.137,.41)).a*5.)-.5);
+ float crackLine=(1.-smoothstep(.0,.035,joint))*(1.-smoothstep(40.,130.,dist));
+ vec3 grit=texture(photoGround,vec3(q*vec2(.23,.15),2.)).rgb;
+ float g=luma3(grit);
+ N=tilted(N,g*.9*(1.-smoothstep(30.,200.,dist)));
+ vec3 c=paint*(.95+.34*g)*(.72+.55*wear)*(1.-.55*crackLine);
+ c*=mix(.62,1.,smoothstep(4.2,8.5,world.y+2.5*(wear-.5)));
+ float lichen=smoothstep(.55,.9,N.y+.5*(wear-.5))*smoothstep(7.,14.,world.y);
+ return mix(c,vec3(.29,.30,.19)*(.6+.8*g),lichen*.6);
+}
 vec3 barrenCap(vec3 world,float dist){
  vec2 q=vec2(world.x,-world.z);
  return surveyColor(texture(photoGround,vec3(q*.17,2.)).rgb,islandColor(q),.4+.5*smoothstep(10.,220.,dist));
