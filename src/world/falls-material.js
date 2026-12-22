@@ -161,10 +161,12 @@ vec4 fallingWater(float layer,vec3 tint,float sunshine){
  dense=mix(dense,.70*tint.y,smoothstep(.6,2.5,px));
  float white=clamp(.10+1.35*body+.16*fallen,0.,1.);
  float glassy=1.-smoothstep(.3,3.4,drop+2.*(strand-.5));
- vec3 c=mix(vec3(.36,.45,.51),vec3(.955,.970,.97),white);
- c=mix(c,vec3(.40,.52,.52)+.35*strand,.62*glassy);
+ // 水帘是白到暖灰：背阴处的天光偏蓝，底色往暖里配才不发青。
+ vec3 c=mix(vec3(.50,.485,.45),vec3(.985,.965,.925),white);
+ c=mix(c,vec3(.43,.43,.35)+.35*strand,.62*glassy);
  c=mix(c,c*mix(vec3(.66,.58,.45),vec3(.84,.78,.66),white),tint.z);
  vec3 lit=illuminate(c,.34+.46*max(0.,dot(normalize(n),sun))+.55*(body-.5),sunshine);
+ lit=mix(lit,vec3(luma3(lit))*vec3(1.025,1.,.95),.55);
  return vec4(lit,dense*side*(1.-.35*smoothstep(.86,1.,fallen)));
 }
 vec3 creekWater(vec3 world,vec3 V,vec2 flow,float depth,float froth,float silt,float sunshine,float dist){
@@ -175,13 +177,15 @@ vec3 creekWater(vec3 world,vec3 V,vec2 flow,float depth,float froth,float silt,f
  vec2 r1=texture2D(field,run*vec2(.23,.11)-vec2(0.,seconds*.22)).ra-.5,r2=texture2D(field,run*vec2(.61,.37)+vec2(seconds*.07,-seconds*.31)).ra-.5;
  vec2 tilt=(r1*.34+r2*.20)*(1.-.75*smoothstep(25.,260.,dist));
  vec3 N=normalize(vec3(tilt.x,1.,tilt.y)),R=reflect(-V,N);R.y=abs(R.y);
- float fres=.03+.80*pow(1.-clamp(mix(V.y,dot(V,N),.55),0.,1.),4.3);
- vec3 bed=texture(photoGround,vec3(q*.41+tilt*.25*depth,9.)).rgb*.72;
- vec3 body=illuminate(mix(bed,mix(vec3(.115,.205,.205),vec3(.43,.435,.40),silt),1.-exp(-(1.9+6.*silt)*depth)),.6,sunshine);
- vec3 c=mix(body,mix(skyColor(R,sunshine),horizonColor(R),.35),fres);
+ // 清浅的溪水先看见河床，只有掠射时才映出天色，倒影的蓝也收一半。
+ float fres=.02+.55*pow(1.-clamp(mix(V.y,dot(V,N),.55),0.,1.),4.3);
+ vec3 bed=texture(photoGround,vec3(q*.41+tilt*.25*depth,9.)).rgb*vec3(.80,.76,.66);
+ vec3 body=illuminate(mix(bed,mix(vec3(.105,.125,.085),vec3(.40,.405,.33),silt),1.-exp(-(1.3+6.*silt)*depth)),.6,sunshine);
+ vec3 sky=mix(skyColor(R,sunshine),horizonColor(R),.65);
+ vec3 c=mix(body,mix(sky,vec3(luma3(sky))*vec3(.98,1.,.96),.55),fres);
  c+=vec3(.9,.82,.66)*pow(max(0.,dot(R,sun)),190.)*daylight*sunshine*(1.-cloud*.8)*.8;
  float foam=smoothstep(.72-.62*froth,1.02-.42*froth,.62*a+.38*b+.25*froth);
- return mix(c,illuminate(vec3(.88,.92,.92),.62,sunshine),foam*.93);
+ return mix(c,illuminate(vec3(.91,.895,.85),.62,sunshine),foam*.93);
 }
 `;
 
@@ -209,6 +213,6 @@ void main(){vec2 q=sprite;float fall=step(.5,strength);
  float mu=dot(normalize(-eyeP),normalize(eyeSun)),deg=degrees(acos(clamp(mu,-1.,1.)));
  vec3 band=exp(-(vec3(42.1,41.2,40.2)-deg)*(vec3(42.1,41.2,40.2)-deg)*1.1);
  float bow=.55*fall*(1.-smoothstep(.45,.85,cloud))*daylight;
- vec3 lightTone=mix(vec3(.93,.955,.97),vec3(1.02,.86,.70),gold);
+ vec3 lightTone=mix(vec3(.965,.95,.925),vec3(1.02,.86,.70),gold);
  vec3 mist=lightTone*mix(.80+.18*grain,1.04+.06*grain,fall)*(.14+.86*daylight)+band*bow*.24;
  gl_FragColor=vec4(emitColor(mist),min(1.,a*(1.+bow*.35*max(band.g,max(band.r,band.b)))));}`;
