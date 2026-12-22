@@ -57,9 +57,9 @@ void gravel_(vec2 uv,vec2 dx,vec2 dy,out vec4 color,out vec4 answer){
 void riverbed(){
   vec2 rel=local.xz-fordCenter,p=vec2(local.x,-local.z)+mod(origin,4096.);
   float stream=dot(rel,fordAxis),crossing=dot(rel,vec2(-fordAxis.y,fordAxis.x));
-  float edge=abs(crossing-1.4*sin(stream*.11))+.63*sin(stream*.58);
+  vec2 shape=fordShape(stream,crossing);float edge=shape.x-shape.y+3.;
   vec4 n=texture2D(field,p*.043),fine=texture2D(field,p*.51);
-  if(roadData.x>.4||edge>6.+3.6*n.a+1.6*(fine.a-.5)||abs(stream)>36.+16.*n.b)discard;
+  if(roadData.x>.4||edge>6.5+3.*n.a+1.6*(fine.a-.5)||abs(stream)>36.+16.*n.b)discard;
   vec3 N=normalize(cross(dFdx(local),dFdy(local)));if(N.y<0.)N=-N;
   vec2 gx=dFdx(p),gy=dFdy(p);
   vec4 color,answer;gravel_(p*.34,gx*.34,gy*.34,color,answer);
@@ -71,7 +71,7 @@ void riverbed(){
   vec2 tilt=mix(mix((answer.rg-.5)*2.,small.xy,small.z),big.xy,big.z);
   vec3 Nd=normalize(N+vec3(tilt.x,0.,-tilt.y));
   float visibility=castVisibility(local+N*.05)*localSunlight(local);
-  c*=mix(1.,.6,smoothstep(8.5,4.5,edge));
+  c*=mix(1.,.75,smoothstep(7.5,4.,edge));
   vec3 lit=illuminate(c,max(.05,dot(Nd,sun)),visibility);
   vec3 V=normalize(cameraPosition-local);
   lit=fordWater(lit,local,V);
@@ -302,17 +302,20 @@ void main(){
   c=mix(c,c*.50+vec3(.030,.044,.054),rs.y*.85);
   float side_=earth?1.2+lat*1.6:lat;
   float snowing=smoothstep(.02,.35,roadWx.y)*exposed;
-  if(snowing>0.&&v.z<1.5&&(earth||v.z>=-.4)){
+  // 路基土坡也走这一段，否则只剩按气温撒的硬边雪斑，像撕碎的纸。
+  if(snowing>0.&&(earth||(v.z<1.5&&v.z>=-.4))){
     if(side_>.9){
       // 铲雪推到路肩的雪垄和风吹的雪条：沿路拉长、起伏有阴影，低处露出碎石和枯草。
       vec2 along=vec2(v.y,side_*3.3*sign(v.x));
       vec4 d0=texture2D(field,along*vec2(.017,.21)),d1=texture2D(field,along*vec2(.071,.62)+.37);
       float berm=1.-smoothstep(.02,.2,abs(side_-1.16-.14*(d0.a-.5)));
       float heap=(d0.a-.5)*1.5+(d1.a-.5)*.9+.34*berm+(aggregate.b-.5)*.25*close;
-      float snowy=smoothstep(-.42,.16,heap+(relief-.5)*.55+(aggregate.a-.5)*.5);
+      // 路边连成一片，只有低处零星露出碎石；过渡放宽，边缘不像撕开的纸。
+      float snowy=smoothstep(-1.05,-.15,heap+(relief-.5)*.3+(aggregate.a-.5)*.25);
       float grassy=smoothstep(.42,.60,d1.b*.55+d0.g*.45)*smoothstep(1.12,1.4,side_);
       vec3 straw=vec3(.36,.285,.15)*(.55+.9*texture2D(field,p*1.9+fract(origin*1.9)).b);
       c=mix(c,straw,grassy*.85*(1.-berm));
+      cover_=max(cover_,.95*snowing*smoothstep(.9,1.0,side_));
       // 雪坡朝路和背路两面明暗不同：高度差当坡度
       float rise=texture2D(field,(along+vec2(0.,.35))*vec2(.071,.62)+.37).a-d1.a;
       vec3 outward=cross(dFdy(local),N)*dFdx(v.x)+cross(N,dFdx(local))*dFdy(v.x);
@@ -320,17 +323,22 @@ void main(){
       packed*=mix(.84,1.06,smoothstep(-.15,.45,heap));
       packed=mix(packed,packed*vec3(.62,.57,.50),(1.-smoothstep(1.0,1.2,side_))*smoothstep(.35,.7,d1.a)*.8);
       cover_*=mix(1.,snowy,smoothstep(.9,1.03,side_));
-      // 路基外缘的雪要薄下去，和两边田野接上。
-      if(earth)cover_*=1.-.75*smoothstep(.02,.3,lat+.15*(d1.a-.5));
+      // 草尖从雪里戳出来；路基往外雪色略沉，和两边田野接上。
+      cover_*=1.-.55*grassy*(1.-berm)*smoothstep(.56,.78,aggregate.a+.3*(d1.g-.5));
+      // 路基往外和田野雪色接近，和地表相交处不露出撕纸似的硬边。
+      packed*=mix(vec3(1.),vec3(.70,.705,.72)*(.86+.28*d1.g),smoothstep(1.14,1.55,side_+.24*(d1.a-.5)));
     }else{
       // 柏油上顺风向拖出的薄雪条，轮迹里压没了
       vec2 along=vec2(v.y,v.x*3.3+.05*v.y);
       float s0=texture2D(field,along*vec2(.011,.21)).a,s1=texture2D(field,along*vec2(.047,.6)+.61).a;
       float streak=smoothstep(.36,.74,s0*.65+s1*.45);
       float patch_=smoothstep(.3,.7,texture2D(field,along*vec2(.0043,.09)+.19).a);
-      // 两道宽轮迹压得见黑，中间和两侧积一层薄雪。
-      float wheels=1.-smoothstep(.08,.24+.06*s1,min(abs(lat-.29),abs(lat-.73)));
-      cover_=max(cover_,(.3+.28*streak+.16*patch_)*(1.-.82*wheels)*snowing*(.7+.6*aggregate.a));
+      // 整条路压着一层白雪和冰，只有轮迹磨出深色，轮迹里还拖着细雪丝。
+      float wheels=1.-smoothstep(.055,.115+.05*s1,min(abs(lat-.29),abs(lat-.73))+.03*(s0-.5));
+      float packed_=clamp(.90+.07*streak+.07*patch_+.10*(aggregate.a-.5),0.,1.);
+      cover_=max(cover_,mix(packed_,.10+.42*smoothstep(.55,.9,s1*.6+streak*.5),wheels*(.90+.10*patch_))*snowing);
+      // 压实的雪比刚落的灰一点蓝一点。
+      packed*=mix(vec3(1.),vec3(.88,.91,.95),(.7-.3*streak)*(1.-smoothstep(.86,1.,lat)));
     }
   }
   c=mix(c,packed,cover_);
@@ -352,6 +360,29 @@ void main(){
     }
   }
   if(v.z>2.5 && v.z<4.5)c=vec3(.16,.17,.18)+grain*.06;
+  // 喷浆岩壁：细碎的凹凸和竖向渗水痕，墙脚是混凝土台。
+  vec3 along_=vec3(0.),round_=N;
+  if(tunnelWall){
+    vec3 dpx=dFdx(local),dpy=dFdy(local),r1=cross(dpy,N),r2=cross(N,dpx);
+    float det=dot(dpx,r1),sg=det<0.?-1.:1.;
+    along_=sg*(dFdx(v.y)*r1+dFdy(v.y)*r2);
+    along_/=max(length(along_),1e-9);
+    // 断面是折线拼的拱，光照按圆顺的法线算，看不出一条条折面。
+    float rise=clamp((v.x-2.)/2.92,0.,1.);
+    vec2 inward=N.xz/max(length(N.xz),1e-4);
+    round_=vec3(inward.x*sqrt(1.-rise*rise),-rise,inward.y*sqrt(1.-rise*rise));
+    float cross_=dot(local.xz+fract(origin*.125)*8.,vec2(-along_.z,along_.x));
+    vec2 q=vec2(v.y,v.x),top=vec2(v.y,cross_);
+    float crown=smoothstep(3.7,4.6,v.x);
+    float lumps=mix(texture2D(field,q*.23).a,texture2D(field,top*.23).a,crown);
+    float grit=mix(texture2D(field,q*.83+.37).r,texture2D(field,top*.83+.37).r,crown);
+    float relief_=.35*lumps+.65*grit;
+    float wet_=smoothstep(.55,.82,texture2D(field,vec2(v.y*.19,v.x*.021)+.6).r);
+    c=mix(vec3(.31,.29,.265),vec3(.42,.40,.36),smoothstep(.25,.75,relief_))*(.9+.2*chips)*(1.-.28*wet_);
+    vec3 slope=sg*(dFdx(relief_)*r1+dFdy(relief_)*r2);
+    Nd=normalize(round_-slope*(.11/max(abs(det),1e-9))*(1.-smoothstep(30.,90.,dist)));
+    if(v.x<.37&&abs(N.y)<.9){c=vec3(.40,.39,.36)*(.9+.2*chips);Nd=N;round_=N;}
+  }
   if(v.z>3.5&&v.z<4.5)c=mix(vec3(.24,.255,.155),vec3(.415,.41,.28),repair)*(.78+.32*chips);
   if(v.z<-.5 || (v.z>-.4 && v.z<0. && lat>1.)){
     // 路缘石一米一块，步道是错缝的混凝土板
@@ -387,11 +418,28 @@ void main(){
   vec3 lampBase=c;moonDiffuse=max(0.,dot(N,moon.xyz));
   vec3 outdoor=illuminate(c,mix(max(.05,dot(Nd,sun)),max(0.,(dot(N,sun)+.30)/1.30),cover_),visibility);
   if(tunnel){
-    // 顶灯按实际里程每 24 米一盏。洞口越远，外光越弱，灯池的照度仍然保留。
-    float lampDistance=mod(v.y+12.,24.)-12.;
-    float pool=exp(-lampDistance*lampDistance*.039);
-    vec3 fixedLight=vec3(.065,.073,.09)+vec3(.26,.216,.162)*pool;
-    c=mix(outdoor,c*fixedLight,cover);
+    // 顶灯按实际里程每 12 米一盏。洞口越远，外光越弱。
+    float lampDistance=mod(v.y+6.,12.)-6.;
+    vec3 fixedLight=vec3(.18,.162,.145),lit;
+    if(tunnelFloor){
+      fixedLight=vec3(.12,.11,.10)+vec3(.95,.72,.44)*exp(-lampDistance*lampDistance*.13);
+      lit=c*fixedLight;
+    }else{
+      // 灯在洞顶中线上；洞壁法线朝里，水平分量指向中线。
+      for(int i=-1;i<=1;i++){
+        float dz=lampDistance+12.*float(i);
+        vec3 to=-along_*dz+vec3(round_.x*3.9,4.8-v.x,round_.z*3.9);
+        float d2=dot(to,to);
+        fixedLight+=vec3(1.30,.96,.58)*(.18+.82*max(0.,dot(Nd,to*inversesqrt(d2+.01))))/(1.+.085*d2);
+      }
+      lit=c*fixedLight;
+      // 灯罩周围一圈暖光晕。
+      lit+=vec3(.55,.36,.14)*exp(-lampDistance*lampDistance*.8-(4.98-v.x)*(4.98-v.x)*40.);
+      // 墙上每 8 米一片反光片。
+      float tag=(1.-smoothstep(.05,.05+fwidth(v.x),abs(v.x-.92)))*(1.-smoothstep(.09,.09+fwidth(v.y),abs(mod(v.y,8.)-4.)));
+      lit=mix(lit,vec3(1.,.86,.52)*(.62+.38*exp(-dist*.02)),tag*(1.-smoothstep(150.,260.,dist)));
+    }
+    c=mix(outdoor,lit,cover);
   }else{
     c=outdoor;
     // 干柏油掠射时也反光：天边的亮度，加太阳在粗糙面上拉开的一片。
@@ -444,7 +492,7 @@ void main(){
     }
   }
   vec3 lampN=normalize(Nd+vec3(aggregate.r-.5,0.,aggregate.a-.5)*.06);
-  extra+=toScene(lampBase*(.8+.5*chips))*headLight(local,lampN,exposed*winter*.18)*mix(1.,.8,cover)*(1.-.58*damp);
+  extra+=toScene(lampBase*(.8+.5*chips))*headLight(local,lampN,exposed*winter*.18)*mix(1.,.35,cover)*(1.-.58*damp);
   if(cover_>.2){vec3 HL=normalize(headP-local);extra+=cover_*(vec3(1.,.93,.80)*iceSparkle(local,V,N,HL,dist)*min(1.,beamLobe(-HL)*2.)*step(.01,headK.x)+(daylight+moon.w*.5)*iceSparkle(local,V,N,keyDir,dist))*.8;}
   if(abs(v.z)<1.5 || earth)c=fordWater(c,local,V);
   c=haze(c,-V,dist*(1.-cover),local.y);

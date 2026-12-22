@@ -1,3 +1,4 @@
+import { TUNNEL_SPACING } from './road-tunnel.js';
 import { junctionClearance, junctionEnd } from './road-junction.js';
 import { roadJoinNormal, vergeHeight } from './road-section.js';
 import { treeStands } from './tree-stands.js';
@@ -216,7 +217,7 @@ export function objects(scene, ground, jobs, climate) {
       .map(([kind, limit]) => [kind, roofGeometry(kind), roofPaint, limit]),
     ['box', box, fittingMaterial(climate), 6000],
     ['fence', box, new T.MeshLambertMaterial(), 3600],
-    ['tunnelLamp', box, new T.MeshBasicMaterial({color:0xffe9bc}), 160],
+    ['tunnelLamp', box, new T.MeshBasicMaterial({color:0xffd27a}), 320],
     ['board', board, mat, 256],
     ['warn', plateBoard, plateMat, 96],
   ]) {
@@ -495,13 +496,15 @@ export function objects(scene, ground, jobs, climate) {
         }
       }
       roadSigns(s);
+      const spacing = attr[5] ? TUNNEL_SPACING : 24;
       if (attr[4] || attr[5])
-        for (let d = (24 - (s.along % 24)) % 24; d < s.len; d += 24) {
+        for (let d = (spacing - (s.along % spacing)) % spacing; d < s.len; d += spacing) {
           const t = d / s.len,
             px = s.x + s.dx * t,
             py = s.y + s.dy * t,
             z = ground.roadHeight(s, t);
-          if (attr[5]) add('tunnelLamp', px, py, z + 4.58, 0.36, 0.08, 1.6, -a);
+          // 只放附近的：长隧道按整个查询范围放会超过实例上限，反而漏掉头顶的。
+          if (attr[5]) { if (Math.hypot(px - x, py - y) < 560) add('tunnelLamp', px, py, z + 4.76, 0.55, 0.18, 1.8, -a); }
           else {
             const h = Math.max(2, z - ground.geo.base(px, py) + 1.5);
             add('box', px, py, z - h / 2, s.half * 1.4, h, 0.9, -a, 0x8b8881);

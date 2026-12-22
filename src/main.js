@@ -22,6 +22,7 @@ import { carGeometry, loadCar } from './fleet.js';
 import { loadCockpit } from './cockpit.js';
 import { climate } from './world/climate.js';
 import { createSunlight } from './world/sunlight.js';
+import { tunnelLighting } from './world/road-tunnel.js';
 import { photoTextures } from './world/photo-textures.js';
 import { surfaceField } from './world/surface-field.js';
 import { nearGround } from './world/near-ground.js';
@@ -205,7 +206,7 @@ async function startGame() {
   const wetRoad = wetMirror(renderer, scene, env.u, land.uniforms, road.mesh);
   const mirror = waterMirror(renderer, scene, land, geo),
     weatherParticles = precipitation(scene, env);
-  const lights = nightLights(scene, env, scenery.lamps);
+  const lights = nightLights(scene, env, scenery.lamps), tunnelLight = tunnelLighting(env, light, ambient);
   const villageShadow = townShadow(renderer, scene, scenery, env.u);
   const reflections = carReflection(renderer, scene, [land.mesh, land.patch, road.mesh, scenery.root, light, ambient]);
   Object.assign(env.u, reflections.uniforms);
@@ -456,6 +457,7 @@ async function startGame() {
     renderer.shadowMap.needsUpdate = !!env.u.nearShadow.value && (tier === 2 || frameCount % 2 === 0 || snap);
     env.u.shadowDepth.value = light.shadow.map?.depthTexture || null;
     lights(car, others, ox, oy, tier, active);
+    tunnelLight(car, ox, oy);
     particles(car, others, ox, oy, simulatedTime, active, tier, snap);
     if (mode === 'surface') {
       camera.up.set(0, 0, -1);

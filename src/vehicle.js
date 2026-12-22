@@ -20,7 +20,7 @@ export class Vehicle extends Motion {
     this.stripes = { value: 0 };
     this.body = new T.Group();
     this.body.rotation.order = 'YXZ';
-    this.finish = { glassOpacity: { value: this.spec.windowOpacity }, dirt: { value: 0 }, wetBody: { value: 0 }, brakeLamp: { value: 0 }, lampNight: { value: 0 }, inside: { value: 0 } };
+    this.finish = { glassOpacity: { value: this.spec.windowOpacity }, dirt: { value: 0 }, wetBody: { value: 0 }, brakeLamp: { value: 0 }, lampNight: { value: 0 }, inside: { value: 0 }, tunnel: { value: new T.Vector2() } };
     this.eye = model.eye;
     this.eyeLift = model.lift;
     this.panels = {};
@@ -40,7 +40,7 @@ export class Vehicle extends Motion {
             );
           shader.fragmentShader =
             airGLSL +
-            '\nvarying vec3 panel,panelBend;uniform float dirt,wetBody,stripeMode,brakeLamp,glassOpacity,inside;uniform sampler2D carHorizon;uniform samplerCube carReflection;uniform float localReflection;\n' +
+            '\nvarying vec3 panel,panelBend;uniform float dirt,wetBody,stripeMode,brakeLamp,glassOpacity,inside;uniform vec2 tunnel;uniform sampler2D carHorizon;uniform samplerCube carReflection;uniform float localReflection;\n' +
             shader.fragmentShader.replace(
               '#include <opaque_fragment>',
               `
@@ -59,6 +59,9 @@ export class Vehicle extends Motion {
             }
             // 坐在车里时，身边的板件照不到天空
             env*=1.-inside*.93*(1.-smoothstep(.9,1.6,length(vViewPosition)));
+            // 隧道里反射的是暗洞壁和顶上一排灯。
+            vec3 tunnelLamp=vec3(1.,.66,.32)*tunnel.x*(.25+.75*tunnel.y);
+            env=mix(env,vec3(.012,.008,.005)+tunnelLamp*smoothstep(.80,.97,reflected.y),tunnel.x);
             float grazing=pow(1.-max(0.,dot(normalize(vViewPosition),normal)),3.);
             float fleck=texture2D(field,panel.xz*12.+panel.xy*6.).b;
             ${glass ? `
@@ -93,6 +96,7 @@ export class Vehicle extends Motion {
             float grime=clamp((.74-panel.y+arch*.28+(texture2D(field,panel.zy*.38).r-.5)*.34)*2.,0.,1.);
             outgoingLight*=1.-wetBody*grime*.35;
             outgoingLight=mix(outgoingLight,vec3(.119,.096,.071)*(.11+daylight*(.47+.42*vLocalSunlight)),grime*dirt*.83);
+            outgoingLight+=diffuseColor.rgb*tunnelLamp*(.14+.30*max(0.,inverseTransformDirection(normal,viewMatrix).y))*${glass ? '.2' : '1.'};
             #include <opaque_fragment>`,
             );
           if (paint) shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', `
@@ -166,7 +170,7 @@ export class Vehicle extends Motion {
           #include <project_vertex>
           }`;
         shader.fragmentShader = `uniform vec3 diffuse,sun,emissive;
-          uniform float opacity,daylight,cloud,gold,winter,roughness,stripeMode,panelKind,lampNight,glassOpacity;
+          uniform float opacity,daylight,cloud,gold,winter,roughness,stripeMode,panelKind,lampNight,glassOpacity;uniform vec2 tunnel;
           varying vec3 n,p,toEye;varying vec4 c;varying float lampy;
           void main(){vec3 normal=normalize(n),base=diffuse*c.rgb,emission=emissive+c.rgb*(smoothstep(.25,.5,lampy)*lampNight*1.6+smoothstep(.75,1.,lampy)*.9);
           bool painted=panelKind==1.;
@@ -201,7 +205,7 @@ export class Vehicle extends Motion {
           }else if(panelKind==5.){
             light=base*(.018+daylight*(.035+.064*up+.023*direct));
           }
-          gl_FragColor=vec4(light+emission,alpha);
+          gl_FragColor=vec4(light*mix(vec3(1.),vec3(.45,.33,.2),tunnel.x)+emission,alpha);
           #include <colorspace_fragment>
           }`;
       };
