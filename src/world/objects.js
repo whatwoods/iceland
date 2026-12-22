@@ -5,6 +5,7 @@ import { buildingMaterial, fittingMaterial } from './building-material.js';
 import { roofGeometry, roofMaterial } from './house-roof.js';
 import { drawBuilding } from './building-form.js';
 import { dressStreets } from './streets.js';
+import { decimate, parkedPlacements } from './parked-lod.js';
 import { siteBoxes } from './site-solids.js';
 import { treePlacements, treeModels } from './birch.js';
 import { fadeScenery } from './camera-fade.js';
@@ -205,7 +206,7 @@ export function objects(scene, ground, jobs, climate) {
   const batches = {};
   const curbPaint = rivalMaterial(climate);
   for (const [key, geometry, material, max] of [
-    ...parkedCars.map((id) => ['parked-' + id, new T.BufferGeometry(), curbPaint, 60]),
+    ...parkedCars.flatMap((id) => ['parked-', 'parkedlo-'].map((key) => [key + id, new T.BufferGeometry(), curbPaint, 60])),
     ...trees.batches,
     ['marker', marker, new T.MeshLambertMaterial({ vertexColors: true }), 2400],
     ['walls', wallBox, walls, 3200],
@@ -250,6 +251,8 @@ export function objects(scene, ground, jobs, climate) {
   for (const id of parkedCars) loadCar(id, '-dot').then((file) => jobs.add(farGeometry(file), -1, 'parked')).then(({ geometry }) => {
     batches['parked-' + id].geometry.dispose();
     batches['parked-' + id].geometry = geometry;
+    batches['parkedlo-' + id].geometry.dispose();
+    batches['parkedlo-' + id].geometry = decimate(geometry);
   }).catch(console.error);
   let revision = 0, version = 0,
     tag = '',
@@ -262,7 +265,7 @@ export function objects(scene, ground, jobs, climate) {
   for (const [key, mesh] of Object.entries(batches)) {
     if (key !== 'board' && key !== 'warn' && key !== 'marker' && key !== 'tunnelLamp')
       mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 3), 3);
-    if (mesh.material === trees.leaves) continue;
+    if (mesh.material === trees.leaves || key.startsWith('parked')) continue;
     staging[key] = {
       matrix: new Float32Array(mesh.instanceMatrix.array.length),
       color: mesh.instanceColor && new Float32Array(mesh.instanceColor.array.length),
@@ -270,21 +273,23 @@ export function objects(scene, ground, jobs, climate) {
     };
   }
   const treeLOD = treePlacements(batches);
+  const parked = parkedPlacements(batches, parkedCars);
   let slots = new Float32Array(uvSlot.count), warnData = new Float32Array(warnSlot.count), wallData = new Float32Array(wallInfo.array.length);
   let styleData = new Float32Array(wallStyle.array.length);
   function* build(x, y, id, tier) {
     const lampsNext = [];
     const counts = {};
     treeLOD.begin();
+    parked.begin();
     for (const key of Object.keys(batches)) counts[key] = 0;
     function add(k, px, py, z, w, h, d, a, tint, pitch = 0, style = 0) {
-      const group = treeLOD.groups[k], i = counts[k];
+      const lod = parked.groups[k] ? parked : treeLOD, group = lod.groups[k], i = counts[k];
       if (!group && i === batches[k].instanceMatrix.count) return;
       temp.position.set(px - x, z, y - py);
       temp.scale.set(w, h, d);
       temp.rotation.set(pitch, a, 0, 'YXZ');
       temp.updateMatrix();
-      if (group) { treeLOD.put(group, temp.matrix, color.setHex(tint)); return; }
+      if (group) { lod.put(group, temp.matrix, color.setHex(tint)); return; }
       counts[k]++;
       const target = staging[k];
       temp.matrix.toArray(target.matrix, i * 16);
@@ -582,6 +587,7 @@ export function objects(scene, ground, jobs, climate) {
     [wallStyle.array, styleData]=[styleData, wallStyle.array];
     wallStyle.needsUpdate=true;
     treeLOD.commit(x, y, tier);
+    parked.commit(x, y);
     streetLamps = lampsNext;
     bx = x;
     by = y;
@@ -595,6 +601,7 @@ export function objects(scene, ground, jobs, climate) {
     get hasWoodland() { return treeLOD.woodland; },
     update(x, y, ox, oy, tier) {
       if (treeLOD.update(x, y)) revision++;
+      if (parked.update(x, y)) revision++;
       const cx = Math.round(x / 192) * 192,
         cy = Math.round(y / 192) * 192,
         k = cx + ',' + cy + ',' + ground.geo.version + ',' + tier;
