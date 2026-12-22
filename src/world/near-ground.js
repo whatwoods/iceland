@@ -14,6 +14,7 @@ import outcrop from '../generated/outcrop.js';
 import * as T from 'three';
 import { project, westLava } from './projection.js';
 import { onPath } from './streets.js';
+import { builtUp } from './settlement-data.js';
 import sites from '../../docs/data/landmarks.json';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -261,7 +262,9 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         const native = Math.max(wet, woods) > pick;
         const moss = !native && (type === 5 || (west && (type === 3 || type === 6)));
         const beach = Math.hypot(px - lagoon[0], py - lagoon[1]) < 3500 && bed < 20;
-        const lupin = bed > 2.5 && bed < 260 && !beach && !(moss && west) ? lupinField(px, py) : 0;
+        // 镇上是修剪过的草地：不长鲁冰花和高草。
+        const lawn = builtUp(px, py);
+        const lupin = !lawn && bed > 2.5 && bed < 260 && !beach && !(moss && west) ? lupinField(px, py) : 0;
         const patch = meadowPatch(px, py);
         const exposed = T.MathUtils.clamp(.67*T.MathUtils.smoothstep(1 - slope.y, .016, .16) + .86*T.MathUtils.smoothstep(bed, 160, 650) - .09, 0, 1);
         const worked = type === 7 && !native;
@@ -302,6 +305,10 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           size = (.86 + .30*value)*(1 - .34*exposed);
         } else if (dense) kind = 1;
         if (kind < 0 || !flat && kind === 0) continue;
+        if (lawn) {
+          if (kind === 0) { cover[0] = plant.grass; cover[1] = -1; cover[2] = 0; size = .34; }
+          else size *= .5;
+        }
         // 熔岩缝里的草偏褐，不是牧场的绿。
         const lean = type === 3 ? Math.max(.85, exposed) : exposed;
         const q = ground.roads.nearest(px, py, 14, hit);
@@ -327,7 +334,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           // 路肩边的草簇压扁成一条，不长到路面上。
           if (gap < 6) dummy.scale.z = Math.min(1, Math.max(.10, (gap - .30)/(cardSpan(dense)*.5 + .25)));
         } else if (kind === 1) {
-          cover[0] = type === 4 ? .45 + .55*pick : .55 + .95*pick;
+          cover[0] = (type === 4 ? .45 + .55*pick : .55 + .95*pick) * (lawn ? .45 : 1);
           cover[1] = (type === 4 ? 1 : 0) + (west ? .45 : .08);
           cover[2] = value;
           cover[3] = type === 4 ? .25 + .6*patch : .42 + .58*patch;
