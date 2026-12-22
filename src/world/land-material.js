@@ -108,7 +108,7 @@ void main(){
    dry=mix(dry,vec3(.31,.34,.34)*(.56+.78*broad.a+.34*ground.g)*(1.-.32*max(wetness,damp)),.76*shingle);
  }
  frozenLand(dry,N,xy,snow,float(id==2),d,hill);
- dry=desertGravel(dry,xy,groundMeters,d,1.-N.y,altitude);
+ dry=mix(fallsAutumn(desertGravel(dry,xy,groundMeters,d,1.-N.y,altitude),xy,1.-N.y,altitude,winter),dry,snow);
  float openSky=ambientMap((xy-gridOrigin)/800.)*(.48+.84*hill.hollow)*(1.-.17*smoothstep(.016,.19,-frame.x));
  float visibility=localSunlight(local);
  vec3 lampBase=dry*(.86+.28*grain);
@@ -313,7 +313,7 @@ void main(){
  plainRelief(col,n,xy,slope,hillCover*(1.-steep),dist,stones);
  hillsideCover(col,hill,n,altitude,steepness,hillCover+rhyolite*.35*bare,dist,macro,stones);
  frozenLand(col,n,xy,snowCover,ice,dist,hill);
- col=mix(col,desertGravel(col,xy,uvLocal,dist,slope,altitude),1.-max(sea,inland));
+ col=mix(col,fallsAutumn(desertGravel(col,xy,uvLocal,dist,slope,altitude),xy,slope,altitude,winter),(1.-max(sea,inland))*(1.-snowCover));
  float landAO=ambientMap((xy-gridOrigin)/800.);
  float openSky=landAO*(.48+.84*hill.hollow)*(1.-.19*hollow)*(.88+.12*max(0.,n.y));
  vec2 lightUV=sunlightUV(local);

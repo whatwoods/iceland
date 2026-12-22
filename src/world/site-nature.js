@@ -18,7 +18,8 @@ function gullfoss(m, width, height, groundAt, fine) {
     const [along, level, span, center] = row, k = u * 2 - 1;
     const x = width * (center + k * span * .5);
     const tilt = Math.min(1, Math.max(0, (5 - along) / 47));
-    const z = along + k * (5 + 20 * tilt) + 4.6 * Math.sin(u * 9.1 + .016 * along) + 2.6 * Math.cos(u * 23.7) + 1.4 * Math.sin(u * 47.3 + along * .03);
+    // 上下两级的坎斜向相反，从岸上看是错开的。
+    const z = along + k * (-12 + 46 * tilt) + 4.6 * Math.sin(u * 9.1 + .016 * along) + 2.6 * Math.cos(u * 23.7) + 1.4 * Math.sin(u * 47.3 + along * .03);
     const crest = Math.sin(x * .26) * .55 + Math.sin(x * .47 + along * .21) * .32;
     return [x, height * level + crest + .34 * Math.sin(z * .51 + x * .13), z];
   }

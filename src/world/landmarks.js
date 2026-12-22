@@ -302,7 +302,7 @@ function siteMaterial(env) {
           if(kind==45. && outward.y<0.)outward=-outward;
           color=basaltFace(p+vec3(siteOrigin.x,0.,-siteOrigin.y),outward);
           // 峡谷陡壁是灰褐的柱状岩，苔只留在平处。
-          color=mix(color,vec3(dot(color,vec3(.3,.56,.14)))*vec3(1.42,1.30,1.14),1.-smoothstep(.40,.78,abs(outward.y)));
+          color=mix(color,vec3(dot(color,vec3(.3,.56,.14)))*vec3(2.20,1.78,1.30),1.-smoothstep(.40,.78,abs(outward.y)));
         }else if(kind>=62.)color=churchFinish(kind,face,norm,view,grain);
         else color=heroColor(kind,face,norm,local,view,grain);
         if(kind!=43. && st.x>0. && st.y>0. && st.x<1. && st.y<1.){
@@ -311,6 +311,7 @@ function siteMaterial(env) {
           norm=normalize(norm+facing*(axisX*(bake.r-.5)*.56+vec3(0.,(bake.g-.5)*.65,0.)));
           color*=1.-.45*facing*(1.-bake.b);
         }
+        color=fallsAutumn(color,vec2(p.x+siteOrigin.x,siteOrigin.y-p.z),1.-abs(norm.y),p.y,winter);
       }
       bool glass=(kind>=50. && kind<=52.) || kind==69.;
       vec3 lit=glass ? buildingGlass(kind,face,norm,view,sunshine) : illuminate(color,max(0.,dot(norm,sun)),sunshine);

@@ -3,7 +3,7 @@ import { profiledRoad } from './road-section.js';
 import { reliefSegments } from './local-relief.js';
 import { cellStep, gridHeight } from './terrain-grid.js';
 import { inParking } from './reynis-parking.js';
-import { inFallsDesert } from './falls-ground.js';
+import { inFallsAutumn, inFallsDesert } from './falls-ground.js';
 import { cutHay, meadowPatch, toneUniforms, turfToneGLSL } from './meadow-ground.js';
 import { birchScrub, habitatCorners } from './woodland.js';
 import { hash } from './meadow-plants.js';
@@ -301,7 +301,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         } else if (dense) kind = 1;
         if (kind < 0 || !flat && kind === 0) continue;
         // 熔岩缝里的草偏褐，不是牧场的绿。
-        const lean = type === 3 ? Math.max(.85, exposed) : exposed;
+        const lean = type === 3 ? Math.max(.85, exposed) : inFallsAutumn(px, py) ? Math.max(.8, exposed) : exposed;
         const q = ground.roads.nearest(px, py, 14, hit);
         let gap = q ? q.d - q.s.half : Infinity;
         if (q) {

@@ -3,7 +3,27 @@ const at = [619586, 593274], reach = 1500;
 export const inFallsDesert = (x, y) => Math.abs(x - at[0]) < reach && Math.abs(y - at[1]) < reach &&
   Math.hypot(x - at[0], y - at[1]) < reach - 150;
 
+// 古佛斯两岸：照片里是秋草黄和褐色的湿岩。
+const gold = [445759, 425410], autumnReach = 700;
+export const inFallsAutumn = (x, y) => Math.hypot(x - gold[0], y - gold[1]) < autumnReach;
+
 export const fallsDesertGLSL = `
+vec3 fallsAutumn(vec3 col,vec2 p,float slope,float height,float frost){
+ vec2 d=p-vec2(${gold[0]}.,${gold[1]}.);
+ if(abs(d.x)>${autumnReach}. || abs(d.y)>${autumnReach}.)return col;
+ float amount=(1.-frost)*(1.-smoothstep(${autumnReach - 300}.,${autumnReach}.,length(d)+(texture(field,p*.0031).r-.5)*220.));
+ float light=dot(col,vec3(.27,.61,.12));
+ vec4 patchy=texture(field,p*.011),fine=texture(field,p*.057);
+ vec3 straw=mix(vec3(1.16,1.04,.66),vec3(1.38,1.07,.62),smoothstep(.44,.70,patchy.r));
+ straw=mix(straw,vec3(.98,1.03,.76),smoothstep(.54,.74,patchy.a));
+ vec3 grass=light*straw*(.84+.36*fine.g);
+ float warp=(texture(field,p*.013).r-.5)*7.;
+ float bed=texture(field,vec2((height+warp)*.017,.71)).a;
+ float crack=texture(field,vec2((p.x*.71+p.y*.70)*.031,height*.002)).g;
+ vec3 rock=mix(vec3(.215,.175,.125),vec3(.345,.290,.205),smoothstep(.34,.66,bed))*(.86+.28*crack);
+ float wall=smoothstep(.15,.40,slope+(patchy.g-.5)*.14);
+ return mix(col,mix(grass,rock*1.45,wall),amount*(1.-.25*(1.-wall)));
+}
 float fallsDesert(vec2 p){
  vec2 d=p-vec2(${at[0]}.,${at[1]}.);
  if(abs(d.x)>${reach}. || abs(d.y)>${reach}.)return 0.;
