@@ -86,6 +86,7 @@ void main(){
  ${meadowLowTerrain}
  volcanicLow(dry,xy,altitude,N,d,id,(1.-snow)*(1.-mossHabitat)*float(layer!=1&&layer<7),broad);
  hillsideCover(dry,hill,N,altitude,steepness,(1.-snow)*(1.-sea)*float(id!=2),d,broad,texture(field,groundMeters*.013+fract(origin*.013)));
+ dry*=mix(vec3(1.),massifTone(altitude,steepness,d),(1.-snow)*(1.-sea)*float(id!=2));
  vec4 lowResponse=vec4(.5,.5,.78,1.);
  float surge=sin(seconds*.85+.45*sin(xy.x*.02));
  float reach=5.8+5.5*surge,wetEdge=reach;
@@ -315,6 +316,7 @@ void main(){
  rockOutcrops(col,n,xy,altitude,frame.x,slope,hillCover*(1.-steep*.55),turf,dist,macro);
  plainRelief(col,n,xy,slope,hillCover*(1.-steep),dist,stones);
  hillsideCover(col,hill,n,altitude,steepness,hillCover+rhyolite*.35*bare,dist,macro,stones);
+  col*=mix(vec3(1.),massifTone(altitude,steepness,dist),bare*float(id!=2));
  frozenLand(col,n,xy,snowCover,ice,dist,hill);
  float landAO=ambientMap((xy-gridOrigin)/800.);
  float openSky=landAO*(.48+.84*hill.hollow)*(1.-.19*hollow)*(.88+.12*max(0.,n.y));

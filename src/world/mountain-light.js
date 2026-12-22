@@ -177,6 +177,18 @@ vec3 hillNormal(vec3 n,Hillside hill){
  return normalize(vec3(-g.x,1.,g.y));
 }
 // 岩阶露黑岩，崖脚是灰褐碎石，低处的坡积和阶面长草。
+// 整座山体的底色按实拍校亮：原先受光面只有照片的六七成，再叠上蓝色的大气就成了深蓝剪影。
+vec3 massifTone(float height,float steep,float dist){
+ float far=max(smoothstep(.08,.30,steep),smoothstep(70.,240.,height))*smoothstep(120.,900.,dist);
+ // 流纹岩本来就亮，埃亚菲亚德拉南坡实拍偏深。
+ // 斯奈山半岛的苔绿再亮些，东部原有的底色已经够。辉长岩是冷灰的。
+ vec3 gain=vec3(1.66,1.54,1.30)*(1.-.17*smoothstep(600000.,660000.,xy.x));
+ gain*=mix(vec3(1.),vec3(1.14,1.18,1.52),1.-smoothstep(9000.,16000.,length(xy-vec2(297000.,500000.))));
+ gain=mix(gain,vec3(1.28,1.29,1.30),intrusive(xy));
+ gain=mix(gain,vec3(1.04,1.04,1.02),volcanicProvinces(xy).x);
+ gain=mix(gain,vec3(1.32,1.22,1.02),1.-smoothstep(12000.,18000.,length(xy-vec2(469000.,343500.))));
+ return mix(vec3(1.),gain,far);
+}
 void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height,float steep,float bare,float dist,vec4 broad,vec4 grain){
  float amount=hill.amount*bare;
  if(amount<.004&&intrusive(xy)+freshAsh(xy)+volcanicProvinces(xy).x<=0.&&length(xy-vec2(469000.,343500.))>20000.)return;
@@ -212,7 +224,7 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
    float gully=1.-smoothstep(.28,.62,hill.hollow);
    float broken=smoothstep(.50,.72,texture(field,p*.0047+vec2(bedded*.0019,.31)).r+.25*gully);
    float face=mix(thin.x,max(thin.x,thick.x),.45)*(1.-.75*broken);
-   vec3 rockTone=mix(vec3(.112,.106,.102),vec3(.232,.198,.166),mix(thin.z,thick.z,.5))*(.90+.5*(grain.a-.5)+.3*(grain.r-.5));
+   vec3 rockTone=mix(vec3(.142,.126,.112),vec3(.290,.240,.194),mix(thin.z,thick.z,.5))*(.90+.5*(grain.a-.5)+.3*(grain.r-.5));
    float damp=(1.-smoothstep(220.,720.,height+240.*(broad.a-.5)))*(1.-.75*autumn);
    vec3 moss=mix(vec3(.250,.300,.095),vec3(.450,.480,.155),grain.r);
    vec3 rubble=mix(vec3(.270,.245,.212),vec3(.400,.362,.305),grain.a)*(.9+.3*(broad.r-.5));
@@ -231,7 +243,7 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
    // 辉长岩的尖峰是深灰褐的裸岩，峰下一层层碎石锥灰里带粉，草只爬到坡脚。
    float crag=smoothstep(.92,1.30,steep+.42*(grain.r-.5)+.25*(broad.r-.5)+.40*smoothstep(300.,640.,height+200.*(broad.a-.5)));
    float high=smoothstep(14.,70.,height+60.*(broad.a-.5)+35.*(grain.r-.5));
-   vec3 gabbro=mix(vec3(.105,.104,.098),vec3(.205,.196,.174),smoothstep(.3,.72,broad.r+.6*(grain.a-.5)))*(.80+.8*(grain.r-.5)+.4*grain.a);
+   vec3 gabbro=mix(vec3(.128,.126,.118),vec3(.248,.236,.208),smoothstep(.3,.72,broad.r+.6*(grain.a-.5)))*(.80+.8*(grain.r-.5)+.4*grain.a);
    // 碎石顺坡流下，冲沟里颜色浅、脊上深。
    vec3 fan=mix(vec3(.305,.285,.255),vec3(.500,.445,.385),smoothstep(.30,.72,.55*broad.a+.45*(1.-hill.hollow)+.35*(broad.r-.5)))*(.90+.45*(grain.r-.5));
    color=mix(color,mix(fan,gabbro,crag),massif*high);
@@ -258,10 +270,11 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
  // 埃亚菲亚德拉南坡是凝灰角砾岩：绿坡上东一块西一块露出深褐色的岩壁和滚石。
  float tuff=(1.-smoothstep(9000.,14000.,length((xy-vec2(469000.,343500.))*vec2(.72,1.))))*bare;
  if(tuff>.01){
-   vec4 knob=texture(field,(xy+vec2(height*1.7,-height))*.0019+vec2(.57,.23));
-   float outcrop=smoothstep(.50,.64,.6*knob.r+.4*broad.a+.30*(grain.a-.5)+.35*(steep-.55)+.12*(1.-hill.hollow))*smoothstep(.22,.45,steep);
+   // 露头沿等高方向拉长，横向断开。
+   vec4 knob=texture(field,vec2((xy.x+.6*xy.y)*.0011,height*.0065+(xy.y-.6*xy.x)*.00025)+vec2(.57,.23));
+   float outcrop=smoothstep(.55,.70,.6*knob.r+.4*broad.a+.34*(grain.a-.5)+.30*(steep-.55)+.12*(1.-hill.hollow))*smoothstep(.28,.55,steep);
    vec3 palagonite=mix(vec3(.098,.082,.064),vec3(.215,.165,.110),smoothstep(.35,.68,knob.a+.5*(grain.r-.5)));
-   color=mix(color*mix(vec3(1.),vec3(.90,.87,.80),tuff*.7),palagonite,outcrop*tuff*.88);
+   color=mix(color*mix(vec3(1.),vec3(.90,.87,.80),tuff*.7),palagonite,outcrop*tuff*.68);
  }
  float ash=freshAsh(xy)*bare;
  if(ash>.01){
@@ -360,6 +373,9 @@ float mountainShadow(float dist,float height){
 }
 vec3 mountainLight(vec3 color,float diffuse,float visibility,float openSky){
  vec3 ambient=illuminate(color,0.,visibility);
- return illuminate(color,diffuse,visibility)+ambient*(openSky-1.);
+ // 远山背光面还有地面和天空的反光，只靠天空项会沉成一块深蓝。
+ float far=smoothstep(700.,3500.,distance(local,cameraPosition))*smoothstep(.02,.20,1.-normalize(landNormal).y);
+ return illuminate(color,diffuse,visibility)+ambient*(openSky-1.)
+   +ambient*vec3(1.18,1.04,.82)*(.55*far*(1.-visibility*diffuse));
 }
 `;
