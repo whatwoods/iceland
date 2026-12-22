@@ -2,8 +2,19 @@ import { advice } from './advice.js';
 import * as T from 'three';
 import { pavementGLSL } from './pavement-material.js';
 import { foot } from './roads.js';
+import { localFords } from './objects.js';
 import { junctionEnd, drawJunction, trimJunctions } from './road-junction.js';
 import { profiledRoad, roadJoinNormal, roadSurfaceHeight, vergeHeight } from './road-section.js';
+
+// 一号路有不少路段不画边线；弯道和坡顶的中心虚线加密。返回值直接当材料号的小数部分。
+function paintCode(s) {
+  const edge = s.edge, segs = edge.segs;
+  const a = segs[Math.max(0, s.i - 3)], b = segs[Math.min(segs.length - 1, s.i + 3)];
+  const turn = Math.abs(Math.atan2(a.dx * b.dy - a.dy * b.dx, a.dx * b.dx + a.dy * b.dy));
+  const curve = turn / Math.max(60, b.along + b.len - a.along) > 1 / 420;
+  const bare = (Math.imul(edge.id, 2654435761) >>> 0) / 4294967296 < (edge.attr[0] === '1' ? .45 : .72);
+  return (bare ? .04 : 0) + (curve ? .08 : 0);
+}
 
 // 两套缓冲轮换，取消一轮生成时仍可继续绘制已发布的道路。
 function stream(Type, width) {
@@ -38,6 +49,9 @@ function stream(Type, width) {
     },
   };
 }
+
+// 隧道内壁的拱形断面：横向按半宽，纵向是米。
+const arch = [[-1, 0], [-1, 2.3], [-.93, 3.35], [-.75, 4.15], [-.45, 4.72], [0, 4.92], [.45, 4.72], [.75, 4.15], [.93, 3.35], [1, 2.3], [1, 0]];
 
 // 横断面的外两条带是路肩，纵坐标以米累计，虚线不会跟随浮动原点移动。
 export function pavement(scene, ground, jobs, climate) {
@@ -158,7 +172,7 @@ export function pavement(scene, ground, jobs, climate) {
         }
       }
       const path = navigation?.segments.get(s);
-      const materialId = s.edge.street ? -.25 : attr[5] ? 0.44 : attr[2] ? (s.edge.highland ? 1.25 : 1) : attr[3] === 1 ? 0.3 : 0;
+      const materialId = s.edge.street ? -.25 : attr[5] ? 0.44 : attr[2] ? (s.edge.highland ? 1.25 : 1) : attr[3] === 1 ? 0.3 : paintCode(s);
       const raisedWalk = s.edge.street && (!capital || distance < (tier < .5 ? 125 : 260));
       const walk = s.edge.village ? .83 : 1.48;
       const edge = side + (s.edge.street && !raisedWalk ? walk : 0);
@@ -249,11 +263,13 @@ export function pavement(scene, ground, jobs, climate) {
       if (highT<=lowT){yield;continue;}
       if (attr[4]) for (const sign of [-1, 1]) ribbon(sign * side, sign * side, 0, -0.6, 2);
       if (attr[5]) {
+        for (let i = 1; i < arch.length; i++)
+          ribbon(arch[i - 1][0] * side, arch[i][0] * side, arch[i - 1][1], arch[i][1], 3);
+        // 两侧的混凝土路缘台，盖住墙脚露出来的地表。
         for (const sign of [-1, 1]) {
-          ribbon(sign * side, sign * side, 0, 3.4, 3);
-          ribbon(sign * side, sign * (side * 0.6), 3.4, 4.7, 3);
+          ribbon(sign * (side - .75), sign * (side - .75), 0, .3, 3);
+          ribbon(sign * (side - .75), sign * side, .3, .36, 3);
         }
-        ribbon(-side * 0.6, side * 0.6, 4.7, 4.7, 3);
         ribbon(-side * 0.96, side * 0.96, 5.43, 5.43, 4);
         for (const sign of [-1, 1]) ribbon(sign * side * 0.96, sign * (side + 9), 5.43, -1.2, 4);
         for (const end of [0, 1])
@@ -261,25 +277,32 @@ export function pavement(scene, ground, jobs, climate) {
             const z = ground.roadHeight(s, end),
               px = s.x + s.dx * end - x,
               py = y - s.y - s.dy * end;
-            const k = positions.length / 3;
-            for (const [off, h] of [
-              [-side - 1, 0],
-              [-side, 0],
-              [-side - 1, 5.55],
-              [-side, 3.4],
-              [-side * 0.6, 5.55],
-              [-side * 0.6, 4.7],
-              [side * 0.6, 5.55],
-              [side * 0.6, 4.7],
-              [side + 1, 5.55],
-              [side, 3.4],
-              [side + 1, 0],
-              [side, 0],
-            ]) {
-              positions.push(px + left[0] * off, z + h, py - left[1] * off);
-              section.push(0, 0, 2);
+            let k = positions.length / 3;
+            const emit = (off, h, out = 0, finish = 2) => {
+              positions.push(px + left[0] * off + ux * out, z + h, py - left[1] * off - uy * out);
+              section.push(0, 0, finish);
+            };
+            for (const [o, h] of arch) {
+              const wide = Math.abs(o) > .6 ? Math.sign(o) * (side + 1) : o * side * 1.6;
+              emit(wide, h < 2 ? h : h < 3 ? 2.8 : h < 4 ? 4.3 : 5.55, 0, 2.3);
+              emit(o * side, h, 0, 2.3);
             }
-            for (let j = 0; j < 10; j++) indices.push(k + j, k + j + 1, k + j + 2);
+            for (let j = 0; j < arch.length * 2 - 2; j++) indices.push(k + j, k + j + 1, k + j + 2);
+            // 洞口向外挑出一圈斜切的混凝土拱。
+            k = positions.length / 3;
+            const out = end ? 1 : -1;
+            for (let i = 0; i < arch.length; i++) {
+              const [o, h] = arch[i], reach = out * (2.8 - .34 * h);
+              const oo = o * (side + .5), oh = h > 1 ? h + .5 : h;
+              emit(o * side, h);
+              emit(o * side, h, reach);
+              emit(oo, oh, reach);
+              emit(oo, oh);
+              if (i) for (let col = 0; col < 3; col++) {
+                const d = k + i * 4 + col, c = d - 4;
+                indices.push(c, c + 1, d, c + 1, d + 1, d);
+              }
+            }
             for (const sign of [-1, 1]) {
               const start = positions.length / 3;
               const out = end ? 1 : -1;
@@ -315,7 +338,7 @@ export function pavement(scene, ground, jobs, climate) {
                   toe,
                   ez,
                 );
-                section.push(0, distance, 2, 1, distance, 2, 1, distance, 2, 0, distance, 4, 1, distance, 4);
+                section.push(0, distance, 2.3, 1, distance, 2.3, 1, distance, 2.3, 0, distance, 4, 1, distance, 4);
               }
               for (let row = 0; row < 2; row++) {
                 const a = start + row * 5;
@@ -328,6 +351,29 @@ export function pavement(scene, ground, jobs, climate) {
           }
       }
       yield;
+    }
+    for (const ford of localFords(x, y, 320)) {
+      const q = ground.roads.nearest(ford[0], ford[1], 10);
+      if (!q || q.s.edge.attr[4]) continue;
+      const { s } = q, ux = s.dx / s.len, uy = s.dy / s.len, level = ground.roadHeight(s, q.t) + .03;
+      const cols = 60, rows = 16, base = positions.length / 3;
+      for (let j = 0; j <= rows; j++) {
+        const along = (j / rows - .5) * 24;
+        for (let i = 0; i <= cols; i++) {
+          const side = (i / cols - .5) * 90;
+          const px = q.x + ux * along - uy * side, py = q.y + uy * along + ux * side;
+          const height = ground.height(px, py);
+          // 路面底下的一段压在路面之下。
+          const h = Math.abs(side) < s.half + 1 ? Math.min(height, level) - .09 : height + .2;
+          positions.push(px - x, h, y - py);
+          section.push(height - level, along, 1.7);
+          if (i && j) {
+            const b = base + j * (cols + 1) + i, a = b - cols - 1;
+            indices.push(a - 1, a, b - 1, a, b, b - 1);
+          }
+        }
+        yield;
+      }
     }
     if (id !== sequence) return;
     const g = new T.BufferGeometry();

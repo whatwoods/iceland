@@ -102,6 +102,45 @@ async function groundMaps(size, preview) {
   return [layered(canvas, size, 15, size >= 256 ? 6 : 1), layered(answer, size, 14, size >= 256 ? 2 : 1)];
 }
 
+// 路面近景单独一叠 1024 的图，只有高画质读；层序：碎石封层颜色和应答，路肩碎石颜色和应答。
+// 解码后约 22 MB。其他画质留一张 1 像素的占位。
+function placeholder() {
+  return layered(Object.assign(document.createElement('canvas'), { width: 1, height: 4 }), 1, 4, 1);
+}
+async function roadMaps() {
+  const size = 1024, mask = size - 1, img = await image('road-detail');
+  const [canvas, ctx] = sheet(size, 4);
+  for (let i = 0; i < 2; i++) {
+    await new Promise(requestAnimationFrame);
+    ctx.drawImage(img, size, i * size, size, size, 0, 2 * i * size, size, size);
+    const h = ctx.getImageData(0, 2 * i * size, size, size).data;
+    ctx.drawImage(img, 0, i * size, size, size, 0, 2 * i * size, size, size);
+    const face = ctx.getImageData(0, 2 * i * size, size, size), rgb = face.data;
+    for (let k = 3; k < rgb.length; k += 4) rgb[k] = 128 + (h[k - 3] >> 1);
+    ctx.putImageData(face, 0, 2 * i * size);
+    await new Promise(requestAnimationFrame);
+    const bump = ctx.createImageData(size, size), to = bump.data, strength = i ? 1.2 : 1.5;
+    const dull = i ? .86 : .80;
+    for (let y = 0; y < size; y++) {
+      const up = ((y - 1) & mask) * size, row = y * size, down = ((y + 1) & mask) * size;
+      for (let x = 0; x < size; x++) {
+        const l = (x - 1) & mask, r = (x + 1) & mask, k = (row + x) * 4;
+        const a = h[(up + l) * 4], b = h[(up + x) * 4], c = h[(up + r) * 4], d = h[(row + l) * 4], e = h[(row + r) * 4],
+          f = h[(down + l) * 4], g = h[(down + x) * 4], m = h[(down + r) * 4], own = h[k] / 255;
+        const dx = (c + 2 * e + m - a - 2 * d - f) * strength / 255, dy = (f + 2 * g + m - a - 2 * b - c) * strength / 255;
+        const s = 120 / Math.sqrt(1 + dx * dx + dy * dy);
+        const hollow = Math.max(0, (a + b + c + d + e + f + g + m) / 2040 - own);
+        to[k] = 128 - dx * s;
+        to[k + 1] = 128 - dy * s;
+        to[k + 2] = 255 * dull + 38 * (own - .5);
+        to[k + 3] = 255 * Math.max(.53, Math.min(1, .80 + .30 * own - 1.1 * hollow));
+      }
+    }
+    ctx.putImageData(bump, 0, (2 * i + 1) * size);
+  }
+  return layered(canvas, size, 4, 8);
+}
+
 async function picture(name, flipY, wrap, size) {
   let source;
   source = await image(name);
@@ -137,7 +176,23 @@ export async function photoTextures() {
     groundMaps(32, true),
     picture('horizon-ao', false, false),
   ]);
-  const u = { photoGround: { value: ground }, photoResponse: { value: response }, terrainAO: { value: ao } };
+  const u = { photoGround: { value: ground }, photoResponse: { value: response }, terrainAO: { value: ao },
+    roadDetail: { value: placeholder() }, roadHD: { value: 0 } };
+  async function detail(profile, id) {
+    if (profile !== 'high') {
+      if (u.roadHD.value) {
+        u.roadDetail.value.dispose();
+        u.roadDetail.value = placeholder();
+        u.roadHD.value = 0;
+      }
+    } else if (!u.roadHD.value) {
+      const map = await roadMaps();
+      if (id !== sequence || u.roadHD.value) return map.dispose();
+      u.roadDetail.value.dispose();
+      u.roadDetail.value = map;
+      u.roadHD.value = 1;
+    }
+  }
   photos.forEach(([key], i) => {
     u[key] = { value: previews[i] };
   });
@@ -165,6 +220,8 @@ export async function photoTextures() {
       if (!previews.includes(previous)) previous.dispose();
       if (id === sequence) uniform.value = texture;
     }
+    // 路面近景图放在最后，没到之前用共用图集。
+    await detail(profile, id);
   }
   return { u, change };
 }

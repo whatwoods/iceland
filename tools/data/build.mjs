@@ -262,7 +262,7 @@ for (const [name, data] of Object.entries({ manifest, rivers, roads: graph, plac
   await writeFile(path.join(stagedIndex, name + '.js'), 'export default ' + JSON.stringify(data) + ';\n');
 
 // 车模、岩块和局部地形由单独的工具生产，也随目录一起原子切换。
-for (const name of ['fleet.js', 'outcrop.js', 'surf.json', 'relief.json'])
+for (const name of ['garage.js', 'traffic.js', 'outcrop.js', 'surf.json', 'relief.json'])
   await copyFile(path.join(indexDir, name), path.join(stagedIndex, name));
 const patches = JSON.parse(await readFile(path.join(stagedIndex, 'relief.json'), 'utf8'));
 for (const patch of patches) {

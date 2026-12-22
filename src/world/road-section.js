@@ -31,7 +31,8 @@ export function setRoadSection(out, s, center, grade, bank, fade) {
   out.grade = grade;
   out.crossfall = fade * ((unpaved ? 0.036 : 0.022) - bank);
   out.shoulderFall = fade * (unpaved ? 0.052 : 0.064);
-  const width = edge.highland ? 0.47 : unpaved ? 0.66 : edge.attr[0] === '1' ? 1.04 : 0.84;
+  // 冰岛的柏油边几乎没有路肩，只有窄窄一条碎石就落到草里。
+  const width = edge.highland ? 0.47 : unpaved ? 0.66 : edge.attr[0] === '1' ? 0.62 : 0.55;
   out.shoulder = shoulder + (width - shoulder) * fade;
   const uphill = smoothFraction((grade + 0.055) / 0.245);
   const drain = smoothFraction((grade + 0.072) / 0.115);
