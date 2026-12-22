@@ -148,7 +148,10 @@ export function roofMaterial(climate) {
         `
       #include <begin_vertex>
       vec3 sz=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-      roofLook=roofStyle;roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
+      roofLook=roofStyle;
+      // 山墙按固定的挑檐退进去，长楼不会露出一米多的屋面背面。
+      if((roofPart==2.||roofPart==5.)&&abs(position.x)<.495)transformed.x=sign(position.x)*(.5-min(.22/sz.x,.03));
+roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
       // 实例原点按 192 米平移，街区换批时仍取同一块屋面颜色。
       finishPhase=fract(instanceMatrix[3].x/48.+instanceMatrix[3].z/64.+sz.x*.043+sz.z*.088);
     `,
@@ -165,10 +168,12 @@ export function roofMaterial(climate) {
         const vec3 paints[10]=vec3[10](${finishes});
         float tone=mod(roofLook,16.),skin=mod(floor(roofLook/16.),8.),whiteTrim=mod(floor(roofLook/128.),2.),skylight=step(256.,roofLook);
         bool turf=tone>8.5;
-        vec2 sheetUV=roofCoord.xz*vec2(.088,.055)+finishPhase;
+        bool upright=(part>1.5&&part<2.5)||(part>4.5&&part<5.5);
+        vec2 flatUV=upright?roofCoord.zy:roofCoord.xz;
+        vec2 sheetUV=flatUV*vec2(.088,.055)+finishPhase;
         vec4 patina=texture2D(field,sheetUV);
-        vec4 run=texture2D(field,roofCoord.xz*vec2(.47,.052)+finishPhase*3.);
-        vec4 grit=texture2D(field,(part>1.5&&part<5.5?roofCoord.zy:roofCoord.xz)*1.3+finishPhase);
+        vec4 run=texture2D(field,flatUV*vec2(.47,.052)+finishPhase*3.);
+        vec4 grit=texture2D(field,flatUV*1.3+finishPhase);
         float snow=0., coating=0., glaze=0.;
         vec2 wallTilt=vec2(0.);
         if(part<.5&&turf){
@@ -270,7 +275,7 @@ export function roofMaterial(climate) {
         float det=dot(dx,gx);
         vec3 gradient=(gx*dFdx(coating)+gy*dFdy(coating))*sign(det)/max(abs(det),.000001);
         normal=normalize(normal-clamp(gradient,vec3(-.34),vec3(.34))*(1.-snow));
-        if(part>1.5&&part<5.5)normal=tiltWall(normal,wallTilt,viewMatrix);
+        if(upright)normal=tiltWall(normal,wallTilt,viewMatrix);
         `)
         .replace(
           '#include <opaque_fragment>',

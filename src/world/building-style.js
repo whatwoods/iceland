@@ -13,7 +13,7 @@ const capital = [358000, 407500];
 
 const vivid = [0x843a30, 0xb39250, 0x44768f, 0x466a4b, 0x2f3335, 0xd8d5ca, 0xd3cfbf, 0x6b91a3, 0xc8b06a, 0x35525f, 0xd9d6cc, 0x728a68, 0x6e3c35, 0xb3bfc1, 0xcfc6ad, 0x8f9a9a];
 const pale = [0xd9d7cd, 0xd5d1c0, 0xcfd4d0, 0xd8cfb4, 0xc6ccc6, 0xdad8d0, 0xc9bfa6, 0xb7c3c6];
-const muted = [0xd4d1c7, 0xc3bfb3, 0xa8a79f, 0xd0c6ad, 0xb9bdb9, 0x8d908b, 0xcac5b6, 0x6d7170, 0xd9d6cc, 0xb39c7c];
+const muted = [0xdad8ce, 0xd6cfb9, 0xcfcdc4, 0xd8c9a2, 0xc2c8c6, 0xdcdad2, 0xb7b4a9, 0xd3d5d0, 0x7c8080, 0xc9b594, 0xd9d6cc, 0xb8c4c9, 0xcbbfae];
 const industry = [0x9da3a1, 0x7f8c90, 0xb5b6ab, 0x6b7573, 0xc4c3b8, 0x57748a, 0x8d9089];
 const quay = [0xd0d0c7, 0x2f5c82, 0x8c3128, 0xc6c8c2, 0x4d7a72, 0xb58c39, 0x8fa0a4];
 const barns = [0xcac7bb, 0xa9aba3, 0xd3d1c6, 0x9a9d97, 0xb7b1a1];
@@ -91,7 +91,10 @@ export function finish(kind, area, where, n, harbour) {
   }
   // 白檐板：老城和教堂；其余随墙色压暗。
   const trim = !shed && (where === 'old' || kind === 8 || clad !== 1) ? 1 : 0;
-  return { wall, clad, win, roof, trim, code: kind + 16 * clad + 128 * win };
+  // 窗套：白为主，浅墙有时用深灰或暗红；整栋一致。
+  const bright = (wall >> 16) + ((wall >> 8) & 255) + (wall & 255) > 560;
+  const frame = shed || kind === 8 || !bright || dice % 100 < 58 ? 0 : dice % 100 < 88 ? 1 : 2;
+  return { wall, clad, win, roof, trim, code: kind + 16 * clad + 128 * win + 1024 * frame };
 }
 
 // 墙面与山墙共用。凹凸写进 tilt（沿墙、竖直），走样前淡成平均明暗。

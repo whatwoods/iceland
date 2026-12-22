@@ -358,7 +358,7 @@ export function drawBuilding(row, ctx) {
     tier && home && roof === 'roof' && !splitWing && where === 'old' && rise > 2.5 && length > 6.4 &&
     distance < (tier > 1 ? 330 : 210) && seed % 4 !== 3
   ) dormers();
-  if (kind === 2 && levels > 2 && look.win === 2 && !setback && tier && distance < (tier > 1 ? 330 : 190)) balconies();
+  if ((kind === 2 || kind === 12) && levels > 2 && where !== 'old' && !setback && tier && distance < (tier > 1 ? 330 : 190)) balconies();
   if (primary && distance < (capital ? (tier ? 275 : 120) : tier ? 660 : 280)) {
     if (home && roof === 'roof' && !splitWing && where !== 'old' && span > 6.6 && length > 9.2 && kind === 1 && seed % 5 === 1) {
       const side = seed % 2 ? 1 : -1,
@@ -420,18 +420,21 @@ export function drawBuilding(row, ctx) {
           tint,
           0.12,
           -1,
-          13 + 16 * look.clad,
+          13 + 16 * look.clad + 1024 * (look.code >> 10),
           1,
           1,
         );
         part('roof', along, middle + side * 0.12, head, out - back + 0.3, 0.62, 1.92, tint, roofAngle + Math.PI / 2);
       }
   }
+  // 阳台只挂在不临街的长边。
   function balconies() {
     const long = width >= depth ? width : depth,
       bays = Math.max(1, Math.floor(long / 7.4)),
-      side = seed % 2 ? 1 : -1;
-    if (span < 8 || long < 12) return;
+      side = plot.street
+        ? -(Math.sign((plot.street.x - px) * rs - (plot.street.y - py) * rc) || 1)
+        : seed % 2 ? 1 : -1;
+    if (long < 10) return;
     for (let j = 0; j < bays; j++)
       for (let k = 1; k < levels; k++)
         part('box', long * ((j + 0.5) / bays - 0.5) + 1.2, side * (span / 2 + 0.56), z + k * storyHeight + 0.42,

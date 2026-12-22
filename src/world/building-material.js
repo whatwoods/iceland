@@ -128,7 +128,7 @@ export function buildingMaterial(climate, maps) {
         vec2 wallTilt=vec2(0.), paneTilt=vec2(0.);
         vec3 emission=vec3(0.);
         if(wallFace.w>=0.){
-          float type=mod(building.x,16.), skin=mod(floor(building.x/16.),8.), win=floor(building.x/128.);
+          float type=mod(building.x,16.), skin=mod(floor(building.x/16.),8.), win=mod(floor(building.x/128.),8.), frameTone=floor(building.x/1024.);
           float floors=max(1.,building.z), seed=wallFace.z;
           bool apartment=type==2., shop=type==3., civic=type==4., factory=type==5., barn=type==6.;
           bool garage=type==7., chapel=type==8., greenhouse=type==9.;
@@ -203,13 +203,13 @@ export function buildingMaterial(climate, maps) {
           vec3 white=mix(vec3(.70,.69,.645),paint,.06)*(.86+.18*wear.r);
           vec3 trim=shed?mix(paint,vec3(.25,.27,.26),.43):publicFront&&height>8.?
             mix(vec3(.20,.21,.205),paint,.25):white;
-          if(!shed&&dot(paint,vec3(.33))>.52&&seed>.62&&!chapel)trim=mix(vec3(.10,.115,.115),vec3(.235,.05,.035),step(.82,seed));
+          if(frameTone>.5)trim=mix(vec3(.10,.115,.115),vec3(.235,.05,.035),step(1.5,frameTone));
           bool boarded=!plate&&!shed;
           wall=mix(wall,trim*.92,corner*float(boarded));
           wallTilt*=1.-corner*float(boarded);
           // 石基：抹过灰的混凝土，老屋的地下室露半扇窗。
           vec2 rough;
-          vec3 plinth=cladding(1.,p,mix(vec3(.30,.295,.27),paint,plate?.45:.12),seed,foot,wear,streak,grit,wetness,rough);
+          vec3 plinth=cladding(1.,p,mix(vec3(.30,.295,.27),paint,plate&&!shed?.45:.12),seed,foot,wear,streak,grit,wetness,rough);
           float ledge=boarded?1.-smoothstep(-aa,aa,abs(p.y+.035)-.035):0.;
           wall=mix(wall,plinth,below);wallTilt=mix(wallTilt,rough,below);
           wall=mix(wall,trim*.80,ledge*(1.-below*.0));

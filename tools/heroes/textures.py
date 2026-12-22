@@ -11,7 +11,7 @@ for name in ["surfaces", "water-metal"]:
         out / ("hero-" + name + ".webp"), quality=89, method=6
     )
 im = Image.open(source / "m2b2-facades.png").convert("RGB")
-for i in range(2):
+for i in [1]:
     strip = im.crop((0, i * im.height // 2, im.width, (i + 1) * im.height // 2))
     sheet = Image.new("RGB", (512, 512))
     for j in range(4):
