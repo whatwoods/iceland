@@ -32,11 +32,11 @@ float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return 
 vec3 patchwork(vec2 q){
   float slab=floor(q.y/31.),lane=step(0.,q.x);
   float a=hash(vec2(slab,lane+3.)),b=hash(vec2(slab+.5,lane+9.));
-  if(a>.30)return vec3(9.,0.,0.);
+  if(a>.13)return vec3(9.,0.,0.);
   vec2 half_=vec2(.45+.95*b,.8+4.6*fract(b*7.3)*fract(a*31.));
   vec2 at=vec2((lane*2.-1.)*(.35+half_.x+.5*fract(a*53.)),(slab+.5)*31.+(fract(b*17.)-.5)*18.);
   vec2 d=abs(q-at)-half_;
-  return vec3(max(d.x,d.y),fract(a*97.)>.35?-1.:.7,1.);
+  return vec3(max(d.x,d.y),fract(a*97.)>.45?-1.:.7,1.);
 }
 // 路肩和砂石路上散落的大石子，一格最多一块。返回法线的水平倾斜、覆盖率、深浅。
 vec4 cobbles(vec2 p,float share,float reach){
@@ -74,12 +74,14 @@ void main(){
   float hollow=.45;
   if(wetness>.001)hollow=.45*soft(wetUV*vec2(.53,.10))+.31*soft(wetUV*vec2(.25,.037)+11.)+.24*soft(wetUV*vec2(1.85,.42)+3.);
   hollow+=.066*(smoothstep(.08,.98,lat)-.5)+.05*tracks-.04*tracks*downpour;
-  vec3 N=normalize(cross(dFdx(local),dFdy(local))),across=vec3(0.);
+  vec3 V=normalize(cameraPosition-local),N=cross(dFdx(local),dFdy(local)),across=vec3(0.);
+  // 退化的细三角没有法线；立着的路缘石朝向镜头一侧，不能按上下翻
+  N=dot(N,N)>1e-18?normalize(N):vec3(0.,1.,0.);
   if(drivable){
     across=cross(dFdy(local),N)*dFdx(v.x)+cross(N,dFdx(local))*dFdy(v.x);
     across/=max(length(across),.000001);
   }
-  if(N.y<0.)N=-N;
+  if(abs(N.y)<.3?dot(N,V)<0.:N.y<0.)N=-N;
   // 积水随实际向外的横坡流向低侧。路冠和排水通畅的斜砾面仍保留干燥骨料。
   if(graded && wetness>.001){
     float runoff=smoothstep(.002,.052,-across.y*sign(v.x));
@@ -95,7 +97,6 @@ void main(){
   float cover=tunnel?smoothstep(0.,1.,1.-100.*(v.z-(tunnelFloor?.44:3.))):0.;
   float exposed=tunnelFloor?0.:1.;
   float damp=exposed*wetness*max(pools,mix(.08+.67*film,.48+.52*film,downpour));
-  vec3 V=normalize(cameraPosition-local);
   vec3 c=vec3(.30),Nd=N;
   float relief=.5,cavity=1.,rough=.85,seal=0.;
   if(v.z<1.5){
@@ -112,7 +113,7 @@ void main(){
     // 轮迹里的骨料被磨平、泛出沥青，两轮之间滴油；轮迹外还留着松散的浅色石屑。
     float polish=tracks*(.45+.55*smoothstep(.30,.62,repair+.2*(shoulder-.5)));
     float drip=(1.-smoothstep(.03,.15,abs(lat-.51)))*smoothstep(.35,.7,.5*repair+.5*soft(vec2(q.x*2.,q.y*.35)));
-    vec3 asphalt=tar.rgb*(.90+.24*repair+.10*(shoulder-.5))+.10*(h-.5)*close;
+    vec3 asphalt=tar.rgb*(.95+.24*repair+.10*(shoulder-.5))+.10*(h-.5)*close;
     // 两条车道分两次摊铺，深浅略有不同
     float lane=hash(vec2(floor(q.y/170.+.05*shoulder),step(.17,q.x)));
     asphalt*=(1.-.17*polish-.09*drip)*(.95+.10*lane);
@@ -126,14 +127,14 @@ void main(){
     float joint=(1.-smoothstep(.003,.009+aaq,line))*min(1.,.013/aaq)*smoothstep(.42,.56,.5*shoulder+.5*repair);
     float slab=floor(q.y/19.+.8*bend/19.),pick=hash(vec2(slab,5.));
     float across_=abs(q.y+1.1*bend+.10*sin(q.x*2.3+pick*40.)-(slab+.3+.4*pick)*19.);
-    float crack=step(pick,.55)*(1.-smoothstep(.006,.014+aaq,across_))*min(1.,.02/aaq);
-    float band=step(pick,.26)*(1.-smoothstep(.045,.060+aaq,across_+.03*(h-.5)));
+    float crack=step(pick,.42)*(1.-smoothstep(.006,.014+aaq,across_))*min(1.,.02/aaq);
+    float band=step(pick,.09)*(1.-smoothstep(.045,.060+aaq,across_+.03*(h-.5)));
     // 轮迹里的龟裂借用熔岩块的缝图
     float crazed=(1.-smoothstep(.03,.17,chips))*smoothstep(.60,.76,repair+.22*tracks-.1*lat)*close;
     vec3 fix=patchwork(q);
     float fd=fix.x+.05*(chips-.5);
     float inside=fix.z*(1.-smoothstep(-aaq,aaq+.01,fd)),rim=fix.z*(1.-smoothstep(.025,.04+aaq,abs(fd)))*min(1.,.05/aaq);
-    asphalt*=1.+inside*(fix.y>0.?.13:-.20);
+    asphalt*=1.+inside*(fix.y>0.?.10:-.16);
     joint*=1.-inside;crack*=1.-inside;crazed*=1.-inside;band*=1.-inside;
     asphalt*=1.-.55*max(joint,max(crack,.62*crazed));
     seal=max(band,.8*rim);
@@ -183,7 +184,7 @@ void main(){
       tilt=mix(tilt,back*tilt,mixB);
       // 各地的料不同：玄武岩灰、氧化的红褐、夹细土的黄褐
       float quarry=texture2D(field,xy*.00039).a;
-      stone*=mix(mix(vec3(.96,.96,.97),vec3(1.10,1.02,.90),smoothstep(.25,.55,quarry)),vec3(1.13,.98,.88),smoothstep(.64,.82,quarry));
+      stone*=mix(mix(vec3(.96,.965,.98),vec3(1.04,1.01,.95),smoothstep(.25,.55,quarry)),vec3(1.08,.985,.92),smoothstep(.64,.82,quarry));
       stone*=(.90+.22*repair)*mix(1.,.86,track)+.05*(shoulder-.5);
       vec3 flow=cross(dFdy(local),N)*dFdx(v.y)+cross(N,dFdx(local))*dFdy(v.y);flow/=max(length(flow),.000001);
       if(v.z>.5){
@@ -233,7 +234,7 @@ void main(){
     vec4 rubble=pixel<.05?cobbles(p,.10+.22*lat,1.-smoothstep(.02,.05,pixel)):vec4(0.);
     if(lat>exposure+.21*(chips-.5)+.34*(h-.5)*close+.09*(aggregate.a-.5)+.16*rubble.z)discard;
     float quarry=texture2D(field,xy*.00039).a;
-    vec3 warm=mix(mix(vec3(.96,.96,.97),vec3(1.10,1.02,.90),smoothstep(.25,.55,quarry)),vec3(1.13,.98,.88),smoothstep(.64,.82,quarry));
+    vec3 warm=mix(mix(vec3(.96,.965,.98),vec3(1.04,1.01,.95),smoothstep(.25,.55,quarry)),vec3(1.08,.985,.92),smoothstep(.64,.82,quarry));
     c=gravel.rgb*warm*(.86+.24*repair+.16*(shoulder-.5)+.12*lat);
     c=mix(c,vec3(.30,.285,.262)*(.72+.75*rubble.w)*(.86+.28*h),rubble.z*.9);
     vec2 tilt=mix((gr.rg-.5)*2.,rubble.xy,rubble.z);
@@ -272,7 +273,7 @@ void main(){
     bool face=N.y<.5;
     vec2 slab_=face?vec2(v.y,.5):vec2(v.y*.95+.5*mod(floor(lat*7.),2.),lat*7.);
     vec2 cut=(.5-abs(fract(slab_)-.5))/max(fwidth(slab_),vec2(.0005));
-    float seam=face?1.-.45*(1.-smoothstep(.6,1.6,cut.x)):1.-.26*(1.-smoothstep(.4,1.5,min(cut.x,cut.y)));
+    float seam=face?1.-.28*(1.-smoothstep(.4,1.2,cut.x)):1.-.17*(1.-smoothstep(.4,1.3,min(cut.x,cut.y)));
     float cast_=hash(floor(slab_)+7.);
     vec3 pit=textureGrad(photoGround,vec3(face?vec2(v.y,local.y)*.9:p*.9+fract(origin*.9),11.),gx*.9,gy*.9).rgb;
     c=mix(vec3(.47,.465,.45),vec3(.57,.56,.53),.5*chips+.5*cast_)*(.72+.80*pit.g)*seam;

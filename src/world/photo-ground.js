@@ -90,6 +90,11 @@ Sample scan(int layer,vec2 uv,vec2 gradientsX,vec2 gradientsY,Footprint broadUV,
    r+=k*textureGrad(photoResponse,st,gradientsX*zoom,gradientsY*zoom);
  }
  c/=total;r/=total;
+ // 苔和草近看还要有绒毛和茎叶的粗细：同一层缩小四倍，只取高度
+ if(zoom<1.5&&dist<34.){
+   float fuzz=textureGrad(photoGround,vec3(uv*4.,float(layer)),gradientsX*4.,gradientsY*4.).a*2.-1.5;
+   c.rgb*=1.+.62*fuzz*(1.-smoothstep(9.,34.,dist));
+ }
  vec3 broadColor=macroLayer(broadUV,layer);
  vec3 landscapeTone=macroLayer(toneUV,layer);
  vec3 macro=mix(broadColor,landscapeTone,.32+.36*smoothstep(600.,4000.,dist));
