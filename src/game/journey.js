@@ -53,6 +53,7 @@ export function journey(api) {
   const all = [...content.events, ...content.challenges, ...content.camps, ...sites, ...content.surveys];
   // 外壳页面（车库、手记、地图卡片）与驾驶界面共用同一组操作
   const actions = {
+    geo: ground.geo,
     car: api.car,
     progress: () => p,
     camp: () => nearCamp,

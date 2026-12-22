@@ -233,7 +233,7 @@ export function drivingUI({
   const arrows = ['M32 54V26a9 9 0 0 1 18 0V42M41 33L50 42L59 33', 'M22 54V29H47M36 18L47 29L36 40', 'M22 54V37Q22 26 45 23M35 12L47 22L36 34', 'M24 54V40Q24 28 42 18M28 14L44 16L41 32', 'M27 54V40Q27 28 39 16M25 18L40 14L44 29'];
   function bend(c) {
     const nav = route(), run = journey()?.race, el = $('#bend');
-    const n = nav && Math.abs(c.speed) > 8 && (!run || run.phase === 'running') ? nextBend(nav, nav.progress || 0, Math.abs(c.speed)) : null;
+    const n = nav && Math.abs(c.speed) > 8 && (!run || (run.phase === 'running' && !run.missed)) ? nextBend(nav, nav.progress || 0, Math.abs(c.speed)) : null;
     el.hidden = !n;
     document.body.classList.toggle('bending', !!n);
     if (!n) return;
@@ -369,6 +369,7 @@ export function drivingUI({
   });
   shell.map.mount($('#map'));
   const homeUI = shellUI.home({
+    geo,
     journey,
     roads,
     getCar: car,

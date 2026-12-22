@@ -29,7 +29,7 @@ async function group(name, query, run, mock) {
       page,
       shot: (n) => page.screenshot({ path: path.join(out, name + '-' + n + '.png') }),
       wait: (ms) => page.waitForTimeout(ms),
-      get: (f) => page.evaluate(f),
+      get: (f, a) => page.evaluate(f, a),
       touch: (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) }),
       pad: (o) => page.evaluate((v) => {
         window.pads = v ? [{ index: 0, id: 'test', connected: true, axes: v.axes || [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: !!v[i], value: v[i] || 0 })) }] : [];
@@ -86,6 +86,14 @@ const groups = {
     await t.page.waitForFunction(() => !__g.stats().pendingTiles && !__g.geo?.base800, null, { timeout: 60000 }).catch(() => {});
     await t.wait(30000); await t.shot('all');
   }),
+  cards: () => group('cards', '', async (t) => {
+    const click = (sel, text) => t.get(([sel, text]) => { const b = [...document.querySelectorAll(sel)].find((b) => b.textContent.includes(text) && b.offsetParent); b?.click(); return !!b; }, [sel, text]);
+    await t.get(() => __g.ui('home')); await t.wait(1200);
+    t.ok('进赛事', await click('button', '赛事')); await t.wait(800);
+    t.ok('开一张赛事卡', await click('.hp-row', '')); await t.wait(1200); await t.shot('event');
+    await t.get(() => __g.ui('home')); await t.wait(600);
+    await click('button', '公路之旅'); await t.wait(800); await click('.hp-row', ''); await t.wait(2000); await t.shot('trip');
+  }),
   race: () => group('race', 'event=' + process.env.EVENT, async (t) => {
     await t.wait(1500); await t.shot('count');
     await t.pad({ 7: 1 }); await t.wait(7000); await t.shot('run');
@@ -105,6 +113,7 @@ const groups = {
     await t.shot('bend');
     await t.wait(2500);
     t.ok('时间差', await t.get(() => !document.querySelector('#racebar .gap').hidden), await t.get(() => document.querySelector('#racebar .gap strong').textContent));
+    t.ok('海拔线占满一格', await t.get(() => { const c = document.querySelector('#racebar canvas'); return c.clientWidth > c.parentNode.clientWidth * .85; }), await t.get(() => { const c = document.querySelector('#racebar canvas'); return [c.clientWidth, c.clientHeight, c.width, c.height, c.parentNode.clientWidth, devicePixelRatio].join(); }));
     await t.shot('gap');
     await t.pad({});
   }),

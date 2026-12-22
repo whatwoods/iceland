@@ -1,3 +1,4 @@
+import { drawRidge } from '../ui/ridge.js';
 import { levelOf, levelXP } from './progress.js';
 const $ = (id) => document.getElementById(id);
 export const clock = (s) =>
@@ -19,13 +20,13 @@ export function gameUI(actions) {
   layer.id = 'journey';
   hud.append(layer);
   layer.innerHTML =
-    '<aside id="chain" hidden><span></span> <b></b><strong></strong><i><em></em></i></aside><div id="activity" class="panel lava" hidden><b></b><span></span></div><section id="entry" class="panel lava" hidden></section><section id="racebar" hidden><div class="panel lava"><strong></strong><small></small></div><div class="panel"><b></b><span></span><i><em></em></i></div><div class="panel gap" hidden><b class="medal"></b><strong></strong></div></section><b id="count" hidden></b><div id="checkpoint" hidden></div><section id="race-result" hidden></section><figure id="freeze" hidden><img/><figcaption></figcaption></figure>';
+    '<aside id="chain" hidden><span></span> <b></b><strong></strong><i><em></em></i></aside><div id="activity" class="panel lava" hidden><b></b><span></span></div><section id="entry" class="panel lava" hidden></section><section id="racebar" hidden><div class="panel lava"><strong></strong><small></small></div><div class="panel"><b></b><span></span><canvas class="ridge"></canvas></div><div class="panel gap" hidden><b class="medal"></b><strong></strong></div></section><b id="count" hidden></b><div id="checkpoint" hidden></div><section id="race-result" hidden></section><figure id="freeze" hidden><img/><figcaption></figcaption></figure>';
   const msg = $('activity'),
     chain = $('chain'),
     entry = $('entry'),
     bar = $('racebar'),
     result = $('race-result');
-  let timer, lastEntry, drawn, lockTimer;
+  let timer, lastEntry, drawn, lockTimer, ridge = {};
   function notify(title, detail = '', seconds = 2) {
     msg.firstChild.textContent = title;
     msg.lastChild.textContent = detail;
@@ -102,18 +103,6 @@ export function gameUI(actions) {
     bar.hidden = !r || r.phase === 'result';
     $('count').hidden = !r || r.phase !== 'countdown';
     if (r && !bar.hidden) {
-      if (bar.dataset.event !== r.event.id) {
-        bar.dataset.event = r.event.id;
-        const track = bar.children[1].lastChild;
-        track.querySelectorAll('u').forEach((el) => el.remove());
-        for (const meters of r.checks
-          .slice(0, -1)
-          .filter((_, i) => i % Math.ceil(r.checks.length / 16) === 0)) {
-          const mark = document.createElement('u');
-          mark.style.left = (100 * meters) / r.course.length + '%';
-          track.append(mark);
-        }
-      }
       const [pos, time] = bar.children;
       label(pos.children[0], r.rank);
       label(pos.children[1], '/' + r.fieldSize);
@@ -128,7 +117,12 @@ export function gameUI(actions) {
       label(time.children[1], value);
       if (r.phase !== 'countdown') gap(bar.children[2], r.target, r.elapsed, r.course.progress);
       else bar.children[2].hidden = true;
-      time.lastChild.firstChild.style.width = (100 * r.course.progress) / r.course.length + '%';
+      // 走出两米才重画。
+      const step = Math.floor(r.course.progress / 2);
+      if (ridge.race !== r || ridge.step !== step || ridge.wide !== time.lastChild.clientWidth) {
+        ridge = { race: r, step, wide: time.lastChild.clientWidth };
+        drawRidge(time.lastChild, r.course, actions.geo, r.course.progress, r.checks.slice(0, -1).filter((_, i) => i % Math.ceil(r.checks.length / 16) === 0));
+      }
       label($('count'), Math.max(1, Math.ceil(r.count)));
     }
     $('checkpoint').hidden = !r || !r.missed;

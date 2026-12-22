@@ -1,3 +1,5 @@
+import { buildCourse } from '../game/course.js';
+import { drawRidge } from '../ui/ridge.js';
 // 首页：实景绕车 + 模式入口；子页：赛事、公路之旅、环岛、每日
 import manifest from '../generated/manifest.js';
 import { decodeLine } from '../world/line-codec.js';
@@ -29,7 +31,7 @@ export function dailyEvent(events, today = dateKey()) {
   return pool[seed % pool.length];
 }
 
-export function home({ journey, getCar, show, openShell, fillSign, startEvent, startTrip, navTo, roads }) {
+export function home({ geo, journey, getCar, show, openShell, fillSign, startEvent, startTrip, navTo, roads }) {
   const g = () => journey();
   const p = () => g().progress;
   const root = h('section.home#home', { hidden: true });
@@ -183,6 +185,11 @@ export function home({ journey, getCar, show, openShell, fillSign, startEvent, s
     }
     return best;
   }
+  function ridge(get) {
+    const canvas = h('canvas.ridge.wide');
+    requestAnimationFrame(() => canvas.isConnected && drawRidge(canvas, get(), geo));
+    return canvas;
+  }
   function eventCard(e) {
     const q = p(),
       f = q.finishes[e.id],
@@ -207,6 +214,7 @@ export function home({ journey, getCar, show, openShell, fillSign, startEvent, s
         h('div.evico', { html: svg(e.special ? 'star' : typeIcon[e.type]) }),
         h('div', null, h('h3', null, e.name), h('div.sub', null, grade(e.class), medals(f?.medal || 0))),
       ),
+      ridge(() => buildCourse(roads, e)),
       stats([
         stat((e.length / 1000).toFixed(1), 'km', 'road'),
         stat('Lv.' + e.level, '', 'trophy'),
@@ -261,6 +269,7 @@ export function home({ journey, getCar, show, openShell, fillSign, startEvent, s
         h('div.evico.blue', { html: svg('road') }),
         h('div', null, h('h3', null, t.name), h('div.sub.stops', null, names.join(' → '))),
       ),
+      ridge(() => route),
       stats([
         stat((route.length / 1000).toFixed(1), 'km', 'road'),
         stat(String(names.length), '', 'pin'),

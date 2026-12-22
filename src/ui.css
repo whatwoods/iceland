@@ -1392,3 +1392,20 @@ input:focus-visible {
 .gap .medal:before {
   margin: -4px 0 0;
 }
+canvas.ridge {
+  display: block;
+  width: 100%;
+  height: 24px;
+  margin-top: 2px;
+}
+canvas.ridge.wide {
+  height: 56px;
+  margin: 4px 0 8px;
+}
+#racebar canvas.ridge {
+  grid-column: 1 / -1;
+}
+/* 卡片盖在列表上，底要实 */
+.hp-sheet {
+  background: var(--basalt-solid);
+}
