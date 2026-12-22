@@ -16,11 +16,14 @@ vec3 tilted(vec3 N,float height){
 }
 vec3 slopeTurf(vec3 world,float dist){
  vec2 q=vec2(world.x,-world.z);
- vec3 near=texture(photoGround,vec3(q*.21,3.)).rgb,wide=texture(photoGround,vec3(q*.037+.3,3.)).rgb;
+ // 陡面换成竖直投影，不然平面贴图沿坡往下拉成一条条。
+ vec3 face=abs(normalize(cross(dFdx(world),dFdy(world))+vec3(0.,1e-9,0.)));
+ vec2 st=face.y>.62?q:vec2(face.x>face.z?world.z:world.x,-world.y*1.15);
+ vec3 near=texture(photoGround,vec3(st*.21,3.)).rgb,wide=texture(photoGround,vec3(st*.037+.3,3.)).rgb;
  vec3 turf=mix(near,wide,.35+.3*smoothstep(30.,220.,dist));
  vec3 c=surveyColor(turf,mix(islandColor(q),vec3(.262,.292,.150),.72),.34+.50*smoothstep(10.,220.,dist));
  // 草坡不是一张绒布：成团的深草、枯黄和露土的斑。
- vec4 clump=texture(field,q*.043),patchy=texture(field,(q+world.y)*.0105);
+ vec4 clump=texture(field,st*.043),patchy=texture(field,(q+world.y)*.0105);
  c*=mix(vec3(1.),vec3(.96,.86,.70),smoothstep(.52,.74,patchy.a));
  c=mix(c,vec3(.150,.128,.092)*(.8+.6*near.g),smoothstep(.70,.84,patchy.g)*.45);
  return c*(.86+.28*clump.r);
@@ -53,64 +56,77 @@ vec4 rockTap(float layer,vec2 uv){
  return vec4((layer>2.5?vec3(.446,.381,.143):layer>1.5?vec3(.129,.110,.092):vec3(.486,.324,.194))*(.3+1.9*g),1.);
 }
 vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist,float style){
- // 两个竖直投影按法线加权，不做坐标扭曲：扭曲会把岩纹拧成圈。
- vec3 w=abs(N);w*=w;w*=w;w.xz/=max(.001,w.x+w.z);
- vec2 zy=vec2(world.z,-world.y),xy2=vec2(world.x,-world.y);
+ // 三个投影按法线加权，台面单独从上往下投，不做坐标扭曲：扭曲会把岩纹拧成圈。
+ vec3 w=abs(N);w*=w;w*=w;w/=max(.001,w.x+w.y+w.z);
+ vec2 zy=vec2(world.z,-world.y),xy2=vec2(world.x,-world.y),top=world.xz;
+ #define TRI(layer,scale,shift) (rockTap(layer,zy*(scale)+(shift)).rgb*w.x+rockTap(layer,xy2*(scale)+(shift)).rgb*w.z+rockTap(layer,top*(scale)+(shift)).rgb*w.y)
  float along=dot(world.xz,vec2(.83,.56));
  vec4 broad=texture2D(field,vec2(along*.0046,world.y*.0071));
  vec4 mid=texture2D(field,vec2(along*.019,world.y*.031)+.37);
  vec4 fine=texture2D(field,vec2(along*.094,world.y*.083)+.71);
- // 熔岩一层层叠上去：层厚不一，层顶积苔，层底被上一层遮住发暗。
- float at=world.y*.094+1.5*(broad.r-.5)+.6*(mid.a-.5);
+ float close=1.-smoothstep(35.,140.,dist),far=smoothstep(150.,900.,dist);
+ // 熔岩一层层叠上去：层厚不一，层顶是台面，层底被上一层遮住发暗。
+ float at=world.y*.14+2.1*(broad.r-.5)+1.2*(mid.a-.5)+.35*(fine.g-.5);
  float bed=floor(at),f=at-bed;
  float soft=clamp(fwidth(at),.02,.5),keep=1.-smoothstep(.2,.5,soft);
- // style<0：草苔盖满、岩层只零星露出的湿润崖壁。
- float lush=step(style,-.5);
- float under=smoothstep(.62,.97,f)*keep*(1.-.6*lush);
- float lip=(1.-smoothstep(.0,.22,f))*keep*(1.-.6*lush);
+ float lush=step(style,-.5),barren=step(2.5,style);
+ float under=smoothstep(.66,.97,f)*keep;
+ float lip=(1.-smoothstep(.0,.16,f))*keep;
  float tone=texture2D(field,vec2(bed*.173+.11,along*.0031)).a;
- float columnar=smoothstep(.46,.60,texture2D(field,vec2(bed*.411+.63,along*.0017)).r);
- vec2 s0=vec2(.071,.071),shift=vec2(bed*.37,0.);
- vec3 strata=rockTap(0.,zy*s0+shift).rgb*w.x+rockTap(0.,xy2*s0+shift).rgb*w.z;
- vec3 block=rockTap(2.,zy*.093).rgb*w.x+rockTap(2.,xy2*.093).rgb*w.z;
- vec3 macro=rockTap(0.,zy*.019+.37).rgb*w.x+rockTap(0.,xy2*.019+.61).rgb*w.z;
- float g=luma3(strata)/.345,gb=luma3(block)/.112,gm=luma3(macro)/.345;
+ vec2 s0=vec2(.071),shift=vec2(bed*.37,0.);
+ vec3 strata=TRI(0.,.071,shift);
+ vec3 block=TRI(2.,.093,shift.yx);
+ vec3 grain=TRI(2.,.41,vec2(.3));
+ float g=luma3(strata)/.345,gb=luma3(block)/.112,gn=mix(1.,luma3(grain)/.112,.55*close);
  vec3 nt=(rockTap(1.,zy*s0+shift).rgb*w.x+rockTap(1.,xy2*s0+shift).rgb*w.z)*2.-1.;
- float relief=1.-.75*smoothstep(150.,900.,dist);
  // 贴图的横轴沿 z 或 x，纵轴向上是法线贴图的绿通道。
  vec3 bump=vec3(nt.x*w.z,nt.y*(w.x+w.z),nt.x*w.x*sign(N.x));bump.x*=sign(N.z);
- N=normalize(N+bump*relief*.9);
- // 柱状节理：竖直的暗缝，只在一部分熔岩层里出现。
- float jn=texture2D(field,vec2(along*.083+bed*.29,world.y*.0035+bed*.13)).r;
- float joint=(1.-smoothstep(.0,.06,abs(jn-.5)))*columnar*(1.-smoothstep(70.,320.,dist));
- vec3 rock=mix(vec3(.130,.124,.115),vec3(.250,.215,.170),smoothstep(.30,.72,tone));
- rock=mix(rock,vec3(.255,.185,.115),smoothstep(.56,.82,mid.g)*.65);
- if(style>2.5){rock=mix(vec3(.24,.238,.228),vec3(.40,.385,.35),tone);strata=vec3(luma3(strata))*vec3(1.01,1.,.97);columnar=max(columnar,.7);joint=max(joint,(1.-smoothstep(.0,.07,abs(jn-.5)))*(1.-smoothstep(90.,420.,dist)));}
- rock*=mix(mix(strata/max(.05,luma3(strata)),vec3(1.),.55)*g,vec3(gb),columnar*.7)*(.55+.45*gm);
- rock*=(1.-.52*under)*(1.-.45*joint)*(1.+.22*lip);
- float seep=smoothstep(.58,.80,texture2D(field,vec2(along*.047,world.y*.0046)).g);
- rock*=1.-.38*seep;
- vec3 moss3=rockTap(3.,zy*.16).rgb*w.x+rockTap(3.,xy2*.16).rgb*w.z;
- float tuft=luma3(moss3)/.385;
- float moss=1.30*(broad.g-.5)+.95*(mid.r-.5)+.50*(fine.a-.5)+.90*max(0.,N.y)+.50*lip-.36*under+(tuft-1.)*.55;
- moss=smoothstep(-.02,.14,moss+.20*paint.z*(1.-seep)-.14+.34*lush-.45*lush*smoothstep(.52,.66,broad.r)*smoothstep(.45,.75,st.y));
+ N=normalize(N+bump*(1.-.75*far)*.9);
+ // 竖向节理：每层里错开的暗缝，近处再加一道细的。
+ float jn=texture2D(field,vec2(along*.071+bed*.29,world.y*.0042+bed*.13)).r;
+ float jf=texture2D(field,vec2(along*.23+bed*.61,world.y*.017+bed*.37)).g;
+ float joint=(1.-smoothstep(.0,.05,abs(jn-.5)))*(1.-smoothstep(90.,420.,dist))*(1.-w.y);
+ float hair=(1.-smoothstep(.0,.035,abs(jf-.48)))*close*(1.-w.y);
+ vec3 rock=mix(vec3(.170,.165,.152),vec3(.285,.262,.222),smoothstep(.30,.72,tone));
+ rock=mix(rock,vec3(.255,.212,.155),smoothstep(.60,.86,mid.g)*.5);
+ // 整根整根的岩柱深浅不一，远处看得出竖向。
+ rock*=.74+.52*texture2D(field,vec2(along*.034+.19,world.y*.0013+bed*.07)).a;
+ if(barren>.5){rock=mix(vec3(.30,.292,.270),vec3(.46,.435,.385),tone);strata=vec3(luma3(strata))*vec3(1.01,1.,.97);joint=max(joint,(1.-smoothstep(.0,.075,abs(jn-.5)))*(1.-smoothstep(120.,520.,dist))*(1.-w.y));}
+ rock*=mix(strata/max(.05,luma3(strata)),vec3(1.),.55)*mix(g,gb,.45)*gn;
+ rock*=(1.-.50*under)*(1.-.62*joint)*(1.-.30*hair)*(1.+.28*lip);
+ // 渗水从上往下挂成竖痕，水雾够得着的地方整片发湿。
+ float seep=smoothstep(.56,.80,texture2D(field,vec2(along*.052,world.y*.0046)).g);
+ float soaked=clamp(paint.z*smoothstep(.30,.65,mid.b+.3*(fine.r-.5)),0.,1.);
+ rock*=(1.-.34*seep)*(1.-.26*soaked);
+ rock=mix(rock,rock*vec3(.92,.97,1.04),max(seep,soaked));
+ // 苔只在台面、裂缝和打湿处生根，边缘用苔草贴图和细噪声打碎。
+ vec3 leaf=TRI(3.,.19,vec2(0.)),sprig=TRI(3.,.63,vec2(.5));
+ float tuft=luma3(leaf)/.385,tiny=luma3(sprig)/.385;
+ float shelf=max(smoothstep(.22,.62,N.y),.85*lip);
+ float crevice=max(1.-smoothstep(.0,.085,abs(jn-.5)),1.-smoothstep(.0,.05,abs(jf-.48)));
  // 崖沿垂下来的草帘，下缘参差。
- float drape=smoothstep(.76-.12*lush,.92-.08*lush,st.y+.36*(mid.g-.5)+.24*(fine.r-.5)+.06*(tuft-1.));
- moss=max(moss,drape*.97);
- if(style>1.)moss*=style>2.5?.12:.38;
- moss=max(moss,paint.y*(style>2.5?.25:1.));
+ float drape=smoothstep(.80-.08*lush,.95-.05*lush,st.y+.30*(mid.g-.5)+.22*(fine.r-.5));
+ float seat=.62*shelf+.30*crevice+.24*soaked+.46*lush+.9*drape-.30*under;
+ float grow=seat+.95*(broad.g-.5)+.65*(mid.r-.5)-.40
+  +mix(.0,.34*(tuft-1.)+.26*(tiny-1.)*close+.45*(fine.a-.5),1.-far);
+ float moss=smoothstep(.0,.07+soft*.2,grow);
+ if(style>1.)moss*=barren>.5?.15:.4;
+ moss=max(moss,paint.y*(barren>.5?.25:smoothstep(.15,.75,paint.y+.5*(tiny-1.)+.6*(mid.a-.5))));
  if(style>1.5&&style<2.5){
   float red=world.y*.094+.5*(broad.r-.5)+.10*(g-1.),band=abs(fract(red)-.5);
   float clay=(1.-smoothstep(.07,.115,band))*smoothstep(.30,.52,texture2D(field,vec2(floor(red)*.37,along*.0023)).a);
   rock=mix(rock,vec3(.335,.150,.105)*g,clay*.86);moss*=1.-.8*clay;
  }
- vec3 cushion=mix(vec3(.185,.250,.070),vec3(.420,.485,.130),clamp((mid.a-.5)*1.7+(broad.a-.5)+.5,0.,1.));
- cushion=mix(cushion,vec3(.36,.31,.12),smoothstep(.58,.78,fine.g)*.55);
- cushion*=1.-.22*lush;
- cushion=mix(cushion*(.25+.75*tuft),slopeTurf(world,dist)*(.6+.4*tuft),max(paint.y,.35+.4*drape-.15*lush));
- vec3 c=mix(rock,cushion,moss);
- c*=1.-.24*paint.z*(1.-.55*moss);
- return c*paint.x;
+ vec3 cushion=mix(vec3(.170,.230,.070),vec3(.395,.450,.125),clamp((mid.a-.5)*1.7+(broad.a-.5)+.5,0.,1.));
+ cushion=mix(cushion,vec3(.34,.29,.12),smoothstep(.56,.78,fine.g)*.55);
+ cushion*=(.45+.55*mix(tuft,tiny,.5*close))*(1.-.18*soaked);
+ cushion=mix(cushion,slopeTurf(world,dist)*(.65+.35*tuft),max(paint.y,.45*drape));
+ // 苔边薄处透出底下的石色。
+ vec3 c=mix(rock,cushion,moss*(.72+.28*smoothstep(.0,.3,grow+drape)));
+ c*=1.-.14*paint.z*(1.-.55*moss);
+ #undef TRI
+ // 背阴处压暗有限度，不落成死黑。
+ return c*(.34+.66*paint.x);
 }
 // 河滩卵石：两档大小的石块，缝里发黑，远处收成带斑驳的灰。
 vec3 shingle(vec3 world,inout vec3 N,float dist){
