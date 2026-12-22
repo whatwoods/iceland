@@ -7,8 +7,12 @@ const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,
 const phases = [[-.375, .125], [.125, .375], [.375, -.125], [-.125, -.375]];
 const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) r += (f /= b) * (i % b); return r; };
 
-const TAA = `
+// 画面目标是半浮点，个别材质的坏值（NaN、溢出）一旦进了历史图和泛光就会扩成发光的方块，读进来先滤掉。
+const CLEAN = `vec3 clean(vec3 c){return mix(vec3(0.),min(c,vec3(40.)),greaterThanEqual(c,vec3(0.)));}
+`;
+const TAA = CLEAN + `
 varying vec2 vUv;
+uniform sampler2D uShade;uniform float uShadeK;
 uniform sampler2D uColor,uDepth,uHistory;
 uniform mat4 uScene,uLocal,uVehicle;
 uniform vec2 uTexel;uniform vec3 uBoxC,uBoxH;uniform float uWeight,uStill;
@@ -16,14 +20,27 @@ vec3 tm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
 vec3 it(vec3 c){return c/max(1.-max(c.r,max(c.g,c.b)),.02);}
 void main(){
   vec4 s=texture2D(uColor,vUv);
+  float shade=1.;
+  if(uShadeK>0.){
+    // 四个半分辨率点按深度选同一个面上的，物体轮廓外不发黑。
+    float z=texture2D(uDepth,vUv).r,sum=1e-5,total=0.;
+    vec2 g=vUv/(uTexel*2.)-.5;ivec2 i=ivec2(floor(g)),top=textureSize(uShade,0)-1;
+    for(int k=0;k<4;k++){
+      ivec2 o=ivec2(k&1,k>>1);vec2 q=texelFetch(uShade,clamp(i+o,ivec2(0),top),0).rg;
+      float e=1./(3e-4+abs(q.g-sqrt(1.-z)));
+      sum+=e;total+=e*q.r;
+    }
+    shade=mix(1.,total/sum,uShadeK);
+  }
+  s.rgb=clean(s.rgb)*shade;
   if(uStill>0.){gl_FragColor=vec4(mix(s.rgb,texture2D(uHistory,vUv).rgb,uStill),1.);return;}
   vec4 clip=vec4(vec3(vUv,texture2D(uDepth,vUv).r)*2.-1.,1.);
   vec4 local=uLocal*clip;
   bool onCar=all(lessThan(abs(local.xyz-uBoxC*local.w),uBoxH*local.w));
   vec4 prev=onCar?uVehicle*local:uScene*clip;
   vec2 old=prev.xy/max(1e-6,prev.w)*.5+.5,x=vec2(uTexel.x,0.),y=vec2(0.,uTexel.y);
-  vec3 c=tm(s.rgb),a=tm(texture2D(uColor,vUv+x).rgb),b=tm(texture2D(uColor,vUv-x).rgb);
-  vec3 d=tm(texture2D(uColor,vUv+y).rgb),e=tm(texture2D(uColor,vUv-y).rgb);
+  vec3 c=tm(s.rgb),a=tm(clean(texture2D(uColor,vUv+x).rgb)*shade),b=tm(clean(texture2D(uColor,vUv-x).rgb)*shade);
+  vec3 d=tm(clean(texture2D(uColor,vUv+y).rgb)*shade),e=tm(clean(texture2D(uColor,vUv-y).rgb)*shade);
   vec3 lo=min(c,min(min(a,b),min(d,e))),hi=max(c,max(max(a,b),max(d,e)));
   vec3 hist=tm(texture2D(uHistory,old).rgb),safe=clamp(hist,lo,hi);
   vec2 motion=(vUv-old)/uTexel;
@@ -36,15 +53,37 @@ void main(){
   c=clamp(c+.23*clamp(detail,-.7*c,.7*c),vec3(0.),vec3(.98));
   gl_FragColor=vec4(it(mix(c,safe,k)),1.);
 }`;
-const LUM = `varying vec2 vUv;uniform sampler2D t;
-void main(){vec3 c=min(textureLod(t,vUv,0.).rgb,vec3(8.));float w=1.-.8*smoothstep(.5,.8,vUv.y);
+// 半分辨率的环境遮蔽：平面的 1/z 在屏幕上是线性的，相对两点的平均比中心近就是凹角，不用重建法线。
+// 每像素九次深度取样，折到全分辨率约两次半；随帧转动，由时间抗锯齿抹匀。
+const SHADE = `varying vec2 vUv;uniform sampler2D uDepth;uniform vec4 uLens;uniform float uTurn;
+float inverseZ(vec2 p){return (uLens.x-texture2D(uDepth,p).r)*uLens.y;}
+void main(){
+  float d=texture2D(uDepth,vUv).r,near=(uLens.x-d)*uLens.y,z=1./max(near,1e-6);
+  float mark=sqrt(max(0.,1.-d));
+  if(d>=.999999||z>160.){gl_FragColor=vec4(1.,mark,0.,1.);return;}
+  // 相邻 2×2 像素各转四分之一步，合起来十六个方向；合成时正好平均这四个，不留噪点。
+  ivec2 cell=ivec2(gl_FragCoord.xy)&1;
+  float turn=(float(cell.x*2+(cell.x^cell.y))+uTurn)*.19635,dark=0.;
+  for(int i=0;i<4;i++){
+    float reach=float(i%2==0)*.45+float(i%2)*1.5,a=turn+float(i)*.7854;
+    vec2 step=vec2(cos(a)/uLens.w,sin(a))*clamp(reach*near*uLens.z,.004,.16);
+    // 换算成沿视线高出平面的米数；比半径深得多的是另一个物体，不算。
+    vec2 rise=(vec2(inverseZ(vUv+step),inverseZ(vUv-step))-near)*z*z;
+    vec2 same=1.-smoothstep(vec2(reach*1.2),vec2(reach*2.6),abs(rise));
+    float bend=(rise.x+rise.y)*.5*same.x*same.y;
+    dark+=clamp((bend-.004*z*reach)/reach*1.7,0.,1.);
+  }
+  gl_FragColor=vec4(1.-dark*.25*(1.-smoothstep(70.,160.,z)),mark,0.,1.);
+}`;
+const LUM = CLEAN + `varying vec2 vUv;uniform sampler2D t;
+void main(){vec3 c=min(clean(textureLod(t,vUv,0.).rgb),vec3(8.));float w=1.-.8*smoothstep(.5,.8,vUv.y);
 gl_FragColor=vec4(log(dot(c,vec3(.2126,.7152,.0722))+1e-3)*w,w,0.,1.);}`;
 const EYE = `uniform sampler2D t,o;uniform float dt,reset;
 void main(){vec2 m=textureLod(t,vec2(.5),6.).rg;float avg=exp(m.x/max(m.y,1e-3));
 if(!(avg>0.&&avg<100.))avg=.1;vec2 p=texelFetch(o,ivec2(0),0).rg;if(!(p.x>0.&&p.y>0.&&p.x<100.&&p.y<100.))p=vec2(avg);
 gl_FragColor=reset>.5?vec4(avg,avg,0.,1.):vec4(mix(p,vec2(avg),1.-exp(-dt/vec2(.7,12.))),0.,1.);}`;
-const DOWN = `varying vec2 vUv;uniform sampler2D t;uniform vec2 e;uniform float th;
-vec3 g(vec2 o){return textureLod(t,vUv+o*e,0.).rgb;}
+const DOWN = CLEAN + `varying vec2 vUv;uniform sampler2D t;uniform vec2 e;uniform float th;
+vec3 g(vec2 o){return clean(textureLod(t,vUv+o*e,0.).rgb);}
 void main(){vec3 c=g(vec2(0.))*.25;
 for(int i=0;i<4;i++){vec2 s=vec2(float(i%2)*2.-1.,float(i/2)*2.-1.);c+=g(s)*.125+g(s*2.)*.0625;}
 if(th>0.){c=min(c,vec3(12.));float l=max(c.r,max(c.g,c.b));c*=max(l-th,0.)/max(l,1e-4);}
@@ -52,12 +91,18 @@ gl_FragColor=vec4(c,1.);}`;
 const UP = `varying vec2 vUv;uniform sampler2D t;uniform vec2 e;uniform float k;
 vec3 g(float x,float y){return textureLod(t,vUv+vec2(x,y)*e,0.).rgb;}
 void main(){gl_FragColor=vec4((g(0.,0.)*4.+(g(1.,0.)+g(-1.,0.)+g(0.,1.)+g(0.,-1.))*2.+g(1.,1.)+g(-1.,1.)+g(1.,-1.)+g(-1.,-1.))*.0625*k,1.);}`;
-const FINAL = `varying vec2 vUv;uniform sampler2D tScene,tBloom,tEye;uniform highp sampler3D tLook;
+// 云缝和山脊边的光柱：把泛光的亮部沿太阳方向拉长。只在精致档、太阳在画面附近时画。
+const RAYS = `varying vec2 vUv;uniform sampler2D t;uniform vec3 at;
+float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
+void main(){vec2 d=(at.xy-vUv)*.062;vec3 c=vec3(0.);float k=1.;vec2 p=vUv+d*noise(gl_FragCoord.xy);
+for(int i=0;i<12;i++){c+=textureLod(t,p,0.).rgb*k;p+=d;k*=.90;}
+gl_FragColor=vec4(c*at.z,1.);}`;
+const FINAL = CLEAN + `varying vec2 vUv;uniform sampler2D tScene,tBloom,tEye;uniform highp sampler3D tLook;
 uniform vec4 uK;uniform vec2 uTexel;uniform float uSharp,uTime,uAspect,uEye;
 ${curveGLSL}
 float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 void main(){
-  vec3 c=textureLod(tScene,vUv,0.).rgb;
+  vec3 c=clean(textureLod(tScene,vUv,0.).rgb);
   if(uSharp>0.){
     vec3 n=(textureLod(tScene,vUv+vec2(uTexel.x,0.),0.).rgb+textureLod(tScene,vUv-vec2(uTexel.x,0.),0.).rgb
       +textureLod(tScene,vUv+vec2(0.,uTexel.y),0.).rgb+textureLod(tScene,vUv-vec2(0.,uTexel.y),0.).rgb)*.25;
@@ -70,9 +115,7 @@ void main(){
   c*=1.-uK.z*q*q*1.9;
   float g=noise(gl_FragCoord.xy+mod(uTime*61.,64.)*vec2(5.588,3.37))-.5;
   vec3 d=toDisplay(max(c,vec3(0.)))*(1.+uK.w*g);
-#ifdef LOOK
   d=texture(tLook,clamp(d,0.,1.)*.96875+.015625).rgb;
-#endif
   gl_FragColor=vec4(d+g*(1.6/255.),1.);
 }`;
 
@@ -86,25 +129,27 @@ export function createPost(renderer) {
   const mat = (fragmentShader, uniforms, extra) => new T.ShaderMaterial({ vertexShader: VS, fragmentShader,
     uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])), depthTest: false, depthWrite: false, ...extra });
   const taa = mat(TAA, { uColor: null, uDepth: null, uHistory: null, uScene: new T.Matrix4(), uLocal: new T.Matrix4(), uVehicle: new T.Matrix4(),
-    uTexel: new T.Vector2(), uBoxC: new T.Vector3(0, .7, 0), uBoxH: new T.Vector3(1.1, 1, 2.6), uWeight: 0, uStill: 0 });
+    uTexel: new T.Vector2(), uBoxC: new T.Vector3(0, .7, 0), uBoxH: new T.Vector3(1.1, 1, 2.6), uWeight: 0, uStill: 0, uShade: null, uShadeK: 0 });
+  const shadeMat = mat(SHADE, { uDepth: null, uLens: new T.Vector4(), uTurn: 0 });
   const lum = mat(LUM, { t: null }), eyeMat = mat(EYE, { t: null, o: null, dt: .016, reset: 1 });
   const down = mat(DOWN, { t: null, e: new T.Vector2(), th: 0 });
   const up = mat(UP, { t: null, e: new T.Vector2(), k: .8 }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor });
-  const final = mat(FINAL, { tScene: null, tBloom: null, tEye: null, tLook: null, uK: new T.Vector4(1, .10, .10, .01), uTexel: new T.Vector2(), uSharp: 0, uTime: 0, uAspect: 1, uEye: 1 });
-  let main = null, a, b, chain = [], tier = { taa: false, samples: 0, bloom: 0 }, w = 0, h = 0;
+  const rays = mat(RAYS, { t: null, at: new T.Vector3() }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor }), glare = new T.Vector4();
+  const final = mat(FINAL, { tScene: null, tBloom: null, tEye: null, tLook: lookTable(), uK: new T.Vector4(1.12, .10, .10, .01), uTexel: new T.Vector2(), uSharp: 0, uTime: 0, uAspect: 1, uEye: 1 });
+  let main = null, a, b, shade = null, chain = [], tier = { taa: false, samples: 0, bloom: 0 }, w = 0, h = 0;
   const meter = new T.WebGLRenderTarget(64, 64, { ...wide, depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter });
   const one = { ...wide, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter };
   let e0 = new T.WebGLRenderTarget(1, 1, one), e1 = e0.clone();
   const vp = new T.Matrix4(), inv = new T.Matrix4(), last = new T.Matrix4(), move = new T.Matrix4(), eye = new T.Vector3(Infinity, 0, 0);
   let frame = 0;
   const pass = (material, target) => { quad.material = material; renderer.setRenderTarget(target); renderer.render(quad, flat); };
-  function release() { for (const t of [main, a, b, ...chain]) t?.dispose(); main?.depthTexture?.dispose(); main = a = b = null; chain = []; }
+  function release() { for (const t of [main, a, b, shade, ...chain]) t?.dispose(); main?.depthTexture?.dispose(); main = a = b = shade = null; chain = []; }
   function resize() {
     const nw = renderer.domElement.width, nh = renderer.domElement.height;
     if (!tier.on || (main && nw === w && nh === h)) return;
     release(); w = nw; h = nh; frame = 0; eyeMat.uniforms.reset.value = 1;
     main = new T.WebGLRenderTarget(w, h, { ...wide, samples: tier.samples, resolveDepthBuffer: tier.taa, depthTexture: tier.taa ? new T.DepthTexture(w, h) : null });
-    if (tier.taa) { a = new T.WebGLRenderTarget(w, h, { ...wide, depthBuffer: false }); b = a.clone(); }
+    if (tier.taa) { a = new T.WebGLRenderTarget(w, h, { ...wide, depthBuffer: false }); b = a.clone(); shade = new T.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { ...wide, format: T.RGFormat, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter }); }
     for (let i = 0, x = w, y = h; i < tier.bloom; i++) { x = Math.max(2, x >> 1); y = Math.max(2, y >> 1); chain.push(new T.WebGLRenderTarget(x, y, packed)); }
     taa.uniforms.uTexel.value.set(1 / w, 1 / h); final.uniforms.uTexel.value.set(1 / w, 1 / h); final.uniforms.uAspect.value = w / h;
   }
@@ -113,12 +158,11 @@ export function createPost(renderer) {
     get on() { return !!tier.on; }, get target() { return main; },
     setTier(next) { tier = { ...next, on: next.on && half }; linearOutput.value = +tier.on; release(); w = 0; if (tier.on) resize(); },
     resize,
-    look(id) { const t = lookTable(id); final.uniforms.tLook.value = t; if (!!t !== !!final.defines.LOOK) { if (t) final.defines.LOOK = 1; else delete final.defines.LOOK; final.needsUpdate = true; } },
     /** 浮动原点改了：历史矩阵里的世界坐标跟着平移，历史图不作废 */
     shift(dx, dz) { last.multiply(move.makeTranslation(-dx, 0, -dz)); if (Number.isFinite(eye.x)) { eye.x += dx; eye.z += dz; } },
     reset() { frame = 0; eyeMat.uniforms.reset.value = 1; },
     carBox(b, scale) { taa.uniforms.uBoxC.value.set((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2).multiplyScalar(scale); taa.uniforms.uBoxH.value.set(b[1] - b[0], b[3] - b[2], b[5] - b[4]).multiplyScalar(scale / 2).addScalar(.06); },
-    render(scene, camera, car, { dt = .016, time = 0, daylight = 1, still = 0 } = {}) {
+    render(scene, camera, car, { dt = .016, time = 0, daylight = 1, still = 0, sun = null } = {}) {
       if (!tier.on) { renderer.setRenderTarget(null); renderer.render(scene, camera); Object.assign(this.info, renderer.info.render); return; }
       resize();
       const auto = renderer.autoClear, u = taa.uniforms, e = camera.projectionMatrix.elements, x = e[8], y = e[9];
@@ -144,6 +188,12 @@ export function createPost(renderer) {
         if (car) u.uLocal.value.copy(car.matrixWorld).invert().multiply(inv); else u.uLocal.value.makeScale(0, 0, 0);
         u.uWeight.value = frame && eye.distanceToSquared(camera.position) < 25 ? .8 : 0;
         u.uStill.value = still ? i / (i + 1) : 0;
+        {
+          const { near, far } = camera, m = shadeMat.uniforms;
+          // 深度 = far/(far-near)·(1 - near/z)，反过来直接得 1/z。
+          m.uDepth.value = main.depthTexture; m.uLens.value.set(far / (far - near), (far - near) / (far * near), e[5] * .5, w / h); m.uTurn.value = (frame * .61803) % 1;
+          pass(shadeMat, shade); u.uShade.value = shade.texture; u.uShadeK.value = .8;
+        }
         u.uColor.value = main.texture; u.uDepth.value = main.depthTexture; u.uHistory.value = a.texture;
         pass(taa, b);
         last.copy(vp); eye.copy(camera.position);
@@ -156,6 +206,12 @@ export function createPost(renderer) {
       pass(eyeMat, e1); m.reset.value = 0; [e0, e1] = [e1, e0];
       let from = src, fw = w, fh = h;
       chain.forEach((t, i) => { down.uniforms.t.value = from; down.uniforms.e.value.set(1 / fw, 1 / fh); down.uniforms.th.value = i ? 0 : .55 + .5 * daylight; pass(down, t); from = t.texture; fw = t.width; fh = t.height; });
+      if (sun && tier.taa) {
+        glare.set(sun.x, sun.y, sun.z, 0).applyMatrix4(last);
+        const px = glare.x / glare.w, py = glare.y / glare.w, edge = Math.max(Math.abs(px), Math.abs(py));
+        const k = glare.w > 0 ? .16 * daylight * (1 - T.MathUtils.smoothstep(edge, 1, 1.7)) * (1 - .6 * T.MathUtils.smoothstep(sun.y, .2, .7)) : 0;
+        if (k > .002) { rays.uniforms.t.value = chain[1].texture; rays.uniforms.at.value.set(px * .5 + .5, py * .5 + .5, k); pass(rays, chain[0]); }
+      }
       for (let i = chain.length - 1; i > 0; i--) { up.uniforms.t.value = chain[i].texture; up.uniforms.e.value.set(1 / chain[i].width, 1 / chain[i].height); pass(up, chain[i - 1]); }
       const f = final.uniforms;
       f.tScene.value = src; f.tBloom.value = chain[0]?.texture || null; f.tEye.value = e0.texture; f.uSharp.value = tier.taa ? .25 : 0; f.uTime.value = still ? 0 : time;

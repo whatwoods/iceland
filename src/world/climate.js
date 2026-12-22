@@ -1,6 +1,7 @@
 import { outputGLSL, linearOutput } from '../render/scene-color.js';
 import * as T from 'three';
 import { region } from './itineraries.js';
+import { skyLight } from './sky-light.js';
 import { lampGLSL, lampUniforms } from './lamps.js';
 
 // 各列分别控制云量、降水、雾消光、风速、沙尘和降雪。
@@ -75,7 +76,35 @@ export function climate(texture, sun, light, ambient) {
     ...lampUniforms(),
     roadWx: scalar(new T.Vector4(8, 0, 0, 0)),
     keyDir: scalar(new T.Vector3(0, 1, 0)),
+    // 0–5 晴空系数，6 云受的直射光，7 云受的天光；beamTint、fillTint 是地面用的显示色。
+    skyK: scalar(Array.from({ length: 8 }, () => new T.Vector3())),
+    beamTint: scalar(new T.Vector3(1, 1, 1)),
+    fillTint: scalar(new T.Vector3(1, 1, 1)),
+    groundMist: scalar(0),
   };
+  const entry = new Float64Array(25), cloudEntry = new Float64Array(25);
+  // 天光和直射光的色相来自大气表，亮度沿用显示色里的配比。
+  function tints(overcast) {
+    skyLight(sun.y, entry);
+    // 云在一两公里高处，太阳落到地平线下还照得到。
+    skyLight(sun.y + .022, cloudEntry);
+    const k = u.skyK.value, tone = (c, i) => { const l = .2126 * c[i] + .7152 * c[i + 1] + .0722 * c[i + 2]; return [l, c[i] / Math.max(l, 1e-6), c[i + 1] / Math.max(l, 1e-6), c[i + 2] / Math.max(l, 1e-6)]; };
+    // 黄昏的多次散射只是估算，偏黄偏灰：低太阳时把天边往橙红、天顶往蓝推，和照片对过。
+    const late = 1 - T.MathUtils.smoothstep(sun.y, -.02, .26), dusk = 1 - T.MathUtils.smoothstep(sun.y, -.09, .05);
+    const edge = [1 + .12 * late + .10 * dusk, 1 - .10 * late - .13 * dusk, 1 - .02 * late - .10 * dusk], top = [1 - .10 * late - .22 * dusk, 1 - .02 * late - .03 * dusk, 1 + .22 * late + .42 * dusk];
+    for (let i = 0; i < 6; i++) {
+      const m = i === 0 || i === 3 ? top : edge;
+      k[i].set(entry[i * 3] * m[0], entry[i * 3 + 1] * m[1], entry[i * 3 + 2] * m[2]).multiplyScalar(.36);
+    }
+    const high = tone(cloudEntry, 18), low = tone(entry, 18), fill = tone(entry, 21);
+    k[6].set(high[1], high[2], high[3]).multiplyScalar(.92 * Math.min(1, high[0] / .74) ** .45);
+    k[7].set(fill[1] ** .6, fill[2] ** .6, fill[3] ** .6).multiplyScalar(.31);
+    const mix = (a, b) => a + (b - a) * overcast, soft = (x, e) => Math.min(1.42, x ** e);
+    // 地平线附近直射光已经很弱，色相按一度以上算，免得一片血红。
+    if (low[0] < .05) { skyLight(.03, cloudEntry); low.splice(1, 3, ...tone(cloudEntry, 18).slice(1)); }
+    u.beamTint.value.set(1.02 * soft(low[1], .45), .985 * soft(low[2], .45), .93 * soft(low[3], .45));
+    u.fillTint.value.set(mix(.47 * soft(fill[1], .42), .68), mix(.47 * soft(fill[2], .42), .715), mix(.47 * soft(fill[3], .42), .765));
+  }
   function random() {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 4294967296;
@@ -97,7 +126,11 @@ export function climate(texture, sun, light, ambient) {
         -(Math.cos(lat) * Math.sin(decl) - Math.sin(lat) * Math.cos(decl) * Math.cos(a)),
       )
       .normalize();
-    const day = T.MathUtils.smoothstep(sun.y, -0.14, 0.07);
+    colour(a, decl);
+  }
+  // 日落赛事会直接改太阳的位置，改完单独调一次。
+  function colour(a = 0, decl = 0) {
+    const lat = (64 * Math.PI) / 180, day = T.MathUtils.smoothstep(sun.y, -0.14, 0.07);
     // 满月与太阳相对：冬夜高、夏夜低。
     const md = -decl * .86, ma = a + Math.PI;
     const my = Math.sin(lat) * Math.sin(md) + Math.cos(lat) * Math.cos(md) * Math.cos(ma);
@@ -107,14 +140,20 @@ export function climate(texture, sun, light, ambient) {
     const warm = (1 - T.MathUtils.smoothstep(sun.y, 0.015, 0.33)) * day * (1 - 0.73 * u.cloud.value);
     u.daylight.value = day;
     u.gold.value = warm;
-    u.curtain.value = u.winter.value * (1 - day) * (1 - T.MathUtils.smoothstep(u.cloud.value, 0.38, 0.77));
+    u.curtain.value = u.winter.value * (1 - T.MathUtils.smoothstep(sun.y, -.20, -.10)) * (1 - T.MathUtils.smoothstep(u.cloud.value, 0.38, 0.77));
     const overcast = T.MathUtils.smoothstep(u.cloud.value, .36, .97);
-    light.color.setRGB(1, .98 - .34 * warm, .93 - .56 * warm);
+    tints(T.MathUtils.smoothstep(u.cloud.value, .30, .95));
+    const b = u.beamTint.value, f = u.fillTint.value;
+    light.color.setRGB(b.x, b.y, b.z);
     const cloud = u.cloud.value;
     const direct = 1 - .34 * T.MathUtils.smoothstep(cloud, .33, .84) - .52 * T.MathUtils.smoothstep(cloud, .84, .98);
     light.intensity = 2.30 * day * direct + .30 * u.moon.value.w;
     if (sun.y <= -.10) light.color.setRGB(.60, .77, 1);
-    ambient.color.setRGB(.63 + .12 * overcast + .11 * warm, .77 + .045 * overcast, .98 - .16 * warm);
+    // 无风的清晨和傍晚，低地贴着一层三四十米厚的薄雾；雨停不下来时谷底也有一点。
+    const still = 1 - T.MathUtils.smoothstep(u.wind.value, .24, .50);
+    u.groundMist.value = .00042 * still * day * (1 - T.MathUtils.smoothstep(sun.y, .05, .30)) + .00012 * u.rain.value;
+    const l = .2126 * f.x + .7152 * f.y + .0722 * f.z;
+    ambient.color.setRGB(.77 * f.x / l, .77 * f.y / l, .77 * f.z / l);
     ambient.groundColor.setRGB(.22 + .44 * u.winter.value, .20 + .44 * u.winter.value, .151 + .48 * u.winter.value);
     ambient.intensity = .077 + day * (.86 + .42 * overcast) + .15 * u.curtain.value;
   }
@@ -180,6 +219,7 @@ export function climate(texture, sun, light, ambient) {
     setTime,
     setWeather,
     setSeason,
+    colour,
     update,
     season: () => season,
     hour: () => hour,
@@ -207,22 +247,53 @@ export function climate(texture, sun, light, ambient) {
   };
 }
 
+// 云图集：积云的不透明度和明暗、高积云的不透明度和明暗、阴天云底，五条从上往下排，每条上边是天顶。
 export const skyPhotoGLSL = `
+uniform vec3 skyK[8];
+vec3 skyCurve(vec3 x){
+ x=mix(x,1.-.4*exp((.6-x)*2.5),step(.6,x));
+ return mix(12.92*x,1.055*pow(max(x,vec3(.0031308)),vec3(.4166667))-.055,step(.0031308,x));
+}
+vec3 clearSky(float up,float mu){
+ float h=max(0.,up),low=1./(1.+13.*h),glow=1./(1.+16.*max(0.,1.-mu));
+ vec3 w=1.-exp(-vec3(.050,.112,.272)/(h+.045));
+ return w*max(skyK[0]+low*(skyK[1]+mu*skyK[2])+mu*mu*skyK[3]+glow*(skyK[4]+low*low*skyK[5]),vec3(.012));
+}
+float cloudRow(vec2 at,float top,float rows){
+ return textureLod(cloudPhoto,vec2(at.x,(top+clamp(at.y*rows,1.5,rows-1.5))*3.5511e-4),0.).r;
+}
+// 返回场景线性的云色和不透明度。push 是云量的局部起伏。
+vec4 cloudVeil(vec3 v,float drift,float mu,float push){
+ float h=clamp(v.y,0.,1.);
+ vec2 at=vec2((atan(v.z,v.x)-atan(sun.z,sun.x))*.15915494+.5+drift,1.-pow(asin(h)*.63661977,.62));
+ float broken=smoothstep(.40,.72,cloud),heavy=smoothstep(.82,.95,cloud);
+ float a=0.,s=.5;
+ if(broken<1.){
+  a=cloudRow(at,0.,640.);s=cloudRow(at,640.,640.);
+  a=smoothstep(.16-push,.86-push*.5,a+(cloud-.33)*.5);
+ }
+ if(broken>0.&&heavy<1.){
+  vec2 b=vec2(at.x+.31,at.y);
+  float a2=smoothstep(.06-push,.70-push,cloudRow(b,1280.,512.)+max(0.,cloud-.62)*1.5),s2=cloudRow(b,1792.,512.);
+  a=mix(a,a2,broken);s=mix(s,clamp(.5+(s2-.5)*1.4,0.,1.),broken);
+ }
+ float glow=1./(1.+16.*max(0.,1.-mu));
+ // 低太阳时背着太阳的云整面受光，朝着太阳的云只剩边缘透亮。
+ float face=mix(1.,.42+.58*smoothstep(.75,-.45,mu),1.-smoothstep(.06,.40,sun.y));
+ vec3 lit=mix(skyK[7],vec3(.30,.315,.335)*min(1.,skyK[6].g*2.),broken*.7)*(.42+.95*s)+skyK[6]*((.10+1.05*s*s)*face*(1.-.52*broken)+glow*glow*(1.-.75*a)*2.2);
+ if(heavy>0.){
+  float d=cloudRow(at,2304.,512.);
+  float grey=(.30+.52*d)*(.80+.42*h);
+  vec3 deck=vec3(.93,.985,1.05)*grey*(.72+.28*min(1.,skyK[6].g*2.))+skyK[6]*glow*glow*.22*d;
+  lit=mix(lit,deck,heavy);a=mix(a,1.,heavy);
+ }
+ return vec4(lit,a);
+}
 vec3 skyPhoto(vec3 v,float drift){
- float az=(atan(v.z,v.x)-atan(sun.z,sun.x))/6.2831853+.5;
- float h=asin(clamp(v.y,0.,1.))*.63661977;
- float solar=clamp(asin(clamp(sun.y,-1.,1.))*.63661977,.20,.90);
- float clearH=h<solar ? .533*h/solar : .533+.467*(h-solar)/(1.-solar);
- float height=clamp(h,.003,.997);
- vec3 broken=textureLod(cloudPhoto,vec2(az+drift,.50+height/6.),.50).rgb;
- bool heavy=cloud>=.76;
- float halfTurn=fract(az);
- float seam=.55/float(textureSize(cloudPhoto,0).x);
- vec2 clearUV=vec2(clamp(fract(halfTurn*2.),seam,1.-seam),(halfTurn<.5?.25:0.)+clamp(clearH,.003,.997)*.25);
- vec2 uv=heavy ? vec2(az+drift,2./3.+height/6.) : clearUV;
- vec3 sky=textureLod(cloudPhoto,uv,0.).rgb;
- float weight=heavy ? smoothstep(.76,.97,cloud) : 1.-smoothstep(.34,.76,cloud);
- return mix(broken,sky,weight);
+ float mu=dot(v,sun);
+ vec3 sky=clearSky(v.y,mu);
+ vec4 veil=cloudVeil(v,drift,mu,0.);
+ return skyCurve(mix(sky,veil.rgb,veil.a));
 }
 `;
 
@@ -248,16 +319,14 @@ export const airGLSL = outputGLSL + lampGLSL + `
 vec3 airTransmit=vec3(1.);
 uniform sampler2D field,cloudPhoto;uniform vec2 cloudObserver;uniform float windTravel;
 uniform float seconds,cloud,rain,mist,wind,sand,flakes,winter,autumn,daylight,gold,curtain,detailLevel,wetness,movingClouds;
-uniform vec3 sun;
+uniform vec3 sun,beamTint,fillTint;uniform float groundMist;
 ${skyPhotoGLSL}
 ${cloudOcclusionGLSL}
+// 贴着地平线的空气色：雾、远山、水面反光和天边用同一个值。
+vec3 cloudyAir(vec3 air){return mix(air,vec3(.385,.425,.455)*(.75+.25*min(1.,skyK[6].g*2.)),smoothstep(.36,.95,cloud)*.94);}
 vec3 horizonColor(vec3 v){
- float toward=dot(v,sun)*.5+.5;
- vec3 noon=mix(vec3(.695,.773,.85),vec3(.89,.86,.79),pow(toward,5.));
- vec3 dusk=mix(vec3(.52,.53,.64),vec3(1.,.67,.41),pow(toward,1.75));
- vec3 horizon=mix(noon,dusk,gold);
- horizon=mix(horizon,vec3(.62,.66,.69),smoothstep(.42,.97,cloud)*.88);
- horizon=mix(horizon,vec3(.54,.47,.37),sand*.85);
+ vec3 air=cloudyAir(clearSky(.030+.35*max(0.,v.y),dot(v,sun)));
+ vec3 horizon=mix(skyCurve(air),vec3(.54,.47,.37),sand*.85);
  return mix(vec3(.049,.075,.109),horizon,daylight);
 }
 float starPoints(vec3 v){
@@ -299,40 +368,24 @@ vec3 auroraSky(vec3 v,float dither){
  return sum*(4.4/n)/(v.y+.40)*smoothstep(.015,.085,v.y);
 }
 vec3 skyColor(vec3 v,float sunDiscVisibility){
- float h=max(.001,v.y),mu=clamp(dot(v,sun),-1.,1.);
- float elevation=asin(clamp(h,0.,1.))*.63661977;
- float cover=smoothstep(.41,.93,cloud);
- vec3 sky=skyPhoto(v,windTravel*.000008)*(1.-.14*rain);
- if(movingClouds>.5 && cover>.05 && h>.025){
-   // 视线和阳光投到同一片云底，经过头顶的阴云与地面阴影保持相同风向。
-   float deck=cloudMass(cloudObserver+vec2(v.x,-v.z)*(420./max(.30,h)));
-   sky*=1.+(.5-deck)*(.38*cover*smoothstep(.025,.20,h));
- }
- float clearDay=daylight*(1.-gold)*(1.-smoothstep(.32,.74,cloud));
- if(clearDay>.01){
-   float blue=smoothstep(.035,.31,sky.b-sky.r);
-   sky-=blue*clearDay*vec3(.125,.076,.023);
-   sky+=clearDay*smoothstep(.67,.91,sky.r)*vec3(.046,.046,.044);
-   sky+=clearDay*vec3(.023,.021,.014)*smoothstep(.54,.75,sky.r)*(1.-blue);
- }
- vec3 photo=sky;
- float luma=dot(sky,vec3(.299,.587,.114));
- sky=mix(sky,vec3(1.08,.89,.71)*luma,gold*.45);
- float duskAngle=(atan(v.z,v.x)-atan(sun.z,sun.x))/6.2831853+.50;
- vec3 dusk=textureLod(cloudPhoto,vec2(fract(duskAngle+.033),5./6.+(elevation*.83+.061)/6.),.65).rgb;
- float toward=clamp(dot(v.xz,sun.xz)/max(.001,length(sun.xz)), -1.,1.);
- float duskWeight=smoothstep(.07,.65,gold)*(1.-.84*cover)*(.24+.67*smoothstep(-.62,.94,toward));
- vec3 twilight=mix(vec3(.55,.52,.64),vec3(.24,.34,.51),smoothstep(.015,.72,h));
- dusk=mix(twilight*(.68+.60*dot(dusk,vec3(.28,.61,.11))),dusk,smoothstep(-.64,.65,toward));
- sky=mix(sky,dusk,duskWeight);
- float horizon=(1.-smoothstep(0.,.047,h))*(.43-.17*gold);
- vec3 base=mix(sky,horizonColor(v),horizon);
- base+=vec3(1.,.84,.63)*smoothstep(.99990,.99998,mu)*(1.-cover)*(.12+.63*gold)*sunDiscVisibility;
+ float h=max(.001,v.y),mu=clamp(dot(v,sun),-1.,1.),cover=smoothstep(.41,.93,cloud),push=0.;
+ // 视线和阳光投到同一片云底，头顶的云量和地面的云影跟着同一阵风走。
+ if(movingClouds>.5&&h>.04)push=(cloudMass(cloudObserver+vec2(v.x,-v.z)*(420./max(.30,h)))-.5)*.55*smoothstep(.04,.25,h);
+ vec3 clear=clearSky(h,mu);
+ vec4 veil=cloudVeil(v,windTravel*.000008,mu,push);
+ veil.rgb*=(1.-.16*rain)*(1.+push*cover*.9);
+ // 天边的云隔着几十公里空气。
+ float near=1.-exp(-(h+.006)*mix(17.,30.,cover));
+ vec3 lin=mix(clear,mix(cloudyAir(clear),veil.rgb,near),veil.a);
+ float disc=smoothstep(.999955,.999972,mu);
+ lin+=skyK[6]*sunDiscVisibility*(1.-.96*veil.a)*(disc*9.+.45*exp((mu-1.)*3500.)+.14*exp((mu-1.)*260.));
+ vec3 base=skyCurve(lin);
  if(daylight<.999){
    float night=1.-daylight;
    vec3 dark=mix(vec3(.059,.082,.117),vec3(.010,.019,.042),smoothstep(.015,.76,h));
-   dark+=.021*photo;
-   dark+=starPoints(v)*vec3(.65,.76,.94)*night*night*(1.-cover)*smoothstep(.018,.19,h);
+   dark+=.03*base;
+   dark=mix(dark,vec3(.055,.069,.090)*(.6+.8*veil.g),veil.a*.55);
+   dark+=starPoints(v)*vec3(.65,.76,.94)*night*night*(1.-cover)*(1.-veil.a)*smoothstep(.018,.19,h);
    base=mix(dark,base,daylight);
  }
  if(curtain>.001){
@@ -349,38 +402,26 @@ vec3 haze(vec3 color,vec3 v,float dist,float alt){
  // 低空水汽沿实际视线积分。山坡升到雾顶以后，仅剩稀薄而偏蓝的高空散射。
  float dz=(landH-eyeH)*.0027, start=exp(-eyeH*.0027), end=exp(-landH*.0027);
  float lowAir=abs(dz)<.016?.5*(start+end):(start-end)/dz;
- float molecular=dist*.000044/(1.+.00032*(eyeH+landH));
+ // 晴天能见度约七十公里：散射按真实的蓝多红少，远山一层比一层蓝、一层比一层淡。
+ float molecular=dist/(1.+.00012*(eyeH+landH))*smoothstep(-20.,220.,dist);
  float aerosol=dist*(.5*mist+max(0.,mist-.000042))*(.23+1.24*lowAir);
- molecular*=.50+.50*smoothstep(18.,160.,dist);
- vec3 tau=molecular*vec3(.70,.97,1.34)+vec3(aerosol);
- vec3 transmit=exp(-tau);airTransmit=transmit;
- vec3 horizon=horizonColor(v);
- float forward=pow(max(0.,dot(v,sun)),4.);
- float clearSky=(1.-smoothstep(.50,.97,cloud))*(1.-gold*.86);
- vec3 air=horizon*mix(vec3(1.),vec3(.86,.95,1.045),clearSky*(1.-forward));
- // 厚雨雾的入射光只取天空的大范围色调，保留前方山体，不把天空的云纹贴到岩面上。
- if(mist>.00018 && transmit.g<.82 && sand<.95){
-   if(transmit.g>.045){
-     float az=(atan(v.z,v.x)-atan(sun.z,sun.x))/6.2831853+.5;
-     float height=clamp(.16+.40*max(0.,v.y),.16,.65);
-     float lod=max(1.,log2(float(textureSize(cloudPhoto,0).x)/22.));
-     vec3 deck=textureLod(cloudPhoto,vec2(az+windTravel*.000008,(4.+height)/6.),lod).rgb*(1.-.14*rain);
-     float bank=(1.-smoothstep(.0,.37,max(0.,v.y)))*smoothstep(.0002,.0025,mist);
-     float amount=smoothstep(.18,.65,1.-transmit.g)*smoothstep(.00018,.00056,mist)*daylight*(1.-sand);
-     air=mix(air,deck,amount*(.83-.78*bank));
-   }
-   // 山体几乎完全消失时，与同一条视线的天空汇合，远脊不会留下较亮的纸边。
-   if(transmit.g<.17)air=mix(air,skyColor(v),(1.-smoothstep(.045,.17,transmit.g))*(1.-sand));
+ if(groundMist>0.){
+  float a=eyeH*.026,b=landH*.026,d=b-a;
+  aerosol+=dist*groundMist*(abs(d)<.02?exp(-a):(exp(-a)-exp(-b))/d);
  }
- vec3 seen=mix(air,color,transmit);
+ vec3 tau=molecular*vec3(.0000095,.0000215,.000050)+vec3(aerosol);
+ vec3 transmit=exp(-tau);airTransmit=transmit;
+ vec3 air=horizonColor(v);
+ // 山体几乎完全消失时，与同一条视线的天空汇合，远脊不会留下较亮的纸边。
+ if(transmit.g<.17&&sand<.95)air=mix(air,skyColor(v),(1.-smoothstep(.045,.17,transmit.g))*(1.-sand));
+ // 平方近似线性光：薄雾也能把暗的山体抬起来，亮的雪不会先发灰。
+ vec3 seen=sqrt(mix(air*air,color*color,transmit));
  if(detailLevel>.5&&headK.x>.002&&(mist>.0004||flakes>.05))seen+=lampShaft(v,dist,min(1.,mist*300.+flakes*.55));
  return seen;
 }
 vec3 illuminate(vec3 col,float diffuse,float visibility){
- vec3 sky=mix(vec3(.42,.48,.57),vec3(.68,.72,.76),cloud);
- vec3 direct=mix(vec3(1.02,.98,.86),vec3(1.23,.87,.53),gold);
  float beam=.79*(1.-.34*smoothstep(.33,.84,cloud)-.52*smoothstep(.84,.98,cloud));
- return col*(daylight*(sky+direct*visibility*beam*diffuse)+(vec3(.074,.095,.142)+vec3(.20,.245,.315)*moon.w*moonDiffuse*visibility)*(1.-daylight)+curtain*vec3(.040,.115,.072));
+ return col*(daylight*(fillTint+beamTint*visibility*beam*diffuse)+(vec3(.074,.095,.142)+vec3(.20,.245,.315)*moon.w*moonDiffuse*visibility)*(1.-daylight)+curtain*vec3(.028,.078,.052));
 }
 `;
 export const shadowGLSL = `
@@ -398,7 +439,7 @@ float closeVisibility(vec3 pos){
  float b=step(z,texelFetch(shadowDepth,base+ivec2(1,0),0).r);
  float c=step(z,texelFetch(shadowDepth,base+ivec2(0,1),0).r);
  float d=step(z,texelFetch(shadowDepth,base+1,0).r);
- return mix(.32,1.,mix(mix(a,b,sub.x),mix(c,d,sub.x),sub.y));
+ return mix(.10,1.,mix(mix(a,b,sub.x),mix(c,d,sub.x),sub.y));
 }
 float castVisibility(vec3 pos){
  float close=closeVisibility(pos);
@@ -409,6 +450,6 @@ float castVisibility(vec3 pos){
  ivec2 k=ivec2(floor(p));vec2 f=fract(p);float z=uv.z-.00034;
  float near=mix(step(z,texelFetch(townShadow,k,0).r),step(z,texelFetch(townShadow,k+ivec2(1,0),0).r),f.x);
  float far=mix(step(z,texelFetch(townShadow,k+ivec2(0,1),0).r),step(z,texelFetch(townShadow,k+1,0).r),f.x);
- return min(close,mix(.17,1.,mix(near,far,f.y)));
+ return min(close,mix(.10,1.,mix(near,far,f.y)));
 }`;
 

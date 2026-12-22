@@ -92,8 +92,6 @@ for dx,dy in [(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1),(0,-1),(1,-1)]:
     occlusion += horizon / np.sqrt(1+horizon*horizon)
 Image.fromarray((255*np.exp(-2.75*occlusion/8)).astype('uint8')).save(OUT/'horizon-ao.webp',lossless=True,method=6)
 
-dusk = np.array(resample(Image.open(SRC/'dusk.png').convert('RGB'),(1408,640)),dtype=float)
-Image.fromarray(periodic(dusk,1,128).astype('uint8')).save(OUT/'dusk.webp',quality=84)
 resample(Image.open(SRC/'cabin-lamps.png').convert('RGB'),(512,512)).save(OUT/'cabin-lamps.webp',quality=79)
 
 # 用照片同一块区域的亮度起伏给苔枕塑形，并保存每个顶点原来的采样位置。
@@ -118,7 +116,7 @@ for j,(x,z,rx,rz,h,u,v) in enumerate([
 rockmesh={'points':np.round(points,4).flatten().tolist(),'uv':np.round(coords,4).flatten().tolist(),'indices':indices}
 (ROOT/'src/generated/outcrop.js').write_text('export default '+json.dumps(rockmesh,separators=(',',':'))+';\n')
 
-for name,width in [('dusk',320),('cabin-lamps',128)]:
+for name,width in [('cabin-lamps',128)]:
     with Image.open(OUT/(name+'.webp')) as full:
         resample(full,(width,round(full.height*width/full.width))).save(OUT/(name+'-preview.webp'),quality=77)
 

@@ -79,7 +79,7 @@ float buildingPCF(sampler2D sm,vec2 size,float intensity,float bias,float radius
 export function buildingMaterial(climate, maps) {
   const material = new T.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
-    for (const name of ['linearOutput','daylight','sun','cloud','wetness','cloudPhoto','field','carReflection','localReflection','reflectionCenter'])
+    for (const name of ['linearOutput','daylight','sun','cloud','skyK','wetness','cloudPhoto','field','carReflection','localReflection','reflectionCenter'])
       shader.uniforms[name] = climate.u[name];
     shader.uniforms.sheetMetal = { value: maps[0] };
     shader.uniforms.clapboard = { value: maps[1] };

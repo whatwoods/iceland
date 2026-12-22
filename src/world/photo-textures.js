@@ -54,24 +54,19 @@ async function arrayMap(name, size, preview) {
 
 async function picture(name, flipY, wrap, size) {
   let source;
-  if (name.startsWith('cloud')) {
-    const [weather, dusk] = await Promise.all([image(name), image(name.replace('cloud','dusk'))]);
-    source = document.createElement('canvas');
-    source.width = size || weather.width;
-    source.height = source.width * (weather.height / weather.width + .25);
-    const ctx = source.getContext('2d', { willReadFrequently: true });
-    const row = source.width / 4;
-    ctx.drawImage(dusk, 0, 0, source.width, row);
-    ctx.drawImage(weather, 0, row, source.width, source.height-row);
-  } else source = await image(name);
+  source = await image(name);
+  const cloud = name.startsWith('cloud');
   if (size && source.width !== size) {
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = size;
-    canvas.getContext('2d', { willReadFrequently: true }).drawImage(source, 0, 0, size, size);
+    canvas.width = size;
+    canvas.height = cloud ? Math.round(size * source.height / source.width) : size;
+    canvas.getContext('2d', { willReadFrequently: true }).drawImage(source, 0, 0, canvas.width, canvas.height);
     source = canvas;
   }
   const t = new T.Texture(source);
   t.flipY = flipY;
+  // 云图只有灰度，也只按原尺寸取样：单通道、不建多级纹理，显存是原来的五分之一。
+  if (cloud) { t.format = T.RedFormat; t.generateMipmaps = false; t.minFilter = T.LinearFilter; }
   if (wrap) t.wrapS = T.RepeatWrapping;
   if (name.startsWith('lichen')) t.wrapT = T.RepeatWrapping;
   t.needsUpdate = true;
@@ -80,7 +75,7 @@ async function picture(name, flipY, wrap, size) {
 
 export async function photoTextures() {
   const photos = [
-    ['cloudPhoto', 'cloud', true, true],
+    ['cloudPhoto', 'cloud', false, true],
     ['islandPhoto', 'island-color', false, false],
     ['lichenPhoto', 'lichen', true, true],
     ['cabinPhoto', 'cabin-lamps', true, false],
@@ -109,7 +104,7 @@ export async function photoTextures() {
       profile === 'low'
         ? previews
         : Promise.all(photos.map(([, name, flip, wrap]) =>
-            picture(name, flip, wrap, profile === 'mid' && (name === 'island-color' || name === 'cloud') ? 1024 : 0))),
+            picture(name, flip, wrap, profile === 'mid' && (name === 'island-color' || name === 'cloud') ? (name === 'cloud' ? 2048 : 1024) : 0))),
     ]);
     const slots = ['photoGround', 'photoResponse', ...photos.map(([key]) => key)];
     const textures = [...maps, ...images];
