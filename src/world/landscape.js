@@ -3,6 +3,7 @@ import { reliefSegments } from './local-relief.js';
 import { ringExtent, terrainGridGLSL } from './terrain-grid.js';
 import { detailInner, detailOuter, baseHeightGLSL } from './grid.js';
 import { landMaterial } from './land-material.js';
+import { fineGLSL, fineLayer } from './fine-relief.js';
 import { coastalWavesGLSL } from './shore-ground.js';
 import { airGLSL } from './climate.js';
 import rivers from '../generated/rivers.js';
@@ -65,13 +66,19 @@ float detailWeight(vec2 p){
   vec2 d=abs(p-center);
   return 1.-smoothstep(${detailInner}.,${detailOuter}.,max(d.x,d.y));
 }
+${fineGLSL()}
 float elevation(vec2 p){
   float h=baseHeight((p-gridOrigin)/200.);
   float w=detailWeight(p);
+  float far=fineHeight(p);
+  if(far!=0.){
+    if(w>0.)far*=1.-slopeOverlap(p,h)*w;
+  }
   if(w>0.){
     ivec2 a=ivec2(floor(p/30.));vec2 f=fract(p/30.);
     h+=w*mix(mix(deltaAt(a),deltaAt(a+ivec2(1,0)),f.x),mix(deltaAt(a+ivec2(0,1)),deltaAt(a+1),f.x),f.y);
   }
+  h+=far;
   vec2 uv=(p-reliefRegion.xy)/reliefRegion.w;
   float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
   if(edge>0.)h=mix(h,sampleGrid(reliefMap,uv),smoothstep(0.,6.,edge));
@@ -110,7 +117,7 @@ export function* clipmapGeometry(n = 32) {
   const vertices=rings.reduce((sum,r)=>sum+r.side*r.side,0);
   const cells=rings.reduce((sum,r)=>sum+4*(r.extent*r.extent-r.hole*r.hole),0);
   const pos = new Float32Array(vertices*3);
-  const idx = new Uint16Array(cells*6);
+  const idx = new Uint32Array(cells*6);
   let vertex=0, index=0;
   for (const {step,extent,side,hole} of rings) {
     const base = vertex / 3;
@@ -143,8 +150,9 @@ export function* clipmapGeometry(n = 32) {
   return g;
 }
 export function landscape(scene, geo, ground, climate, geometry) {
-  const maps = new T.DataArrayTexture(geo.mapLayers, geo.w, geo.h, 4);
+  const maps = new T.DataArrayTexture(geo.mapLayers, geo.w, geo.h, fineLayer + 1);
   geo.mapTexture = maps;
+  maps.onUpdate = () => { geo.fine.uploaded = true; };
   maps.format = T.RedFormat;
   maps.needsUpdate = true;
   const row = 3 * geo.w * geo.h;
@@ -197,6 +205,7 @@ export function landscape(scene, geo, ground, climate, geometry) {
     outerOrigin: { value: new T.Vector2() },
     gridOrigin: { value: new T.Vector2(geo.x, geo.y) },
     detailCenter: { value: new T.Vector2() },
+    fineCenter: geo.fine.center,
     bedOrigin: { value: new T.Vector2() },
     origin: { value: new T.Vector2() },
     center: { value: new T.Vector2() },
@@ -239,7 +248,7 @@ export function landscape(scene, geo, ground, climate, geometry) {
           altitude=gridHeight(xy,position.z);
         }
         vegetationCover=landHabitat(xy);
-        float d=clamp(patchPass?0.:2.*gridRadius(xy-center)/ringHalf,reliefRegion.z>0.?5.:20.,300.);
+        float d=clamp(patchPass?0.:1.6*gridRadius(xy-center)/ringHalf,reliefRegion.z>0.?5.:20.,300.);
         vec2 gradient=vec2(0.);
         float curvature=0.;
         for(int i=0;i<4;i++){
@@ -253,10 +262,12 @@ export function landscape(scene, geo, ground, climate, geometry) {
         ridgeLight=1.;
         if(detailLevel>.5 && max(abs(xy.x-center.x),abs(xy.y-center.y))>2400.){
           vec2 ray=normalize(vec2(sun.x,-sun.z));
+          // 和同一张 200 米网格比，沟里的细高程才不会被整片判成背阴。
+          float own=max(altitude,baseHeight((xy-gridOrigin)/200.));
           for(int i=1;i<=5;i++){
             float d=120.*float(i*i*i);
             float ridge=baseHeight((xy+ray*d-gridOrigin)/200.);
-            ridgeLight=min(ridgeLight,1.-.76*smoothstep(-3.,38.,ridge-altitude-d*sun.y/max(.1,length(sun.xz))));
+            ridgeLight=min(ridgeLight,1.-.76*smoothstep(-3.,38.,ridge-own-d*sun.y/max(.1,length(sun.xz))));
           }
         }
         float surfaceHeight=altitude;

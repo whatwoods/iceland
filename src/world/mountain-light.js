@@ -28,6 +28,7 @@ export function hillsideSwatch(image) {
 export const mountainLightGLSL = `
 float mountainSample(ivec2 cell,int source){
  if(source==1)return deltaAt(cell);
+ if(source==3)return fineAt(cell);
  if(source==2)return texelFetch(reliefMap,clamp(cell,ivec2(0),textureSize(reliefMap,0)-1),0).r;
  return float(texelFetch(baseMap,clamp(cell,ivec2(0),textureSize(baseMap,0)-1),0).r)/${heightScale}.0-${heightBias}.0;
 }
@@ -69,6 +70,8 @@ vec2 mountainSurface(inout vec3 normal,float dist){
    coarse=mountainFrame((xy-gridOrigin)/200.,200.,0);
    float residual=detailWeight(xy);
    if(residual>.001)coarse+=mountainFrame(xy/30.,30.,1)*residual;
+   float far=fineWeight(xy);
+   if(far>.001)coarse+=mountainFrame(xy/30.,30.,3)*far*(1.-slopeOverlap(xy,coarse.w)*residual);
    if(patchWeight>.001)coarse=mix(coarse,mountainFrame(region,reliefRegion.w,2),patchWeight);
  }
 #endif
@@ -248,6 +251,7 @@ float mountainShadow(float dist,float height){
    vec2 ray=vec2(sun.x,-sun.z)/max(.1,length(sun.xz));
    float tangent=sun.y/max(.1,length(sun.xz)),horizon=-2.;
    const float steps[4]=float[4](360.,1140.,3250.,8100.);
+   height=max(height,baseHeight((xy-gridOrigin)/200.));
    for(int i=0;i<4;i++){
      float stepM=steps[i];
      float h=baseHeight((xy+ray*stepM-gridOrigin)/200.);
