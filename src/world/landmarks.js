@@ -9,7 +9,7 @@ import { project, convergence } from './projection.js';
 import { farGeometry, loadCar } from '../fleet.js';
 import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
-import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss } from './falls.js';
+import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss } from './falls.js';
 import { waterfall, arch, basaltShore, pools, gorge, breakers } from './site-nature.js';
 import { fallsGLSL, mistVertex, mistFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
@@ -57,7 +57,32 @@ export function heroFootprint(x, y) {
   });
 }
 // 这些瀑布的崖壁和水由程序长出，不读模型文件。
-const grownFalls = { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss };
+const grownFalls = { svartifoss, godafoss, skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss };
+function rockArray(data, size) {
+  const map = new T.DataArrayTexture(data, size, size, 4);
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.magFilter = T.LinearFilter;
+  map.minFilter = size > 1 ? T.LinearMipmapLinearFilter : T.LinearFilter;
+  map.generateMipmaps = size > 1;
+  map.anisotropy = size > 1 ? 4 : 1;
+  map.needsUpdate = true;
+  return map;
+}
+// 崖壁的扫描岩纹，走近瀑布才下载。
+function loadRock(uniforms) {
+  const img = new Image();
+  img.onload = () => img.decode().catch(() => {}).then(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    uniforms.fallRock.value.dispose();
+    uniforms.fallRock.value = rockArray(canvas, img.width);
+    uniforms.fallReady.value = 1;
+  });
+  img.src = './tex/fall-rock.webp';
+}
 function siteMaterial(env) {
   const atlas = new T.TextureLoader().load('./tex/landmarks.webp');
   const loader = new T.TextureLoader();
@@ -69,6 +94,8 @@ function siteMaterial(env) {
       siteOrigin: { value: new T.Vector2() },
       waterAtlas: { value: loader.load('./tex/hero-water-metal.webp') },
       bakedFace: { value: atlas },
+      fallRock: { value: rockArray(new Uint8Array(16), 1) },
+      fallReady: { value: 0 },
     },
     vertexColors: true,
     side: T.DoubleSide,
@@ -125,21 +152,31 @@ function siteMaterial(env) {
           seen.a=smoothstep(0.,.06,bank);
         }else if(level<90.){
           vec3 plain=norm;
-          if(level>85.5){
+          if(abs(level-86.)<.5){
             // 草帽山顶：水平岩阶之间长草，颜色和下面的山坡同一来源。
             float ledge=smoothstep(.30,.62,norm.y+.22*(texture2D(field,world.xz*.013).r-.5));
             color=mix(fallCliff(world,norm,vec3(.9,0.,0.),range,3.),slopeTurf(world,range),ledge);
-          }else if(level>84.5)color=columnFace(world,norm,c,range);
-          else color=level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
+          }else if(level>88.5){color=shingle(world,norm,range);
+          }else if(level>87.5)color=fallCliff(world,norm,c,range,-1.);
+          else if(abs(level-87.)<.5)color=fallCliff(world,norm,c,range,3.)*vec3(.84,.81,.74);
+          else if(level>84.5)color=columnFace(world,norm,c,range);
+          else color=abs(level-84.)<.5?shingle(world,norm,range)*vec3(.74,.70,.62):level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
           float drift=texture2D(field,world.xz*.017).r+.35*(texture2D(field,world.xz*.11).a-.5);
           color=mix(color,vec3(.80,.84,.88),winter*smoothstep(.30,.72,plain.y)*mix(smoothstep(.22,.50,drift)*.82,1.,smoothstep(60.,320.,world.y)));
-          seen.rgb=illuminate(color,max(0.,dot(norm,sun)),sunshine);
+          // 崖面凹凸多，背光面也有天光和对岸反上来的光。
+          seen.rgb=illuminate(color,.55+.55*max(0.,dot(norm,sun)),mix(1.,sunshine,.6));
         }else if(level<92.5)seen=fallingWater(level-90.,c,sunshine);
         else if(level<93.5){
           float churn=texture2D(field,local.xz*.06-normalize(local.xz-vec2(0.,4.))*seconds*.05).r;
           float lace=sampleCell(waterAtlas,vec2(1,0),local.xz*.11-normalize(local.xz-vec2(0.,4.))*seconds*.09).g;
           seen=vec4(illuminate(vec3(.90,.935,.94)*(.82+.2*lace),.6,sunshine),
             smoothstep(st.y*st.y*1.05,st.y*st.y*1.05+.45,.30+.45*lace+.45*churn));
+        }else if(level>94.5){
+          vec2 away=local.xz-vec2(0.,-14.);
+          seen.rgb=creekWater(world,view,normalize(away),2.6,.5*exp(-length(away)*.085),0.,sunshine,range);
+          // 冰川融水混着腐殖质，发灰绿。
+          seen.rgb=mix(seen.rgb,illuminate(vec3(.50,.53,.44),.6,sunshine),.66);
+          seen.a=1.-smoothstep(.82,1.,st.y);
         }else{
           vec2 away=local.xz-vec2(0.,5.);float far=length(away);
           seen.rgb=creekWater(world,view,away/max(.1,far),1.5*(1.-st.y),.72*exp(-far*.055),0.,sunshine,range);
@@ -235,19 +272,22 @@ function siteMaterial(env) {
           max(smoothstep(2.,3.5,row)*(1.-smoothstep(5.,6.4,row)),
               smoothstep(8.,9.6,row)*(1.-smoothstep(12.,13.7,row)));
         vec2 plane=vec2(local.x,local.z-local.y);
-        vec2 flow=plane*vec2(.12,.076)-vec2(0.,seconds*.24);
+        vec2 flow=plane*vec2(.07,.034)-vec2(0.,seconds*.13);
         vec2 warp=texture2D(field,plane*.029-vec2(0.,seconds*.041)).rg-.5;
-        float white=sampleCell(waterAtlas,vec2(1,0),flow+warp*.045).g;
+        warp+=texture2D(field,plane*.011+.4).ba-.5;
+        float white=sampleCell(waterAtlas,vec2(1,0),flow+warp*.16).g;
         float filament=sampleCell(waterAtlas,vec2(1,0),flow*.46+vec2(.21,-seconds*.027)).g;
-        float bubbles=smoothstep(.40,.88,.70*white+.33*filament);
+        // 冰川河急流整片翻白，大块泡沫斑顺流铺开。
+        float patchy=texture2D(field,plane*vec2(.012,.0055)-vec2(0.,seconds*.018)).a;
+        float bubbles=smoothstep(-.05,.80,.42*white+.24*filament+.55*(patchy-.38));
         if(drop>.001){
           float streak=sampleCell(waterAtlas,vec2(1),flow*vec2(1.2,.58)+warp*.042).g;
           float low=1.-smoothstep(2.,17.,local.y);
           bubbles=mix(bubbles,.10+.64*streak+.14*white+.14*low,drop);
         }
         vec3 bed=sampleCell(waterAtlas,vec2(0),local.xz*.64+warp*.03);
-        vec3 water=mix(bed*vec3(.47,.65,.64),horizonColor(view)*vec3(.50,.65,.68),.29+.49*fres);
-        color=mix(water,vec3(.82,.88,.85),bubbles);
+        vec3 water=mix(vec3(.40,.39,.31)*(.7+.6*bed.g),horizonColor(view)*vec3(.62,.66,.62),.22+.45*fres);
+        color=mix(water,vec3(.86,.85,.79),bubbles);
       }
       if(kind==46.){
         float jet=sampleCell(waterAtlas,vec2(1),vec2(local.x*.18,local.y*.069+seconds*.56)).g;
@@ -261,6 +301,8 @@ function siteMaterial(env) {
           vec3 outward=normalize(n);
           if(kind==45. && outward.y<0.)outward=-outward;
           color=basaltFace(p+vec3(siteOrigin.x,0.,-siteOrigin.y),outward);
+          // 峡谷陡壁是灰褐的柱状岩，苔只留在平处。
+          color=mix(color,vec3(dot(color,vec3(.3,.56,.14)))*vec3(1.42,1.30,1.14),1.-smoothstep(.40,.78,abs(outward.y)));
         }else if(kind>=62.)color=churchFinish(kind,face,norm,view,grain);
         else color=heroColor(kind,face,norm,local,view,grain);
         if(kind!=43. && st.x>0. && st.y>0. && st.x<1. && st.y<1.){
@@ -572,13 +614,14 @@ function* makeSite(s, level, geo, model) {
 }
 // 各瀑布水雾的宽度、纵深、颗粒大小（按落差）和浓度。
 const sprays = {
-  skogafoss: { width: 58, depth: 34, out: 9, size: .34, count: 60, strength: .8 },
-  seljalandsfoss: { width: 26, depth: 20, out: 6, size: .22, count: 36, strength: .7 },
-  gullfoss: { width: 100, depth: 60, out: 8, size: .62, count: 60, strength: 2 },
+  skogafoss: { width: 66, depth: 36, out: 6, size: .2, count: 130, strength: .75 },
+  seljalandsfoss: { width: 34, depth: 22, out: 5, size: .105, count: 100, strength: .6, rise: .055 },
+  gullfoss: { width: 100, depth: 60, out: 8, size: .44, count: 110, strength: 1 },
   kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
-  svartifoss: { width: 7, size: .22, count: 14, strength: .7 },
+  svartifoss: { width: 9, depth: 7, out: -8, size: .17, count: 36, strength: .6, rise: .07 },
   hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },
-  dettifoss: { width: 110, depth: 34, size: .62, count: 70, strength: 1 },
+  dettifoss: { width: 100, depth: 38, out: 6, size: .34, count: 100, strength: .55, rise: .09 },
+  godafoss: { width: 40, depth: 16, out: -18, size: .34, count: 70, strength: .6 },
 };
 const decorated = sites.filter(
   (s) =>
@@ -602,7 +645,8 @@ export function landmarks(scene, geo, env, jobs) {
   let pending = 0;
   const pool = new Map();
   let last = '',
-    version = 0;
+    version = 0,
+    rock = false;
   const warm = new T.Mesh(new SiteMesh().geometry(), material);
   const warmWater = new T.Mesh(warm.geometry, water);
   warm.layers.enable(3);
@@ -638,6 +682,10 @@ export function landmarks(scene, geo, env, jobs) {
           limit = s.type === 'relic' || s.kind === 'hotspring' ? 650 : 4700;
         if (dist > limit) continue;
         wanted.add(s);
+        if (!rock && s.type === 'waterfall' && dist < 2600) {
+          rock = true;
+          loadRock(material.uniforms);
+        }
         let slot = pool.get(s);
         const level = s.type === 'relic' ? relicLevel(dist, slot?.level) : tier > 0 && dist < 1450 ? 2 : 1;
         if (!slot) {
@@ -756,8 +804,10 @@ export function landmarks(scene, geo, env, jobs) {
           ? Math.min(geo.base(s.x, s.y), geo.base(s.x + s.sn * (h * 0.9 + 6), s.y - s.cs * (h * 0.9 + 6)))
           : geo.base(s.x, s.y);
         for (let i = 0; i < (fall ? spray.count : 22) && k < mist.pos.count; i++, k++) {
-          const a = (noise(i) - 0.5) * (fall ? spray.width : s.size.width_m * .23);
-          const z = fall ? spray.out + noise(i, 2) * spray.depth : noise(i, 2) * Math.max(1, s.size.width_m * .37);
+          // 瀑布的水雾向落点聚拢，越往外越稀。
+          const spread = noise(i) - 0.5;
+          const a = spread * (fall ? spray.width * (.35 + 1.3 * Math.abs(spread)) : s.size.width_m * .23);
+          const z = fall ? spray.out + noise(i, 2) ** 1.6 * spray.depth : noise(i, 2) * Math.max(1, s.size.width_m * .37);
           // 近水面密，越高越稀。
           const low = noise(i, 3) ** 2;
           mist.pos.setXYZ(k, s.x + s.cs * a + s.sn * z, base + (fall ? low * h * spray.rise * 3 : .5), -s.y - s.sn * a + s.cs * z);

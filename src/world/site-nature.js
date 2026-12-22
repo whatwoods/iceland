@@ -1,27 +1,8 @@
+import { fbm, trail } from './falls.js';
 import { finish as f, noise } from './site-mesh.js';
-import { sheet, boil, creek } from './falls.js';
 
 export function waterfall(m, s, fine, groundAt) {
-  const h = s.size.height_m,
-    w = s.size.width_m;
-  if (s.id === 'gullfoss') {
-    gullfoss(m, w, h, groundAt, fine);
-    return;
-  }
-  // 戈达、斯瓦蒂瀑布的崖壁是模型，这里只出水。
-  const horseshoe = s.id === 'godafoss';
-  const fall = (x, z, width, curve) => sheet(m, (u) => {
-    const k = 2 * u - 1;
-    return [x + k * width * .5, h + .22 * Math.sin(k * 7 + x) + .14 * Math.sin(k * 17), z + curve * k * k + .5 * Math.sin(k * 5 + x)];
-  }, { drop: h, fine, throwOut: Math.max(1.2, h * .13), spread: horseshoe ? .06 : .3, volume: horseshoe ? 1.6 : .85 });
-  if (horseshoe) {
-    for (let i = -1; i <= 1; i++) fall(i * w * .39, 3 + i * i * 4, w * (i === 0 ? .23 : .36), 2.3);
-    boil(m, 0, 7, w * .62, 7, groundAt(0, 7) + .45, fine);
-  } else {
-    fall(0, 1, w * .8, .2);
-    boil(m, 0, 5, 6, 4, groundAt(0, 5) + .4, fine);
-    creek(m, groundAt, { from: 4, reach: 62, fine, center: (z) => -z * .16 + 2.4 * Math.sin(z * .13), width: (z) => 6.5 + Math.sin(z * .3) });
-  }
+  gullfoss(m, s.size.width_m, s.size.height_m, groundAt, fine);
 }
 
 function gullfoss(m, width, height, groundAt, fine) {
@@ -55,6 +36,15 @@ function gullfoss(m, width, height, groundAt, fine) {
       return [x + 1.4 * spray * (2 * u - 1), y - spray * .32, z + .06 + 1.64 * spray];
     }, 0xe3e8e3, 46);
   }
+  // 河阶上露出的黑石墩把水劈开。
+  for (const [u, t, rx, ry] of [[.46, 3.5, 7, 4.5], [.53, 4.2, 4, 3], [.3, 7.6, 3.5, 2.6], [.66, 2.4, 3, 2.2]]) {
+    const [x, y, z] = sample(u, t);
+    m.grid(fine ? 20 : 8, fine ? 8 : 4, (a, v) => {
+      const angle = a * Math.PI * 2, r = Math.cos(v * 1.45) * (1 + .28 * fbm(angle * 2 + x, v * 4) + .14 * fbm(angle * 6, v * 9));
+      return [x + Math.cos(angle) * rx * r, y - 1.5 + (ry + 1.5) * Math.sin(v * 1.57), z + Math.sin(angle) * rx * .8 * r];
+    }, () => [.8, 0, .2], 87);
+  }
+  if (fine) trail(m, groundAt, [[-132, 130], [-112, 80], [-100, 38], [-94, 0], [-95, -50], [-108, -110]], { width: 3.2, rail: 1 });
   for (const side of [0, 1]) {
     m.grid(fine ? 9 : 4, rows, (u, v) => {
       const [x, y, z] = sample(side, v * last);

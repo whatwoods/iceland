@@ -11,6 +11,8 @@
 
 ## 第三方
 
+`public/tex/fall-rock.webp`（瀑布崖壁）由 Poly Haven 的 CC0 扫描材质拼成：`cliff_side`、`dark_rock`、`aerial_grass_rock`，https://polyhaven.com 。
+
 引擎声合成（`src/core/kit/engine-audio/`）的设计来自 engine-sound-generator（Antonio-R1，MIT 许可）：
 https://github.com/Antonio-R1/engine-sound-generator
 该项目依据 S. Baldan, H. Lachambre, S. Delle Monache, P. Boussard, "Physically informed car engine sound synthesis for virtual and augmented environments", IEEE SIVE 2015。

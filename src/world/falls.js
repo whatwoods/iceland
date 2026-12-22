@@ -36,8 +36,8 @@ function curve(points) {
 }
 
 // 控制点 [x, z, 崖顶高, 外伸 x, 外伸 z, 悬挑, 坡脚]。外伸点落在原地形上，崖顶的草皮从崖沿铺到那里。
-export function cliff(m, groundAt, points, { fine, seed = 0, fall = 13, ledge = 1, scale = 1, wall = 80, cap = 81 }) {
-  const path = curve(points), cols = Math.round(path.span / Math.max(scale, .4) / (fine ? 2.3 : 6)), rows = fine ? 40 : 16;
+export function cliff(m, groundAt, points, { fine, seed = 0, fall = 13, ledge = 1, scale = 1, wall = 80, cap = 81, undercut = [.18, .82] }) {
+  const path = curve(points), cols = Math.round(path.span / Math.max(scale, .4) / (fine ? 1.7 : 6)), rows = fine ? 58 : 16;
   const column = (u) => {
     const [x, z, top, ox, oz, hang, skirt] = path(u);
     const [x0, z0] = path(u - .006), [x1, z1] = path(u + .006);
@@ -57,10 +57,12 @@ export function cliff(m, groundAt, points, { fine, seed = 0, fall = 13, ledge = 
     const yy = y / scale;
     const layer = yy * .118 + .9 * fbm(s * .014, seed + 2) + .25 * fbm(s * .05, yy * .04);
     const step = layer - Math.floor(layer);
-    const bench = ledge * (ease(.0, .16, step) * (1 - ease(.55, 1, step))) * (2.1 + 2.4 * fbm(s * .045, Math.floor(layer) * 3.1));
+    // 层面是直立的，只在层顶留窄台；每层里石块进退不一。
+    const bench = ledge * (ease(.0, .08, step) * (1 - ease(.82, 1, step))) * (1.3 + 1.5 * fbm(s * .045, Math.floor(layer) * 3.1));
+    const block = lattice(Math.floor(s * .29 + Math.floor(layer) * .37 + .8 * fbm(s * .11, yy * .02)), Math.floor(layer) + seed);
     const gully = Math.pow(Math.abs(fbm(s * .038, yy * .008 + seed)), .7);
-    let out = scale * rough * (bench + 8.5 * gully + 7 * fbm(s * .019, yy * .013 + seed + 9) + 1.3 * fbm(s * .16, yy * .13) - 5);
-    out += c.hang * (ease(.18, .82, v) - 1) + c.skirt * Math.pow(1 - v, 2.6);
+    let out = scale * rough * (bench + 1.7 * block + 7 * gully + 5 * fbm(s * .019, yy * .013 + seed + 9) + 1.1 * fbm(s * .16, yy * .13) - 4.6);
+    out += c.hang * (ease(undercut[0], undercut[1], v) - 1) * (1 + .22 * fbm(s * .08, seed + 3)) + c.skirt * Math.pow(1 - v, 2.6);
     out *= mix(1, .35, ease(.9, 1, v) * near) * mix(.2, 1, tie);
     lastU = u;
     lastV = v;
@@ -68,9 +70,9 @@ export function cliff(m, groundAt, points, { fine, seed = 0, fall = 13, ledge = 
   };
   m.grid(cols, rows, (u, v) => face(u, v).slice(0, 3), (u, v) => {
     const [, y, , h, near, bench, gully, c] = face(u, v);
-    const cave = c.hang > 0 ? (1 - ease(.2, .75, v)) * Math.min(1, c.hang / 9) : 0;
+    const cave = c.hang > 0 ? (1 - ease(undercut[0], undercut[1], v)) * Math.min(1, c.hang / 9) : 0;
     return [
-      (.50 + .50 * ease(0, .5, .35 * bench + .9 * gully)) * (1 - .55 * cave) * mix(.72, 1, ease(0, 9 * scale, h)),
+      (.50 + .50 * ease(0, .5, .35 * bench + .9 * gully)) * (1 - .66 * cave) * mix(.72, 1, ease(0, 9 * scale, h)),
       Math.min(1, c.skirt * .16) * Math.pow(1 - v, 1.6),
       Math.max(near, .75 * (1 - ease(10, 62, Math.hypot(c.x, c.z)))),
     ];
@@ -84,6 +86,48 @@ export function cliff(m, groundAt, points, { fine, seed = 0, fall = 13, ledge = 
     return [x, v && v < 1 ? Math.max(y, groundAt(x, z) + .5) : y - .15, z];
   }, () => [1, 1, 0], cap);
   return { path, face };
+}
+
+// 贴地的砂石步道，可在一侧立木桩和绳。
+export function trail(m, groundAt, points, { width = 2.6, rail = 0, lift = .16 } = {}) {
+  const path = curve(points), n = Math.ceil(path.span / 2);
+  const at = (u, side) => {
+    const [x, z] = path(u), [x0, z0] = path(u - .004), [x1, z1] = path(u + .004);
+    const len = Math.max(.001, Math.hypot(x1 - x0, z1 - z0));
+    const px = x - (z1 - z0) / len * side, pz = z + (x1 - x0) / len * side;
+    return [px, groundAt(px, pz) + lift, pz];
+  };
+  m.grid(n, 3, (u, v) => at(u, (v - .5) * width * (1 + .2 * fbm(u * path.span * .2, v * 3))), 0x5f574a, 10);
+  if (!rail) return;
+  const posts = Math.floor(path.span / 3.2);
+  const post = (i) => at(i / posts, rail * (width * .5 + .25));
+  for (let i = 0; i <= posts; i++) {
+    const [x, y, z] = post(i);
+    m.box(x, y - .3, z, .14, 1.35, .14, 0x55432f);
+    if (i < posts) {
+      const [a, b, c] = post(i + 1);
+      m.grid(1, 1, (u, v) => [mix(x, a, u), mix(y, b, u) + .82 + v * .09, mix(z, c, u)], 0x6a5a42);
+    }
+  }
+}
+
+// 崖脚的草坡：从崖面低处缓缓搭到地面，离水帘近的地方让开。
+export function apron(m, face, groundAt, { from, to, height, reach, clear, seed = 0, fine }) {
+  const rise = (u) => {
+    const p = face(u, 0), c = p[7];
+    const k = ease(clear, clear * 1.9, Math.abs(c.x)) * ease(0, .05, Math.min(u - from, to - u));
+    return Math.max(0, k * height * (.9 + .4 * fbm(u * 9, seed)));
+  };
+  m.grid(fine ? 150 : 50, fine ? 12 : 6, (u, v) => {
+    const at = mix(from, to, u), h = rise(at), base = face(at, 0);
+    const c = base[7], top = base[1] + 2.5 + h, level = Math.min(.45, h / Math.max(1, c.top - base[1]));
+    const p = face(at, level), far = reach * (.45 + h / Math.max(1, height)) * (1 + .5 * fbm(at * 34, seed + 4));
+    const start = [p[0] - c.nx * 2.5, p[2] - c.nz * 2.5];
+    const x = start[0] + c.nx * (far + 2.5) * v, z = start[1] + c.nz * (far + 2.5) * v, g = groundAt(x, z);
+    const slope = (1 - v) ** 1.5;
+    const lumps = (.7 * fbm(x * .09, z * .09) + .3 * fbm(x * .33, z * .33)) * Math.sin(Math.PI * Math.min(1, v * 1.1)) * Math.min(1, h / 3);
+    return [x, h < .1 ? g - .4 : Math.max(g - .3, mix(g - .3, top, slope) + lumps), z];
+  }, () => [1, 1, 0], 81);
 }
 
 // 水帘：每层一张网，u 沿瀑唇，v 自上而下。颜色三个分量存落差、出水厚度和泥沙。
@@ -117,67 +161,126 @@ export function creek(m, groundAt, { from, reach, fine, center, width, calm = 0 
   }, () => [.2, .28, .3 * (1 - calm)], 47);
   for (let i = 0; i < (fine ? 74 : 24); i++) {
     const z = from + 6 + noise(i, 2) * reach, side = i % 2 ? 1 : -1, x = center(z) + side * (width(z) * .46 + noise(i) * 9);
-    const r = .14 + noise(i, 4) ** 3 * .8;
+    const r = .1 + noise(i, 4) ** 3 * .55;
     m.ellipsoid(x, groundAt(x, z) + r * .22, z, r, r * .56, r * .8, 0x77766a, 34, 6);
   }
 }
 
 const mirror = (points) => points.slice(1).reverse().map(([x, z, h, ox, oz, a, b]) => [-x, z, h, -ox, oz, a, b]);
 
+// 崖面上的木梯：控制点是 [x, 崖面高度比]，沿崖面找到对应位置后贴在外侧。
+function stair(m, face, marks) {
+  const find = (x, v) => {
+    let lo = .5, hi = 1;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (face(mid, v)[0] < x) lo = mid; else hi = mid;
+    }
+    const p = face(lo, v), c = p[7];
+    return [p[0] + c.nx * 1.3, p[1] + .5, p[2] + c.nz * 1.3];
+  };
+  for (let k = 0; k < marks.length - 1; k++) {
+    const [x0, v0] = marks[k], [x1, v1] = marks[k + 1];
+    const a = find(x0, v0), b = find(x1, v1), n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / .8);
+    for (let i = 0; i < n; i++) {
+      const [x, y, z] = find(mix(x0, x1, i / n), mix(v0, v1, i / n));
+      m.box(x, y - .5, z, 1.7, .6, 1.3, 0x77634a);
+      if (i % 4 === 0) m.box(x, y, z + .7, .12, 1.15, .12, 0x3f3327);
+      if (i % 4 === 0 && i + 4 <= n) {
+        const [u, w, t] = find(mix(x0, x1, (i + 4) / n), mix(v0, v1, (i + 4) / n));
+        m.grid(1, 1, (p, q) => [mix(x, u, p), mix(y, w, p) + 1.05 + q * .12, mix(z, t, p) + .7], 0x9a8b70);
+      }
+    }
+  }
+}
+
 export function skogafoss(m, s, fine, groundAt) {
   const h = s.size.height_m;
   const right = [
-    [0, -3, h, 0, -58, 0, 0], [13, -3, h + .4, 18, -60, 0, 0], [20, 2, h + 9, 46, -62, 1, 1],
-    [29, 13, h + 14, 84, -66, 2, 3], [37, 29, h + 11, 128, -50, 1, 5], [50, 43, h - 1, 138, -8, 0, 8],
+    [0, -3, h, 0, -58, 0, 0], [16.5, -3, h + .4, 21, -60, 0, 0], [23, 1, h + 6, 48, -62, 1, 1],
+    [30, 13, h + 9, 84, -66, 2, 4], [40, 29, h + 7, 128, -50, 1, 7], [53, 43, h - 1, 138, -8, 0, 10],
     [70, 58, h - 18, 142, 28, 0, 10], [92, 76, h - 34, 144, 62, 0, 9], [116, 98, h - 47, 146, 96, 0, 4],
   ];
   const left = mirror([
-    [0, -3, h, 0, -58, 0, 0], [13, -3, h + .4, 18, -60, 0, 0], [19, 1, h + 7, 46, -62, 1, 1],
-    [33, 9, h + 15, 84, -66, 2, 3], [47, 21, h + 13, 130, -50, 1, 4], [60, 38, h + 7, 140, -8, 0, 7],
+    [0, -3, h, 0, -58, 0, 0], [16.5, -3, h + .4, 21, -60, 0, 0], [23, 0, h + 5, 48, -62, 1, 1],
+    [34, 7, h + 9, 84, -66, 2, 3], [49, 19, h + 9, 130, -50, 1, 4], [63, 36, h + 6, 140, -8, 0, 7],
     [76, 57, h - 3, 144, 28, 0, 10], [94, 74, h - 20, 146, 62, 0, 10], [116, 98, h - 40, 146, 100, 0, 4],
   ]);
-  cliff(m, groundAt, [...left, ...right], { fine, seed: 11 });
+  const { face } = cliff(m, groundAt, [...left, ...right], { fine, seed: 11, wall: 88, ledge: .7 });
+  apron(m, face, groundAt, { from: .03, to: .97, height: 9, reach: 15, clear: 24, seed: 9, fine });
+  // 落水到路口这一段是灰色卵石滩。
+  m.grid(fine ? 40 : 14, fine ? 60 : 24, (u, v) => {
+    const z = -1 + v * 170, half = mix(30, 44, ease(0, 40, z)) * (1 + .22 * fbm(z * .06, u < .5 ? 3 : 8)) * (1 - .55 * ease(110, 170, z));
+    const x = (u - .5) * 2 * half + 8 * ease(30, 110, z) - 4;
+    return [x, groundAt(x, z) + .3 * Math.min(1, 8 * Math.min(u, 1 - u)) - .04, z];
+  }, () => [1, 0, 0], 89);
+  // 卵石滩两侧是踩实的草地，盖住高程里那一片裸地。
+  for (const side of [-1, 1]) m.grid(fine ? 26 : 10, fine ? 50 : 20, (u, v) => {
+    const z = 36 + v * 214, inner = side > 0 ? 30 : -34;
+    const x = inner + side * u * (side > 0 ? 58 : 26) + 6 * fbm(z * .07, side) * (1 - u);
+    return [x, groundAt(x, z) + .36 * Math.min(1, 6 * Math.min(u + .25, 1 - u)) - .03, z];
+  }, () => [1, 1, 0], 81);
+  for (let i = 0; i < (fine ? 260 : 60); i++) {
+    const z = 4 + noise(i, 11) ** 1.3 * 130, x = (noise(i, 12) - .5) * 62 - 6 * ease(10, 90, z);
+    const r = .12 + noise(i, 13) ** 4 * .75, tone = noise(i, 14);
+    m.ellipsoid(x, groundAt(x, z) + r * .2, z, r, r * .55, r * .75, tone > .6 ? 0x8d897f : tone > .25 ? 0x66645d : 0x45443f, 10, 5);
+  }
+  if (fine) {
+    stair(m, face, [[82, .06], [70, .34], [60, .50], [52, .72], [43, .86], [34, 1]]);
+    trail(m, groundAt, [[36, 190], [48, 130], [66, 92], [84, 66], [88, 52]], { width: 2.2 });
+    for (let x = 24; x <= 72; x += 3.4) {
+      const z = 56 + (x - 24) * .2, y = groundAt(x, z);
+      m.box(x, y - .2, z, .14, 1.2, .14, 0x55432f);
+      m.grid(1, 1, (u, v) => [x + u * 3.4, y + .75 + v * .07 + u * (groundAt(x + 3.4, z + .68) - y), z + u * .68], 0x6a5a42);
+    }
+  }
   sheet(m, (u) => {
-    const x = (u - .5) * 25;
+    const x = (u - .5) * 32;
     return [x, h + .5 * fbm(u * 6, 2), -.6 + .8 * fbm(u * 5, 8)];
-  }, { drop: h - .4, fine, throwOut: 3.2 });
+  }, { drop: h - .4, fine, throwOut: 3.2, spread: .08, volume: 1.12 });
   m.grid(8, 14, (u, v) => {
-    const x = (u - .5) * mix(24.6, 17, v), z = mix(-1.2, -56, v);
+    const x = (u - .5) * mix(31.6, 20, v), z = mix(-1.2, -56, v);
     return [x, mix(h + .2, groundAt(0, -58) + .2, ease(0, 1, v)), z];
   }, 0x789094, 47);
-  boil(m, 0, 5, 21, 13, groundAt(0, 6) + .62, fine);
+  boil(m, 0, 5, 24, 13, groundAt(0, 6) + .62, fine);
   // 流出水潭就并进地形里那条斯科加河，不另开一条。
   creek(m, groundAt, { from: 3, reach: 78, fine, center: (z) => -18 * ease(8, 70, z), width: (z) => 31 + 3 * Math.sin(z * .056) });
 }
 
 export function seljalandsfoss(m, s, fine, groundAt) {
   const h = s.size.height_m;
-  // 崖体自上而下向里凹，水从悬挑的崖沿自由落下，人能从后面走过去。
+  // 崖顶几乎是一条平线；崖体下部向里掏空，水从檐口自由落下，人能从后面走过去。
   const right = [
-    [0, 0, h, 2, -56, 13, 0], [9, 0, h + .5, 16, -58, 13, 0], [18, 2, h + 5, 30, -60, 12, 0],
-    [32, 5, h + 6, 48, -60, 8, 1], [48, 5, h + 8, 66, -58, 3, 5], [66, 2, h + 12, 88, -56, 0, 10],
-    [84, 3, h + 13, 126, -50, 0, 13], [102, 12, h + 9, 134, -8, 0, 10], [121, 36, h + 8, 146, 30, 0, 2],
+    [0, 0, h, 2, -56, 15, 0], [9, 0, h + .5, 16, -58, 15, 0], [18, 1, h + 2.5, 30, -60, 13, 0],
+    [32, 4, h + 1.5, 48, -60, 9, 1], [48, 5, h + 3.5, 66, -58, 4, 5], [66, 3, h + 2, 88, -56, 1, 9],
+    [84, 4, h + 4, 126, -50, 0, 12], [102, 12, h + 2, 134, -8, 0, 10], [121, 36, h, 146, 30, 0, 2],
   ];
   const left = mirror([
-    [0, 0, h, 2, -56, 13, 0], [9, 0, h + .5, 16, -58, 13, 0], [17, 2, h + 6, 30, -60, 12, 0],
-    [31, 7, h + 9, 48, -58, 7, 1], [48, 9, h + 10, 66, -56, 2, 6], [68, 6, h + 6, 92, -56, 0, 11],
-    [88, 5, h - 2, 134, -46, 0, 13], [104, 14, h - 10, 140, 0, 0, 9], [122, 34, h - 30, 146, 30, 0, 2],
+    [0, 0, h, 2, -56, 15, 0], [9, 0, h + .5, 16, -58, 15, 0], [17, 1, h + 2, 30, -60, 13, 0],
+    [31, 3, h + 3.5, 48, -58, 11, 1], [48, 6, h + 1.5, 66, -56, 6, 4], [68, 5, h + 3, 92, -56, 1, 9],
+    [88, 5, h + 1, 134, -46, 0, 12], [104, 14, h - 8, 140, 0, 0, 9], [122, 34, h - 28, 146, 30, 0, 2],
   ]);
-  cliff(m, groundAt, [...left, ...right], { fine, seed: 31, fall: 9 });
+  const { face } = cliff(m, groundAt, [...left, ...right], { fine, seed: 31, fall: 9, undercut: [.48, .90] });
+  apron(m, face, groundAt, { from: .04, to: .96, height: 9, reach: 19, clear: 17, seed: 5, fine });
   const lip = (width, shift, back) => (u) => {
     const x = shift + (u - .5) * width;
-    return [x, h + .4 * fbm(x * .4, 2), .5 - back + .5 * fbm(x * .3, 8)];
+    return [x, h + .3 * fbm(x * .4, 2), .5 - back + .5 * fbm(x * .3, 8)];
   };
-  sheet(m, lip(9.5, 0, 0), { drop: h - .4, fine, throwOut: 3.6, spread: .42, volume: .95 });
-  sheet(m, lip(2.4, 8.4, .4), { drop: h - .4, fine, layers: 1, throwOut: 2.2, spread: .5, volume: .5 });
-  boil(m, 0, 4.5, 13, 9, groundAt(0, 6) + .5, fine);
-  // 崖脚水潭，出口在左前方。
-  m.grid(26, 12, (u, v) => {
+  sheet(m, lip(11, 0, 0), { drop: h - .4, fine, throwOut: 4.4, spread: .48, volume: 1 });
+  // 主瀑两侧拖着几缕细水，左边三十米外另有一股。
+  sheet(m, lip(2.2, -7.6, .3), { drop: h - .4, fine, layers: 1, throwOut: 2.4, spread: .5, volume: .42 });
+  sheet(m, lip(3.6, -31, -1.6), { drop: h - .4, fine, layers: 2, throwOut: 1.8, spread: .42, volume: .68 });
+  sheet(m, lip(1.5, -39, -1.8), { drop: h - .4, fine, layers: 1, throwOut: 1.3, spread: .6, volume: .36 });
+  if (fine) trail(m, groundAt, [[-44, 150], [-36, 96], [-33, 48], [-33, 17], [-29, 2], [-17, -7.5], [0, -9.5], [15, -8.5], [27, -2], [32, 9], [30, 30], [24, 46]], { rail: 1 });
+  boil(m, 0, 5.2, 14, 10, groundAt(0, 6) + .5, fine);
+  boil(m, -31, 3.5, 6, 4, groundAt(-31, 5) + .3, fine);
+  // 崖脚水潭，出口正对步道一侧流向来路。
+  m.grid(36, 14, (u, v) => {
     const a = u * Math.PI * 2, r = v * (1 + .10 * Math.sin(a * 3) + .06 * Math.sin(a * 7));
-    const x = 2 + Math.cos(a) * 33 * r, z = 15 + Math.sin(a) * 23 * r;
+    const x = -1 + Math.cos(a) * 30 * r, z = 14 + Math.sin(a) * 19 * r;
     return [x, groundAt(x, z) + .1 + .28 * (1 - v * v), z];
   }, 0x789094, 94);
-  creek(m, groundAt, { from: 26, reach: 150, fine, center: (z) => -4 - z * .22 - 7 * Math.sin(z * .031), width: (z) => 9 + 2 * Math.sin(z * .09) });
+  creek(m, groundAt, { from: 26, reach: 150, fine, calm: 1, center: (z) => -3 - z * .10 - 5 * Math.sin(z * .031), width: (z) => 6.5 + 1.8 * Math.sin(z * .09) });
 }
 
 // 三股水从草坡间的岩阶落下。
@@ -220,7 +323,7 @@ export function dettifoss(m, s, fine, groundAt) {
   sheet(m, (u) => {
     const x = (u - .5) * 104;
     return [x, b + h + 1.1 * fbm(x * .09, 2), -11.4 + 5 * fbm(x * .035, 8) + 1.2 * fbm(x * .2, 4)];
-  }, { drop: h - 1, fine, throwOut: 4.4, silt: .85, volume: 1.12 });
+  }, { drop: h - 1, fine, throwOut: 4.4, silt: 1, volume: 1.35 });
   m.grid(20, 14, (u, v) => {
     const x = (u - .5) * mix(103, 60, v), z = mix(-13, -84, v);
     return [x, Math.max(b + h + .1, groundAt(x, z) + .3), z];
@@ -247,4 +350,160 @@ export function hengifoss(m, s, fine, groundAt) {
   sheet(m, (u) => [(u - .5) * 9, b + h + .4 * fbm(u * 6, 2), -17.6 + .8 * fbm(u * 5, 8)], { drop: h - 2, fine, throwOut: 5, spread: .35, volume: .92 });
   boil(m, 0, -8, 15, 10, groundAt(0, -10) + .6, fine);
   creek(m, groundAt, { from: -12, reach: 150, fine, center: (z) => 5 * Math.sin(z * .05), width: () => 7 });
+}
+
+// 众神瀑布：黑色熔岩河阶弯成马蹄，两股大水夹着一座石墩，边上再挂几缕细流，下面是青绿色深潭。
+export function godafoss(m, s, fine, groundAt) {
+  const h = 9.5;
+  const points = [
+    [-44, 110, 6, -100, 112, 0, 1], [-41, 62, 7, -100, 66, 0, 2], [-37, 26, 7.5, -98, 26, 0, 3],
+    [-33, 2, 8.4, -96, -4, 0, 2], [-27, -13, 9, -40, -18, 1, 1], [-15, -22, h, -16, -24, 2, 1],
+    [0, -24, h - .4, 0, -25.5, 2, 1], [15, -21, h, 16, -23, 2, 1], [27, -12, 9, 40, -17, 1, 1],
+    [33, 3, 8.4, 96, -2, 0, 2], [37, 28, 7.5, 98, 30, 0, 3], [40, 64, 7, 100, 68, 0, 2], [44, 110, 6, 102, 112, 0, 1],
+  ];
+  const { face, path } = cliff(m, groundAt, points, { fine, seed: 63, fall: 16, wall: 87, ledge: .8, scale: .55 });
+  // 控制点的下标换成弧长参数。
+  const along = (x, z) => {
+    let best = 0, near = 1e9;
+    for (let i = 0; i <= 600; i++) {
+      const p = path(i / 600), d = (p[0] - x) ** 2 + (p[1] - z) ** 2;
+      if (d < near) { near = d; best = i / 600; }
+    }
+    return best;
+  };
+  const chute = (a, b, volume, layers, throwOut) => {
+    const u0 = along(...a), u1 = along(...b);
+    const lip = (t) => {
+      const c = face(mix(u0, u1, t), 1)[7];
+      const out = 1.6 - c.hang * 0;
+      return [c.x + c.nx * out, c.top - .5 + .35 * fbm(t * 9 + u0 * 40, 2), c.z + c.nz * out, c.nx, c.nz];
+    };
+    sheet(m, lip, { drop: h - .7, fine, layers, throwOut, spread: .1, volume });
+    const [x, , z, nx, nz] = lip(.5);
+    const w = Math.hypot(lip(1)[0] - lip(0)[0], lip(1)[2] - lip(0)[2]);
+    boil(m, x + nx * (throwOut + 1), z + nz * (throwOut + 1), w * .62 + 1.5, w * .45 + 2, groundAt(x + nx * 4, z + nz * 4) + .5, fine);
+  };
+  // 两道宽水帘占了河阶大半，中间石墩缝里一股，两岸几缕。
+  chute([-27, -13], [-8, -23], 1.55, 3, 4.2);
+  chute([5, -23.5], [25, -14], 1.5, 3, 3.6);
+  chute([-3, -24], [0, -24], .9, 2, 2.4);
+  chute([-33, 0], [-31, -6], .7, 1, 1.6);
+  chute([31, -4], [33, 4], .7, 2, 2);
+  // 两股主瀑之间和右侧的石墩。
+  for (const [x, z, rx, ry, rz] of [[2.6, -21, 3, h + .9, 3.4], [-5.5, -22, 2.8, h + .4, 3], [28, -9, 3, h * .98, 3.2]]) {
+    const base = groundAt(x, z) - 1;
+    m.grid(fine ? 22 : 9, fine ? 14 : 6, (u, v) => {
+      const a = u * Math.PI * 2, r = (1 - .35 * v ** 3) * (1 + .22 * fbm(a * 2.1 + x, v * 5) + .1 * fbm(a * 6, v * 13));
+      return [x + Math.cos(a) * rx * r, base + ry * Math.min(1, v * 1.12) + (v > .89 ? .5 * fbm(a * 3, x) : 0), z + Math.sin(a) * rz * r * (v > .93 ? (1 - v) / .07 : 1)];
+    }, () => [.85, 0, .35], 87);
+  }
+  // 上游河面铺在熔岩台地上，岸边压着低矮的石块。
+  m.grid(fine ? 24 : 10, fine ? 40 : 16, (u, v) => {
+    const z = mix(-22.5, -170, v ** 1.3), half = 31 + 10 * ease(0, .5, v) + 4 * fbm(z * .05, u < .5 ? 1 : 5);
+    const x = (u - .5) * 2 * half, lip = face(along(x * .8, -23), 1)[1];
+    return [x, Math.max(mix(Math.min(lip - .25, h - .5), h - .9, ease(0, .15, v)), groundAt(x, z) + .25), z];
+  }, () => [.2, .28, .35], 47);
+  // 深潭。
+  m.grid(30, 16, (u, v) => {
+    const x = (u - .5) * mix(58, 78, Math.min(1, v * 1.6)), z = mix(-22, 140, v ** 1.25);
+    return [x, groundAt(x, z) + .28, z];
+  }, () => [.1, 0, 0], 95);
+
+  for (let i = 0; i < (fine ? 170 : 40); i++) {
+    const side = i % 2 ? 1 : -1, z = -4 + noise(i, 21) * 90, x = side * (30 + noise(i, 22) * 8 + z * .06);
+    const r = .25 + noise(i, 23) ** 3 * 1.1;
+    m.ellipsoid(x, groundAt(x, z) + r * .25, z, r, r * .62, r * .82, noise(i, 24) > .5 ? 0x4a4842 : 0x2f2e2b, 34, 6);
+  }
+}
+
+// 一根六棱柱：只出朝着圆谷里的几个面，两头各一个断口。
+function column(m, x, z, r, y0, y1, nx, nz, turn, shade, under) {
+  const corner = (k) => [Math.cos(turn + k * Math.PI / 3), Math.sin(turn + k * Math.PI / 3)];
+  for (let k = 0; k < 6; k++) {
+    const [ax, az] = corner(k), [bx, bz] = corner(k + 1);
+    if ((ax + bx) * nx + (az + bz) * nz < -.7) continue;
+    m.grid(1, 1, (s, t) => [x + r * (bx + (ax - bx) * s), mix(y0, y1, t), z + r * (bz + (az - bz) * s)],
+      (s, t) => shade.map((c) => c * (under ? .9 + .16 * t : .62 + .46 * t)), 85);
+  }
+  for (const [y, side] of under ? [[y1, 1], [y0, -1]] : [[y1, 1]]) {
+    m.grid(6, 1, (s, t) => {
+      const a = turn + side * s * Math.PI * 2;
+      return [x + r * t * Math.cos(a), y + side * .07 * (1 - t), z + r * t * Math.sin(a)];
+    }, () => shade.map((c) => c * (side > 0 ? 1.1 : .42)), 85);
+  }
+}
+
+// 斯瓦蒂瀑布：半圆的柱状玄武岩崖，上段的柱子断了脚悬在外面，水从正中的缺口落下。
+export function svartifoss(m, s, fine, groundAt) {
+  const h = s.size.height_m;
+  const path = curve([[-30, 44], [-27, 20], [-22, 3], [-13, -7], [0, -10.5], [13, -7], [21, 2], [26, 18], [31, 42]]);
+  const pitch = fine ? .92 : 2, n = Math.floor(path.span / pitch);
+  const at = (u) => {
+    const [x, z] = path(u), [x0, z0] = path(u - .006), [x1, z1] = path(u + .006);
+    const len = Math.max(.001, Math.hypot(x1 - x0, z1 - z0));
+    return [x, z, -(z1 - z0) / len, (x1 - x0) / len];
+  };
+  const rim = (u) => {
+    const [x] = at(u);
+    return mix(h + .6 + 4.5 * fbm(u * 8, 4) + 1.6 * fbm(u * 29, 6) + 2 * ease(8, 26, Math.abs(x)), h - .3, 1 - ease(1.4, 5, Math.abs(x))) -
+      16 * (1 - ease(0, .14, Math.min(u, 1 - u)));
+  };
+  // 悬挑段的下沿：瀑布两侧高、往外越压越低。
+  const hang = (u) => h * (.46 + .16 * fbm(u * 7, 9)) + 2 * ease(10, 2, Math.abs(at(u)[0]));
+  for (let i = 0; i < n; i++) {
+    const u = (i + .5) / n, [x, z, nx, nz] = at(u), foot = groundAt(x, z) - 2;
+    const top = rim(u), turn = Math.atan2(nz, nx) + Math.PI / 6 + .5 * (noise(i, 31) - .5);
+    const tone = (k) => {
+      const g = .18 + .17 * noise(i + k * 977, 32), warm = noise(i + k * 977, 33) ** 2;
+      return [g * (1 + .34 * warm), g * (1 + .15 * warm), g];
+    };
+    const r = pitch * .6;
+    // 下段退在里面，上段挑出两排。
+    column(m, x - nx * 1.3, z - nz * 1.3, r, foot, Math.min(top, hang(u) + 1.5), nx, nz, turn, tone(0).map((c) => c * .55), false);
+    const out = 1.7 + 2.6 * (fbm(u * 13, 2) * .5 + .5) + .9 * noise(i, 34);
+    const low = hang(u) + 5.5 * (noise(Math.floor(i / 2), 35) - .5) + 1.8 * (noise(i, 48) - .5);
+    const mid = mix(low, top, .42 + .2 * noise(i, 36));
+    if (top - low > 1.5 && Math.abs(x) > 2.4) {
+      column(m, x + nx * (out - 1), z + nz * (out - 1), r, mid - .5, top - .4 * noise(i, 37), nx, nz, turn, tone(1), false);
+      column(m, x + nx * out * .72, z + nz * out * .72, r * .94, low, mid + .4, nx, nz, turn, tone(2), true);
+      if (i % 2) column(m, x + nx * out * 1.25, z + nz * out * 1.25, r * .9, low + 1.1 + 3 * noise(i, 38), mid - .3 + noise(i, 39), nx, nz, turn, tone(3), true);
+    }
+  }
+  // 崖顶：从柱头往后铺草皮接到山坡。
+  m.grid(fine ? 100 : 36, fine ? 10 : 5, (u, v) => {
+    const [x, z, nx, nz] = at(u), back = 14 * v;
+    const px = x + nx * (.9 * (1 - v) - back), pz = z + nz * (.9 * (1 - v) - back);
+    const y = mix(rim(u) - .25, Math.max(groundAt(px, pz), rim(u) - 6) + .3, ease(0, 1, v)) + (v ? .8 * fbm(px * .2, pz * .2) * Math.sin(Math.PI * v) : 0);
+    return [px, v === 1 ? groundAt(px, pz) - .4 : y, pz];
+  }, () => [1, 1, 0], 81);
+  // 崖沿挂下来的苔草团。
+  for (let i = 0; i < (fine ? 260 : 60); i++) {
+    const u = .04 + .92 * noise(i, 51), [x, z, nx, nz] = at(u);
+    if (Math.abs(x) < 3.5) continue;
+    const r = .5 + noise(i, 52) * .9, back = 4.2 * noise(i, 53) - 3 * noise(i, 54);
+    m.ellipsoid(x + nx * back, rim(u) - .5 + .7 * noise(i, 55), z + nz * back, r * 1.5, r * .38, r, noise(i, 56) > .5 ? 0x55642a : 0x6d6e33, 10, 6);
+  }
+  // 崖脚到溪边是灰色的碎石滩。
+  m.grid(fine ? 26 : 10, fine ? 44 : 18, (u, v) => {
+    const z = -9 + v * 70, half = mix(13, 6, ease(0, 30, z)) * (1 + .3 * fbm(z * .12, u < .5 ? 2 : 7));
+    const x = (u - .5) * 2 * half - z * .14;
+    return [x, groundAt(x, z) + .2 * Math.min(1, 8 * Math.min(u, 1 - u)) - .03, z];
+  }, () => [.85, 0, 0], 89);
+  sheet(m, (u) => {
+    const x = (u - .5) * 3.4;
+    return [x, h - .2 + .15 * fbm(u * 7, 2), -8.6 + .3 * fbm(u * 5, 8), 0, 1];
+  }, { drop: h - .6, fine, throwOut: 2.2, spread: .28, volume: 1.05 });
+  boil(m, 0, -4.8, 5.5, 4, groundAt(0, -5) + .45, fine);
+  m.grid(18, 8, (u, v) => {
+    const a = u * Math.PI * 2, x = Math.cos(a) * 9 * v, z = -3 + Math.sin(a) * 6.5 * v;
+    return [x, groundAt(x, z) + .12, z];
+  }, 0x789094, 94);
+  creek(m, groundAt, { from: 2, reach: 64, fine, calm: .85, center: (z) => -z * .14 + 2.4 * Math.sin(z * .13), width: (z) => 4.2 + Math.sin(z * .3) });
+  // 崩下来的断柱碎块堆在崖脚和溪里。
+  for (let i = 0; i < (fine ? 340 : 80); i++) {
+    const side = i % 2 ? 1 : -1, z = -6 + noise(i, 41) ** 1.2 * 52;
+    const x = side * (1.8 + noise(i, 42) ** 1.3 * 18) - z * .14;
+    const r = .22 + noise(i, 43) ** 3 * .95, g = Math.round(92 + 70 * noise(i, 44));
+    m.ellipsoid(x, groundAt(x, z) + r * .28, z, r * (.8 + .6 * noise(i, 45)), r * (.5 + .4 * noise(i, 46)), r, g * 65536 + (g - 3) * 256 + g - 8, 34, 5);
+  }
 }
