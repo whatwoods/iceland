@@ -92,7 +92,7 @@ float layerHash(float n){return fract(sin(n*91.345)*4758.5453);}
 // 一层层熔岩流：上缘是直立的黑崖，下面是碎石和草的阶面。返回 x 崖面占比、y 崖顶下的阴影、z 本层的随机数。
 // run 是沿等高线走的噪声：同一层忽厚忽薄、时断时续，不成等高线。
 vec3 lavaBeds(float bedded,float period,float aa,vec4 run){
-  float k=bedded/period+1.7*texture(field,vec2(bedded/(period*61.),.213)).a+.55*(run.r-.5);
+  float k=bedded/period+1.7*texture(field,vec2(bedded/(period*61.),.213)).a+.22*(run.r-.5);
   float cell=floor(k),f=fract(k),r=layerHash(cell+period);
   float w=clamp(.14+.50*layerHash(cell*1.7+period)+.75*(fract(run.a+r*3.1)-.5),0.,.82);
   float e=clamp(aa,.01,1.);
@@ -133,7 +133,8 @@ Hillside hillside(vec2 point,float height,vec3 normal,float dist,float ice){
  vec2 grade=vec2(-normal.x,normal.z)/max(.2,normal.y);
  // 200 米格把陡崖摊成了缓坡，远处按原来的陡度补回
  float steep=length(grade);
- grade*=1.+.7*smoothstep(3200.,8000.,dist);steep*=(1.+.7*smoothstep(3200.,8000.,dist))*(1.+2.5*ice);
+ float boost=dist>3200.?.7*smoothstep(3200.,8000.,dist)*(1.-fineWeight(point)):0.;
+ grade*=1.+boost;steep*=(1.+boost)*(1.+2.5*ice);
  vec2 px=dFdx(point),py=dFdy(point),hd=vec2(dFdx(height),dFdy(height));
  hill.amount=smoothstep(.10,.42,steep)*smoothstep(12.,40.,dist)*smoothstep(4.,16.,height);
  if(hill.amount<.004)return hill;
@@ -188,7 +189,7 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
  float gully=1.-smoothstep(.30,.60,hill.hollow);
  float loose=smoothstep(.46,.72,.42*gully+.30*smoothstep(.45,.85,steep)+.52*barren+.35*(grain.a-.5)+.20*(broad.a-.5));
  color=mix(color,scree*mix(1.,.62+1.05*value,.6),amount*loose*(.50+.35*barren));
- float bedding=hill.layered*smoothstep(.26,.62,steep)*smoothstep(12.,40.,dist)*bare;
+ float bedding=hill.layered*smoothstep(.34,.72,steep)*smoothstep(12.,40.,dist)*bare;
  float wall=smoothstep(.10,.55,hill.rock+.34*(grain.r-.5)*step(.02,hill.rock))*bare*(1.-.85*bedding);
 #if LOW_TERRAIN != 1
  // 走近了要看得出节理和裂面，远处一两个像素用平均色就够
@@ -204,7 +205,7 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
  if(bedding>.01){
    vec2 p=xy-vec2(500000.,400000.);
    // 层面微倾，沿走向再起伏几米；崖线被冲沟切断。
-   float bedded=height+dot(p,vec2(-.021,.013))+11.*(broad.r-.5)+4.*(grain.r-.5);
+   float bedded=height+dot(p,vec2(-.021,.013))+4.*(broad.r-.5)+1.5*(grain.r-.5);
    float px=fwidth(height)+.02*fwidth(xy.x);
    vec4 run=texture(field,vec2(p.x+p.y*.6,p.y-p.x*.6)*.0021+vec2(bedded*.0011,0.));
    vec3 thin=lavaBeds(bedded,31.,px/31.*.65,run),thick=lavaBeds(bedded+37.,88.,px/88.*.8,run.gbar);
