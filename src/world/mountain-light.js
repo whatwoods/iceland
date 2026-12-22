@@ -179,7 +179,7 @@ vec3 hillNormal(vec3 n,Hillside hill){
 // 岩阶露黑岩，崖脚是灰褐碎石，低处的坡积和阶面长草。
 void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height,float steep,float bare,float dist,vec4 broad,vec4 grain){
  float amount=hill.amount*bare;
- if(amount<.004&&intrusive(xy)+freshAsh(xy)+volcanicProvinces(xy).x<=0.)return;
+ if(amount<.004&&intrusive(xy)+freshAsh(xy)+volcanicProvinces(xy).x<=0.&&length(xy-vec2(469000.,343500.))>20000.)return;
  float value=dot(color,vec3(.25,.61,.14));
  float tone=.80+.42*(grain.r-.5)+.30*(grain.a-.5);
  vec3 basalt=mix(vec3(.168,.160,.152),vec3(.262,.240,.212),smoothstep(.3,.75,broad.r+.3*(grain.r-.5)))*tone*1.12;
@@ -254,6 +254,14 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
    color=mix(color,tint,rhy*(.55+.45*smoothstep(.04,.22,steep)));
    // 冲沟图的明暗在这里太密太匀，流纹岩坡面要光一些。
    normal=normalize(mix(normal,vec3(normal.x*.6,normal.y,normal.z*.6),rhy*smoothstep(.1,.4,steep)*.6));
+ }
+ // 埃亚菲亚德拉南坡是凝灰角砾岩：绿坡上东一块西一块露出深褐色的岩壁和滚石。
+ float tuff=(1.-smoothstep(9000.,14000.,length((xy-vec2(469000.,343500.))*vec2(.72,1.))))*bare;
+ if(tuff>.01){
+   vec4 knob=texture(field,(xy+vec2(height*1.7,-height))*.0019+vec2(.57,.23));
+   float outcrop=smoothstep(.50,.64,.6*knob.r+.4*broad.a+.30*(grain.a-.5)+.35*(steep-.55)+.12*(1.-hill.hollow))*smoothstep(.22,.45,steep);
+   vec3 palagonite=mix(vec3(.098,.082,.064),vec3(.215,.165,.110),smoothstep(.35,.68,knob.a+.5*(grain.r-.5)));
+   color=mix(color*mix(vec3(1.),vec3(.90,.87,.80),tuff*.7),palagonite,outcrop*tuff*.88);
  }
  float ash=freshAsh(xy)*bare;
  if(ash>.01){
