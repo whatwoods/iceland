@@ -1,9 +1,7 @@
-// 认得出镇子的街面：彩虹路和停满车的商业街。占地之外的东西，没有碰撞。
+// 认得出镇子的街面：两条彩虹路。占地之外的东西，没有碰撞。
 import { project, convergence } from './projection.js';
 
 const rainbow = [0xc4343a, 0xe0782a, 0xe8c63a, 0x3f9a58, 0x3276b8, 0x74489a];
-const parkedPaint = [0xd8dcda, 0x2b3033, 0x8d9499, 0xa62f28, 0xd8dcda, 0x2f4f7d, 0x565b5e, 0xc2c6c4];
-// 路边车的批次名按车号分；没有分车号的版本只有 parked 一批。
 const [rx, ry] = project(64.14405, -21.92985);
 // 蓝教堂门前的步道朝东南直出去（教堂朝向 125°）。
 const [cx, cy] = project(65.2613, -14.0106);
@@ -28,7 +26,7 @@ export const walkHouses = [
   cx + ex * along - ey * side * 9.5, cy + ey * along + ex * side * 9.5, length, 6.5, Math.atan2(ey, ex), { wall, roof, clad },
 ]);
 
-export function dressStreets({ x, y, tier, ground, add }) {
+export function dressStreets({ x, y, ground, add }) {
   function strip(px, py, qx, qy, offset, width, lift, color) {
     const long = Math.hypot(qx - px, qy - py);
     // 长条按地形分段铺。
@@ -57,37 +55,8 @@ export function dressStreets({ x, y, tier, ground, add }) {
     bands(...walk.from, ...walk.to, 0.17, 0.72);
   }
   if (Math.hypot(x - rx, y - ry) > 700) return;
-  const cars = [];
-  for (const s of ground.roads.segments(rx, ry, 330)) {
-    if (s.edge.attr[1] !== 'Skólavörðustígur' && s.edge.attr[1] !== 'Laugavegur') continue;
-    const main = s.edge.attr[1] === 'Skólavörðustígur';
-    const mx = s.x + s.dx / 2, my = s.y + s.dy / 2;
-    if (main && Math.hypot(mx - rx, my - ry) < 85) bands(s.x, s.y, s.x + s.dx, s.y + s.dy, 0.04, (s.half * 1.7) / 6);
-    // 两侧车位按路线里程排，隔一段空一个。
-    const ux = s.dx / s.len, uy = s.dy / s.len, yaw = -Math.atan2(ux, uy);
-    for (let along = (6.4 - (s.along % 6.4)) % 6.4; along < s.len; along += 6.4) {
-      const k = Math.round((s.along + along) / 6.4);
-      for (const side of [-1, 1]) {
-        const n = (k * 7 + side * 3 + s.edge.id) % 11;
-        if (n < 3 || (tier === 0 && n % 2)) continue;
-        const off = side * (s.half + 0.55);
-        const px = s.x + ux * along - uy * off, py = s.y + uy * along + ux * off;
-        const near = ground.roads.nearest(px, py, 6);
-        if (near && near.s.edge !== s.edge && near.d < near.s.half + 1.4) continue;
-        cars.push({ px, py, heading: yaw + (side > 0 ? 0 : Math.PI), seed: k + n });
-      }
-    }
+  for (const s of ground.roads.segments(rx, ry, 85)) {
+    if (s.edge.attr[1] === 'Skólavörðustígur' && Math.hypot(s.x + s.dx / 2 - rx, s.y + s.dy / 2 - ry) < 85)
+      bands(s.x, s.y, s.x + s.dx, s.y + s.dy, 0.04, (s.half * 1.7) / 6);
   }
-  // 车模小样每辆约 4.6 千面，一条街一百多辆放不起，这里用七个盒子拼。
-  cars.forEach(({ px, py, heading, seed }) => {
-    const h = ground.contact(px, py).h, paint = parkedPaint[seed % 8];
-    const fx = -Math.sin(heading), fy = Math.cos(heading);
-    const part = (along, across, up, w, tall, long, color) =>
-      add('box', px + fx * along + fy * across, py + fy * along - fx * across, h + up, w, tall, long, heading, color);
-    part(0, 0, 0.62, 1.76, 0.52, 4.1, paint);
-    part(-0.3, 0, 1.08, 1.64, 0.42, 2.2, 0x1f262b);
-    part(-0.4, 0, 1.34, 1.56, 0.1, 1.7, paint);
-    for (const along of [-1.3, 1.3])
-      for (const across of [-0.8, 0.8]) part(along, across, 0.32, 0.24, 0.62, 0.64, 0x141516);
-  });
 }
