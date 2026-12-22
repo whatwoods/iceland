@@ -34,8 +34,11 @@ void main(){
  vec4 a=texture2D(icePit,q.zy),b=texture2D(icePit,q.xz),c=texture2D(icePit,q.xy);
  float pit=a.b*w.x+b.b*w.y+c.b*w.z,grit=a.a*w.x+b.a*w.y+c.a*w.z;
  vec3 slope=vec3(0.,a.g-.5,a.r-.5)*w.x+vec3(b.r-.5,0.,b.g-.5)*w.y+vec3(c.r-.5,c.g-.5,0.)*w.z;
+ // 搁浅的冰断面是平的：按屏幕导数取面法线，棱才清楚。
+ if(drifting<.5){vec3 facet=normalize(cross(dFdx(p),dFdy(p)));N=normalize(mix(N,facet*sign(dot(facet,N)),.7));}
  vec3 S=N;
- N=normalize(N+slope*(drifting>.5?.95:1.5));
+ float glass=(1.-drifting)*smoothstep(.62,.8,k.z);
+ N=normalize(N+slope*(drifting>.5?.95:.8+1.5*glass));
  float sunlight=localSunlight(p),through=max(0.,dot(-V,sun));
  vec4 broad=texture2D(field,(m.xz+m.y*.6)*.031+k.w),streak=texture2D(field,vec2(stripe*.55,(m.x+m.z)*.012)+k.w*3.);
  // 火山灰：随冰层倾斜的细黑线成组出现；脏冰整片发灰黑，只有棱上露白。
@@ -84,13 +87,22 @@ void main(){
   vec3 behind=mix(sand,horizonColor(normalize(vec3(D.x,abs(D.y)+.05,D.z))),smoothstep(-.55,.18,D.y));
   vec3 deep=m+D*size*.6;
   float bubble=smoothstep(.52,.92,texture2D(icePit,(deep.xz+deep.y*.7)/tile*.8+k.w).a);
+  // 内部的裂面和成串气泡：沿折射方向在两个深度各取一层。
+  vec3 inner=m+D*size*.28;
+  float fissure=1.-smoothstep(.004,.028,abs(texture2D(field,(inner.xy*vec2(.8,1.1)+inner.z*.6)*.21+k.w*3.).r-.5));
   float depth=size*(.3+.7*facing);
   vec3 absorb=exp(-vec3(.34,.10,.07)*depth);
   // 冰里的散射让清冰也泛着亮，不会黑得像玻璃块。
-  lit=behind*absorb*.8+vec3(.20,.34,.38)*daylight*(.55+.5*facing+.9*through*sunlight);
-  float milk=clamp((1.-k.z)+.55*bubble+.55*smoothstep(.62,.9,pit)+.3*ridge+.4*smoothstep(.45,.95,S.y)*(broad.a),0.,1.);
-  lit=mix(lit,illuminate(mix(vec3(.74,.82,.85),vec3(.95,.96,.96),bubble),clamp(.45+.55*dot(N,sun),0.,1.),sunlight),milk*.82);
+  // 最清的冰像水晶：里面黑得能看见沙，只靠凹面的反光和棱上的亮边显形。
+  lit=behind*absorb*(.8+.25*glass)+mix(vec3(.20,.34,.38),vec3(.045,.085,.10),glass)*daylight*(.55+.5*facing+.9*through*sunlight);
+  float dimple=smoothstep(.10,.42,abs(dot(slope,vec3(.9,.7,-1.))));
+  lit=mix(lit,horizonColor(normalize(vec3(R.x+slope.x*2.,abs(R.y+slope.y)+.15,R.z+slope.z*2.)))*1.15,dimple*glass*.55);
+  lit+=vec3(.55,.60,.62)*daylight*glass*smoothstep(.78,.95,grit)*(.5+.5*facing);
+  float milk=clamp((1.-k.z)*(1.-glass)+.55*bubble+.55*smoothstep(.62,.9,pit)+.3*ridge+.4*smoothstep(.45,.95,S.y)*(broad.a),0.,1.);
+  lit=mix(lit,illuminate(mix(vec3(.78,.82,.84),vec3(.95,.96,.96),bubble),clamp(.45+.55*dot(N,sun),0.,1.),sunlight),milk*.82);
   lit=mix(lit,illuminate(vec3(.09),.4,sunlight),(ash*.6+grime*.7));
+  float beads=smoothstep(.62,.95,texture2D(icePit,(inner.zy+inner.x*.5)/tile*1.7+k.w).a);
+  lit+=vec3(.50,.66,.72)*daylight*(fissure*.42+beads*.22)*(1.-milk)*(1.-ash);
   lit=mix(lit,sky,.05+.8*rim);
   lit+=vec3(.16,.20,.22)*(rim+.6*smoothstep(.2,.8,ridge))*daylight;
   lit*=1.-.25*hollow*(1.-milk);
@@ -118,6 +130,23 @@ void main(){
  if(a<.01)discard;
  vec3 c=illuminate(mix(vec3(.24,.60,.66),vec3(.07,.30,.36),smoothstep(.35,.95,r)),.6,1.);
  gl_FragColor=vec4(emitColor(haze(c,-V,dist,p.y)),a);}`;
+
+// 冰块脚下的湿沙：化出来的水膜，掠射时映天，正对时只是更黑。
+const wetVertex = `varying vec2 q;varying vec3 p;
+void main(){q=position.xz;p=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`;
+const wetFragment = airGLSL + `varying vec2 q;varying vec3 p;
+void main(){
+ vec3 V=normalize(cameraPosition-p);float dist=length(cameraPosition-p);
+ vec4 n=texture2D(field,p.xz*.42);
+ float a=1.-smoothstep(.25,1.,length(q)+(n.r-.5)*.9);
+ if(a<.02)discard;
+ float up=clamp(V.y+(n.a-.5)*.16,0.,1.);
+ float fres=.05+.95*pow(1.-up,4.);
+ vec3 R=vec3(-V.x,abs(V.y)+.03+(n.g-.5)*.12,-V.z);
+ vec3 c=mix(vec3(.012,.015,.018)*daylight,horizonColor(normalize(R)),fres*.8);
+ // 冰的浅蓝色也映在水膜里。
+ c+=vec3(.09,.14,.16)*daylight*(1.-smoothstep(.15,.55,length(q)));
+ gl_FragColor=vec4(emitColor(haze(c,-V,dist,p.y)),a*.9*(1.-winter));}`;
 
 // 一群冰块按形状和远近分批实例化：近处细模，远处低模，几何用到时才生成。
 function fleet(scene, material, details, ranges) {
@@ -301,7 +330,15 @@ export function icebergs(scene, ground, climate) {
   const drift = new T.ShaderMaterial({ uniforms, vertexShader, fragmentShader });
   const stranded = new T.ShaderMaterial({ uniforms: { ...uniforms, drifting: { value: 0 } }, vertexShader, fragmentShader });
   const bergs = fleet(scene, drift, [20, 7, 2, 1], [50, 240]);
-  const beach = fleet(scene, stranded, [15, 6, 2], [12, 60]);
+  const beach = fleet(scene, stranded, [15, 6, 2, 1], [10, 34]);
+  const wetCount = 900;
+  const wet = new T.InstancedMesh(new T.CircleGeometry(1, 16).rotateX(-Math.PI / 2), new T.ShaderMaterial({
+    uniforms: climate.u, vertexShader: wetVertex, fragmentShader: wetFragment, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+  }), wetCount);
+  wet.frustumCulled = false;
+  wet.count = 0;
+  scene.add(wet);
   const footCount = 240;
   const level = new T.InstancedBufferAttribute(new Float32Array(footCount), 1);
   const disc = new T.CircleGeometry(1, 22).rotateX(-Math.PI / 2);
@@ -428,6 +465,10 @@ export function icebergs(scene, ground, climate) {
   }
   function fillShore() {
     beach.reset();
+    let patches = 0;
+    // 离岸距离（米，负的是海里）。
+    const offshore = (px, py) => ground.geo.relief.coastal.value ? ground.geo.relief.sample(px, py, 260, 1) : 260;
+    const submerged = (px, py) => ground.geo.type(px, py) === 1 || offshore(px, py) < 1;
     const view = project(site.camera.lat, site.camera.lon), facing = site.camera.heading_deg * Math.PI / 180;
     for (let i = 0; i < 660; i++) {
       // 一部分聚在观景点前，其余沿滩撒开；大块少，拳头大的碎冰多。
@@ -442,19 +483,55 @@ export function icebergs(scene, ground, climate) {
       }
       const px = shore[0] + x, py = shore[1] + y;
       const height = ground.geo.base(px, py);
-      if (ground.geo.type(px, py) === 1) continue;
+      if (ground.geo.type(px, py) === 1 || offshore(px, py) < -1) continue;
       const big = hash(i, 2, 5);
       const r = i >= 620 ? .16 + big ** 2 * .7 : i % 4 ? .07 + big ** 3 * .45 : .26 + big ** 3 * 1.05;
       const tall = .62 + .6 * hash(i, 4, 43);
       beach.list.push(record(5 + (hash(i, 7, 2) < .5 ? 0 : 1), x, y, height + r * tall * .16,
         [r * (.85 + .6 * hash(i, 3, 41)), r * tall, r * (.7 + .4 * hash(i, 8, 3))],
         [.35 * Math.sin(i), i * 2.4, .3 * Math.cos(i * 1.7)],
-        [.3, hash(i, 9, 9) < .12 ? .6 : 0, hash(i, 10, 4) < .34 ? .12 : .45 + .4 * hash(i, 11, 4), hash(i, 5, 77)], hash(i, 6, 23)));
+        [.3, hash(i, 9, 9) < .12 ? .6 : 0, hash(i, 10, 4) < .3 ? .12 : hash(i, 10, 4) < .72 ? .92 : .45 + .3 * hash(i, 11, 4), hash(i, 5, 77)], hash(i, 6, 23)));
+      // 拳头大的碎渣用最粗的模型。
+      beach.list[beach.list.length - 1].brash = r < .24;
+      if (r > .24) dampen(x, y, height, r);
+    }
+    // 浪线和水边：按离岸距离找，冰块半泡在水里，拳头大的碎渣混在白沫里。
+    for (let i = 0, made = 0; i < 30000 && made < 420; i++) {
+      const near = i < 20000;
+      const x = view[0] - shore[0] + (hash(i, 101, 1) - .5) * (near ? 180 : 520);
+      const y = view[1] - shore[1] + (hash(i, 102, 3) - .5) * (near ? 180 : 520);
+      const px = shore[0] + x, py = shore[1] + y;
+      // 水边：七米外有一侧是另一种（海或出水口的河，和干沙）。
+      const here = submerged(px, py);
+      if (![[7, 0], [-7, 0], [0, 7], [0, -7]].some(([a, b]) => submerged(px + a, py + b) !== here)) continue;
+      made++;
+      const big = hash(i, 103, 5);
+      const r = .09 + big ** 4 * 1.1;
+      const height = Math.max(0, ground.geo.base(px, py));
+      beach.list.push(record(5 + (i & 1), x, y, height + r * .06,
+        [r * (.8 + .7 * hash(i, 104, 41)), r * (.55 + .7 * hash(i, 105, 43)), r * (.55 + .5 * hash(i, 106, 3))],
+        [.5 * Math.sin(i), i * 2.4, .4 * Math.cos(i * 1.7)],
+        [.45, 0, hash(i, 107, 4) < .55 ? .92 : .2 + .5 * hash(i, 107, 4), hash(i, 108, 77)], hash(i, 109, 23)));
+      beach.list[beach.list.length - 1].brash = r < .35;
+      if (r > .24 && !here) dampen(x, y, height, r);
+    }
+    wet.count = patches;
+    wet.instanceMatrix.needsUpdate = true;
+    // 冰脚下一圈泡透的沙，映着天和冰。
+    function dampen(x, y, height, r) {
+      if (patches >= wetCount) return;
+      d.position.set(x, height + .012, -y);
+      d.rotation.set(0, patches * 2.4, 0);
+      d.scale.set(r * 3.2, 1, r * 2.5);
+      d.updateMatrix();
+      wet.setMatrixAt(patches++, d.matrix);
     }
   }
   return (x, y, ox, oy, on) => {
     beach.group.visible = on && Math.hypot(x - shore[0], y - shore[1]) < 1700;
     beach.group.position.set(shore[0] - ox, 0, oy - shore[1]);
+    wet.visible = beach.group.visible;
+    wet.position.copy(beach.group.position);
     if (beach.group.visible) {
       if (shoreVersion !== ground.geo.version) {
         shoreVersion = ground.geo.version;

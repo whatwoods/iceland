@@ -99,11 +99,12 @@ const recipes = [
   // 4 低矮的脏冰板
   [{ planes: [face(.2, 1, -.1, .18), face(-.28, 1, .2, .2), face(0, -1, 0, .2), ...ring(7, .62, 1.05, .9, 59)], rough: .2, pit: .055, flute: 0, notch: .06 },
    { center: [-.2, .06, .1], size: [.42, .55, .36], planes: [face(.5, 1, 0, .5), face(0, -1, 0, .5), ...ring(5, .6, 1, .7, 61)], rough: .26, pit: .07, flute: 0, notch: 0 }],
-  // 5 搁浅碎冰：磨圆的棱面
-  [{ planes: [face(.15, 1, .1, .56), face(.05, -1, -.05, .34), ...ring(7, .64, 1.02, 1.1, 67)], rough: .15, pit: .06, pitScale: 4, flute: 0, notch: 0 }],
-  // 6 搁浅碎冰：扁而带豁口
-  [{ planes: [face(.3, 1, -.2, .44), face(-.5, .8, .2, .48), face(0, -1, 0, .26), ...ring(6, .55, 1.05, 1.0, 71)], rough: .2, pit: .075, pitScale: 3.4, flute: 0, notch: 0 },
-   { center: [.42, .02, .2], size: [.5, .7, .42], planes: [face(.4, 1, 0, .6), face(0, -1, 0, .4), ...ring(5, .6, 1, 1.1, 73)], rough: .18, pit: .07, pitScale: 3.5, flute: 0, notch: 0 }],
+  // 5 搁浅碎冰：断口还利的棱块，一头翘起
+  [{ sharp: true, planes: [face(.42, .9, .12, .5), face(-.55, .8, -.2, .46), face(.05, -1, -.05, .3), ...ring(5, .5, 1.05, 1.5, 67)], rough: .07, pit: .028, pitScale: 4, flute: 0, notch: 0 },
+   { sharp: true, center: [-.38, .06, .22], size: [.5, .9, .34], planes: [face(-.7, .75, .2, .42), face(.6, .6, 0, .5), face(0, -1, 0, .4), ...ring(4, .45, .9, 1.2, 69)], rough: .05, pit: .02, pitScale: 4, flute: 0, notch: 0 }],
+  // 6 搁浅碎冰：扁板带尖角豁口
+  [{ sharp: true, planes: [face(.3, 1, -.2, .34), face(-.5, .8, .2, .4), face(0, -1, 0, .2), ...ring(5, .45, 1.15, 1.3, 71)], rough: .08, pit: .03, pitScale: 3.4, flute: 0, notch: 0 },
+   { sharp: true, center: [.45, .03, .2], size: [.52, 1, .36], planes: [face(.75, .65, .1, .42), face(-.45, .85, 0, .4), face(0, -1, 0, .3), ...ring(4, .4, .95, 1.2, 73)], rough: .06, pit: .025, pitScale: 3.5, flute: 0, notch: 0 }],
 ];
 
 // 生成器：每算几十个点让一次，调用方按时间片推进。
@@ -111,7 +112,7 @@ export function* iceShapeSteps(kind, detail) {
   const positions = [], cavity = [], index = [];
   let seed = 101 + kind * 19;
   for (const part of recipes[kind]) {
-    const { center = [0, 0, 0], size = [1, 1, 1], planes, rough, pit, flute, notch, pitScale = 5.5 } = part;
+    const { center = [0, 0, 0], size = [1, 1, 1], planes, rough, pit, flute, notch, pitScale = 5.5, sharp } = part;
     const start = positions.length / 3;
     const ball = yield* sphere(Math.max(detail > 2 ? 2 : detail, Math.round(detail * Math.max(.45, size[0]))));
     let done = 0;
@@ -120,13 +121,15 @@ export function* iceShapeSteps(kind, detail) {
     const fine = detail >= 8;
     for (const d of ball.points) {
       if ((++done & 63) === 0) yield;
-      let sum = 0;
+      let sum = 0, first = 0, second = 0;
       for (const [n, h] of planes) {
         let c = Math.max(0, d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / h;
-        c *= c; c *= c; c *= c;
-        sum += c * c;
+        if (c > first) { second = first; first = c; } else if (c > second) second = c;
+        c *= c; c *= c; c *= c; c *= c;
+        // 磨圆的冰取 16 次，刚断开的取 32 次，棱更利。
+        sum += sharp ? c * c : c;
       }
-      let r = Math.pow(sum + 1e-9, -1 / 16);
+      let r = Math.pow(sum + 1e-9, sharp ? -1 / 32 : -1 / 16);
       const x = d[0] * r, y = d[1] * r, z = d[2] * r;
       const lump = noise(x * 2.1, y * 2.1, z * 2.1, seed) * .7 + noise(x * 4.7, y * 4.7, z * 4.7, seed + 1) * .3;
       let shift = lump * rough, hollow = Math.min(0, lump) * .6;
@@ -146,6 +149,8 @@ export function* iceShapeSteps(kind, detail) {
         }
       }
       r *= 1 + shift;
+      // 两个切面相交的地方记作棱。
+      if (sharp) hollow += Math.max(0, second / first - .9) * 6;
       let px = d[0] * r, py = d[1] * r, pz = d[2] * r;
       const lick = (py - .045) * 15;
       const cut = notch * Math.exp(-lick * lick);
