@@ -12,7 +12,7 @@ shadowGLSL +
 roadStateGLSL + snowGLSL +
 fordGLSL +
 roadCarsGLSL +
-`uniform vec3 keyDir;uniform highp sampler2DArray photoResponse;varying vec3 roadData;varying vec3 local;uniform vec3 car;uniform vec2 driveWater;uniform sampler2D carHorizon;uniform vec2 forward,origin,axle;uniform float routeAt,routeSpeed,lapLength,carVisible;
+`uniform vec3 keyDir;uniform highp sampler2DArray photoResponse,roadDetail;uniform float roadHD;varying vec3 roadData;varying vec3 local;uniform vec3 car;uniform vec2 driveWater;uniform sampler2D carHorizon;uniform vec2 forward,origin,axle;uniform float routeAt,routeSpeed,lapLength,carVisible;
 uniform sampler2D roadMirror;uniform mat4 roadMatrix;uniform vec4 roadPlane;uniform float roadMirrorOn;
 float soft(vec2 q){return texture2D(field,q/32.).a;}
 vec2 rippleTilt(vec2 pos,float t){
@@ -49,7 +49,38 @@ vec4 cobbles(vec2 p,float share,float reach){
   float m=max(abs(d.x)+.42*abs(d.y),abs(d.y)+.3*abs(d.x))/r;
   return vec4(d/r*.9,(1.-smoothstep(.86,1.06,m))*reach,b);
 }
+void gravel_(vec2 uv,vec2 dx,vec2 dy,out vec4 color,out vec4 answer){
+  if(roadHD>.5){color=textureGrad(roadDetail,vec3(uv,2.),dx,dy);answer=textureGrad(roadDetail,vec3(uv,3.),dx,dy);}
+  else{color=textureGrad(photoGround,vec3(uv,14.),dx,dy);answer=textureGrad(photoResponse,vec3(uv,10.),dx,dy);}
+}
+// 涉水口两侧的卵石滩和浅水面。横坐标是河滩高出路面的米数，高过水位太多的地方不画。
+void riverbed(){
+  vec2 rel=local.xz-fordCenter,p=vec2(local.x,-local.z)+mod(origin,4096.);
+  float stream=dot(rel,fordAxis),crossing=dot(rel,vec2(-fordAxis.y,fordAxis.x));
+  float edge=abs(crossing-1.4*sin(stream*.11))+.63*sin(stream*.58);
+  vec4 n=texture2D(field,p*.043),fine=texture2D(field,p*.51);
+  if(roadData.x>.4||edge>6.+3.6*n.a+1.6*(fine.a-.5)||abs(stream)>36.+16.*n.b)discard;
+  vec3 N=normalize(cross(dFdx(local),dFdy(local)));if(N.y<0.)N=-N;
+  vec2 gx=dFdx(p),gy=dFdy(p);
+  vec4 color,answer;gravel_(p*.34,gx*.34,gy*.34,color,answer);
+  float pixel=max(length(gx),length(gy));
+  vec4 big=pixel<.09?cobbles(p*.55,.75,1.-smoothstep(.04,.09,pixel)):vec4(0.),small=pixel<.05?cobbles(p,.5,1.-smoothstep(.02,.05,pixel)):vec4(0.);
+  vec3 c=color.rgb*vec3(.98,.95,.9)*(.8+.4*n.r);
+  c=mix(c,vec3(.33,.32,.30)*(.65+.8*small.w),small.z);
+  c=mix(c,vec3(.34,.32,.29)*(.6+.9*big.w),big.z);
+  vec2 tilt=mix(mix((answer.rg-.5)*2.,small.xy,small.z),big.xy,big.z);
+  vec3 Nd=normalize(N+vec3(tilt.x,0.,-tilt.y));
+  float visibility=castVisibility(local+N*.05)*localSunlight(local);
+  c*=mix(1.,.6,smoothstep(8.5,4.5,edge));
+  vec3 lit=illuminate(c,max(.05,dot(Nd,sun)),visibility);
+  vec3 V=normalize(cameraPosition-local);
+  lit=fordWater(lit,local,V);
+  lit+=toScene(c)*headLight(local,Nd,0.);
+  lit=haze(lit,-V,length(cameraPosition-local),local.y);
+  gl_FragColor=vec4(finishColor(lit,vec3(0.)),1.);
+}
 void main(){
+  if(roadData.z>1.6&&roadData.z<1.8){riverbed();return;}
   vec3 v=roadData;
   bool graded=v.z< -1.5, earth=v.z>4.5 && v.z<=5.;
   if(graded)v.z=max(0.,-2.-v.z);
@@ -106,8 +137,13 @@ void main(){
     if(junction)gravelMix=looseJunction+.09*(shoulder-.5);
     vec4 tar=vec4(.33,.33,.33,.75),answer=vec4(.5,.5,.8,1.);
     if(v.z<=.5 && ballast<1.09){
-      tar=textureGrad(photoGround,vec3(uvA,11.),gx*.62,gy*.62);
-      answer=textureGrad(photoResponse,vec3(uvA,4.),gx*.62,gy*.62);
+      if(roadHD>.5){
+        tar=textureGrad(roadDetail,vec3(uvA,0.),gx*.62,gy*.62);
+        answer=textureGrad(roadDetail,vec3(uvA,1.),gx*.62,gy*.62);
+      }else{
+        tar=textureGrad(photoGround,vec3(uvA,11.),gx*.62,gy*.62);
+        answer=textureGrad(photoResponse,vec3(uvA,4.),gx*.62,gy*.62);
+      }
     }
     float h=tar.a*2.-1.;
     // 轮迹里的骨料被磨平、泛出沥青，两轮之间滴油；轮迹外还留着松散的浅色石屑。
@@ -116,8 +152,9 @@ void main(){
     vec3 asphalt=tar.rgb*(.95+.24*repair+.10*(shoulder-.5))+.10*(h-.5)*close;
     // 两条车道分两次摊铺，深浅略有不同
     float lane=hash(vec2(floor(q.y/170.+.05*shoulder),step(.17,q.x)));
-    asphalt*=(1.-.24*polish-.11*drip)*(.95+.10*lane);
-    asphalt=mix(asphalt,vec3(dot(asphalt,vec3(.333)))*vec3(1.02,1.,.97),.4);
+    asphalt*=(1.-.17*polish-.09*drip)*(.97+.09*lane);
+    // 冰岛多是碎石封层：玄武岩料偏暖灰。
+    asphalt=mix(asphalt,vec3(dot(asphalt,vec3(.333))),.4)*vec3(1.13,1.06,.94);
     cavity=mix(answer.a,1.,.35*polish);
     float flatten_=1.-.45*polish;
     // 摊铺缝、横向温度裂缝和灌缝的沥青带
@@ -136,9 +173,9 @@ void main(){
     float inside=fix.z*(1.-smoothstep(-aaq,aaq+.01,fd)),rim=fix.z*(1.-smoothstep(.025,.04+aaq,abs(fd)))*min(1.,.05/aaq);
     asphalt*=1.+inside*(fix.y>0.?.10:-.16);
     joint*=1.-inside;crack*=1.-inside;crazed*=1.-inside;band*=1.-inside;
-    asphalt*=1.-.55*max(joint,max(crack,.62*crazed));
+    asphalt*=1.-.38*max(joint,max(crack,.62*crazed));
     seal=max(band,.8*rim);
-    asphalt=mix(asphalt,vec3(.150,.150,.152)+.03*(h-.5),seal*.80);
+    asphalt=mix(asphalt,vec3(.170,.168,.166)+.04*(h-.5),seal*.55);
     flatten_*=1.-.7*seal;
     Nd=normalize(N+vec3(answer.r-.5,0.,.5-answer.g)*2.*flatten_);
     rough=mix(answer.b-.10*polish,.42,seal);
@@ -149,12 +186,14 @@ void main(){
       float ragged=(aggregate.b-.5)*.006+(h-.5)*.010*close;
       float center=1.-smoothstep(.015-aa,.015+aa,lat+ragged);
       float dy=max(.03,fwidth(v.y));
-      float dash=1.-smoothstep(1.55-dy,1.55+dy,abs(mod(v.y+4.5,9.)-4.5)+.08*(h-.5)*close);
+      float variant=junctionCenter?0.:floor(v.z*25.+.5),curve=step(1.5,variant),bareEdge=mod(variant,2.);
+      float period=mix(12.,4.5,curve),reach_=mix(1.5,.75,curve);
+      float dash=1.-smoothstep(reach_-dy,reach_+dy,abs(mod(v.y+.5*period,period)-.5*period)+.08*(h-.5)*close);
       float edge=1.-smoothstep(.014-aa,.014+aa,abs(lat-.93)+ragged);
       float worn=.16+.34*smoothstep(.35,.85,repair)+.20*smoothstep(.45,.75,aggregate.r)+.25*tracks;
       float coat=mix(1.-.55*worn,1.-smoothstep(1.02-worn,1.30-worn,h),close);
       coat*=(1.-.75*max(crack,joint))*(1.-inside*.9)*(1.-.20*damp);
-      float paint=max(center*dash*float(v.z<.2),edge*float(!junction)*.94)*coat;
+      float paint=max(center*dash*float(v.z<.2),edge*float(!junction)*(1.-bareEdge)*.9)*coat;
       asphalt=mix(asphalt,vec3(.80,.80,.77)*(.88+.18*h-.10*aggregate.a),paint*.93);
       Nd=normalize(mix(Nd,N,.6*paint));rough=mix(rough,.55,paint);
     }
@@ -173,8 +212,7 @@ void main(){
       vec4 fineC=textureGrad(photoGround,vec3(uvB,13.),gx*.46,gy*.46),fineR=textureGrad(photoResponse,vec3(uvB,9.),gx*.46,gy*.46);
       vec2 uvC=mat2(.8,.6,-.6,.8)*p*.52+fract(mat2(.8,.6,-.6,.8)*origin*.52);
       mat2 back=mat2(.8,-.6,.6,.8);
-      vec4 bigC=textureGrad(photoGround,vec3(uvC,14.),mat2(.8,.6,-.6,.8)*gx*.52,mat2(.8,.6,-.6,.8)*gy*.52),
-        bigR=textureGrad(photoResponse,vec3(uvC,10.),mat2(.8,.6,-.6,.8)*gx*.52,mat2(.8,.6,-.6,.8)*gy*.52);
+      vec4 bigC,bigR;gravel_(uvC,mat2(.8,.6,-.6,.8)*gx*.52,mat2(.8,.6,-.6,.8)*gy*.52,bigC,bigR);
       float hf=fineC.a*2.-1.,hb=bigC.a*2.-1.;
       float mixB=smoothstep(.30,.70,loose+.75*(hb-hf)*close);
       vec3 stone=mix(fineC.rgb*(1.12+.20*wheel),bigC.rgb*1.05,mixB);
@@ -186,6 +224,12 @@ void main(){
       float quarry=texture2D(field,xy*.00039).a;
       stone*=mix(mix(vec3(.96,.965,.98),vec3(1.04,1.01,.95),smoothstep(.25,.55,quarry)),vec3(1.05,.985,.935),smoothstep(.64,.82,quarry));
       stone*=(.90+.22*repair)*mix(1.,.95,track)+.05*(shoulder-.5);
+      if(v.z<=.5)stone*=vec3(1.2,1.15,1.06);
+      else{
+        // 碎石路：两道车辙压实发暗，中间和两边是翻出来的浅色石子。
+        float rut=1.-smoothstep(.04,.23,wheelDist);
+        stone=mix(stone,vec3(dot(stone,vec3(.333))),.35)*vec3(1.32,1.28,1.2)*mix(1.08,.86,rut*(1.-.4*shoulder));
+      }
       vec3 flow=cross(dFdy(local),N)*dFdx(v.y)+cross(N,dFdx(local))*dFdy(v.y);flow/=max(length(flow),.000001);
       if(v.z>.5){
         // 搓板：半米多一道，只在颠出来的路段；车辙压出浅槽
@@ -224,18 +268,18 @@ void main(){
   if(earth){
     // 外缘的碎石散进原地表：高的石子先露头，轮廓跟着石子走。
     float channel=clamp((v.z-4.55)/.38,0.,1.);
-    float exposure=.30+.30*shoulder+.23*repair+.17*channel+.27*(1.-smoothstep(.82,.985,N.y));
+    float exposure=-.05+.17*shoulder+.12*repair+.12*channel+.24*(1.-smoothstep(.78,.96,N.y));
     float reach=detailLevel<.5?460.:detailLevel<1.5?620.:800.;
     exposure*=1.-smoothstep(reach*.56,reach,dist);
     if(dist>=reach)discard;
     vec2 uv=p*.46+fract(origin*.46)+vec2(.073,-.049)*local.y;
-    vec4 gravel=textureGrad(photoGround,vec3(uv,14.),gx*.46,gy*.46),gr=textureGrad(photoResponse,vec3(uv,10.),gx*.46,gy*.46);
+    vec4 gravel,gr;gravel_(uv,gx*.46,gy*.46,gravel,gr);
     float h=gravel.a*2.-1.;
     vec4 rubble=pixel<.05?cobbles(p,.10+.22*lat,1.-smoothstep(.02,.05,pixel)):vec4(0.);
     if(lat>exposure+.21*(chips-.5)+.34*(h-.5)*close+.09*(aggregate.a-.5)+.16*rubble.z)discard;
     float quarry=texture2D(field,xy*.00039).a;
     vec3 warm=mix(mix(vec3(.96,.965,.98),vec3(1.04,1.01,.95),smoothstep(.25,.55,quarry)),vec3(1.05,.985,.935),smoothstep(.64,.82,quarry));
-    c=gravel.rgb*warm*(.86+.24*repair+.16*(shoulder-.5)+.12*lat);
+    c=gravel.rgb*warm*vec3(1.2,1.15,1.06)*(.86+.24*repair+.16*(shoulder-.5)+.12*lat);
     c=mix(c,vec3(.30,.285,.262)*(.72+.75*rubble.w)*(.86+.28*h),rubble.z*.9);
     vec2 tilt=mix((gr.rg-.5)*2.,rubble.xy,rubble.z);
     Nd=normalize(N+vec3(tilt.x,0.,-tilt.y)*(1.-smoothstep(.04,.30,pixel)));
@@ -256,9 +300,40 @@ void main(){
   packed=mix(packed,vec3(.50,.52,.535),clamp(rs.w,0.,1.)*(earth?0.:.55)*(.6+.8*crust.r));
   packed*=1.+.10*grain;
   c=mix(c,c*.50+vec3(.030,.044,.054),rs.y*.85);
+  float side_=earth?1.2+lat*1.6:lat;
+  float snowing=smoothstep(.02,.35,roadWx.y)*exposed;
+  if(snowing>0.&&v.z<1.5&&(earth||v.z>=-.4)){
+    if(side_>.9){
+      // 铲雪推到路肩的雪垄和风吹的雪条：沿路拉长、起伏有阴影，低处露出碎石和枯草。
+      vec2 along=vec2(v.y,side_*3.3*sign(v.x));
+      vec4 d0=texture2D(field,along*vec2(.017,.21)),d1=texture2D(field,along*vec2(.071,.62)+.37);
+      float berm=1.-smoothstep(.02,.2,abs(side_-1.16-.14*(d0.a-.5)));
+      float heap=(d0.a-.5)*1.5+(d1.a-.5)*.9+.34*berm+(aggregate.b-.5)*.25*close;
+      float snowy=smoothstep(-.42,.16,heap+(relief-.5)*.55+(aggregate.a-.5)*.5);
+      float grassy=smoothstep(.42,.60,d1.b*.55+d0.g*.45)*smoothstep(1.12,1.4,side_);
+      vec3 straw=vec3(.36,.285,.15)*(.55+.9*texture2D(field,p*1.9+fract(origin*1.9)).b);
+      c=mix(c,straw,grassy*.85*(1.-berm));
+      // 雪坡朝路和背路两面明暗不同：高度差当坡度
+      float rise=texture2D(field,(along+vec2(0.,.35))*vec2(.071,.62)+.37).a-d1.a;
+      vec3 outward=cross(dFdy(local),N)*dFdx(v.x)+cross(N,dFdx(local))*dFdy(v.x);
+      Nd=normalize(mix(Nd,N-outward/max(length(outward),.000001)*rise*2.6,snowy*.85));
+      packed*=mix(.84,1.06,smoothstep(-.15,.45,heap));
+      packed=mix(packed,packed*vec3(.62,.57,.50),(1.-smoothstep(1.0,1.2,side_))*smoothstep(.35,.7,d1.a)*.8);
+      cover_*=mix(1.,snowy,smoothstep(.9,1.03,side_));
+      // 路基外缘的雪要薄下去，和两边田野接上。
+      if(earth)cover_*=1.-.75*smoothstep(.02,.3,lat+.15*(d1.a-.5));
+    }else{
+      // 柏油上顺风向拖出的薄雪条，轮迹里压没了
+      vec2 along=vec2(v.y,v.x*3.3+.05*v.y);
+      float s0=texture2D(field,along*vec2(.011,.37)).a,s1=texture2D(field,along*vec2(.047,1.3)+.61).a;
+      float streak=smoothstep(.42,.66,s0*.65+s1*.45);
+      float patch_=smoothstep(.3,.7,texture2D(field,along*vec2(.0043,.09)+.19).a);
+      cover_=max(cover_,(.12+.6*streak*(.35+.65*patch_)+.14*patch_)*(1.-.88*tracks)*snowing*(.75+.5*aggregate.a));
+    }
+  }
   c=mix(c,packed,cover_);
   float blown=exposed*groundDrift(p,anchor,dist);
-  c=mix(c,vec3(.83,.865,.885),blown*.72);cover_=max(cover_,blown*.72);Nd=normalize(mix(Nd,N,cover_*.8));
+  c=mix(c,vec3(.83,.865,.885),blown*.72);cover_=max(cover_,blown*.72);Nd=normalize(mix(Nd,N,cover_*(side_>1.?.15:.8)));
   if(v.z>1.5 && v.z<4.5){
     float alongWall=dot(xy,vec2(.69,.72));
     vec2 wall=vec2(alongWall,local.y);
