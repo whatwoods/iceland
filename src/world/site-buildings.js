@@ -300,18 +300,6 @@ function* harbour(m, s, geo) {
       if (sea(e + step, n) || sea(e - step, n) || sea(e, n + step) || sea(e, n - step)) {
         rock(e, n, -.8, 1.6);
         rock(e + 1.1, n - .8, -.55, 1.2);
-        // 码头上的系缆桩、鱼箱和集装箱，往岸里退几米。
-        const ie = sea(e + step, n) ? -1 : sea(e - step, n) ? 1 : 0, inn = sea(e, n + step) ? -1 : sea(e, n - step) ? 1 : 0;
-        const pick = noise(Math.round(e * 3), Math.round(n * 3) % 97);
-        const put = (back, w, hh, d, color) => {
-          const at = [e + ie * back, n + inn * back];
-          if (sea(...at)) return;
-          const [x, z] = local(at);
-          m.box(x, geo.base(h.x + at[0], h.y + at[1]) - .35, z, w, hh, d, color);
-        };
-        if (pick < .1) put(2.5, .35, .55, .35, 0x26282a);
-        else if (pick < .13) put(7 + pick * 60, 5.8, 2.5, 2.4, [0x2d5f8f, 0x8f3b2c, 0xd8d6cc, 0x3c6b4a][Math.floor(pick * 977) % 4]);
-        else if (pick < .17) for (let k = 0; k < 3; k++) put(5 + k * 1.3, 1.1, .7 + .6 * (k % 2), 1.1, k % 2 ? 0x2f66a8 : 0xd9601f);
       }
     }
     yield;
