@@ -54,6 +54,8 @@ export function heroFootprint(x, y) {
     const dx = x - s.x,
       dy = y - s.y;
     if (Math.abs(dx) + Math.abs(dy) > s.size.width_m * 2 + 30) return false;
+    // 草皮屋是一组房子，连同黄屋和教堂所在的整块地。
+    if (s.id === 'glaumbaer') return Math.hypot(dx, dy) < 75;
     const across = dx * s.cs + dy * s.sn,
       along = dx * s.sn - dy * s.cs;
     const half = s.size.width_m * 0.52;

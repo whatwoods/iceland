@@ -238,9 +238,12 @@ export function* houses(x, y, r) {
       }
 }
 const town = new Map();
+// 草皮屋周围虽然没有房子，草地也是修剪过的。
+const mown = [[...project(65.61147, -19.5047), 85]];
 /** 建成区（64 米一格）：周围 75 米内有三栋以上房子。草在这里剪短，不长鲁冰花。 */
 export function builtUp(x, y) {
   if (!network) return false;
+  if (mown.some(([a, b, r]) => Math.hypot(x - a, y - b) < r)) return true;
   const i = Math.floor(x / 64), j = Math.floor(y / 64), k = i + j * 16384;
   let built = town.get(k);
   if (built === undefined) {
