@@ -516,9 +516,9 @@ function* glaumbaer(m, grade) {
     }
   }
   for (const [shift, width, color] of [[0, 2.2, 0x77746d], [-1.55, .85, 0x8d877a]])
-    m.grid(1, 40, (u, v) => {
-      const z = 3 + v * 40, x = 2 + Math.sin(v * 3.6) * 5 + shift + (u - .5) * width;
-      return [x, grade(x, z) + .07, z];
+    m.grid(3, 90, (u, v) => {
+      const z = 3 + v * 36, x = 2 + Math.sin(v * 3.6) * 5 + shift + (u - .5) * width;
+      return [x, grade(x, z) + .2, z];
     }, color);
 }
 // 平房：墙身加坡屋顶（脊沿 z），朝 +z 的一面开门窗。
