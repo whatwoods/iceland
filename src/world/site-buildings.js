@@ -100,7 +100,7 @@ export function* architecture(m, s, detail, grade, geo) {
   }
   for (let i = -2; i <= 2; i++) {
     const x = i * 19 + Math.sin(i * 5.1) * 3,
-      z = Math.sin(i * 2.8) * 7,
+      z = Math.sin(i * 2.8) * 7 - (id === 'eskifjordur-harbour' ? 5 : 0), // 让开 Strandgata
       w = 11 + (i & 1) * 4,
       tall = i % 2 === 0 ? 4.8 : 3.4;
     const color = [0xd8d4c6, 0x7c3a20, 0x8a3f22, 0x7c3a20, 0x4a6272][i + 2];
