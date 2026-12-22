@@ -294,6 +294,8 @@ export function* prepareSettlements(ground) {
     }
     if (n % 5 < 3) put(9 + n % 6, 2.8 + 1.35 * (n % 3), 14, 0);
     if (n % 13 === 4) put(8.5, 5.4, 15, 2.6);
+    // 弧顶铁皮谷仓。
+    if (n % 3 === 0) put(15, 8.6, 6, 4.1);
   }
   for (const [x, y, w, d, angle, paint] of walkHouses) add(x, y, w, d, angle, 1, paint);
   // 塞济斯菲厄泽的木屋资料缺得多，沿街按两排补齐。

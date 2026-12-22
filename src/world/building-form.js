@@ -35,7 +35,7 @@ function chooseRoof(kind, source, area, span, seed, where) {
   if (source === 4) return 'mono';
   if (source === 2) return [5, 6, 7].includes(kind) ? 'utility' : 'roof';
   if (kind === 5) return area > 1000 && seed % 3 !== 1 ? 'flat' : 'utility';
-  if (kind === 6) return span > 6 && seed % 5 < 2 ? 'barrel' : 'utility';
+  if (kind === 6) return span > 6 && seed % 5 < 3 ? 'barrel' : 'utility';
   if (kind === 7) return seed % 3 ? 'mono' : 'utility';
   if (where === 'old' && [2, 3, 12].includes(kind) && span < 14 && seed % 4) return 'roof';
   // 小镇的铺子和公房多是坡顶。
@@ -119,12 +119,22 @@ export function drawBuilding(row, ctx) {
     span = Math.min(width, depth);
   if (use === 14) return hayBales(px, py, w, d, a, ctx);
   const where = use === 15 ? 'farm' : district(parentX, parentY, nearbyBuildingCount);
-  const kind = classify(use, area, parentLength, parentSpan, capital, seed, where),
+  let kind = classify(use, area, parentLength, parentSpan, capital, seed, where),
     levels = stories(kind, storedLevels, area, seed);
+  // 首都以外的镇子没有成排的楼：大长条是仓库、谷仓或学校那样的一层坡顶房。
+  const rural = !capital && where !== 'suburb' && !paint;
+  let shed = false;
+  if (rural && [1, 2, 3, 4, 11, 12].includes(kind) && levels >= 2) {
+    if (parentLength > 18 || area > 380) {
+      if (area > 300) kind = where === 'farm' ? 6 : seed % 2 ? 5 : 4;
+      levels = 1;
+      shed = true;
+    } else levels = 2;
+  }
   const look = finish(kind, area, where, seed, kind === 5 && ctx.coastal(parentX, parentY));
   if (kind === 15) Object.assign(look, { wall: 0x4a3d31, clad: 2, win: 0, roof: roofs.turf, trim: 1, code: 1 + 32 });
   if (paint) Object.assign(look, paint, { trim: 1, code: kind + 16 * paint.clad });
-  const roof = kind === 15 || paint ? 'roof' : chooseRoof(kind, sourceRoof, area, parentSpan, seed, where);
+  const roof = kind === 15 || paint || (shed && kind !== 6) ? 'roof' : chooseRoof(kind, sourceRoof, area, parentSpan, seed, where);
   const farm = kind === 6,
     utility = farm || kind === 5,
     home = kind === 1 || kind === 11 || (kind === 12 && area < 240);
@@ -241,6 +251,8 @@ export function drawBuilding(row, ctx) {
   else if (kind === 5) storyHeight = clamp(parentSpan * 0.2 + 2.65, 4.6, 7.1);
   else if (farm) storyHeight = clamp(parentSpan * 0.25 + 1.45, 3.3, 5.4);
   else if (floorHeights[kind]) storyHeight = floorHeights[kind];
+  // 弧顶铁皮谷仓：矮墙，拱顶很高。
+  if (farm && roof === 'barrel') storyHeight = 1.9;
   const height = levels * storyHeight + 0.22,
     top = z + height;
   const pitch = kind === 15 ? 0.6 : where === 'old' && home ? 0.42 + 0.03 * (seed % 4) : (roofPitches[kind] ?? 0.28 + 0.032 * (seed % 5));
@@ -249,7 +261,9 @@ export function drawBuilding(row, ctx) {
       ? 0.38
       : roof === 'mono'
         ? clamp(span * 0.135, 0.38, 2.2)
-        : Math.min(kind === 8 ? 7.2 : utility ? 5.5 : 4.9, span * pitch);
+        : roof === 'barrel' && farm
+          ? Math.min(5.6, span * 0.5)
+          : Math.min(kind === 8 ? 7.2 : utility ? 5.5 : 4.9, span * pitch);
   // 较大的公寓留天台和退台，底层仍完整覆盖原占地。
   const setback =
     roof === 'flat' &&
