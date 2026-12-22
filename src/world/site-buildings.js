@@ -451,7 +451,7 @@ vec3 forecourt(float kind,vec3 tint,vec2 uv,float grain){
     vec3 stone=texture(photoGround,vec3(uv*.59,11.)).rgb;
     float grit=dot(stone,vec3(.25,.60,.15));
     float weathering=texture2D(field,uv*vec2(.073,.042)).g;
-    return tint*(.641+.55*grit+.052*weathering+.045*sand);
+    return tint*(.731+.55*grit+.052*weathering+.045*sand);
   }
   if(kind==54.){
     float lane=exp(-pow((uv.y-45.)*.22,2.))+.73*exp(-pow((uv.y-57.)*.24,2.));

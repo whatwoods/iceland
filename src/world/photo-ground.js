@@ -65,6 +65,7 @@ Footprint footprint(vec2 uv){return Footprint(uv,dFdx(uv),dFdy(uv));}
 vec3 macroLayer(Footprint f,int layer){
  return textureGrad(photoGround,vec3(f.uv,float(layer)),f.dx,f.dy).rgb;
 }
+// 三个角点各平移一次。按权重和高度取胜，不做平均，石子和草茎不会糊；权重小的角点不取图。
 Sample scan(int layer,vec2 uv,vec2 gradientsX,vec2 gradientsY,Footprint broadUV,Footprint toneUV,float dist){
  Sample s=Sample(vec3(0.),vec4(.50,.50,.76,.92),0.);
  if(dist>=155. || detailLevel<.5){
@@ -80,17 +81,31 @@ Sample scan(int layer,vec2 uv,vec2 gradientsX,vec2 gradientsY,Footprint broadUV,
  vec2 a=base+flip;
  vec2 corners[3]=vec2[3](a,a+vec2(d.x,0),a+vec2(0,d.y));
  vec3 weights=vec3(1.-f.x-f.y,f.x,f.y);
- weights*=weights;weights/=dot(weights,vec3(1.));
- vec4 c=vec4(0),r=vec4(0);
+ float top=max(weights.x,max(weights.y,weights.z));
+ vec4 c=vec4(0),r=vec4(0);float total=0.;
+ // 沙、碎石和雪的取景放大一倍，近处才有颗粒；草和苔的原图已是实地大小。
+ float zoom=(layer==1||layer==2||layer==7)?2.:1.;
  for(int i=0;i<3;i++){
-   vec3 st=vec3(uv+jitter(corners[i]),float(layer));
-   c+=weights[i]*textureGrad(photoGround,st,gradientsX,gradientsY);
-   r+=weights[i]*textureGrad(photoResponse,st,gradientsX,gradientsY);
+   if(weights[i]<top-.24)continue;
+   vec3 st=vec3(uv*zoom+jitter(corners[i]),float(layer));
+   vec4 q=textureGrad(photoGround,st,gradientsX*zoom,gradientsY*zoom);
+   float k=max(0.,weights[i]-top+.24*(.35+.65*q.a));
+   k*=k;
+   c+=k*q;total+=k;
+   r+=k*textureGrad(photoResponse,st,gradientsX*zoom,gradientsY*zoom);
+ }
+ c/=total;r/=total;
+ // 苔和草近看还要有绒毛和茎叶的粗细：同一层缩小四倍，只取高度
+ if(zoom<1.5&&dist<34.){
+   float fuzz=textureGrad(photoGround,vec3(uv*4.,float(layer)),gradientsX*4.,gradientsY*4.).a*2.-1.5;
+   c.rgb*=1.+.62*fuzz*(1.-smoothstep(9.,34.,dist));
  }
  vec3 broadColor=macroLayer(broadUV,layer);
  vec3 landscapeTone=macroLayer(toneUV,layer);
  vec3 macro=mix(broadColor,landscapeTone,.32+.36*smoothstep(600.,4000.,dist));
  float broad=.06+.58*smoothstep(23.,490.,dist);
+ // 缝隙压暗一点，正午没有影子时颗粒也立得起来
+ c.rgb*=mix(1.,.80+.40*c.a,1.-smoothstep(8.,60.,dist));
  s.color=mix(c.rgb,macro,broad);s.response=r;s.height=(c.a-.50)*2.;
  if(dist>80.){
    vec4 wide=textureGrad(photoGround,vec3(uv,float(layer)),gradientsX,gradientsY);
