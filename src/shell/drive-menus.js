@@ -52,24 +52,29 @@ export function driveMenus({ $, icon, options, settings, changeSetting, show, sh
       const r = row.querySelector('input');
       if (r) r.value = value ?? 0.55;
     }
+    const pads = navigator.getGamepads ? [...navigator.getGamepads()].some(Boolean) : false;
+    for (const row of document.querySelectorAll('#options .opt')) {
+      if (['padSteer', 'rumble'].includes(row.dataset.key)) row.hidden = !pads;
+      if (['tilt', 'vibrate', 'autoGas'].includes(row.dataset.key)) row.hidden = !navigator.maxTouchPoints;
+    }
     $('.gas').hidden = settings().autoGas;
     $('.pedals').classList.toggle('auto', !!settings().autoGas);
   }
-  for (const [k, title] of [
-    ['drive', '继续'],
-    ['map', '地图'],
-    ['garage', '车库'],
-    ['book', '手记'],
-    ['album', '相册'],
-  ]) {
-    const b = document.createElement('button');
-    b.className = 'panel tile ' + (k === 'drive' ? 'go' : k === 'map' ? 'sign' : '');
-    b.innerHTML = icon(k);
-    b.append(title);
-    b.onclick = () =>
-      k === 'garage' ? shell.open('garage') : k === 'book' ? shell.open('journal') : k === 'album' ? shell.open('album') : show(k);
-    $('.tiles').append(b);
-  }
+  // 暂停页的格子：赛事和公路之旅里换成重来、回到路上、退出。
+  sync.tiles = (run) => {
+    const list = run.restart
+      ? [['drive', '继续'], ['restart', '重来'], ['recover', '回到路上'], ['leave', '退出']]
+      : [['drive', '继续'], ['map', '地图'], ['garage', '车库'], ['book', '手记'], ['album', '相册'], ['recover', '回到路上']];
+    $('.tiles').classList.toggle('free', !run.restart);
+    $('.tiles').replaceChildren(...list.map(([k, title]) => {
+      const b = document.createElement('button');
+      b.className = 'panel tile ' + (k === 'drive' ? 'go' : k === 'map' ? 'sign' : '');
+      b.innerHTML = icon(k);
+      b.append(title);
+      b.onclick = () => (run[k] ? run[k]() : k === 'book' ? shell.open('journal') : k === 'garage' || k === 'album' ? shell.open(k) : show(k));
+      return b;
+    }));
+  };
   // 设置放在当前位置路牌的右侧，六宫格保持偶数
   const gear = document.createElement('button');
   gear.className = 'icon-btn pause-settings';

@@ -36,7 +36,11 @@ import { roadCars } from './world/road-cars.js';
 import { wetMirror } from './world/wet-mirror.js';
 import { Vehicle } from './vehicle.js';
 import { STEP } from './drive/motion.js';
-import { controls } from './controls.js';
+import { controls } from './input/drive-input.js';
+import { createMenuPad, nearestInDirection } from './core/kit/gamepad.js';
+import { createHapticOutput } from './core/kit/haptics.js';
+import { createVehicleHaptics } from './core/index.js';
+import { boom, chaseView } from './view/chase.js';
 import { surfaces } from './world/classes.js';
 
 import manifest from './generated/manifest.js';
@@ -51,8 +55,8 @@ import { pilot } from './world/pilot.js';
 import { drivingUI, loadingScreen } from './ui.js';
 import { tripRoute, settleTrip } from './game/trips.js';
 import { clock } from './shell/kit.js';
-import { initStore, writeSave, validate, fresh } from './store.js';
-import { initHost } from './host.js';
+import { initStore, trustSave, writeSave, validate, fresh } from './store.js';
+import { buzz, initHost, keepScreen } from './host.js';
 import { createAudio } from './audio/index.js';
 import { updateLamps } from './world/lamps.js';
 import { nightLights } from './world/night-lights.js';
@@ -266,9 +270,9 @@ async function startGame() {
     else removeEventListener('deviceorientation', tiltReading);
   }
   scene.add(car.body);
-  const input = controls(canvas),
+  const input = controls(canvas, { settings: () => settings, driving: () => ui?.screen === 'drive' && !transferring && !postcardSession, act: (name) => press[name]() }),
     cam = input.state,
-    smooth = new T.Vector3(),
+    chase = chaseView(ground, (x, y) => [nearBuildings(x, y), landmarkPosts(x, y)]),
     herdCenter = {};
   let ox = 0,
     oy = 0,
@@ -279,6 +283,8 @@ async function startGame() {
     photoDistance = 6,
     photoPitch = -5,
     photoLat = 0,
+    photoFov = 61,
+    driveFov = 61,
     auto = params.has('auto');
   let generateMs = 0,
     generatePeak = 0;
@@ -447,55 +453,23 @@ async function startGame() {
         car.h + alt * 0.04,
         z - Math.cos(viewHeading * rad) * alt * 3,
       );
-    } else if (mode === 'hood') {
-      const h = car.heading + cam.orbit,
-        dx = Math.sin(h),
-        dy = Math.cos(h);
-      camera.up.set(0, 1, 0);
-      camera.position.set(x + dx * 0.82, car.h + 1.35, z - dy * 0.82);
-      camera.lookAt(x + dx * 24, car.h + 1.35 + car.pitch * 20 + cam.tilt * 10, z - dy * 24);
-      if (!cam.drag) {
-        cam.orbit *= Math.exp(-dt * 3.5);
-        cam.tilt *= Math.exp(-dt * 3.5);
-      }
     } else {
-      camera.up.set(0, 1, 0);
-      if (!cam.drag) {
-        cam.orbit *= Math.exp(-dt * 3.5);
-        cam.tilt *= Math.exp(-dt * 3.5);
-      }
-      const special = game?.race?.event.special;
-      let chaseHeading = car.heading;
+      const race = game?.race, special = race?.event.special;
+      let turn = 0;
       if (special === 'horses') {
-        const r = game.race;
-        const q = coursePoint(r.course, r.rival - 7, herdCenter);
+        const q = coursePoint(race.course, race.rival - 7, herdCenter);
         const target = Math.atan2(q.x + 23 * q.uy - car.x, q.y - 23 * q.ux - car.y);
-        const yaw = Math.atan2(Math.sin(target - car.heading), Math.cos(target - car.heading));
-        chaseHeading += Math.max(-1.1, Math.min(1.1, yaw));
+        turn = Math.max(-1.1, Math.min(1.1, Math.atan2(Math.sin(target - car.heading), Math.cos(target - car.heading))));
       }
-      const h = chaseHeading + cam.orbit,
-        s = Math.sin(h),
-        c = Math.cos(h),
-        d =
-          (mode === 'near' ? 4.65 : game?.race?.phase === 'countdown' ? 11.5 : 7.1) +
-          Math.min(2.2, Math.abs(car.speed) * 0.045) +
-          car.slip * 1.1 +
-          (car.air ? 0.65 : 0);
-      const cx = car.x - s * d,
-        cy = car.y - c * d;
-      const ch = Math.max(
-        ground.height(cx, cy) + 0.7,
-        car.h + (mode === 'near' ? 1.95 : game?.race?.phase === 'countdown' ? 5.0 : game?.race?.ai.length ? 3.35 : 2.65) + 4 * cam.tilt - car.pitch * d * 0.42,
-      );
-      smooth.set(cx - ox, ch, oy - cy);
-      camera.position.lerp(smooth, snap ? 1 : 1 - Math.exp(-dt * 10));
-      const planePitch = special === 'plane' ? Math.min(.55, 28 / Math.max(20,game.race.rival-game.race.course.progress+9)) : 0;
-      const lateral = game?.race?.ai.length ? -game.race.auto.lane*.46 : 0;
-      camera.lookAt(x+s*7.5+c*lateral,car.h+1.65+car.pitch*3+planePitch*(d+7.5),z-c*7.5+s*lateral);
+      driveFov = chase.update(camera, car, ox, oy, dt, {
+        mode, snap, turn, look: cam.orbit, tilt: cam.tilt, rear: cam.rear,
+        count: race?.phase === 'countdown', high: !!race?.ai.length, fov: special === 'plane' ? 14 : 0,
+        aim: special === 'plane' ? 11 * Math.min(.55, 28 / Math.max(20, race.rival - race.course.progress + 9)) : 0,
+      });
     }
     const fov = postcardCamera
       ? (2 * Math.atan(36 / (2 * postcardCamera.focal_mm * (720 / 405)))) / rad
-      : (game?.race?.event.special === 'plane' ? 75 : 61) + Math.min(8, Math.abs(car.speed) * 0.15);
+      : mode === 'photo' ? photoFov : driveFov;
     if (Math.abs(camera.fov - fov) > 0.1) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -609,21 +583,45 @@ async function startGame() {
   }
   // 拍照模式：相机绕车取景，快门按当前画面尺寸出图
   let photoBack = null;
+  let photoClimate = null;
   const photoCam = {
     enter() {
       photoBack = [mode, alt, viewHeading, photoDistance, photoPitch, photoLat];
+      photoClimate = env.checkpoint();
       return car.heading / rad + convergence(unproject(car.x, car.y)[1]);
     },
-    aim(bearing, distance, height) {
-      view('photo', height, bearing, distance, -Math.atan2(height - 0.9, distance) / rad, 0);
+    get hour() { return env.hour(); },
+    setHour: setTime,
+    aim(bearing, distance, height, focal = 24) {
+      // 焦段越长退得越远，车在画面里一样大。
+      photoFov = 2 * Math.atan(12 / focal) / rad;
+      const b = (bearing - convergence(unproject(car.x, car.y)[1])) * rad, want = distance * focal / 24;
+      const free = boom(car.x, car.y, car.x - Math.sin(b) * want, car.y - Math.cos(b) * want, nearBuildings(car.x, car.y), landmarkPosts(car.x, car.y));
+      const far = free < 1 ? Math.max(2.5, want * free - .4) : want, lift = height * Math.min(3, focal / 24);
+      view('photo', lift, bearing, far, -Math.atan2(lift - 0.9, far) / rad, 0);
     },
+    // 出图另开大画布，和屏幕大小、画质档无关。
     capture() {
-      updateSunlight();
-      mirror(camera, car.x, car.y, profile === 'high' && effects.reflection, true);
-      renderWorld(12);
-      return canvas.toDataURL('image/jpeg', 0.92);
+      const dpr = renderer.getPixelRatio(), aspect = camera.aspect, wide = Math.min(renderer.capabilities.maxTextureSize, profile === 'low' ? 1600 : 1920);
+      try {
+        renderer.setPixelRatio(1);
+        renderer.setSize(wide, Math.round(wide * 9 / 16), false);
+        post.resize();
+        camera.aspect = 16 / 9;
+        camera.updateProjectionMatrix();
+        updateSunlight();
+        mirror(camera, car.x, car.y, profile === 'high' && effects.reflection, true);
+        renderWorld(12);
+        return canvas.toDataURL('image/jpeg', 0.95);
+      } finally {
+        camera.aspect = aspect;
+        renderer.setPixelRatio(dpr);
+        resize();
+      }
     },
     exit() {
+      photoClimate?.();
+      photoClimate = null;
       if (photoBack) view(...photoBack);
       photoBack = null;
     },
@@ -755,6 +753,75 @@ async function startGame() {
     return obj;
   }
   let restoreSettings = false;
+  // 回到路上：有路线时退 15 m 沿路线放好，没有就放到最近的路上，都靠右。
+  let recoverAt = -Infinity;
+  function recover() {
+    const now = performance.now();
+    if (drive || transferring || now - recoverAt < 3000 || game.race && game.race.phase !== 'running') return;
+    recoverAt = now;
+    if (game.race) game.race.rescue(car);
+    else {
+      let x, y, ux, uy, half;
+      if (nav && nav.parts.length) {
+        const q = coursePoint(nav, Math.max(0, nav.progress - 15));
+        ({ x, y, ux, uy } = q);
+        half = roads.nearest(x, y, 12)?.s.half || 2;
+      } else {
+        const hit = snapRoad(roads, car.x, car.y), s = hit.s, k = (Math.sin(car.heading) * s.dx + Math.cos(car.heading) * s.dy < 0 ? -1 : 1) / s.len;
+        ({ x, y } = hit);
+        [ux, uy, half] = [s.dx * k, s.dy * k, s.half];
+      }
+      const side = half > 2.4 ? Math.min(1.5, half - 1.25) : 0;
+      car.reset(x + uy * side, y - ux * side, Math.atan2(ux, uy));
+      save();
+    }
+    snap = true;
+    accumulator = 0;
+  }
+  function restart() {
+    if (game.race) {
+      setNav(null);
+      game.start(game.race.event, true, true);
+    } else if (tripRun) return startTrip(tripRun.t);
+    ui.show('drive');
+  }
+  const press = {
+    recover,
+    restart: () => (game.race || tripRun) && restart(),
+    pause: () => ui.show('pause'),
+    map: () => game.race || ui.show('map'),
+    photo: () => game.race || ui.openPhoto(),
+    camera() {
+      const modes = ['chase', 'near', 'hood'];
+      changeSetting('camera', modes[(modes.indexOf(settings.camera) + 1) % 3]);
+      ui.sync();
+    },
+  };
+  function runActions() {
+    const go = (f) => () => { f(); ui.show('drive'); };
+    return {
+      recover: go(recover),
+      ...(game.race ? { restart, leave: go(() => game.leave()) } : tripRun ? { restart, leave: go(() => setNav(null)) } : {}),
+    };
+  }
+  const landmarkPosts = (x, y) => [...sights.values()]
+    .filter((m) => m.size?.width_m)
+    .map((m) => [...project(m.lat, m.lon), m.size.width_m * .55 + 1])
+    .filter(([a, b, r]) => Math.hypot(a - x, b - y) < r + 90);
+  function startTrip(t) {
+    if (game.race) game.leave();
+    routeRequest++;
+    const route = tripRoute(roads, t),
+      first = route.parts[0],
+      s = first.s;
+    setNav(null);
+    game.progress.ring = null;
+    place({ s, x: s.x + s.dx * first.a, y: s.y + s.dy * first.a }, first.dir);
+    setNav(route);
+    tripRun = { t, route, time: 0 };
+    tripBar.hidden = false;
+    ui.show('drive');
+  }
   function resolution(tier) {
     if (!boot) photos.change(tier).catch(console.error);
     profile = tier;
@@ -808,6 +875,7 @@ async function startGame() {
   }
   async function load(obj) {
     const next = validate(obj, edgeCount);
+    trustSave();
     const request = ++routeRequest;
     if (drive) finishDrive('读取存档');
     await switchCar(next.car,request);
@@ -822,8 +890,7 @@ async function startGame() {
     else place(snapRoad(roads, ...project(...airport)));
     restoreSettings = true;
     try {
-      for (const k of ['quality', 'camera', 'volume', 'tilt']) changeSetting(k, settings[k]);
-      changeSetting('music', settings.music);
+      for (const k of ['quality', 'camera', 'volume', 'tilt', 'music']) changeSetting(k, settings[k]);
     } finally {
       restoreSettings = false;
     }
@@ -859,23 +926,13 @@ async function startGame() {
       ui.show('drive');
       if (!game.start(e, direct)) ui.show('home');
     },
-    startTrip(t) {
-      if (game.race) game.leave();
-      routeRequest++;
-      const route = tripRoute(roads, t),
-        first = route.parts[0],
-        s = first.s;
-      setNav(null);
-      game.progress.ring = null;
-      place({ s, x: s.x + s.dx * first.a, y: s.y + s.dy * first.a }, first.dir);
-      setNav(route);
-      tripRun = { t, route, time: 0 };
-      tripBar.hidden = false;
-      ui.show('drive');
-    },
+    startTrip,
+    runActions,
+    others: nearCars,
     changeScreen(name) {
       input.reset();
       accumulator = 0;
+      keepScreen(name === 'drive');
       // 离开首页时把绕车镜头换回驾驶镜头
       if (homeCam && name !== 'home') view(settings.camera);
       homeCam = name === 'home';
@@ -1052,6 +1109,32 @@ async function startGame() {
   if (params.has('t')) setTime(Number(params.get('t')));
   if (params.has('event') && !game.start(params.get('event'), true)) throw Error('未知赛事');
   output.hidden = !params.has('debug');
+  // 震动：手柄四路，手机走宿主的短震。菜单里手柄移焦点。
+  const haptics = createVehicleHaptics(), feel = createHapticOutput(true, () => haptics.reset(), window.xhs ? { buzz } : {});
+  const focusable = () => [...document.querySelectorAll('button, input[type=range]')].filter((b) => !b.disabled && b.offsetParent !== null && !b.closest('#hud'));
+  const menuPad = createMenuPad({
+    move(dx, dy) {
+      const list = focusable(), at = document.activeElement;
+      if (!list.includes(at)) return list[0]?.focus();
+      if (at.type === 'range' && dx) {
+        at.value = Number(at.value) + dx * (at.max - at.min) / 20;
+        return at.dispatchEvent(new Event('input'));
+      }
+      const to = nearestInDirection(list, at, dx, dy);
+      to?.focus();
+      to?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    },
+    confirm: () => focusable().includes(document.activeElement) && document.activeElement.click(),
+    back: () => ui.back(),
+    start: () => ui.screen === 'pause' && ui.show('drive'),
+  });
+  function padFeel(now) {
+    const pad = input.pad, driving = ui.screen === 'drive' && !game.race?.reward;
+    if (driving) menuPad.idle();
+    else menuPad.poll(pad, now);
+    if (feel.selectGamepad(pad)) haptics.reset();
+    feel.flush(now, pad, driving && !transferring && (pad ? settings.rumble : settings.vibrate) ? 1 : 0);
+  }
   function tick(now) {
     dtMs = previous ? now - previous : 0;
     previous = now;
@@ -1072,9 +1155,14 @@ async function startGame() {
       game.race?.phase !== 'result'
     )
       accumulator += dt * playRate;
+    input.poll(now);
+    padFeel(now);
     const user = input.read();
     if (settings.autoGas && !user.brake) user.gas = 1;
-    if (settings.tilt && !user.steer) user.steer = gyro;
+    if (settings.tilt && !user.steer) {
+      user.steer = gyro;
+      user.analog = true;
+    }
     const physicsAt = performance.now();
     let simulatedTime = 0;
     while (accumulator >= STEP) {
@@ -1092,6 +1180,8 @@ async function startGame() {
       if (!game.race || (game.race.phase === 'running' && !auto)) {
         car.step(STEP, !game.race && (drive || auto) ? life.assist(car, command) : command);
         audio?.step(car.core);
+        chase.step(car.core);
+        if (feel.listening) feel.capture(haptics.step(car.core, STEP));
       }
       if (!game.race) life.step(car, STEP, profiles[profile].detail);
       if (!drive) game.step(STEP, auto);

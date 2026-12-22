@@ -1,0 +1,94 @@
+// 界面走查：手机横屏尺寸，真手指和假手柄。node tools/ui-flow.mjs <dist> <输出目录> [分组,分组]
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const { chromium } = createRequire('/opt/')('playwright');
+const [root = 'dist', out = 'shots', only = 'touch,menus,race'] = process.argv.slice(2);
+fs.mkdirSync(out, { recursive: true });
+const mime = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.json': 'application/json' };
+const server = http.createServer((q, r) => {
+  const u = decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html');
+  fs.readFile(path.join(root, u), (e, b) => { r.writeHead(e ? 404 : 200, { 'content-type': mime[path.extname(u)] || 'application/octet-stream' }); r.end(b); });
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+let failed = 0;
+async function group(name, query, run) {
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true })).newPage();
+    page.on('console', (m) => { if (m.type() === 'error') { failed++; console.log(name, '报错', m.text().slice(0, 300)); } });
+    page.on('pageerror', (e) => { failed++; console.log(name, '抛错', e.stack.slice(0, 500)); });
+    await page.addInitScript(() => { window.pads = []; navigator.getGamepads = () => window.pads; });
+    await page.goto('http://127.0.0.1:' + server.address().port + '/?quality=low&' + query);
+    await page.waitForFunction(() => window.__g, null, { timeout: 80000 });
+    const cdp = await page.context().newCDPSession(page);
+    const t = {
+      page,
+      shot: (n) => page.screenshot({ path: path.join(out, name + '-' + n + '.png') }),
+      wait: (ms) => page.waitForTimeout(ms),
+      get: (f) => page.evaluate(f),
+      touch: (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) }),
+      pad: (o) => page.evaluate((v) => {
+        window.pads = v ? [{ index: 0, id: 'test', connected: true, axes: v.axes || [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: !!v[i], value: v[i] || 0 })) }] : [];
+      }, o),
+      ok(what, value, info = '') { if (!value) failed++; console.log(value ? '过  ' : '没过', name, what, info); },
+    };
+    await run(t);
+  } catch (e) { failed++; console.log(name, '中断', e.message.slice(0, 400)); } finally { await browser.close(); }
+}
+const v = () => { const c = __g.vehicle(); return { speed: c.speed, steer: c.steer, heading: c.heading, ui: __g.stats().ui }; };
+const groups = {
+  touch: () => group('touch', 'at=63.62,-19.99,100', async (t) => {
+    const gas = await t.page.locator('.gas').boundingBox(), brake = await t.page.locator('[data-key=brake]').boundingBox();
+    const g = [gas.x + gas.width / 2, gas.y + 20], left = [180, 280];
+    await t.touch('touchStart', [left, g]);
+    await t.touch('touchMove', [[230, 280], g]);
+    await t.wait(4000);
+    let s = await t.get(v);
+    t.ok('左手转向、右手油门同时有效', s.speed > 1 && s.steer > .05, JSON.stringify(s));
+    await t.shot('drive');
+    await t.touch('touchEnd', []);
+    await t.wait(1200);
+    s = await t.get(v);
+    t.ok('松手回正', Math.abs(s.steer) < .1, s.steer.toFixed(2));
+    await t.touch('touchStart', [[brake.x - 15, brake.y + 20]]);
+    await t.wait(300);
+    t.ok('键外 15 px 也收', await t.get(() => document.querySelector('[data-key=brake]').classList.contains('on')));
+    await t.touch('touchEnd', []);
+    await t.touch('touchStart', [[560, 120]]);
+    await t.touch('touchMove', [[660, 120]]);
+    await t.wait(1200);
+    await t.shot('look');
+    await t.touch('touchEnd', []);
+  }),
+  menus: () => group('menus', 'at=63.4195,-19.0060,180', async (t) => {
+    await t.pad({ 7: 1 });
+    await t.wait(2500);
+    t.ok('扳机起步并收起踏板', (await t.get(v)).speed > 1 && await t.get(() => getComputedStyle(document.querySelector('.pedals')).display === 'none'));
+    await t.shot('pad');
+    await t.pad({ 9: 1 }); await t.wait(500);
+    await t.pad({}); await t.wait(300);
+    t.ok('Start 暂停', (await t.get(v)).ui === 'pause' || await t.get(() => !document.querySelector('#pause').hidden));
+    for (const [k, n] of [[13, 1], [15, 2]]) for (let i = 0; i < n; i++) { await t.pad({ [k]: 1 }); await t.wait(180); await t.pad({}); await t.wait(180); }
+    t.ok('十字键移焦点', await t.get(() => document.activeElement.tagName === 'BUTTON'), await t.get(() => document.activeElement.textContent));
+    await t.shot('pause');
+    await t.get(() => __g.ui('settings')); await t.wait(300); await t.shot('settings');
+    await t.get(() => { __g.ui('pause'); document.querySelector('.pause-photo').click(); }); await t.wait(2500); await t.shot('photo');
+    await t.get(() => [...document.querySelectorAll('.photo-lens button')].find((b) => b.textContent === '85').click()); await t.wait(1500); await t.shot('photo85');
+  }),
+  race: () => group('race', 'event=' + process.env.EVENT, async (t) => {
+    await t.wait(1500); await t.shot('count');
+    await t.pad({ 7: 1 }); await t.wait(7000); await t.shot('run');
+    await t.pad({ 9: 1 }); await t.wait(500); await t.pad({}); await t.wait(200); await t.shot('pause');
+    await t.get(() => [...document.querySelectorAll('.tile')].find((b) => b.textContent === '重来').click());
+    await t.wait(2500);
+    const r = await t.get(() => ({ phase: __g.game.race?.phase, t: __g.game.race?.elapsed }));
+    t.ok('重来后重新倒数', r.t < 3, JSON.stringify(r));
+  }),
+};
+if (!process.env.EVENT) process.env.EVENT = (await import('../src/generated/events.js')).default.events.find((e) => e.type === 'road').id;
+await Promise.all(only.split(',').map((k) => groups[k]()));
+server.close();
+process.exit(failed ? 1 : 0);

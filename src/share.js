@@ -25,11 +25,21 @@ export function certificateCanvas(record) {
   g.fillText((record.seconds / 3600).toFixed(1) + ' 小时　' + record.days + ' 天　' + record.date, 60, 532);
   return image;
 }
-export async function sendImage(url, action = 'save') {
-  if (action === 'note' && canNote()) return postNote(url, '冰岛环线', '绕岛证书');
-  if (canSave()) return saveImage(url);
-  const a = document.createElement('a');
-  a.download = '绕岛证书.jpg';
-  a.href = url;
-  a.click();
+/** 存图或发笔记，成功回 true。 */
+export async function sendImage(url, { name = '绕岛证书', action = 'save' } = {}) {
+  try {
+    if (action === 'note' && canNote()) await postNote(url, '冰岛环线', name);
+    else if (canSave()) await saveImage(url);
+    else {
+      const a = document.createElement('a');
+      a.download = name + '.jpg';
+      a.href = url;
+      a.click();
+    }
+    return true;
+  } catch (error) {
+    console.warn(error);
+    return false;
+  }
 }
+export { canNote };

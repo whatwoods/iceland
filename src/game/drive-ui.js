@@ -19,14 +19,13 @@ export function gameUI(actions) {
   layer.id = 'journey';
   hud.append(layer);
   layer.innerHTML =
-    '<aside id="chain" hidden><span></span> <b></b><strong></strong><i><em></em></i></aside><div id="activity" class="panel lava" hidden><b></b><span></span></div><section id="entry" class="panel lava" hidden></section><section id="racebar" hidden><div class="panel lava"><strong></strong><small></small></div><div class="panel"><b></b><span></span><i><em></em></i></div><button aria-label="退出赛事">×</button></section><b id="count" hidden></b><div id="checkpoint" hidden></div><section id="race-result" hidden></section><figure id="freeze" hidden><img/><figcaption></figcaption></figure>';
+    '<aside id="chain" hidden><span></span> <b></b><strong></strong><i><em></em></i></aside><div id="activity" class="panel lava" hidden><b></b><span></span></div><section id="entry" class="panel lava" hidden></section><section id="racebar" hidden><div class="panel lava"><strong></strong><small></small></div><div class="panel"><b></b><span></span><i><em></em></i></div></section><b id="count" hidden></b><div id="checkpoint" hidden></div><section id="race-result" hidden></section><figure id="freeze" hidden><img/><figcaption></figcaption></figure>';
   const msg = $('activity'),
     chain = $('chain'),
     entry = $('entry'),
     bar = $('racebar'),
     result = $('race-result');
   let timer, lastEntry, drawn, lockTimer;
-  $('racebar').querySelector('button').onclick = () => actions.leave();
   function notify(title, detail = '', seconds = 2) {
     msg.firstChild.textContent = title;
     msg.lastChild.textContent = detail;

@@ -140,44 +140,6 @@
   width: 116px;
   height: 116px;
 }
-.speed {
-  position: absolute;
-  right: 20px;
-  bottom: 150px;
-  text-align: right;
-}
-.landscape .speed {
-  bottom: 118px;
-  right: 48px;
-}
-.speed .v {
-  font-size: 64px;
-  font-weight: 800;
-  line-height: 0.9;
-  letter-spacing: -0.03em;
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
-}
-.speed .u {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ice-2);
-  letter-spacing: 0.12em;
-  margin-top: 4px;
-}
-.speed .rpm {
-  width: 120px;
-  height: 4px;
-  background: var(--ice-3);
-  margin: 8px 0 0 auto;
-  border-radius: 2px;
-  overflow: hidden;
-}
-.speed .rpm i {
-  display: block;
-  height: 100%;
-  width: 0%;
-  background: var(--ice);
-}
 .toast-top {
   position: absolute;
   top: 104px;
@@ -549,12 +511,6 @@ output {
 }
 .landscape .toast-top .name {
   font-size: 16px;
-}
-.landscape .speed .v {
-  font-size: 52px;
-}
-.landscape .speed .rpm {
-  display: none;
 }
 .pause {
   padding: 46px 44px 12px;
@@ -1158,54 +1114,168 @@ body.postcard > :not(#world) { visibility: hidden; }
   grid-template-columns: 70px;
   grid-template-areas: 'hb' 'brake';
 }
+/* 落指滑块：按住才出现，中点就是落指处 */
 .steer {
-  position: absolute;
-  left: var(--bar-l, 16px);
-  bottom: var(--host-bottom, max(30px, env(safe-area-inset-bottom)));
-  width: 72px;
-  height: 72px;
+  position: fixed;
+  height: 0;
   pointer-events: none;
-  opacity: 0.9;
 }
-.landscape .steer {
-  display: block;
-  left: calc(var(--bar-l, max(44px, env(safe-area-inset-left))) + 128px);
-  bottom: 18px;
-  width: 60px;
-  height: 60px;
+.steer .track,
+.steer .knob {
+  position: absolute;
+  border-radius: 2px;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
 }
-.wheel {
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: var(--ice);
-  stroke-width: 5;
-  stroke-linecap: round;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
-  transition: transform 0.09s linear;
+.steer .track {
+  left: 0;
+  right: 0;
+  top: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--ice) 49.4%, var(--lava) 49.4%, var(--lava) 50.6%, var(--ice) 50.6%);
 }
-.wheel .hub {
-  fill: rgba(13, 15, 18, 0.6);
-  stroke-width: 4;
+.steer .knob {
+  left: calc(50% - 5px);
+  top: -17px;
+  width: 10px;
+  height: 34px;
+  background: var(--lava);
 }
-.wheel .mark {
-  stroke: var(--lava);
-  stroke-width: 6;
+/* 踩得越深，底色升得越高 */
+.pedal::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform-origin: bottom;
+  transform: scaleY(0);
+  opacity: 0.92;
 }
-/* 踏板块变高后，车速和小地图让位 */
-.speed {
-  bottom: calc(var(--host-bottom, max(30px, env(safe-area-inset-bottom))) + 170px);
-  right: var(--bar-r, 20px);
+.pedal.on::before {
+  transform: scaleY(var(--depth, 1));
 }
-.landscape .speed {
-  bottom: 18px;
+.pedal.gas::before {
+  background: linear-gradient(180deg, #ff7a45, var(--lava-deep));
+}
+.pedal[data-key='brake']::before {
+  background: var(--ice);
+}
+.pedal svg {
+  position: relative;
+}
+#hud .pedal.on {
+  background: linear-gradient(180deg, rgba(30, 34, 38, 0.6), rgba(13, 15, 18, 0.7));
+  box-shadow: none;
+  transform: none;
+}
+#hud .pedal.hb.on {
+  background: var(--sign);
+}
+#hud.pad .pedals,
+#hud.pad .steer {
+  display: none;
+}
+/* 开车时不用毛玻璃，省一遍整屏模糊 */
+#hud .panel,
+#hud .icon-btn,
+#hud .pedal,
+#hud .minimap {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#hud .panel,
+#hud .icon-btn {
+  background-color: rgba(13, 15, 18, 0.82);
+}
+.dial {
+  position: absolute;
   right: calc(var(--bar-r, max(44px, env(safe-area-inset-right))) + 176px);
+  bottom: 14px;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: rgba(13, 15, 18, 0.55);
+  text-align: center;
+  pointer-events: none;
 }
-.minimap {
-  bottom: calc(var(--host-bottom, max(30px, env(safe-area-inset-bottom))) + 90px);
+#hud.pad .dial {
+  right: var(--bar-r, max(44px, env(safe-area-inset-right)));
+}
+.dial svg {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: var(--ice-3);
+  stroke-width: 5;
+}
+.dial .rev {
+  stroke: var(--ice);
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+.dial.hot .rev {
+  stroke: var(--lava);
+}
+.dial .v {
+  position: absolute;
+  top: 28px;
+  left: 0;
+  right: 0;
+  font-size: 42px;
+  line-height: 44px;
+  font-weight: 800;
+}
+.dial .u {
+  position: absolute;
+  top: 71px;
+  left: 0;
+  right: 0;
+  font-size: 10px;
+  color: var(--ice-2);
+  letter-spacing: 0.06em;
+}
+.dial .gear {
+  position: absolute;
+  bottom: 9px;
+  left: 0;
+  right: 0;
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--lava);
 }
 .landscape .minimap {
-  bottom: 18px;
+  top: calc(var(--bar-top, 14px) + var(--bar-h, 44px) + 8px);
+  bottom: auto;
+  left: var(--bar-l, max(44px, env(safe-area-inset-left)));
+  width: 112px;
+  height: 112px;
+  border: 0;
+  padding: 0;
+}
+.minimap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.landscape #chain,
+#chain {
+  left: calc(var(--bar-l, max(44px, env(safe-area-inset-left))) + 126px);
+  top: calc(var(--bar-top, 14px) + 74px);
+}
+#racebar {
+  left: calc(var(--bar-l, max(44px, env(safe-area-inset-left))) + 126px);
+}
+body.landscape .pause .tiles {
+  grid-template-columns: repeat(3, 1fr);
+}
+body.landscape .pause .tiles.free {
+  grid-template-columns: repeat(5, 1fr);
+}
+.tiles.free .tile.go {
+  grid-column: 1/6;
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--ice);
+  outline-offset: 2px;
 }
 
 #rotate {
@@ -1234,4 +1304,20 @@ body.postcard > :not(#world) { visibility: hidden; }
 @keyframes rotate-hint {
   0%, 25% { transform: rotate(0); }
   55%, 100% { transform: rotate(-90deg); }
+}
+
+.photo-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.photo-hour {
+  width: 180px;
+  accent-color: var(--lava);
+}
+.photo-lens {
+  background: var(--basalt);
+}
+.photo-lens button {
+  min-width: 42px;
 }

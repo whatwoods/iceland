@@ -16,7 +16,25 @@ const key = 'iceland.ring.m1',
     tilt: false,
     volume: 0.65,
     music: 0.55,
+    padSteer: 'normal',
+    rumble: true,
+    vibrate: false,
   };
+const choices = {
+  quality: ['auto', 'high', 'mid', 'low'],
+  difficulty: ['easy', 'normal', 'hard'],
+  camera: ['chase', 'near', 'hood'],
+  padSteer: ['gentle', 'normal', 'quick'],
+};
+// 设置逐项看：坏掉的一项退回默认，不拖累整份存档。
+function goodSettings(saved) {
+  const out = { ...defaults };
+  for (const [k, was] of Object.entries(defaults)) {
+    const v = saved?.[k];
+    if (choices[k] ? choices[k].includes(v) : typeof was === 'number' ? Number.isFinite(v) && v >= 0 && v <= 1 : typeof v === typeof was) out[k] = v;
+  }
+  return out;
+}
 export function fresh(count) {
   return {
     version: 3,
@@ -32,7 +50,8 @@ let data,
   local = false,
   pending = null,
   writing = null,
-  lastWritten = null;
+  lastWritten = null,
+  unread = false;
 export function validate(obj, count) {
   if (!obj || ![1,3].includes(obj.version) || !Object.prototype.hasOwnProperty.call(cars,obj.car)) throw Error('存档车辆或版本无效');
   if (
@@ -48,22 +67,15 @@ export function validate(obj, count) {
     throw Error('存档位置无效');
   if (typeof obj.visited !== 'string' || atob(obj.visited).length !== Math.ceil(count / 8))
     throw Error('存档道路位图无效');
-  const settings = { ...defaults, ...obj.settings };
-  if (
-    !['auto', 'high', 'mid', 'low'].includes(settings.quality) ||
-    !['chase', 'near', 'hood'].includes(settings.camera) ||
-    !Number.isFinite(settings.volume) ||
-    settings.volume < 0 ||
-    settings.volume > 1
-  )
-    throw Error('存档设置无效');
-  for (const k of ['autoGas', 'tilt', 'steeringAssist', 'brakeAssist'])
-    if (typeof settings[k] !== 'boolean') throw Error('存档操控设置无效');
-  if (!['easy','normal','hard'].includes(settings.difficulty)) throw Error('存档难度无效');
+  const settings = goodSettings(obj.settings);
   const progress = Object.assign(newProgress(obj.car), obj.version === 3 ? obj.progress : {});
   if(obj.version===1)progress.legacyVisited=obj.visited;
   if (typeof progress.coverage !== 'string' || !Array.isArray(progress.owned) || !Number.isFinite(progress.money) || progress.money < 0 || !Number.isFinite(progress.xp) || progress.xp < 0) throw Error('存档成长数据无效');
   return { version: 3, progress, car: obj.car, at: obj.at?.slice() || null, settings, visited: obj.visited };
+}
+/** 玩家主动读入或清空存档后，重新允许写入。 */
+export function trustSave() {
+  unread = false;
 }
 export function writeSave(obj) {
   data = obj;
@@ -82,7 +94,9 @@ export function clientVersion() {
 function status(message) {
   window.dispatchEvent(new CustomEvent('storage-status', { detail: message }));
 }
+// 读不懂旧存档时这一局不再写：旧的那份留着，不能被空档盖掉。
 export function persist() {
+  if (unread) return;
   const value = JSON.stringify(data);
   if (value === lastWritten && pending === null && !writing) return;
   if (local) {
@@ -129,7 +143,9 @@ export async function initStore(count) {
       platform = mt;
     }
     if (raw) data = validate(JSON.parse(raw), count);
-  } catch {
+  } catch (error) {
+    console.warn(error);
+    unread = true;
     status('存档读取失败');
   }
   return data;

@@ -159,6 +159,14 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   d.maxStopped = Math.max(d.maxStopped, d.stopped);
 }
 export class Race {
+  /** 放回上一个检查点，计时不停。 */
+  rescue(car) {
+    const route = this.course, meters = this.next ? this.checks[this.next - 1] : 0, safe = coursePoint(route, meters);
+    car.reset?.(safe.x, safe.y, Math.atan2(safe.ux, safe.uy));
+    this.auto.meters = route.progress = meters;
+    this.auto.speed = this.missed = 0;
+    route.index = safe.index;
+  }
   constructor(
     event,
     course,
@@ -339,13 +347,7 @@ export class Race {
       this.missed += dt;
     else this.missed = 0;
     if (this.missed > 7 || offset > (e.points ? 250 : 95)) {
-      const safe = coursePoint(route, previous);
-      car.reset?.(safe.x, safe.y, Math.atan2(safe.ux, safe.uy));
-      this.auto.meters = previous;
-      this.auto.speed = 0;
-      route.index = safe.index;
-      route.progress = previous;
-      this.missed = 0;
+      this.rescue(car);
     }
     const t = this.elapsed / this.limit;
     if (this.chase) {

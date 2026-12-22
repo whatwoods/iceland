@@ -115,7 +115,7 @@ export function journey(api) {
     if ('DCBAS'.indexOf(cars[api.car().id].grade) < 'DCBAS'.indexOf(e.class)) return e.class + ' 级以上';
     return '';
   }
-  function start(e, direct = false) {
+  function start(e, direct = false, again = false) {
     if (typeof e === 'string') e = content.events.find((v) => v.id === e);
     if (!e || (!direct && eligible(e))) return false;
     if (restoreWeather) restoreWeather();
@@ -123,6 +123,7 @@ export function journey(api) {
     raceTime = lastCount = 0;
     const course = buildCourse(roads, e);
     race = new Race(e, course, api.car().spec.grade, api.settings().difficulty, p.ghosts[e.id], api.car().id);
+    if (again) race.count = 1.5;
     api.raceMix(true);
     if (e.special === 'aurora') env.setSeason('winter');
     if (e.special === 'sunset') env.setSeason('autumn');

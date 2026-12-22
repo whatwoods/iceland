@@ -27,21 +27,18 @@
           <div class="dist"></div>
         </div>
       </div>
-      <button class="minimap" id="open-map" aria-label="地图">
-        <canvas id="mini" width="160" height="160"></canvas>
-      </button>
-      <div class="speed">
+      <button class="minimap" id="open-map" aria-label="地图"><canvas id="mini"></canvas></button>
+      <div class="dial">
+        <svg viewBox="0 0 120 120" aria-hidden="true"><path d="M24.6 95.4A50 50 0 1 1 95.4 95.4" /><path class="rev" d="M24.6 95.4A50 50 0 1 1 95.4 95.4" pathLength="100" /></svg>
         <div id="speed" class="v num">0</div>
         <div class="u">KM/H</div>
-        <div class="rpm"><i></i></div>
+        <div class="gear num"></div>
       </div>
-      <div class="steer">
-        <div class="track"><i class="knob"></i></div>
-      </div>
+      <div class="steer" hidden><i class="track"></i><i class="knob"></i></div>
       <div id="pedals" class="pedals">
-        <button class="pedal hb" data-key="hand" aria-label="手刹"></button
-        ><button class="pedal" data-key="brake" aria-label="刹车"></button
-        ><button class="pedal gas" data-key="gas" aria-label="油门"></button>
+        <div class="pedal hb" data-key="hand" role="button" aria-label="手刹"></div
+        ><div class="pedal" data-key="brake" role="button" aria-label="刹车"></div
+        ><div class="pedal gas" data-key="gas" role="button" aria-label="油门"></div>
       </div>
     </main>
     <section id="map" hidden>

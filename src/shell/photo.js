@@ -1,6 +1,6 @@
 // 拍照模式：拖动绕车取景，双指或滑条调远近，快门出图后可保存
-import { sendImage } from '../share.js';
-import { h, iconButton } from './kit.js';
+import { canNote, sendImage } from '../share.js';
+import { h, iconButton, svg } from './kit.js';
 import mark from './xhs-wordmark.png';
 
 const NAME = '冰岛环线';
@@ -68,10 +68,9 @@ async function compose(url) {
     img.onerror = reject;
     img.src = url;
   });
-  const W = 1080,
-    k = W / img.width,
-    H = Math.round(img.height * k),
-    strip = 110,
+  const W = img.width,
+    H = img.height,
+    strip = Math.round(W * .075),
     c = document.createElement('canvas');
   c.width = W;
   c.height = H + strip;
@@ -79,7 +78,7 @@ async function compose(url) {
   g.fillStyle = '#0b1217';
   g.fillRect(0, 0, W, H + strip);
   g.drawImage(img, 0, 0, W, H);
-  searchGuide(g, W / 2, H + strip / 2, 56);
+  searchGuide(g, W / 2, H + strip / 2, strip * .52);
   return c.toDataURL('image/jpeg', 0.9);
 }
 
@@ -87,12 +86,15 @@ export function photo({ camera, back }) {
   const root = h('section.overlay.shell.photo#photo', { hidden: true });
   const pad = h('div.photo-pad');
   const zoom = h('input.photo-zoom', { type: 'range', min: 2.5, max: 16, step: 0.1, 'aria-label': '远近' });
+  const lens = h('div.seg.photo-lens', null, [24, 35, 50, 85, 135].map((mm) =>
+    h('button', { onclick: () => pick(mm) }, String(mm))));
+  const hour = h('input.photo-hour', { type: 'range', min: 0, max: 23.9, step: 0.1, 'aria-label': '时刻', hidden: true });
   const shutter = h('button.shutter', { 'aria-label': '拍照' });
   const viewer = h('figure.viewer', { hidden: true });
   root.append(
     pad,
-    h('div.photo-top', null, iconButton('back', '返回', () => close())),
-    h('div.photo-bar', null, zoom, shutter),
+    h('div.photo-top', null, iconButton('back', '返回', () => close()), iconButton('sun', '时刻', () => (hour.hidden = !hour.hidden)), hour),
+    h('div.photo-bar', null, zoom, lens, shutter),
     viewer,
   );
   document.body.append(root);
@@ -100,8 +102,19 @@ export function photo({ camera, back }) {
   let bearing = 0,
     dist = 7,
     height = 1.6,
+    focal = 24,
     busy = false;
-  const aim = () => camera().aim(bearing, dist, height);
+  const aim = () => camera().aim(bearing, dist, height, focal);
+  function pick(mm) {
+    focal = mm;
+    for (const b of lens.children) b.classList.toggle('on', b.textContent === String(mm));
+    aim();
+  }
+  hour.oninput = () => camera().setHour(Number(hour.value));
+  async function send(url, button, action) {
+    const ok = await sendImage(url, { name: NAME, action });
+    button.replaceChildren(h('span', { html: svg(ok ? 'check' : 'close') }));
+  }
 
   const touches = new Map();
   let pinch = 0;
@@ -158,7 +171,8 @@ export function photo({ camera, back }) {
           'div.v-btns',
           null,
           iconButton('close', '关闭', () => (viewer.hidden = true)),
-          iconButton('share', '保存', () => sendImage(url)),
+          iconButton('share', '保存', (e) => send(url, e.currentTarget)),
+          canNote() && iconButton('book', '发笔记', (e) => send(url, e.currentTarget, 'note')),
         ),
       );
       viewer.hidden = false;
@@ -175,10 +189,12 @@ export function photo({ camera, back }) {
     dist = innerWidth < innerHeight ? 11 : 7;
     height = 1.6;
     zoom.value = dist;
+    hour.value = camera().hour;
+    hour.hidden = true;
+    pick(24);
     viewer.hidden = true;
     root.hidden = false;
     document.body.classList.add('photo-mode');
-    aim();
   }
   function close(silent) {
     if (root.hidden) return;
