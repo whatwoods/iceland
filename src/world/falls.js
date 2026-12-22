@@ -461,7 +461,7 @@ export function svartifoss(m, s, fine, groundAt) {
     // 下段退在里面，上段挑出两排。
     column(m, x - nx * 1.3, z - nz * 1.3, r, foot, Math.min(top, hang(u) + 1.5), nx, nz, turn, tone(0).map((c) => c * .55), false);
     const out = 1.7 + 2.6 * (fbm(u * 13, 2) * .5 + .5) + .9 * noise(i, 34);
-    const low = hang(u) + 2.6 * (noise(Math.floor(i / 2), 35) - .5);
+    const low = hang(u) + 5.5 * (noise(Math.floor(i / 2), 35) - .5) + 1.8 * (noise(i, 48) - .5);
     const mid = mix(low, top, .42 + .2 * noise(i, 36));
     if (top - low > 1.5 && Math.abs(x) > 2.4) {
       column(m, x + nx * (out - 1), z + nz * (out - 1), r, mid - .5, top - .4 * noise(i, 37), nx, nz, turn, tone(1), false);

@@ -175,7 +175,7 @@ function siteMaterial(env) {
           vec2 away=local.xz-vec2(0.,-14.);
           seen.rgb=creekWater(world,view,normalize(away),2.6,.5*exp(-length(away)*.085),0.,sunshine,range);
           // 冰川融水混着腐殖质，发灰绿。
-          seen.rgb=mix(seen.rgb,illuminate(vec3(.34,.38,.31),.6,sunshine),.55);
+          seen.rgb=mix(seen.rgb,illuminate(vec3(.50,.53,.44),.6,sunshine),.66);
           seen.a=1.-smoothstep(.82,1.,st.y);
         }else{
           vec2 away=local.xz-vec2(0.,5.);float far=length(away);
@@ -301,6 +301,8 @@ function siteMaterial(env) {
           vec3 outward=normalize(n);
           if(kind==45. && outward.y<0.)outward=-outward;
           color=basaltFace(p+vec3(siteOrigin.x,0.,-siteOrigin.y),outward);
+          // 峡谷陡壁是灰褐的柱状岩，苔只留在平处。
+          color=mix(color,vec3(dot(color,vec3(.3,.56,.14)))*vec3(1.42,1.30,1.14),1.-smoothstep(.40,.78,abs(outward.y)));
         }else if(kind>=62.)color=churchFinish(kind,face,norm,view,grain);
         else color=heroColor(kind,face,norm,local,view,grain);
         if(kind!=43. && st.x>0. && st.y>0. && st.x<1. && st.y<1.){
@@ -650,7 +652,7 @@ const sprays = {
   kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
   svartifoss: { width: 9, depth: 7, out: -8, size: .17, count: 36, strength: .6, rise: .07 },
   hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },
-  dettifoss: { width: 104, depth: 40, out: 7, size: .38, count: 120, strength: .58, rise: .09 },
+  dettifoss: { width: 100, depth: 36, out: 6, size: .28, count: 90, strength: .42, rise: .07 },
   godafoss: { width: 40, depth: 16, out: -18, size: .34, count: 70, strength: .6 },
 };
 const decorated = sites.filter(
