@@ -31,20 +31,25 @@ void main(){
  vec3 n=vec3(0.,1.,0.);
  vec3 col;float alpha=1.;
  // 台地：壳层按到池心的距离分级，水往一侧流。
- float out_=smoothstep(R,A,r+wob*4.+(wide.g-.5)*14.);
- float step_=fract((r+mid.a*3.2+wide.r*7.)*.52);
+ float out_=smoothstep(R*1.6,A,r+wob*4.+(wide.g-.5)*14.);
+ float step_=fract((r+mid.a*1.1+wide.r*2.)*.40);
  float lip=smoothstep(.72,.97,step_)*(1.-smoothstep(.97,1.,step_));
- float runoff=smoothstep(.60,.80,texture(field,vec2(a*.72+wide.a*.35,r*.012+pool.z)).r+.22*(mid.b-.5))*(1.-out_*.55);
+ float runoff=smoothstep(.66,.84,texture(field,vec2(a*.72+wide.a*.35,r*.012+pool.z)).r+.22*(mid.b-.5))*(1.-out_*.55);
  runoff*=smoothstep(edge+.2,edge+2.,r);
  vec3 crust=mix(vec3(.53,.50,.45),vec3(.36,.30,.235),smoothstep(.3,.75,mid.g+(wide.b-.5)*.8));
- crust=mix(crust,vec3(.66,.645,.60),(1.-smoothstep(edge+.5,edge+4.5,r))*.85+lip*.5);
+ crust=mix(crust,vec3(.66,.645,.60),(1.-smoothstep(edge+.5,edge+4.5,r))*.85+lip*.22);
  vec3 rust=mix(vec3(.30,.115,.055),vec3(.44,.25,.085),fine.r);
- crust=mix(crust,rust,smoothstep(.53,.73,wide.a*.6+mid.r*.55)*smoothstep(.18,.55,out_));
+ crust=mix(crust,rust,smoothstep(.62,.84,wide.a*.6+mid.r*.55)*smoothstep(.18,.55,out_)*.75);
+ // 翘起的壳板，板缝发黑。
+ vec4 plate=texture(field,at*.075+vec2(mid.a,fine.r)*.035+pool.z);
+ float crack=(1.-smoothstep(.02,.10,plate.g))*smoothstep(.35,.6,wide.a);
+ crust*=1.-.42*crack*(1.-out_*.5);
+ crust=mix(crust,vec3(.64,.62,.565),smoothstep(.45,.7,mid.a+.5*(wide.r-.5))*(1.-out_)*.6);
  crust=mix(crust,vec3(.25,.20,.14),smoothstep(.55,.95,out_)*smoothstep(.35,.7,mid.a));
- crust*=.62+.55*fine.a+.22*fine.g-.20*smoothstep(.55,.9,fine.b);
+ crust*=.70+.55*fine.a+.14*fine.g-.20*smoothstep(.55,.9,fine.b);
  float wet=max(runoff,1.-smoothstep(edge+.1,edge+1.4+mid.r,r));
  crust*=1.-wet*.34;
- float relief=lip*.07+fine.a*.05+mid.g*.09;
+ float relief=lip*.03+fine.a*.05+mid.a*.07+smoothstep(.02,.16,plate.g)*.06;
  vec3 q=dFdx(pos),s=dFdy(pos),bump=cross(s,n)*dFdx(relief)+cross(n,q)*dFdy(relief);
  float area=dot(q,cross(s,n));
  vec3 N=normalize(n-clamp(bump*sign(area)/max(abs(area),1e-5),vec3(-.5),vec3(.5))*(1.-smoothstep(25.,90.,dist)));
@@ -82,7 +87,7 @@ void main(){
  float t=phase*span-spray.y*1.25;
  float life=spray.z>.5?5.5:3.4;
  float k=clamp(t/life,0.,1.);
- float up=(spray.z>.5?9.:16.)+spray.w*(spray.z>.5?9.:13.);
+ float up=(spray.z>.5?11.:19.)+spray.w*(spray.z>.5?11.:16.);
  float ang=spray.x*6.28318,spread=(spray.z>.5?.6:.25)+fract(spray.x*17.)*(spray.z>.5?3.4:1.3);
  float h=spray.z>.5?up*(1.-exp(-k*3.2))*(1.-.35*k*k):up*4.*k*(1.-k)*1.1+up*.12*k;
  vec3 p=vec3(cos(ang)*spread*(.3+k*2.),max(.1,h),sin(ang)*spread*(.3+k*2.));

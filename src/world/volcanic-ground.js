@@ -29,12 +29,16 @@ void silicaSinter(inout vec3 color,inout float relief,vec2 point,vec4 blocks,vec
   vec2 toGeysir=point-vec2(437133.,424148.),toStrokkur=point-vec2(437072.,424038.);
   if(max(abs(toGeysir.x),abs(toGeysir.y))>170.)return;
   float rG=length(toGeysir),rS=length(toStrokkur);
-  float apron=max(1.-smoothstep(32.,100.,rG),1.-smoothstep(16.,55.,rS))*bare;
+  // 台地外是踩秃的红褐土和枯草。
+  float dead=max(1.-smoothstep(60.,150.,rG+40.*(blocks.a-.5)),1.-smoothstep(40.,120.,rS+40.*(blocks.a-.5)))*bare;
+  if(dead<.002)return;
+  color=mix(color,mix(vec3(.300,.225,.135),vec3(.420,.330,.200),blocks.r)*(.7+.6*fines.a),dead*.8);
+  float apron=max(1.-smoothstep(30.,66.,rG),1.-smoothstep(20.,46.,rS))*bare;
   if(apron<.002)return;
   float channel=1.-smoothstep(.15,.51,blocks.g+.23*(fines.r-.5));
-  float phase=min(rG,rS)*.41+2.8*blocks.a+.42*fines.r;
+  float phase=min(rG,rS)*.41+1.1*blocks.a+.42*fines.r;
   float width=clamp(fwidth(phase),.015,.62);
-  float rim=(1.-smoothstep(.06,.20+width,abs(fract(phase)-.5)))*(1.-smoothstep(.23,.62,width));
+  float rim=.12*(1.-smoothstep(.06,.20+width,abs(fract(phase)-.5)))*(1.-smoothstep(.23,.62,width));
   rim*=smoothstep(.27,.68,blocks.r+.23*channel);
   float dry=smoothstep(.18,.78,blocks.r+.18*(fines.a-.5));
   vec3 sinter=mix(vec3(.59,.478,.359),vec3(.823,.783,.666),dry);
@@ -99,23 +103,23 @@ void volcanicSurface(inout vec3 color,inout vec4 response,inout float relief,vec
   if(cover.w>.002){
     // 热液光地：赭黄的细土为主，灰白的泥滩成大片，硫黄只在喷口边，黑褐渣堆零星。
     float vent=ventRange(point);
-    float halo=1.-smoothstep(1.1,7.5,vent);
+    float halo=1.-smoothstep(.9,3.6,vent);
     float apron=1.-smoothstep(5.,30.,vent);
-    float flats=smoothstep(.50,.66,.55*broad.a+.30*broad.r+.20*blocks.a);
-    vec3 earth=mix(vec3(.530,.350,.208),vec3(.640,.470,.290),smoothstep(.3,.75,broad.r+.3*(blocks.r-.5)));
-    earth=mix(earth,vec3(.420,.215,.135),smoothstep(.62,.82,blocks.a+.3*(fines.a-.5))*.75);
-    vec3 pale=mix(vec3(.585,.545,.470),vec3(.430,.450,.455),smoothstep(.55,.80,blocks.r+.3*(broad.a-.5)));
-    vec3 mineral=mix(earth,pale,max(flats*.85,apron*smoothstep(.35,.65,blocks.g+.3*(fines.r-.5))));
-    float sulfur=halo*smoothstep(.35,.68,blocks.r+.35*(fines.a-.5));
-    mineral=mix(mineral,vec3(.700,.600,.235),sulfur*.85);
-    float slag=smoothstep(.70,.84,fines.g+.4*(blocks.g-.5))*(1.-flats);
-    mineral=mix(mineral,vec3(.215,.150,.115),slag*.65*detail);
-    float grains=.84+.32*mix(.5,fines.a,detail);
+    float flats=smoothstep(.47,.66,.75*broad.a+.35*broad.r+.06*(blocks.a-.5));
+    vec3 earth=mix(vec3(.600,.420,.275),vec3(.690,.535,.370),smoothstep(.3,.75,broad.r+.2*(blocks.r-.5)));
+    earth=mix(earth,vec3(.450,.250,.165),smoothstep(.66,.86,broad.g+.2*(blocks.a-.5))*.7);
+    vec3 pale=mix(vec3(.690,.625,.520),vec3(.500,.520,.515),smoothstep(.60,.82,broad.r+.2*(blocks.r-.5)));
+    vec3 mineral=mix(earth,pale,max(flats*.9,apron*smoothstep(.30,.75,broad.g+.3*(blocks.r-.5))));
+    float sulfur=halo*smoothstep(.45,.75,blocks.r+.35*(fines.a-.5));
+    mineral=mix(mineral,vec3(.660,.580,.280),sulfur*.75);
+    float slag=smoothstep(.66,.86,.6*blocks.b+.5*fines.r+.3*(broad.g-.5))*(1.-flats);
+    mineral=mix(mineral,vec3(.300,.205,.150),slag*.55);
+    float grains=.86+.28*mix(.5,.5*fines.a+.5*blocks.a,detail);
     color=mix(color,mineral*grains,cover.w*.96);
     response.rg=mix(response.rg,vec2(.5),cover.w*.8);
     response.b=mix(response.b,.85,cover.w);
     response.a=mix(response.a,.93,cover.w*.7);
-    relief+=detail*cover.w*(1.-flats*.8)*(.045*fines.g+.03*blocks.g+.04*slag);
+    relief+=detail*cover.w*(1.-flats*.8)*(.012*fines.a+.02*blocks.a+.03*slag);
   }
 }
 void volcanicLow(inout vec3 color,vec2 point,float height,vec3 normal,float dist,int id,float bare,vec4 broad){

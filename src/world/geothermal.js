@@ -1,5 +1,7 @@
 import { geyser } from './geyser.js';
 import { hverir } from './hverir.js';
+import { craters } from './craters.js';
+import { rift } from './rift.js';
 
 const vents = [
   [600737, 573491, 4.2],
@@ -20,8 +22,11 @@ float ventRange(vec2 xy){
 
 export function geothermal(scene, ground, climate) {
   const spout = geyser(scene, ground, climate), field = hverir(scene, ground, climate, vents);
+  const rings = craters(scene, ground, climate), walls = rift(scene, ground, climate);
   return (x, y, ox, oy, on) => {
     spout(x, y, ox, oy, on);
     field(x, y, ox, oy, on);
+    rings(x, y, ox, oy, on);
+    walls(x, y, ox, oy, on);
   };
 }

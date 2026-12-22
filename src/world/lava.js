@@ -146,7 +146,7 @@ void main(){
  gl_FragColor=vec4(finishColor(lit,toScene(lampBase)*E*airTransmit),1.);
 }`;
 
-function lazyMap(name) {
+export function lazyMap(name) {
   const t = new T.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
   t.needsUpdate = true;
   const map = { value: t };
@@ -218,7 +218,9 @@ export function lavaField(root, ground, climate, jobs, clear) {
     const west = westLava(px, py);
     // 熔岩舌和塌陷：大尺度上有高有低。
     const swell = .5 + .5 * Math.sin(px * .043 + 2. * Math.sin(py * .031)) * Math.sin(py * .057 - px * .012);
-    const rocky = hash(i, j, salt + 3) < (west ? .34 : .13) * (1.5 - swell) ? 1 : 0;
+    // 蓝湖边是发黑的碎熔岩，苔少。
+    const lagoon = Math.hypot(px - 330619, py - 379716) < 900;
+    const rocky = hash(i, j, salt + 3) < (lagoon ? .8 : (west ? .34 : .13) * (1.5 - swell)) ? 1 : 0;
     let r = spacing * (.40 + .85 * hash(i, j, salt + 4) ** 2.4) * (.82 + .36 * swell);
     let tall = r * (.20 + .46 * hash(i, j, salt + 5) ** 1.7) * (.55 + .9 * swell) * (rocky ? 1.6 : 1);
     if (rocky) r *= .78;

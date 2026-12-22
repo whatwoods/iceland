@@ -64,8 +64,8 @@ function survey(i, j) {
     else if (water && type !== 5) { chance = Math.max(chance, .10 + .5*patch); big = .5; round = 1; moss *= .4; }
   }
   if (lava) { chance *= .25; moss = .95; }
-  // 地热光地上只有零星碎石。
-  if (Math.hypot(x - 600700, y - 573300) < 700) chance *= .06;
+  // 地热光地上没有散石，石锥由 hverir.js 摆。
+  if (Math.hypot(x - 600700, y - 573300) < 700) return null;
   if (u > chance) return null;
   const f = u/chance, r = .30 + big*(.22*f + 1.05*f**6);
   const q = ground.roads.nearest(x, y, 14, {});
