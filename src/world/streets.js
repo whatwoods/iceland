@@ -16,6 +16,11 @@ export function onWalk(x, y) {
   const along = (x - cx) * ex + (y - cy) * ey, across = (y - cy) * ex - (x - cx) * ey;
   return along > -12 && along < 95 && Math.abs(across) < 15;
 }
+/** 步道本身（含灰边），草丛要让开。 */
+export function onPath(x, y) {
+  const along = (x - cx) * ex + (y - cy) * ey, across = (y - cy) * ex - (x - cx) * ey;
+  return along > 6 && along < 86 && Math.abs(across) < 4;
+}
 /** 蓝教堂步道两旁的老木屋：资料里没有这几栋的轮廓。[x, y, 长, 进深, 朝向, 外观] */
 export const walkHouses = [
   [30, -1, 9, 0xd8c06a, 0, 2], [31, 1, 8, 0xdcdad1, 2, 2], [44, -1, 8, 0x8c332b, 3, 0], [46, 1, 10, 0x4f7f9a, 2, 0],
