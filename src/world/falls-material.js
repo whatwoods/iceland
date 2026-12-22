@@ -1,0 +1,123 @@
+import { islandGLSL, surveyGLSL } from './photo-ground.js';
+
+// 瀑布、崖壁、溪水和水雾的着色。材质编号：80 崖壁，81 崖顶草皮，90–92 水帘，93 落水白沫，94 水潭，47 溪流。
+export const fallsGLSL = `
+${islandGLSL}
+${surveyGLSL}
+float luma3(vec3 c){return dot(c,vec3(.27,.61,.12));}
+vec3 tilted(vec3 N,float height){
+ vec3 dx=dFdx(p),dy=dFdy(p),r1=cross(dy,N),r2=cross(N,dx);
+ float area=dot(dx,r1);
+ vec3 g=(r1*dFdx(height)+r2*dFdy(height))*sign(area)/max(abs(area),1e-5);
+ return normalize(N-clamp(g,vec3(-.75),vec3(.75)));
+}
+vec3 slopeTurf(vec3 world,float dist){
+ vec2 q=vec2(world.x,-world.z);
+ vec3 near=texture(photoGround,vec3(q*.21,3.)).rgb,wide=texture(photoGround,vec3(q*.037+.3,3.)).rgb;
+ vec3 turf=mix(near,wide,.35+.3*smoothstep(30.,220.,dist));
+ return surveyColor(turf,mix(islandColor(q),vec3(.262,.292,.150),.72),.34+.50*smoothstep(10.,220.,dist));
+}
+// 灰黑的熔岩层夹着凹进的凝灰层，苔挂在檐口和背阴的湿处，坡脚铺草。
+vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist){
+ vec3 w=abs(N);w.xz=w.xz*w.xz;w.xz/=max(.001,w.x+w.z);
+ vec3 broad=texture2D(field,vec2(dot(world.xz,vec2(.0061,-.0047)),world.y*.011)).rga;
+ vec2 zy=vec2(world.z,world.y),xy2=vec2(world.x,world.y);
+ vec2 warp=(broad.xy-.5)*.35;
+ vec3 far=texture(photoGround,vec3(zy*vec2(.043,-.043)+warp,4.)).rgb*w.x+texture(photoGround,vec3(xy2*vec2(.043,-.043)+warp,4.)).rgb*w.z;
+ vec3 close=texture(photoGround,vec3(zy*vec2(.157,-.157)-warp,4.)).rgb*w.x+texture(photoGround,vec3(xy2*vec2(.157,-.157)-warp,4.)).rgb*w.z;
+ float a=luma3(far),b=luma3(close),h=a*.62+b*.38;
+ float green=clamp((mix(far,close,.4).g-mix(far,close,.4).r)*7.+.12,0.,1.);
+ N=tilted(N,(a*2.1+b*.55)*(1.-.6*smoothstep(120.,900.,dist)));
+ vec3 rock=mix(far,close,.42);
+ rock=mix(vec3(luma3(rock)),rock,.38)*vec3(1.02,.97,.93);
+ float seep=smoothstep(.56,.80,texture2D(field,vec2(dot(world.xz,vec2(.041,.036)),world.y*.0043)).r);
+ rock*=(1.-.33*seep)*(.80+.55*broad.z);
+ float moss=smoothstep(.20,.66,N.y+.55*(broad.y-.42)+.38*green+.20*paint.z+.95*(broad.x-.5)-.17);
+ moss=max(moss,paint.y);
+ vec3 turf=slopeTurf(world,dist);
+ vec3 cushion=turf*vec3(.90,.97,.66)*(.50+1.12*h);
+ vec3 c=mix(rock*(.62+.75*h),mix(cushion,turf,paint.y),moss*.92);
+ c*=1.-.40*paint.z*(1.-.5*moss);
+ return c*paint.x;
+}
+vec3 fallSheet(vec2 uv){
+ vec2 q=uv*vec2(.5,.5),f=abs(fract(q)*2.-1.);
+ f.x=.07+.84*f.x;
+ return textureGrad(waterAtlas,(vec2(1)+.008+.984*f)*.5,dFdx(uv)*vec2(.413,.492),dFdy(uv)*.492).rgb;
+}
+// 水自由落体，花纹按下落时间铺开：越往下拉得越长、跑得越快。
+vec4 fallingWater(float layer,vec3 tint,float sunshine){
+ float drop=tint.x*128.*st.y,tau=sqrt(drop+.35);
+ float speed=seconds*1.9;
+ float x=local.x+local.z*.35+layer*3.7;
+ float sway=.22*sin(tau*2.1+x*.7-seconds*1.3)*smoothstep(0.,9.,drop);
+ vec2 uv=vec2((x+sway)*.105,tau*.31-speed*.14);
+ float strand=fallSheet(uv).g;
+ float fine=fallSheet(uv*vec2(2.7,2.1)+vec2(.37*layer,-seconds*.13)).g;
+ // 成团的水头一段一段往下掉。
+ float pulse=texture2D(field,vec2((x+sway)*.047+layer*.31,tau*.115-speed*.052)).r;
+ float comet=texture2D(field,vec2((x-sway)*.13,tau*.21-speed*.094+layer*.4)).a;
+ float body=.55*strand+.30*fine+.42*(pulse-.45)+.30*(comet-.45);
+ float fallen=clamp(st.y,0.,1.);
+ float edge=min(st.x,1.-st.x);
+ float tear=(.018+.15*fallen*(1.2-tint.y))*(.4+1.3*pulse);
+ float side=smoothstep(0.,.05+.13*fallen,edge-tear*.55);
+ float thick=mix(1.22,.80,smoothstep(0.,.55,fallen))*tint.y;
+ float open=mix(.02,.34+.10*layer,smoothstep(.02,.5,fallen));
+ float dense=smoothstep(open-.10,open+.42,body*thick+.16*(1.-fallen));
+ dense=max(dense,.93*(1.-smoothstep(.4,3.2,drop))*side);
+ float px=fwidth(uv.x)*9.;
+ dense=mix(dense,.70*tint.y,smoothstep(.6,2.5,px));
+ float white=clamp(.10+1.35*body+.16*fallen,0.,1.);
+ float glassy=1.-smoothstep(.3,3.4,drop+2.*(strand-.5));
+ vec3 c=mix(vec3(.36,.45,.51),vec3(.955,.970,.97),white);
+ c=mix(c,vec3(.40,.52,.52)+.35*strand,.62*glassy);
+ c=mix(c,c*vec3(.86,.84,.76),tint.z);
+ vec3 lit=illuminate(c,.34+.46*max(0.,dot(normalize(n),sun))+.55*(body-.5),sunshine);
+ return vec4(lit,dense*side*(1.-.35*smoothstep(.86,1.,fallen)));
+}
+vec3 creekWater(vec3 world,vec3 V,vec2 flow,float depth,float froth,float sunshine,float dist){
+ vec2 q=vec2(world.x,-world.z),run=vec2(dot(local.xz,vec2(-flow.y,flow.x)),dot(local.xz,flow));
+ vec2 warp=texture2D(field,run*.021-vec2(0.,seconds*.017)).ra-.5;
+ vec2 uv=run*vec2(.12,.055)+warp*.35-vec2(0.,seconds*.105);
+ float a=sampleCell(waterAtlas,vec2(1,0),uv).g,b=sampleCell(waterAtlas,vec2(1,0),uv*2.3+vec2(.4,-seconds*.09)).g;
+ vec2 r1=texture2D(field,run*vec2(.23,.11)-vec2(0.,seconds*.22)).ra-.5,r2=texture2D(field,run*vec2(.61,.37)+vec2(seconds*.07,-seconds*.31)).ra-.5;
+ vec2 tilt=(r1*.34+r2*.20)*(1.-.75*smoothstep(25.,260.,dist));
+ vec3 N=normalize(vec3(tilt.x,1.,tilt.y)),R=reflect(-V,N);R.y=abs(R.y);
+ float fres=.03+.80*pow(1.-clamp(mix(V.y,dot(V,N),.55),0.,1.),4.3);
+ vec3 bed=texture(photoGround,vec3(q*.41+tilt*.25*depth,9.)).rgb*.72;
+ vec3 body=illuminate(mix(bed,vec3(.115,.205,.205),1.-exp(-1.9*depth)),.6,sunshine);
+ vec3 c=mix(body,mix(skyColor(R,sunshine),horizonColor(R),.35),fres);
+ c+=vec3(.9,.82,.66)*pow(max(0.,dot(R,sun)),190.)*daylight*sunshine*(1.-cloud*.8)*.8;
+ float foam=smoothstep(.72-.62*froth,1.02-.42*froth,.62*a+.38*b+.25*froth);
+ return mix(c,illuminate(vec3(.88,.92,.92),.62,sunshine),foam*.93);
+}
+`;
+
+export const mistVertex = `uniform float seconds,wind;uniform vec3 sun;attribute vec3 sprayInfo,sprayOrigin;
+varying float age,seed,strength,nearFade;varying vec2 sprite;varying vec3 eyeP,eyeSun;
+void main(){seed=sprayInfo.x;strength=sprayInfo.z;float r=sprayInfo.y,fall=step(.5,strength);
+ age=fract(seed*7.31+seconds*mix(.14,.11+.06*seed,fall));
+ vec3 drift=mix(vec3(age*age*(wind+.19)*r,age*r*.60,sin(seed*86.)*r*.24*age),
+   vec3((wind*.55+.05)*r*age*age+.35*r*(seed-.5)*age,r*(.10+.62*age-.28*age*age),r*.42*sin(seed*86.)*age),fall);
+ vec4 eye=modelViewMatrix*vec4(sprayOrigin+drift,1.);
+ nearFade=smoothstep(.4,mix(8.,20.,fall),-eye.z);sprite=position.xy*2.;
+ eye.xy+=position.xy*vec2(1.47,1.)*r*(.84+.67*age);eyeP=eye.xyz;eyeSun=mat3(viewMatrix)*sun;
+ gl_Position=projectionMatrix*eye;}`;
+
+export const mistFragment = `uniform sampler2D field;uniform float daylight,cloud,gold,seconds;
+varying float age,seed,strength,nearFade;varying vec2 sprite;varying vec3 eyeP,eyeSun;
+void main(){vec2 q=sprite;float fall=step(.5,strength);
+ float grain=texture2D(field,q*mix(.28,.075,fall)+vec2(seed*3.,age*.16+seed)).r,curl=texture2D(field,q*mix(.67,.13,fall)+vec2(age*.20,seed*5.)).a;
+ q+=.22*(vec2(grain,curl)-.5)*2.;
+ float body=max(0.,1.-dot(q,q));
+ float cloudy=mix(smoothstep(.22,.82,grain*.6+curl*.4),.34+.66*smoothstep(.25,.75,grain),fall);
+ float a=body*body*cloudy*sin(age*3.14159)*mix(.38,.27*strength,fall)*nearFade;
+ if(a<.004)discard;
+ // 虹在反日点外 42 度，和观者的位置有关，不贴在水雾上。
+ float mu=dot(normalize(-eyeP),normalize(eyeSun)),deg=degrees(acos(clamp(mu,-1.,1.)));
+ vec3 band=exp(-(vec3(42.1,41.2,40.2)-deg)*(vec3(42.1,41.2,40.2)-deg)*1.1);
+ float bow=fall*(1.-smoothstep(.45,.85,cloud))*daylight;
+ vec3 lightTone=mix(vec3(.93,.955,.97),vec3(1.02,.86,.70),gold);
+ vec3 mist=lightTone*(.80+.18*grain)*(.14+.86*daylight)+band*bow*.36;
+ gl_FragColor=vec4(emitColor(mist),min(1.,a*(1.+bow*.35*max(band.g,max(band.r,band.b)))));}`;

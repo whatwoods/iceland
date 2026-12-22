@@ -26,11 +26,13 @@ export class SiteMesh {
     for (const _ of this.gridRows(cols, rows, point, tint, surface)) {}
   }
   *gridRows(cols, rows, point, tint, surface = 0, vertex = this.positions.length / 3, index = this.indices.length) {
-    const red = (tint >> 16) / 255, green = ((tint >> 8) & 255) / 255, blue = (tint & 255) / 255;
+    const paint = typeof tint === 'function' && tint;
+    let red = (tint >> 16) / 255, green = ((tint >> 8) & 255) / 255, blue = (tint & 255) / 255;
     for (let j = 0; j <= rows; j++) {
       for (let i = 0; i <= cols; i++, vertex++) {
         const u = i / cols, v = j / rows, k = vertex * 3;
         const [x, y, z] = point(u, v);
+        if (paint) [red, green, blue] = paint(u, v);
         this.positions[k] = x; this.positions[k + 1] = y; this.positions[k + 2] = z;
         this.colors[k] = red; this.colors[k + 1] = green; this.colors[k + 2] = blue;
         this.surfaces[k] = u; this.surfaces[k + 1] = v; this.surfaces[k + 2] = surface;
