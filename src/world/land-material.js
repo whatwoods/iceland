@@ -62,6 +62,7 @@ ${fallsDesertGLSL}
 #if LOW_TERRAIN == 1
 void main(){
  int id=int(classAt(xy));
+ if(id<3 && fallsMeadow(xy))id=6;
  if(debugMap){pixel=vec4(palette[id],1.);return;}
  vec3 V=normalize(cameraPosition-local),N=normalize(landNormal);
  float d=length(cameraPosition-local);

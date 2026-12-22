@@ -20,6 +20,12 @@ export function inFallsMeadow(x, y) {
 }
 
 export const fallsDesertGLSL = `
+// 低画质按分类直接画水面，塞里雅兰崖前的草地在这里改回草地。
+bool fallsMeadow(vec2 p){
+ vec2 d=p-vec2(${selja.x},${selja.y});
+ float v=d.x*(${selja.sin})-d.y*(${selja.cos});
+ return dot(d,d)<${230 * 230}. && v>5.;
+}
 vec3 fallsAutumn(vec3 col,vec2 p,float slope,float height,float frost){
  vec2 d=p-vec2(${gold[0]}.,${gold[1]}.);
  if(abs(d.x)>${autumnReach}. || abs(d.y)>${autumnReach}.)return col;
