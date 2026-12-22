@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { baseHeightGLSL, detailInner, detailOuter } from './grid.js';
+import { fineGLSL } from './fine-relief.js';
 import { cloudOcclusionGLSL } from './climate.js';
 
 const size = 160, spacing = 40, span = size * spacing;
@@ -40,6 +41,7 @@ export function createSunlight(renderer, geo, climate) {
     reliefMap: { value: geo.relief.texture }, reliefRegion: geo.relief.region,
     gridOrigin: { value: new T.Vector2(geo.x, geo.y) }, detailCell: { value: new T.Vector2() },
     center: { value: new T.Vector2() }, focus: { value: new T.Vector2() },
+    geoMaps: { get value() { return geo.mapTexture; } }, fineCenter: geo.fine.center,
   };
   const material = new T.ShaderMaterial({
     uniforms, glslVersion: T.GLSL3, depthTest: false, depthWrite: false,
@@ -53,6 +55,8 @@ export function createSunlight(renderer, geo, climate) {
     uniform float windTravel,movingClouds,cloud;uniform vec3 sun;
     ${baseHeightGLSL}
     ${cloudOcclusionGLSL}
+    uniform highp sampler2DArray geoMaps;
+    ${fineGLSL('focus')}
     float nearDelta(ivec2 cell){
       if(any(greaterThan(abs(floor(vec2(cell)/128.)-detailCell),vec2(1.))))return 0.;
       return texelFetch(detailMap,cell%512,0).r;
@@ -66,6 +70,14 @@ export function createSunlight(renderer, geo, climate) {
           vec2 uv=p/30.,f=fract(uv);ivec2 i=ivec2(floor(uv));
           h+=weight*mix(mix(nearDelta(i),nearDelta(i+ivec2(1,0)),f.x),
                         mix(nearDelta(i+ivec2(0,1)),nearDelta(i+1),f.x),f.y);
+        }
+      }
+      if(reach<=3600.){
+        float far=fineHeight(p);
+        if(far!=0.){
+          vec2 d=abs(p-focus);
+          far*=1.-slopeOverlap(p,h)*(1.-smoothstep(${detailInner}.,${detailOuter}.,max(d.x,d.y)));
+          h+=far;
         }
       }
       vec2 rp=(p-reliefRegion.xy)/reliefRegion.w;

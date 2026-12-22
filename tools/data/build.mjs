@@ -3,7 +3,7 @@ import { corridorDistances, compactResidual } from './compact-corridor.mjs';
 import { riverFlow } from './river-flow.mjs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, writeFile, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, readFile, writeFile, rename, rm, stat } from 'node:fs/promises';
 import { crc32 } from 'node:zlib';
 import { clean, coastline } from './island.mjs';
 import { Roads } from '../../src/world/roads.js';
@@ -262,8 +262,9 @@ for (const [name, data] of Object.entries({ manifest, rivers, roads: graph, plac
   await writeFile(path.join(stagedIndex, name + '.js'), 'export default ' + JSON.stringify(data) + ';\n');
 
 // 车模、岩块和局部地形由单独的工具生产，也随目录一起原子切换。
-for (const name of ['garage.js', 'traffic.js', 'outcrop.js', 'surf.json', 'relief.json'])
+for (const name of ['garage.js', 'traffic.js', 'fine.js', 'outcrop.js', 'surf.json', 'relief.json'])
   await copyFile(path.join(indexDir, name), path.join(stagedIndex, name));
+await cp(path.join(dest, 'fine'), path.join(staging, 'fine'), { recursive: true });
 const patches = JSON.parse(await readFile(path.join(stagedIndex, 'relief.json'), 'utf8'));
 for (const patch of patches) {
   const name = 'relief-' + patch.name + '.png';

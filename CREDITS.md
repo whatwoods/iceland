@@ -50,6 +50,7 @@ SOFTWARE.
 
 - © OpenStreetMap contributors，ODbL 1.0。道路、林地、沿路湿地、单株树与树列的位置来自 Geofabrik 的冰岛提取。[数据许可](https://www.openstreetmap.org/copyright)
 - Copernicus DEM GLO-30，© DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA。
+- ArcticDEM v4.1 镶嵌图（地标局部地形和教会山），Polar Geospatial Center，明尼苏达大学，Porter et al. 2023，CC BY 4.0。[数据来源](https://www.pgc.umn.edu/data/arcticdem/)
 - ESA WorldCover 2021 v200，© ESA WorldCover project 2021，CC BY 4.0。[数据来源](https://esa-worldcover.org/en/data-access)
 
 - 地表真彩色影像使用 ESA WorldCover 2021 Sentinel-2 年度合成图，经 Terrascope 获取，重投影到 ISN93 后裁切、缩放并压缩。© ESA WorldCover project 2021，含修改后的 Copernicus Sentinel 数据（2021）。[数据与说明](https://esa-worldcover.org/en/data-access) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)

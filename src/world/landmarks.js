@@ -613,7 +613,7 @@ const sprays = {
 };
 const decorated = sites.filter(
   (s) =>
-    s.id === 'kirkjufell' ||
+    // 教会山直接用实测高程，冰河湖的冰由 ice-shapes.js 现算，都不放地标模型
     (s.id !== 'jokulsarlon' && !['mountain', 'glacier', 'geothermal'].includes(s.type) &&
       (!['lagoon', 'beach'].includes(s.type) || s.id === 'svartsengi-geothermal-lagoon' || surf[s.id])),
 );

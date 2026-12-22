@@ -2,8 +2,9 @@
 // 是粗网格边或对角线的中点，粗细网格在切换覆盖范围之前已经重合。
 export const terrainGridGLSL = `
 float ringExtent(float s){
-  if(s<64. || s>(ringHalf==12.?2048.:512.))return ringHalf;
-  return ringHalf+(ringHalf==12.?4.:8.);
+  if(s<16. || s>(ringHalf==12.?2048.:512.))return ringHalf;
+  if(ringHalf==12.)return s>256.?16.:28.;
+  return s>256.?40.:72.;
 }
 float gridRadius(vec2 v){return max(abs(v.x),abs(v.y));}
 vec2 ringCenter(float stepSize){return floor(center/stepSize+.5)*stepSize;}
@@ -13,9 +14,11 @@ vec2 gridVertex(vec2 index,float stepSize){
   return clamp(ringCenter(stepSize)+index*stepSize,parent-radius,parent+radius);
 }
 float cellStep(vec2 p){
-  float s=exp2(max(0.,ceil(log2(max(1.,gridRadius(p-center))/ringHalf))));
-  if(s>1. && gridRadius(p-ringCenter(s))<=.5*ringExtent(s*.5)*s)return s*.5;
-  if(gridRadius(p-ringCenter(2.*s))>ringExtent(s)*s)return 2.*s;
+  float s=1.;
+  for(int i=0;i<12;i++){
+    if(gridRadius(p-ringCenter(2.*s))<=ringExtent(s)*s)break;
+    s*=2.;
+  }
   return s;
 }
 float gridHeight(vec2 p,float s){
@@ -33,20 +36,21 @@ float gridHeight(vec2 p,float s){
   return h;
 }`;
 
-// 这些层级覆盖行车最常见的山脊距离；道路近处仍使用相同的米格。
+// 中远几圈加密：一到九公里的山脊线按 16 至 128 米的网格画。道路近处仍使用相同的米格。
 export function ringExtent(s, half) {
-  if (s < 64 || s > (half === 12 ? 2048 : 512)) return half;
-  return half + (half === 12 ? 4 : 8);
+  if (s < 16 || s > (half === 12 ? 2048 : 512)) return half;
+  if (half === 12) return s > 256 ? 16 : 28;
+  return s > 256 ? 40 : 72;
 }
 
 export function cellStep(x, y, cx, cy, half) {
-  const extent = Math.max(1, Math.abs(x - cx), Math.abs(y - cy));
-  const s = 2 ** Math.max(0, Math.ceil(Math.log2(extent / half)));
-  const dx = Math.abs(x - Math.round(cx / s) * s), dy = Math.abs(y - Math.round(cy / s) * s);
-  if (s > 1 && Math.max(dx,dy) <= ringExtent(s*.5,half) * s * .5) return s * .5;
-  const parent = 2 * s;
-  const px = Math.abs(x - Math.round(cx / parent) * parent), py = Math.abs(y - Math.round(cy / parent) * parent);
-  return Math.max(px,py) > ringExtent(s,half) * s ? parent : s;
+  let s = 1;
+  for (let i = 0; i < 12; i++, s *= 2) {
+    const parent = 2 * s;
+    const px = Math.abs(x - Math.round(cx / parent) * parent), py = Math.abs(y - Math.round(cy / parent) * parent);
+    if (Math.max(px, py) <= ringExtent(s, half) * s) break;
+  }
+  return s;
 }
 
 export function gridHeight(ground, x, y, cx, cy, s, ringHalf) {

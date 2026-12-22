@@ -2,6 +2,7 @@ import { onHarpaQuay } from './harpa-quay.js';
 import { inParking } from './reynis-parking.js';
 import { DataTexture, RedFormat, RedIntegerFormat, FloatType, UnsignedShortType, NearestFilter } from 'three';
 import { LocalRelief } from './local-relief.js';
+import { FineRelief, slopeOverlap } from './fine-relief.js';
 import { residual, tilesPerSide, heightScale, heightBias, detailInner, detailOuter } from './grid.js';
 import { loadImage, loadSheet, readPixels, copyPixels, cropTile } from './png.js';
 
@@ -64,7 +65,8 @@ export class Geography {
     this.h = (n - y) / 200;
     this.coarse = new Uint16Array(this.w * this.h).fill(heightBias * heightScale);
     const layer = this.w * this.h;
-    this.mapLayers = new Uint8Array(layer * 4);
+    // 前四层是地类、海岸和水文，第五层是按地块换入的 30 米高程。
+    this.mapLayers = new Uint8Array(layer * 5);
     this.classes = this.mapLayers.subarray(0, layer * 2);
     this.coast = this.mapLayers.subarray(layer * 2, layer * 3);
     this.deltas = new Float32Array(atlasSize * atlasSize);
@@ -79,6 +81,7 @@ export class Geography {
     this.heightBias = heightBias;
     this.heightScale = heightScale;
     this.verified = 0;
+    this.fine = new FineRelief(this);
     this.base800 = new Float32Array((this.w * this.h) / 16);
     this.fallback = 0;
     this.focusX = this.focusY = 0;
@@ -103,6 +106,7 @@ export class Geography {
     return x + 1024 * y;
   }
   image(f) {
+    if (f.name.startsWith('fine/')) return this.fine.sheet(f);
     if (!f.name.startsWith('detail')) {
       const s = this.shared.get(f.name);
       if (!s) return loadImage(f);
@@ -257,6 +261,7 @@ export class Geography {
       await load(far, false);
       this.base800 = null;
       this.heightTex.needsUpdate = true;
+      this.mapTexture.clearLayerUpdates();
       this.mapTexture.needsUpdate = true;
       this.version++;
     };
@@ -280,6 +285,7 @@ export class Geography {
     // 62 km 的视锥外再留 23 km。离开出生点 10 km 时，提前分帧补全其余地区。
     if (this.distant && Math.hypot(x - this.startFocus[0], y - this.startFocus[1]) > 10000) this.complete();
     this.relief.stream(x, y);
+    this.fine.stream(x, y);
     const tx = Math.floor(x / span),
       ty = Math.floor(y / span);
     if (this.tx === tx && this.ty === ty) return;
@@ -368,6 +374,9 @@ export class Geography {
   base(x, y) {
     let h = this.coarseHeight(x, y);
     const dist = Math.max(Math.abs(x-this.focusX), Math.abs(y-this.focusY));
+    let far = this.fine.sample(x, y);
+    if (far && dist < detailOuter)
+      far *= 1 - slopeOverlap(x, y, h) * Math.min(1, (detailOuter - dist) / (detailOuter - detailInner));
     if (dist < detailOuter) {
       const u=x/30, v=y/30, i=Math.floor(u), j=Math.floor(v), fx=u-i, fy=v-j;
       const south=(1-fx)*this.delta(i,j)+fx*this.delta(i+1,j);
@@ -375,6 +384,7 @@ export class Geography {
       const t=Math.min(1,(detailOuter-dist)/(detailOuter-detailInner));
       h+=(south+(north-south)*fy)*t*t*(3-2*t);
     }
+    h += far;
     return this.relief.sample(x,y,h);
   }
   waterDepth(x, y) {
