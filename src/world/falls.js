@@ -125,8 +125,8 @@ export function apron(m, face, groundAt, { from, to, height, reach, clear, seed 
     const p = face(at, level), far = reach * (.45 + h / Math.max(1, height)) * (1 + .5 * fbm(at * 34, seed + 4));
     const start = [p[0] - c.nx * 2.5, p[2] - c.nz * 2.5];
     const x = start[0] + c.nx * (far + 2.5) * v, z = start[1] + c.nz * (far + 2.5) * v, g = groundAt(x, z);
-    const slope = (1 - v) ** 1.5;
-    const lumps = (.7 * fbm(x * .09, z * .09) + .3 * fbm(x * .33, z * .33)) * Math.sin(Math.PI * Math.min(1, v * 1.1)) * Math.min(1, h / 3);
+    const slope = (1 - v) ** 2.1;
+    const lumps = (1.5 * fbm(x * .075, z * .075) + .7 * fbm(x * .27, z * .27)) * Math.sin(Math.PI * Math.min(1, v * 1.1)) * Math.min(1, h / 3);
     return [x, h < .1 ? g - .4 : Math.max(g - .3, mix(g - .3, top, slope) + lumps), z];
   }, () => [1, 1, 0], 81);
 }
@@ -262,7 +262,7 @@ export function seljalandsfoss(m, s, fine, groundAt) {
     [88, 5, h + 1, 134, -46, 0, 12], [104, 14, h - 8, 140, 0, 0, 9], [122, 34, h - 28, 146, 30, 0, 2],
   ]);
   const { face } = cliff(m, groundAt, [...left, ...right], { fine, seed: 31, fall: 9, undercut: [.48, .90] });
-  apron(m, face, groundAt, { from: .04, to: .96, height: 9, reach: 19, clear: 17, seed: 5, fine });
+  apron(m, face, groundAt, { from: .04, to: .96, height: 6.5, reach: 30, clear: 32, seed: 5, fine });
   const lip = (width, shift, back) => (u) => {
     const x = shift + (u - .5) * width;
     return [x, h + .3 * fbm(x * .4, 2), .5 - back + .5 * fbm(x * .3, 8)];

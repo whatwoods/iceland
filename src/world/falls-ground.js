@@ -7,6 +7,18 @@ export const inFallsDesert = (x, y) => Math.abs(x - at[0]) < reach && Math.abs(y
 const gold = [445759, 425410], autumnReach = 700;
 export const inFallsAutumn = (x, y) => Math.hypot(x - gold[0], y - gold[1]) < autumnReach;
 
+// 塞里雅兰瀑布前的草地在百米分类格里被记成了水面，按瀑布的局部坐标把草补回来。
+const selja = { x: 450974.4, y: 346034.6, cos: -.34031, sin: -.94031 };
+export function inFallsMeadow(x, y) {
+  const dx = x - selja.x, dy = y - selja.y;
+  if (dx * dx + dy * dy > 230 * 230) return false;
+  const u = dx * selja.cos + dy * selja.sin, v = dx * selja.sin - dy * selja.cos;
+  // 崖体、水潭、溪流和步道不长草。
+  return v > 5 && v < 190 && Math.abs(u) < 130 && ((u + 1) / 34) ** 2 + ((v - 14) / 22) ** 2 > 1 &&
+    !(v > 22 && v < 160 && Math.abs(u - (-3 - v * .1 - 5 * Math.sin(v * .031))) < 4.4) &&
+    !(u > -48 && u < -28 && v > 10);
+}
+
 export const fallsDesertGLSL = `
 vec3 fallsAutumn(vec3 col,vec2 p,float slope,float height,float frost){
  vec2 d=p-vec2(${gold[0]}.,${gold[1]}.);

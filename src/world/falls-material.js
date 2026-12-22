@@ -18,7 +18,12 @@ vec3 slopeTurf(vec3 world,float dist){
  vec2 q=vec2(world.x,-world.z);
  vec3 near=texture(photoGround,vec3(q*.21,3.)).rgb,wide=texture(photoGround,vec3(q*.037+.3,3.)).rgb;
  vec3 turf=mix(near,wide,.35+.3*smoothstep(30.,220.,dist));
- return surveyColor(turf,mix(islandColor(q),vec3(.262,.292,.150),.72),.34+.50*smoothstep(10.,220.,dist));
+ vec3 c=surveyColor(turf,mix(islandColor(q),vec3(.262,.292,.150),.72),.34+.50*smoothstep(10.,220.,dist));
+ // 草坡不是一张绒布：成团的深草、枯黄和露土的斑。
+ vec4 clump=texture(field,q*.043),patchy=texture(field,(q+world.y)*.0105);
+ c*=mix(vec3(1.),vec3(.96,.86,.70),smoothstep(.52,.74,patchy.a));
+ c=mix(c,vec3(.150,.128,.092)*(.8+.6*near.g),smoothstep(.70,.84,patchy.g)*.45);
+ return c*(.86+.28*clump.r);
 }
 // 灰黑的熔岩层夹着凹进的凝灰层，苔挂在檐口和背阴的湿处，坡脚铺草。
 // 单根石柱：横向节理每隔一两米一道，海浪溅得到的下半截发黑，柱头落着鸟粪和地衣。
