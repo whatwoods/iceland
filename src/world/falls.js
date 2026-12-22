@@ -454,8 +454,8 @@ export function svartifoss(m, s, fine, groundAt) {
     const u = (i + .5) / n, [x, z, nx, nz] = at(u), foot = groundAt(x, z) - 2;
     const top = rim(u), turn = Math.atan2(nz, nx) + Math.PI / 6 + .5 * (noise(i, 31) - .5);
     const tone = (k) => {
-      const g = .135 + .12 * noise(i + k * 977, 32), warm = noise(i + k * 977, 33);
-      return [g * (1 + .2 * warm), g * (1 + .08 * warm), g];
+      const g = .18 + .17 * noise(i + k * 977, 32), warm = noise(i + k * 977, 33) ** 2;
+      return [g * (1 + .34 * warm), g * (1 + .15 * warm), g];
     };
     const r = pitch * .6;
     // 下段退在里面，上段挑出两排。
