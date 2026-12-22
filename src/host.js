@@ -1,6 +1,7 @@
 // 宿主相关：避开顶部的返回键和胶囊按钮，以及振动、常亮、存相册、发笔记这些端能力。
 // 全部先查方法和版本，不支持就静默跳过。
 import { clientVersion } from './store.js';
+import { can, toy, toySave, toyScreen } from './platform/toy.js';
 
 const mt = () => window.xhs && window.xhs.miniTool;
 const has = (name) => {
@@ -78,6 +79,16 @@ function ask() {
     .catch(() => {});
 }
 export function initHost() {
+  if (toy()) {
+    // 平台按钮只在右上角：左边和居中的不下移，右上角的让到按钮左边。
+    const root = document.documentElement.style, px = (v) => Math.round(v) + 'px';
+    can('saveImageToAlbum').then((v) => (album = v));
+    return void toyScreen((a) => {
+      root.setProperty('--bar-l', px(Math.max(16, a.left + 6)));
+      root.setProperty('--bar-r', px(Math.max(a.top > 20 ? 110 : 16, a.right + 6)));
+      root.setProperty('--host-bottom', px(Math.max(18, a.bottom + 8)));
+    });
+  }
   // 浏览器里直接打开（开发时）没有宿主按钮，顶栏贴着安全区。
   // 宿主接口可能比页面晚注入：开头几秒里多问几次，拿到窗口信息为止。
   const check = () => {
@@ -109,13 +120,15 @@ export function keepScreen(on) {
     .catch(() => {});
 }
 
-export const canSave = () => has('saveImageToPhotosAlbum') && has('writeTempFile');
+let album = false;
+export const canSave = () => album || has('saveImageToPhotosAlbum') && has('writeTempFile');
 export const canNote = () => has('postNote') && has('writeTempFile');
 const toFile = (dataUrl) =>
   mt()
     .writeTempFile({ data: dataUrl })
     .then((r) => r.filePath);
 export async function saveImage(dataUrl) {
+  if (album) return toySave(dataUrl);
   await mt().saveImageToPhotosAlbum({ filePath: await toFile(dataUrl) });
 }
 export async function postNote(dataUrl, title, content) {

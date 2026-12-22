@@ -159,16 +159,20 @@ export function checkBadges(p, sites) {
   }
 }
 
+export const PHYS = 2;
 export function settleRace(p, event, seconds, place, medal, success) {
+  // 换过物理：旧的用时不和新的比，奖牌和名次留着。
   const best = p.finishes[event.id],
-    pb = success && (!best || seconds < best.seconds);
+    time = best?.phys === PHYS ? best.seconds : Infinity,
+    pb = success && seconds < time;
   if (!success) return { money: 0, xp: 0, unlock: '', pb: false, before: p.xp };
   const before = p.xp;
   p.races++;
   if (place === 1) p.won++;
   const [money, xp] = award(p, event.special ? 'showcase' : event.type, [0.45, 0.75, 1, 1.25][medal]);
   p.finishes[event.id] = {
-    seconds: Math.min(best?.seconds ?? Infinity, seconds),
+    seconds: Math.min(time, seconds),
+    phys: PHYS,
     medal: Math.max(best?.medal || 0, medal),
     place: Math.min(best?.place ?? Infinity, place),
   };

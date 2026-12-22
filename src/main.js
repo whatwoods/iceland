@@ -55,7 +55,7 @@ import { pilot } from './world/pilot.js';
 import { drivingUI, loadingScreen } from './ui.js';
 import { tripRoute, settleTrip } from './game/trips.js';
 import { clock } from './shell/kit.js';
-import { initStore, trustSave, writeSave, validate, fresh } from './store.js';
+import { flushSave, initStore, trustSave, writeSave, validate, fresh } from './store.js';
 import { buzz, initHost, keepScreen } from './host.js';
 import { createAudio } from './audio/index.js';
 import { updateLamps } from './world/lamps.js';
@@ -933,6 +933,7 @@ async function startGame() {
       input.reset();
       accumulator = 0;
       keepScreen(name === 'drive');
+      if (!boot && name !== 'drive') flushSave();
       // 离开首页时把绕车镜头换回驾驶镜头
       if (homeCam && name !== 'home') view(settings.camera);
       homeCam = name === 'home';
@@ -1363,9 +1364,10 @@ async function startGame() {
     }
     requestAnimationFrame(tick);
   }
-  addEventListener('pagehide', save);
+  const leave = () => { save(); flushSave(); };
+  addEventListener('pagehide', leave);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) save();
+    if (document.hidden) leave();
     audio?.suspend(document.hidden);
     previous = 0;
     accumulator = 0;

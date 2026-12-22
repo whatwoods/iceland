@@ -2,7 +2,7 @@
 //   node tools/look.mjs <静态目录> <输出目录> '<机位>;<机位>' [quality=high] [size=1280x592] [query=...]
 // 机位：名字|纬度,经度,朝向|时刻|天气|季节|机位参数。后四项可空；机位参数是 __g.view 的参数，
 //   空 = 追车；photo,1.6,朝向,0,俯仰 = 人眼（不带车）；photo,40,朝向,0,-12 = 航拍。
-// 天气 clear cloud rain fog storm aurora 等见 climate.js；季节 summer autumn winter。
+// 天气名见 climate.js 的 weather：clear cloudy rain fog wind sandstorm snow；季节 summer autumn winter。
 // 同一台机器最多两份同时跑，多的排队。
 import fs from 'node:fs';
 import http from 'node:http';

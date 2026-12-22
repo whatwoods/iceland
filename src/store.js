@@ -1,5 +1,9 @@
 import { newProgress } from './game/progress.js';
 import { cars } from './drivetrain.js';
+import { toy, toyCloud } from './platform/toy.js';
+const cloud = toyCloud('ring');
+/** 离开、暂停、结算时叫一次：B 站云存档只在这些时候写。 */
+export const flushSave = () => cloud.flush();
 const mem = {};
 export const getItem = (key) => mem[key];
 export const setItem = (key, value) => {
@@ -101,6 +105,11 @@ export function persist() {
   if (value === lastWritten && pending === null && !writing) return;
   if (local) {
     try {
+      const at = Date.now();
+      if (toy()) {
+        cloud.write(value, at);
+        localStorage.setItem(key + '.at', at);
+      }
       localStorage.setItem(key, value);
       lastWritten = value;
     } catch {
@@ -136,7 +145,12 @@ export async function initStore(count) {
   data = fresh(count);
   try {
     let raw;
-    if (local) raw = localStorage.getItem(key);
+    if (local) {
+      raw = localStorage.getItem(key);
+      // 云端那份更新，或者本机没有，就用云端的。读不到云端照用本机。
+      const far = toy() && (await cloud.read().catch(() => null));
+      if (far && (!raw || far.at > Number(localStorage.getItem(key + '.at') || 0))) raw = far.value;
+    }
     else if (mt?.getStorageInfo && mt.getStorage && mt.setStorage) {
       const info = await mt.getStorageInfo();
       if (info.keys.includes(key)) raw = (await mt.getStorage({ key })).data;

@@ -1,6 +1,7 @@
 # 依赖和构建产物
 node_modules/
 dist/
+dist-bili/
 
 # 原始数据、验收截图、执行日志、录像：体积大，可重新生成，不进仓库
 data-raw/

@@ -14,13 +14,14 @@ const server = http.createServer((q, r) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 let failed = 0;
-async function group(name, query, run) {
+async function group(name, query, run, mock) {
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   try {
     const page = await (await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true })).newPage();
     page.on('console', (m) => { if (m.type() === 'error') { failed++; console.log(name, '报错', m.text().slice(0, 300)); } });
     page.on('pageerror', (e) => { failed++; console.log(name, '抛错', e.stack.slice(0, 500)); });
     await page.addInitScript(() => { window.pads = []; navigator.getGamepads = () => window.pads; });
+    await page.route('**/toy-sdk.js', (r) => r.fulfill({ contentType: 'application/javascript', body: mock || '' }));
     await page.goto('http://127.0.0.1:' + server.address().port + '/?quality=low&' + query);
     await page.waitForFunction(() => window.__g, null, { timeout: 80000 });
     const cdp = await page.context().newCDPSession(page);
@@ -87,7 +88,28 @@ const groups = {
     const r = await t.get(() => ({ phase: __g.game.race?.phase, t: __g.game.race?.elapsed }));
     t.ok('重来后重新倒数', r.t < 3, JSON.stringify(r));
   }),
+  // B 站包：假 SDK，云存档放在页面外，换台设备（清掉本机存档）要能读回来。
+  toy: () => group('toy', '', async (t) => {
+    await t.page.exposeFunction('cloudSet', (o) => { Object.assign(cloud, o); });
+    await t.page.exposeFunction('cloudGet', () => cloud);
+    await t.wait(500);
+    await t.get(async () => { const s = __g.save(); s.progress.money = 54321; s.settings.volume = .31; await __g.load(s); __g.ui('drive'); });
+    await t.wait(800);
+    await t.get(() => __g.ui('pause'));
+    await t.wait(1200);
+    t.ok('暂停时写云端', !!cloud['ring-m'], cloud['ring-m']);
+    t.ok('每块不超过 1024 字节', Object.values(cloud).every((v) => Buffer.byteLength(v) <= 1024), Object.keys(cloud).length + ' 块');
+    await t.shot('pause');
+    await t.page.addInitScript(() => { if (!sessionStorage.gone) { localStorage.clear(); sessionStorage.gone = 1; } });
+    await t.page.reload();
+    await t.page.waitForFunction(() => window.__g, null, { timeout: 80000 });
+    const s = await t.get(() => __g.save());
+    t.ok('换设备读回', s.progress.money === 54321 && s.settings.volume === .31, s.progress.money);
+    await t.shot('home');
+  }, `window.toy={isSupport:async()=>true,getCloudStorage:async()=>window.cloudGet?window.cloudGet():{},setCloudStorage:async o=>window.cloudSet(o),removeCloudStorage:async()=>{},
+    setContainerMode:async()=>{},getContainerState:async()=>({safeArea:{top:54,right:0,bottom:0,left:62},viewport:{width:844,height:390}}),onContainerChange(){}};`),
 };
+const cloud = {};
 if (!process.env.EVENT) process.env.EVENT = (await import('../src/generated/events.js')).default.events.find((e) => e.type === 'road').id;
 await Promise.all(only.split(',').map((k) => groups[k]()));
 server.close();

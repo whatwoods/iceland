@@ -3,7 +3,7 @@ import locations from '../../docs/data/landmarks.json' with { type: 'json' };
 import { project } from '../world/projection.js';
 import { snapRoad, trip } from '../world/navigation.js';
 import { waypoint } from '../world/itineraries.js';
-import { reward } from './progress.js';
+import { reward, PHYS } from './progress.js';
 
 const site = (id) => {
   const s = locations.find((v) => v.id === id);
@@ -46,11 +46,12 @@ export function settleTrip(p, t, meters, seconds) {
     medal = seconds <= lines[0] ? 3 : seconds <= lines[1] ? 2 : seconds <= lines[2] ? 1 : 0,
     km = meters / 1000;
   const best = p.trips[t.id],
-    pb = !best || seconds < best.seconds;
+    time = best?.phys === PHYS ? best.seconds : Infinity,
+    pb = seconds < time;
   const k = [0.4, 0.7, 1, 1.3][medal],
     money = Math.round(km * 140 * k),
     xp = Math.round(km * 14 * k);
   reward(p, money, xp);
-  p.trips[t.id] = { seconds: Math.min(best?.seconds ?? Infinity, seconds), medal: Math.max(best?.medal || 0, medal) };
+  p.trips[t.id] = { seconds: Math.min(time, seconds), phys: PHYS, medal: Math.max(best?.medal || 0, medal) };
   return { medal, money, xp, pb };
 }
