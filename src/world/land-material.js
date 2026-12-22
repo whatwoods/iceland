@@ -7,6 +7,7 @@ import { mineralPools } from './geothermal.js';
 import { meadowGLSL, meadowTerrain, meadowLowTerrain } from './meadow-ground.js';
 import { frozenGroundGLSL } from './frozen-ground.js';
 import { shoreGroundGLSL } from './shore-ground.js';
+import { waterSurfaceGLSL } from './water-surface.js';
 import { volcanicGLSL } from './volcanic-ground.js';
 import { photoGLSL } from './photo-ground.js';
 import { fordGLSL } from './ford.js';
@@ -33,6 +34,7 @@ ${mineralPools}
 ${volcanicGLSL}
 ${shoreGroundGLSL}
 uniform vec2 carXY,carDir,origin;${carContactGLSL}
+${waterSurfaceGLSL}
 ${frozenGroundGLSL}
 uniform bool debugMap,reflecting;uniform sampler2D lakeMirror;
 uniform vec2 hydroSize,aoSize;
@@ -113,19 +115,20 @@ void main(){
    float direction=(mod(floor(hydro+.5),128.)-1.)*6.283185/126.-3.14159;
    vec2 flow=channel>.5?vec2(cos(direction),sin(direction)):vec2(.914,.406);
    vec2 p=groundMeters+(origin-vec2(500000.,400000.));
-   vec2 rip=texture(field,p*.042+vec2(-seconds*.018,seconds*.009)).ra-.5;
-   vec2 tilt=waterSlope(p,flow,channel,sea,seconds,broad,rip,d)*mix(1.,.43+.68*coastal.y,coastal.x*sea);
-   vec3 wn=normalize(vec3(-tilt.x,1.,tilt.y)),R=reflect(-V,wn);
-   float cosine=clamp(mix(V.y,dot(V,wn),.56),0.,1.);
-   vec3 body=mix(vec3(.075,.15,.16),vec3(.39,.415,.393),channel*step(127.5,hydro))*(.16+.84*daylight);
-   vec3 water=mix(body,horizonColor(R),.039+.78*pow(1.-cosine,4.));
-   water+=daylight*vec3(.74,.66,.53)*pow(max(0.,dot(R,sun)),90.)*(1.-cloud*.82)*visibility;
+   float open=sea*(1.-float(id==1));
+   Waves w=waterWaves(p,channel>.5?flow:vec2(-.19,.982),mix(vec3(.18,.42,.60),vec3(.80,.72,.70),open)*(.55+.85*wind+.35*channel),seconds*(1.+channel));
+   vec3 wn=waveNormal(w.tilt),R=waveMirror(V,wn,w.rough);
+   float cosine=max(.02,mix(V.y,dot(V,wn),.7));
+   vec3 body=mix(mix(vec3(.055,.135,.15),vec3(.030,.098,.120),open),vec3(.40,.418,.392),channel*step(127.5,hydro))*(.14+.86*daylight);
+   vec3 water=mix(body,horizonColor(R),waterFresnel(cosine,w.rough));
+   water+=glitterTone()*visibility*sunGlitter(V,w.tilt,w.rough);
+   float thin=open*exp(-.115*max(0.,-coast));
+   water=mix(water,col*.86,thin*.8);
    if(id==1&&winter>.01)water=frozenWater(water,xy,V,flow,1.,channel,d,visibility);
    col=mix(col,water,id==1?1.:sea);
  }
  if(coastal.x>0. && coast<20. && coast> -117. && altitude<5.){
-   float lace=texture(photoGround,vec3(uv*.42+vec2(0.,seconds*.024),10.)).g;
-   float foam=coastalFoam(train,coast,reach,coastal.y,lace,broad.r,wind);
+   float foam=surfFoam(train,coast,reach,coastal.y,groundMeters,broad.r,wind,seconds);
    col=mix(col,illuminate(vec3(.89,.92,.91),max(.2,sun.y),visibility),coastal.x*foam*(1.-smoothstep(1.8,5.,altitude)));
  }
  col=fordWater(col,local,V);
@@ -337,8 +340,11 @@ void main(){
  float skBank=smoothstep(-8.,14.,riverAlong)*(1.-smoothstep(255.,286.,riverAlong))*(1.-smoothstep(21.,50.,abs(across-bend)));
  float apron=max(skBank,1.-smoothstep(122.,158.,length(xy-vec2(450974.4,346034.6))));
  if(apron>.001 && slope<.36){
-   vec3 stone=texture(photoGround,vec3(xy*.64,skBank>.01?9.:2.)).rgb;
-   col=mix(col,illuminate(stone*vec3(.72,.74,.73),diffuse,visibility),apron*(1.-snowCover));
+   vec3 stone=texture(photoGround,vec3(xy*.64,skBank>.01?9.:2.)).rgb*vec3(.72,.74,.73);
+   // 塞里亚兰崖前是草地，碎石只在水潭和小路边。
+   float meadowed=(1.-skBank)*smoothstep(27.,44.,length(xy-vec2(450974.4,346034.6))+16.*(middle.r-.5)+9.*(stones.a-.5));
+   if(meadowed>.01)stone=mix(stone,surveyColor(texture(photoGround,vec3(xy*.29,3.)).rgb,vec3(.285,.335,.175),.34+.53*medium),meadowed);
+   col=mix(col,illuminate(stone,diffuse,visibility),apron*(1.-snowCover));
    inland*=1.-apron;
  }
  vec2 kf=xy-vec2(296191.56,498726.18);
@@ -357,20 +363,21 @@ void main(){
    float channel=step(.5,code),river=channel*inland;
    float dir=(mod(floor(code+.5),128.)-1.)*6.283185/126.-3.14159;
    vec2 flow=code>.5 ? vec2(cos(dir),sin(dir)) : vec2(.914,.406);
-   float t=seconds*(.57+.72*wind+channel);
    vec2 waterP=uvLocal+(origin-vec2(500000.,400000.));
-   vec2 k=vec2(dot(waterP,flow),dot(waterP,vec2(-flow.y,flow.x)));
-   vec2 ripple=texture(field,k*vec2(.046,.085)+vec2(-t*.032,t*.011)).ra-.5;
-   vec2 slopeXY=waterSlope(waterP,flow,river,sea,t,middle,ripple,dist);
-   float swell=filteredWave(k.x*.17+k.y*.047-seconds*.73+macro.r*3.5);
+   float turbidity=river*step(127.5,code);
+   float dry=turbidity>.01?gravelBars(waterP,flow,clods.a,dist)*turbidity:0.;
    float localSea=coastal.x*sea*(1.-inland);
-   if(localSea>.001){
-     vec2 incoming=swellDirection(xy);
-     slopeXY*=mix(1.,.43+.68*coastal.y,localSea);
-     slopeXY+=localSea*coastal.y*incoming*.054*filteredWave(dot(waterP,incoming)*.061-seconds*.62+macro.r*2.8);
-   }
-   vec3 wn=normalize(vec3(-slopeXY.x,1.,slopeXY.y));
-   vec3 reflected=reflect(-V,wn);reflected.y=abs(reflected.y);
+   float open=sea*(1.-inland);
+   vec2 course=open>.5?(coastal.x>.5?swellDirection(xy):vec2(-.19,.982)):flow;
+   vec3 gusts=mix(vec3(.16,.44,.66),vec3(.85,.78,.74),open);
+   gusts=mix(gusts,vec3(.10,.95,1.25),river);
+   gusts*=(.52+.85*wind)*(.70+.60*macro.r)*mix(1.,.34+.80*coastal.y,localSea);
+   Waves waves=waterWaves(waterP,course,gusts,seconds*(1.+river*1.4));
+   vec2 slopeXY=waves.tilt;
+   float swell=filteredWave(dot(waterP,course)*.17-seconds*.73+macro.r*3.5);
+   if(localSea>.001)slopeXY+=localSea*coastal.y*course*.054*filteredWave(dot(waterP,course)*.061-seconds*.62+macro.r*2.8);
+   vec3 wn=waveNormal(slopeXY);
+   vec3 reflected=waveMirror(V,wn,waves.rough);
    float farWater=smoothstep(180.,2600.,dist);
    vec3 env=mix(skyColor(reflected,visibility),horizonColor(reflected)*vec3(.76,.86,.92),.12+.49*farWater);
    float fjord=localSea*float(xy.x>600000.);
@@ -384,26 +391,31 @@ void main(){
        env=env*(1.-mirror.a*strength)+mirror.rgb*strength;
      }
    }
-   float turbidity=river*step(127.5,code);
-   vec3 deep=mix(mix(vec3(.059,.154,.177),vec3(.093,.207,.205),river),vec3(.46,.47,.424),turbidity);
-   float cosine=clamp(mix(V.y,dot(V,wn),.59),0.,1.);
-   float reflectance=.034+(.89-.11*sea)*pow(1.-cosine,4.2);
+   vec3 deep=mix(mix(vec3(.034,.104,.126),vec3(.055,.142,.150),1.-open),vec3(.070,.165,.160),river);
+   deep=mix(deep,vec3(.43,.445,.415),turbidity);
+   float cosine=max(.02,mix(V.y,dot(V,wn),.72));
+   float reflectance=waterFresnel(cosine,waves.rough);
    deep=mix(deep,vec3(.177,.283,.292),inland*lagoonShore*.90);
    vec3 waterBody=deep*(.14+.86*daylight);
-   float shelf=localSea*(1.-smoothstep(3.,82.,-fringe));
-   vec3 shallowsColor=vec3(.123,.245,.237)*(.78+.39*middle.r+.18*stones.a);
-   waterBody=mix(waterBody,illuminate(shallowsColor,max(.24,sun.y),visibility),shelf*(.32+.38*max(0.,V.y)));
+   // 浅处透出湿沙；拍岸浪把泥沙搅起来，近岸一带是浑浊的灰绿。
+   float seaDepth=max(0.,-fringe)*.042;
+   float murk=open*exp(-seaDepth*.42);
+   waterBody=mix(waterBody,illuminate(vec3(.155,.215,.205)*(.82+.40*middle.r),max(.24,sun.y),visibility),murk*(.34+.46*coastal.y)*(.5+.5*max(0.,V.y)));
+   float seaVeil=exp(-seaDepth*(2.1+1.5*coastal.y)/max(.35,V.y+.25))*open;
+   waterBody=mix(waterBody,col*vec3(.80,.86,.85),seaVeil);
    float bar=clamp(.59*middle.r+.41*stones.a,0.,1.);
    float nearBank=1.-smoothstep(.48,.87,inland);
-   float clearBed=river*(1.-turbidity)*(.26+.63*bar)+inland*nearBank*(1.-river);
+   // 岸线处水深为零，按百米格的坡度往里加深。
+   float lakeDepth=max(0.,inland-.485)*100.*(.030+.035*macro.r);
+   float clearBed=river*(1.-turbidity)*(.26+.63*bar)+inland*exp(-lakeDepth*1.15)*(1.-river);
    vec3 bed=mix(vec3(.129,.142,.122),vec3(.32,.291,.231),stones.g)*(.75+.36*clods.r);
    if(clearBed>.025 && dist<185.){
      vec2 st=uvLocal*.63+fract(origin*.63)+wn.xz*.075;
      vec3 cobbles=textureGrad(photoGround,vec3(st,9.),du*(.63/.29),dv*(.63/.29)).rgb;
-     float transmission=clearBed*(1.-smoothstep(80.,185.,dist))*(.47+.39*max(V.y,0.));
+     float transmission=clearBed*(1.-smoothstep(80.,185.,dist))*(.55+.35*max(V.y,0.));
      waterBody=mix(waterBody,illuminate(cobbles*vec3(.64,.78,.74),diffuse,visibility),transmission);
    }
-   vec3 liquid=mix(waterBody,env,reflectance*(1.-.20*river));
+   vec3 liquid=mix(waterBody,env,reflectance);
    float shower=rain*(1.-smoothstep(20.,110.,dist));
    if(shower>.015){
      vec2 drops=uvLocal*1.3+fract(origin*1.3);
@@ -416,27 +428,40 @@ void main(){
    }
    float shallows=(1.-smoothstep(11.,125.,length(local.xz-fordCenter)))*inland;
    if(shallows>.001){
-     vec3 cobbles=texture(photoGround,vec3(uvLocal*.42+ripple*.014,2.)).rgb;
+     vec3 cobbles=texture(photoGround,vec3(uvLocal*.42+waves.tilt*.05,2.)).rgb;
      liquid=mix(liquid,mix(illuminate(cobbles*vec3(.61,.72,.67),diffuse,visibility),deep*(.2+.8*daylight),.21+.2*turbidity),shallows*.90);
    }
-   liquid+=vec3(.67,.63,.53)*pow(max(0.,dot(reflected,sun)),mix(145.,82.,farWater))*(1.-cloud*.75)*daylight*visibility*(1.-.82*farWater);
-   liquid=mix(liquid,vec3(.69,.71,.68)*(.34+.66*daylight),river*turbidity*smoothstep(.54,.82,stones.a+.17*swell)*.67);
-   float riffle=smoothstep(.63,.88,.5+.40*ripple.x+.22*swell+.27*(bar-.42));
-   liquid+=vec3(.13,.15,.14)*river*riffle*daylight;
+   liquid+=glitterTone()*visibility*sunGlitter(V,slopeXY,waves.rough);
+   if(open>.01&&wind>.3){
+     // 大风里外海翻白浪。
+     float caps=smoothstep(.62,.80,texture(field,waterP*vec2(.0071,.0052)+vec2(seconds*.004)).r+.30*(waves.tilt.x+waves.tilt.y)+.20*(wind-.6));
+     liquid=mix(liquid,vec3(.78,.83,.84)*(.18+.82*daylight),open*caps*foamLace(uvLocal,.42,seconds)*.8*(1.-.6*farWater));
+   }
+   float riffle=river*smoothstep(.55,.95,.5+1.6*(waves.tilt.x+waves.tilt.y)+.10*swell+.42*(bar-.45))*(1.-smoothstep(150.,900.,dist));
+   liquid=mix(liquid,vec3(.74,.78,.77)*(.16+.84*daylight),riffle*foamLace(uvLocal,.5,seconds)*.8);
    liquid=frozenWater(liquid,xy,V,flow,inland,channel,dist,visibility);
-   float shore=water+(stones.r-.5)*.033+(clods.a-.5)*.010;
+   float shore=water-dry*.62+(stones.r-.5)*.033+(clods.a-.5)*.010;
+   if(dry>.01){
+     vec3 flats=textureGrad(photoGround,vec3(uvLocal*.51+fract(origin*.51),9.),du*(.51/.29),dv*(.51/.29)).rgb;
+     col=mix(col,illuminate(mix(flats,vec3(dot(flats,vec3(.33))),.4)*vec3(.80,.80,.79)*(.72+.45*macro.r),diffuse,visibility),smoothstep(.05,.35,dry)*smoothstep(.46,.52,water)*(1.-snowCover));
+   }
    float bank=smoothstep(.426,.49,shore)*(1.-smoothstep(.495,.55,shore))*inland;
    col=mix(col,illuminate(bed*vec3(.72,.74,.70),diffuse,visibility),bank*(1.-winter)*.84);
    float waterAA=max(clamp(fwidth(shore),.004,.036),coastal.x*(1.-inland)*.36);
    col=mix(col,liquid,smoothstep(.50-waterAA,.50+waterAA,shore));
+   // 湖水和缓流在岸边留一线细沫，风大时更宽。
+   float lap=inland*(1.-turbidity)*(1.-winter)*(1.-smoothstep(60.,240.,dist))*smoothstep(.495,.503,shore)*(1.-smoothstep(.505,.522+.012*wind,shore+.006*sin(seconds*.9+waterP.x*.21)));
+   if(lap>.01)col=mix(col,illuminate(vec3(.82,.86,.85),.5,visibility),lap*(.22+.6*wind)*foamLace(uvLocal*2.,.52,seconds));
    float phase=fringe-sin(swashPhase)*5.5;
    if(coastal.x>0. && coast>-116. && coast<20. && altitude<6.){
-     float wash=texture(photoGround,vec3(uvLocal*.083+fract(origin*.083)+vec2(seconds*.024,-seconds*.036),10.)).g;
-     float foam=coastalFoam(train,fringe,reach,coastal.y,.29*stones.r+.71*wash,.45*middle.r+.55*swashRip.x,wind);
+     // 退潮后的湿沙像一层薄镜，越靠水边越亮。
+     float sheen=coastal.x*smoothstep(-.4,.6,fringe-reach)*(1.-smoothstep(reach+1.5,reach+9.+6.*clods.a,fringe))*(1.-smoothstep(1.6,4.,altitude))*(1.-snowCover);
+     if(sheen>.01)col=mix(col,horizonColor(waveMirror(V,normalize(vec3(0.,1.,0.)+.05*vec3(middle.r-.5,0.,clods.a-.5)),.004)),sheen*(.06+.80*pow(1.-clamp(V.y,0.,1.),3.5)));
+     float foam=surfFoam(train,fringe,reach,coastal.y,uvLocal,.6*middle.r+.4*macro.r,wind,seconds);
      float breaker=smoothstep(-106.,-64.,coast)*(1.-smoothstep(-8.,3.,coast));
      float face=breaker*coastal.x*coastal.y*train.y*smoothstep(-.28,.79,cos(train.x-.58))*(1.-foam);
      float faceLight=clamp(1.-facet.y,0.,1.)*(.65+.35*dot(-V.xz,sun.xz));
-     col=mix(col,mix(vec3(.075,.20,.21),vec3(.18,.48,.39),faceLight)*(.24+.76*daylight),face*.77);
+     col=mix(col,mix(vec3(.040,.125,.140),vec3(.13,.36,.31),faceLight)*(.24+.76*daylight),face*.77);
      col=mix(col,illuminate(vec3(.91,.94,.92),max(.2,sun.y),visibility),foam*coastal.x*(1.-smoothstep(2.,6.,altitude)));
    }
    if(coastal.x<1. && fringe>-190. && fringe<80. && altitude<4.1){
