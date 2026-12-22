@@ -546,7 +546,7 @@ function* stairway(m, grade) {
     const z = 15.5 + i * step, landing = i % 13 === 12;
     const top = Math.max(grade(0, z), grade(0, z + step * .5)) + .85;
     const wide = landing ? 9.4 : 6.6;
-    m.box(0, top - 1.7, z, wide, 1.7, step + .12, 0xa6a39a);
+    m.box(0, top - 1.7, z, wide, 1.7, step + .12, 0x77746d);
     m.box(0, top, z - step * .42, wide, .05, .2, 0xc9c6bc);
     for (const side of [-1, 1]) m.box(side * (wide / 2 + .3), top - 1.7, z, .6, 2.35, step + .08, 0x77746c);
     if (i % 13 === 12) yield;
@@ -646,9 +646,23 @@ function* church(m, id, fine) {
         const z = -17.5 + i * 4.48;
         reveal(m, side * 9.02, 2.65, z, side, 0, 1.36, 5.5, .28, concrete);
       }
+      // 阶梯形塔顶：五根高低错落的立柱，把模型里的坡顶包住。
+      for (let k = -2; k <= 2; k++) {
+        const rise = [6.2, 4.1, 2.3][Math.abs(k)];
+        m.box(tx + k * 1.2, 17.1, 10, 1.16, rise, 6.3 - Math.abs(k) * .06, concrete);
+        if (k) m.box(tx + k * 1.2 - Math.sign(k) * .56, 1, 12.95, .16, 16.1 + rise, .3, 0xb4b1a6);
+      }
       yield;
     }
     m.box(0, 3.41, 10.55, 4.75, .36, 1.46, concrete);
+    // 中间的山墙在照片里是浅色的，顶上一个十字。
+    m.grid(2, 1, (u, v) => [(u - .5) * 9.2, 10.3 + v * 4.55 * (1 - Math.abs(u - .5)), 10.34], concrete);
+    m.box(0, 14.8, 10.2, .16, 1.5, .16, 0x8d8a80);
+    m.box(0, 15.7, 10.2, .84, .16, .16, 0x8d8a80);
+    for (const [radius, depth, tint] of [[1.05, 0, 0x4d5152], [.9, .03, 0xe8e5da]])
+      m.grid(20, 1, (u, v) => [Math.cos(2 * Math.PI * u) * v * radius, 12.7 + Math.sin(2 * Math.PI * u) * v * radius, 10.4 + depth], tint);
+    m.box(0, 12.68, 10.46, .08, .66, .03, 0x2f3434);
+    m.box(.22, 12.66, 10.46, .52, .08, .03, 0x2f3434);
     return;
   }
   const black = id === 'budakirkja', blue = id === 'seydisfjardarkirkja';
