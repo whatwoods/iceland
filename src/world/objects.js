@@ -5,6 +5,7 @@ import { buildingMaterial, fittingMaterial } from './building-material.js';
 import { roofGeometry, roofMaterial } from './house-roof.js';
 import { drawBuilding } from './building-form.js';
 import { dressStreets } from './streets.js';
+import { siteBoxes } from './site-solids.js';
 import { treePlacements, treeModels } from './birch.js';
 import { fadeScenery } from './camera-fade.js';
 import { sunlitMaterial } from './sunlit-material.js';
@@ -60,7 +61,7 @@ export function buildingHit(x, y, near) {
   }
 }
 export function nearBuildings(x, y) {
-  return [...buildings(x, y, 190)];
+  return [...buildings(x, y, 190), ...siteBoxes(x, y, 190)];
 }
 export function rail(ground, s, t, side) {
   if (s.edge.attr[5]) return false;

@@ -30,7 +30,7 @@ const supplemental = [
   ['halsanefshellir', 'columns', 63.4025, -19.04069, 197, 18, 48],
   ['strokkur', 'geyser', 64.3128, -20.3007, 0, 26, 10],
 ];
-const sites = records
+export const sites = records
   .concat(
     supplemental.map(([id, type, lat, lon, facing_deg, height_m, width_m]) => ({
       id,
