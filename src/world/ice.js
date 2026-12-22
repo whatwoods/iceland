@@ -153,12 +153,18 @@ function fleet(scene, material, details, ranges) {
     sort(x, y) {
       if (this.at && Math.hypot(x - this.at[0], y - this.at[1]) < 9) return;
       this.at = [x, y];
+      // 细模现算要几十毫秒：一帧最多新做两个，没轮到的先用低模，下一帧接着换。
+      let build = 2, later = false;
       for (const b of batches.values()) b.count = 0;
       for (const r of list) {
         const d = Math.hypot(r.x - x, r.y - y) - r.radius;
-        const lod = d < ranges[0] ? 0 : d < ranges[1] ? 1 : 2;
+        let lod = d < ranges[0] ? 0 : d < ranges[1] ? 1 : 2;
         // 太小太远的碎冰不画。
         if (d > r.radius * 700) continue;
+        if (lod < 2 && !cache.has(r.kind * 4 + lod)) {
+          if (build > 0) build--;
+          else { lod = 2; later = true; }
+        }
         const b = batch(r.kind, lod), i = b.count++;
         b.setMatrixAt(i, r.matrix);
         b.geometry.attributes.look.array.set(r.look, i * 4);
@@ -170,6 +176,7 @@ function fleet(scene, material, details, ranges) {
         b.geometry.attributes.look.needsUpdate = true;
         b.geometry.attributes.layering.needsUpdate = true;
       }
+      if (later) this.at = null;
     },
   };
 }
@@ -280,6 +287,16 @@ export function icebergs(scene, ground, climate) {
         list.push(r);
         break;
       }
+    }
+    // 费亚德尔东岸观景处眼前的一片。
+    for (let j = 0; j < 320; j++) {
+      const west = 25 + hash(j, 51, 5) ** 1.3 * 650, north = (hash(j, 54, 7) - .5) * (220 + west * 1.3);
+      const x = fjallsa[0] + 950 - west, y = fjallsa[1] - 200 + north;
+      if (ground.geo.type(x, y) !== 1) continue;
+      const r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), 1.4 + hash(j, 52, 8) ** 2 * Math.min(17, 3 + west * .045), j + 9000);
+      r.look[0] *= .5;
+      r.look[1] *= .3;
+      list.push(r);
     }
     let count = 0;
     for (const r of list) {

@@ -105,6 +105,9 @@ void main(){
    float shingle=coastal.x*(1.-smoothstep(14.,68.,coast))*(1.-smoothstep(6.,17.,altitude))*(1.-snow);
    dry=mix(dry,vec3(.31,.34,.34)*(.56+.78*broad.a+.34*ground.g)*(1.-.32*max(wetness,damp)),.76*shingle);
  }
+ // 低档地面也要和高档一样：冰河湖岸是黑灰砂，不是草。
+ float lakeShore=(1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.))))*(1.-smoothstep(8.,40.,altitude));
+ dry=mix(dry,vec3(.115,.118,.122)*(.75+.55*broad.r),lakeShore*(1.-snow));
  frozenLand(dry,N,xy,snow,float(id==2),d,hill);
  float openSky=ambientMap((xy-gridOrigin)/800.)*(.48+.84*hill.hollow)*(1.-.17*smoothstep(.016,.19,-frame.x));
  float visibility=localSunlight(local);
@@ -388,7 +391,8 @@ void main(){
    gusts=mix(gusts,vec3(.10,.95,1.25),river);
    gusts*=(.52+.85*wind)*(.70+.60*macro.r)*mix(1.,.34+.80*coastal.y,localSea);
    // 冰河湖被冰山和岸围着，水面平静，倒影清楚。
-   gusts*=1.-.66*inland*lagoonShore;
+   float glacial=1.-smoothstep(900.,1500.,length(xy-vec2(627500.,393200.)));
+   gusts*=1.-.66*inland*max(lagoonShore,glacial);
    Waves waves=waterWaves(uvLocal,origin-vec2(500000.,400000.),flow,river,gusts,seconds);
    vec2 slopeXY=waves.tilt;
    float swell=filteredWave(dot(waterP,course)*.17-seconds*.73+macro.r*3.5);
@@ -416,8 +420,7 @@ void main(){
    float reflectance=waterFresnel(cosine,waves.rough);
    deep=mix(deep,vec3(.177,.283,.292),inland*lagoonShore*.90);
    // 费亚德尔冰湖的水是灰褐色的冰川乳。
-   float milky=inland*(1.-smoothstep(900.,1500.,length(xy-vec2(627500.,393200.))));
-   deep=mix(deep,vec3(.36,.345,.30),milky);
+   deep=mix(deep,vec3(.41,.39,.335),inland*glacial);
    // 蓝湖：硅土把水染成不透明的乳蓝。
    float silica=inland*(1.-smoothstep(260.,420.,length(xy-vec2(330619.,379716.))));
    deep=mix(deep,vec3(.40,.66,.71),silica);
