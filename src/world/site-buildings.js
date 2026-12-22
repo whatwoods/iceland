@@ -219,54 +219,57 @@ function* husavik(m, grade) {
 
 // 斯蒂基斯霍尔米的新教堂：门前一片收顶的高墙挂三口钟，后面是向上翘起的白色大屋面。
 function* stykkisholm(m, grade) {
-  const white_ = 0xecebe4, roof = 0xd5d6d0, dark = 0x2c3336;
-  const foot = Math.min(grade(0, -18), grade(0, 18), grade(-11, 0), grade(11, 0), 0);
-  // 本堂：两侧墙向后张开，屋面沿纵向翘成弧。
-  const half = (t) => 6.4 + 4.6 * Math.sin(t * Math.PI * .72);
-  const top = (t) => 7.2 + 8.4 * t * t;
-  const zAt = (t) => 9 - t * 26;
-  for (const side of [-1, 1]) {
-    m.grid(14, 1, (t, v) => [side * half(t), foot + v * (top(t) - foot), zAt(t)], white_);
-    m.grid(14, 6, (t, v) => [side * half(t) * (1 - v), top(t) + Math.sin(v * Math.PI / 2) * 2.4, zAt(t)], roof);
-    for (let i = 1; i < 6; i++) {
-      const t = i / 6.4, x = side * (half(t) + .06), z = zAt(t);
-      m.box(x, 1.6, z, .14, top(t) - 3.6, .5, dark, f.glass);
-    }
-    yield;
-  }
-  for (const t of [0, 1]) {
-    m.grid(12, 1, (u, v) => {
-      const x = (u * 2 - 1) * half(t);
-      return [x, foot + v * (top(t) + Math.sin((1 - Math.abs(u * 2 - 1)) * Math.PI / 2) * 2.4 - foot), zAt(t)];
-    }, white_);
-  }
-  m.box(0, 0, 9.08, 3.4, 3.2, .1, dark, f.glass);
-  // 钟墙。
-  const wz = 13.2, width = (y) => 4.6 * (1 - .55 * (y / 24) ** 2);
+  const white_ = 0xecebe4, dark = 0x23292c, bronze = 0x6b5a32;
+  const foot = Math.min(grade(0, -24), grade(0, 24), grade(-12, 0), grade(12, 0), 0);
+  // 一段沿进深方向的体块：[z, 半宽, 顶高]，两端封口，屋面也是白色混凝土。
+  const mass = (from, to, steps = 1) => {
+    const [z0, w0, h0] = from, [z1, w1, h1] = to;
+    const z = (t) => z0 + (z1 - z0) * t, w = (t) => w0 + (w1 - w0) * t, h = (t) => h0 + (h1 - h0) * t ** 1.7;
+    for (const side of [-1, 1])
+      m.grid(steps, 1, (t, v) => [side * w(t), foot + v * (h(t) - foot), z(t)], white_);
+    m.grid(steps, 1, (t, v) => [(v * 2 - 1) * w(t), h(t), z(t)], white_);
+    for (const t of [0, 1]) m.grid(1, 1, (u, v) => [(u * 2 - 1) * w(t), foot + v * (h(t) - foot), z(t)], white_);
+  };
+  mass([25, 12, 5.6], [17, 9.5, 6.2]);
+  mass([17, 8.5, 7.6], [8, 7.6, 11.6], 8);
+  mass([9, 7.6, 15.6], [-4, 7.6, 15.6]);
+  mass([13, 11, 5.6], [-15, 11, 5.6]);
+  mass([-15, 10, 8.4], [-27, 10, 7]);
+  yield;
+  // 正面向两侧张开的弧形翼墙。
   for (const side of [-1, 1])
-    m.grid(1, 16, (u, v) => {
-      const y = foot + v * (24 - foot);
-      return [side * (width(y) - u * 1.25), y, wz + .45];
-    }, white_);
+    m.grid(10, 1, (t, v) => [side * (12.2 - 3.4 * t), foot + v * (5.4 + 9 * t * t - foot), 23 - 15 * t], white_);
+  // 后面的圆顶大圆筒。
+  m.rings(0, foot, -10, [[0, 7, 7], [17 - foot, 7, 7], [19.6 - foot, 6.3, 6.3], [21.6 - foot, 4.9, 4.9],
+    [22.8 - foot, 2.8, 2.8], [23.3 - foot, 0, 0]], 28, white_);
+  // 小方窗和竖缝窗。
   for (const side of [-1, 1]) {
-    m.grid(1, 16, (u, v) => {
-      const y = foot + v * (24 - foot);
-      return [side * (width(y) - u * 1.25), y, wz - .45];
-    }, white_);
-    m.grid(1, 16, (u, v) => {
-      const y = foot + v * (24 - foot);
-      return [side * width(y), y, wz - .45 + u * .9];
-    }, white_);
+    for (const z of [6, 1.5, -3, -7.5, -12]) m.box(side * 11.02, 2.2, z, .08, 1.7, 2.2, dark, f.glass);
+    for (const z of [-18, -22]) m.box(side * 10.03, 2.6, z, .08, 1.9, 2.4, dark, f.glass);
+    for (const y of [2, 6.6, 11.2]) m.box(side * 7.64, y, -2.6, .08, 2.8, 1.0, dark, f.glass);
   }
-  for (const y of [9, 13.6, 18.2, 22.6]) m.box(0, y, wz, width(y) * 2, .55, .9, white_);
-  m.rings(0, 24, wz, [[0, width(24), .45], [1.1, width(24) * .62, .4], [1.7, 0, 0]], 16, white_);
-  for (const y of [11.6, 16.2, 20.7]) {
-    m.rings(0, y - .6, wz, [[0, .72, .72], [.4, .5, .5], [1.0, .34, .34], [1.15, 0, 0]], 10, 0x6b5a32, f.metal);
-    m.box(0, y + .5, wz, .1, 1.5, .1, dark);
+  m.box(0, 0, 25.05, 3.4, 3.2, .1, dark, f.glass);
+  yield;
+  // 钟墙顺着进深立在屋面上：两根墙垛、几道横梁、顶上两个尖角，前缘向屋面扫下一道弧。
+  const thick = 2;
+  for (const [z, w] of [[5.3, 1.2], [1.9, 1.2]]) m.box(0, 12, z, thick, 13.8, w, white_);
+  for (const [y, h] of [[15.4, 1.2], [20.2, .8], [24.6, 1.2]]) m.box(0, y, 3.6, thick * .98, h, 4.6, white_);
+  for (const z of [5.5, 1.6]) m.grid(4, 1, (u, v) => [
+    Math.cos(u * Math.PI * 2) * thick / 2 * (1 - v * .4), 25.7 + v * 1.7, z + Math.sin(u * Math.PI * 2) * .5 * (1 - v * .7),
+  ], white_);
+  // 拱洞的圆角。
+  for (const y of [20.2, 24.6]) for (const [z, dir] of [[4.7, -1], [2.5, 1]])
+    for (const side of [-1, 1])
+      m.grid(1, 1, (u, v) => [side * thick * .45, y - v * (1 - u) * 1.3, z + dir * u * 1.1], white_);
+  const flare = (t) => 5.8 + 7.4 * (1 - t) ** 2.3;
+  for (const side of [-1, 1])
+    m.grid(1, 12, (u, v) => [side * thick / 2, 14 + v * 10, 5.5 + u * (flare(v) - 5.5)], white_);
+  m.grid(1, 12, (u, v) => [(u - .5) * thick, 14 + v * 10, flare(v)], white_);
+  for (const y of [17.4, 22.2]) {
+    m.rings(0, y - .5, 3.6, [[0, .8, .8], [.45, .55, .55], [1.1, .38, .38], [1.3, 0, 0]], 10, bronze, f.metal);
+    m.box(0, y + .7, 3.6, .1, 1.4, .1, dark);
   }
-  m.box(0, 25.5, wz, .12, 1.5, .12, white_);
-  m.box(0, 26.35, wz, .7, .12, .12, white_);
-  for (let i = 0; i < 7; i++) m.box(0, foot - .3, 14.6 + i * .75, 9 - i * .2, .65 - foot - i * .17, .8, 0x9b988f);
+  for (let i = 0; i < 7; i++) m.box(0, foot - .3, 25.6 + i * .75, 9 - i * .2, .65 - foot - i * .17, .8, 0x9b988f);
 }
 // 渔港：岸边抛石护坡、石堤、木桩码头，船贴着码头停。海面在 y=0 附近（基准抬了 0.35）。
 function* harbour(m, s, geo) {
