@@ -89,9 +89,11 @@ function paint(ctx, kind) {
 
 export function warningAtlas() {
   const c = document.createElement('canvas');
-  c.width = CELL * 4;
-  c.height = CELL * 3;
+  // 按 256 一格来画，存成一半大小，省显存。
+  c.width = CELL * 2;
+  c.height = CELL * 3 / 2;
   const ctx = c.getContext('2d');
+  ctx.scale(.5, .5);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (let i = 0; i < 4; i++) {
