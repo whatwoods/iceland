@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { hash } from './meadow-plants.js';
+import { fordShapeGLSL } from './ford.js';
 
 // 草簇图集开机现画。R 是明暗，G 是枯黄程度，B 是花和絮，存预乘色，颜色由着色器按地面底色给。
 export const plant = { grass: 0, panicle: 1, tussock: 2, sedge: 3, lupin: 4, heath: 5, shrub: 6, lyme: 7 };
@@ -233,9 +234,11 @@ ${visibilityGLSL}
 uniform sampler2D islandPhoto;
 uniform vec2 eye,offset,windPhase,innerBand,worldOrigin;uniform float reach;
 attribute vec4 tuft,cover,bed,groundLift;
+uniform vec2 fordCenter,fordAxis;
 varying vec3 turf,pos;varying vec4 cell;varying vec2 leafUV;varying vec3 light;
 const vec2 frond[8]=vec2[8](vec2(.36,.52),vec2(.56,.62),vec2(.36,.62),vec2(.46,.56),vec2(.60,.66),vec2(.26,.44),vec2(.50,.62),vec2(.78,.70));
 ${turfGLSL}
+${fordShapeGLSL}
 void main(){
  vec3 ctr=instanceMatrix[3].xyz;
  float d=length(ctr.xz-eye);
@@ -247,6 +250,11 @@ void main(){
  // 雪把草簇埋得只剩零星几丛，真叶片留得多一些。
  if(ctr.y<-9999.||fade<.02||kind<-.5||fract(seed*5.31)<(tuft.w>1.5?.45:kind>4.5&&kind<6.5?.6:.97)*winter){gl_Position=vec4(2.,2.,2.,1.);return;}
  int species=int(kind+.5);
+ vec2 ford=root.xz+offset-fordCenter;
+ if(dot(ford,ford)<2704.){
+   float run=dot(ford,fordAxis);vec2 shore=fordShape(run,dot(ford,vec2(-fordAxis.y,fordAxis.x)));
+   if(shore.x<shore.y+2.2+1.4*sin(run*.47)&&abs(run)<46.){gl_Position=vec4(2.,2.,2.,1.);return;}
+ }
  vec2 uvRoot=tuft.xy/${(cardSpan(close) * 0.72).toFixed(4)}+.5;
  root.y+=mix(mix(groundLift.x,groundLift.y,uvRoot.x),mix(groundLift.z,groundLift.w,uvRoot.x),uvRoot.y);
  vec2 xy=vec2(root.x+offset.x+worldOrigin.x,worldOrigin.y-root.z-offset.y);
