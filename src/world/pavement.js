@@ -273,14 +273,14 @@ export function pavement(scene, ground, jobs, climate) {
               px = s.x + s.dx * end - x,
               py = y - s.y - s.dy * end;
             let k = positions.length / 3;
-            const emit = (off, h, out = 0) => {
+            const emit = (off, h, out = 0, finish = 2) => {
               positions.push(px + left[0] * off + ux * out, z + h, py - left[1] * off - uy * out);
-              section.push(0, 0, 2);
+              section.push(0, 0, finish);
             };
             for (const [o, h] of arch) {
               const wide = Math.abs(o) > .6 ? Math.sign(o) * (side + 1) : o * side * 1.6;
-              emit(wide, h < 2 ? h : h < 3 ? 2.8 : h < 4 ? 4.3 : 5.55);
-              emit(o * side, h);
+              emit(wide, h < 2 ? h : h < 3 ? 2.8 : h < 4 ? 4.3 : 5.55, 0, 2.3);
+              emit(o * side, h, 0, 2.3);
             }
             for (let j = 0; j < arch.length * 2 - 2; j++) indices.push(k + j, k + j + 1, k + j + 2);
             // 洞口向外挑出一圈斜切的混凝土拱。
@@ -333,7 +333,7 @@ export function pavement(scene, ground, jobs, climate) {
                   toe,
                   ez,
                 );
-                section.push(0, distance, 2, 1, distance, 2, 1, distance, 2, 0, distance, 4, 1, distance, 4);
+                section.push(0, distance, 2.3, 1, distance, 2.3, 1, distance, 2.3, 0, distance, 4, 1, distance, 4);
               }
               for (let row = 0; row < 2; row++) {
                 const a = start + row * 5;

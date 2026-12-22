@@ -325,21 +325,31 @@ void main(){
     }else{
       // 柏油上顺风向拖出的薄雪条，轮迹里压没了
       vec2 along=vec2(v.y,v.x*3.3+.05*v.y);
-      float s0=texture2D(field,along*vec2(.011,.37)).a,s1=texture2D(field,along*vec2(.047,1.3)+.61).a;
-      float streak=smoothstep(.42,.66,s0*.65+s1*.45);
+      float s0=texture2D(field,along*vec2(.011,.21)).a,s1=texture2D(field,along*vec2(.047,.6)+.61).a;
+      float streak=smoothstep(.36,.74,s0*.65+s1*.45);
       float patch_=smoothstep(.3,.7,texture2D(field,along*vec2(.0043,.09)+.19).a);
-      cover_=max(cover_,(.12+.6*streak*(.35+.65*patch_)+.14*patch_)*(1.-.88*tracks)*snowing*(.75+.5*aggregate.a));
+      // 两道宽轮迹压得见黑，中间和两侧积一层薄雪。
+      float wheels=1.-smoothstep(.08,.24+.06*s1,min(abs(lat-.29),abs(lat-.73)));
+      cover_=max(cover_,(.3+.28*streak+.16*patch_)*(1.-.82*wheels)*snowing*(.7+.6*aggregate.a));
     }
   }
   c=mix(c,packed,cover_);
   float blown=exposed*groundDrift(p,anchor,dist);
   c=mix(c,vec3(.83,.865,.885),blown*.72);cover_=max(cover_,blown*.72);Nd=normalize(mix(Nd,N,cover_*(side_>1.?.15:.8)));
   if(v.z>1.5 && v.z<4.5){
+    float basalt=step(2.2,v.z)*step(v.z,2.4);
     float alongWall=dot(xy,vec2(.69,.72));
     vec2 wall=vec2(alongWall,local.y);
     vec4 form=texture2D(field,wall*vec2(.15,.043));
     float seam=1.-smoothstep(.0,.018+fwidth(alongWall)*.18,abs(fract(alongWall*.31)-.5));
     c=mix(vec3(.37,.375,.352),vec3(.53,.52,.476),form.r)*(.87+.22*form.a-.15*seam);
+    if(basalt>0.){
+      // 洞口周围是开出来的玄武岩面：一层层的岩流和节理。
+      vec4 rock=texture2D(field,wall*vec2(.055,.21)),joint_=texture2D(field,wall*vec2(.62,.11)+.3);
+      float bed_=smoothstep(.0,.16,abs(fract(local.y*.42+rock.a*1.4)-.5));
+      c=mix(vec3(.11,.105,.095),vec3(.27,.25,.21),rock.a)*(.62+.45*bed_+.35*smoothstep(.35,.7,joint_.a));
+      c=mix(c,vec3(.13,.16,.06),smoothstep(.55,.75,form.a)*smoothstep(.4,.8,abs(N.y)));
+    }
   }
   if(v.z>2.5 && v.z<4.5)c=vec3(.16,.17,.18)+grain*.06;
   if(v.z>3.5&&v.z<4.5)c=mix(vec3(.24,.255,.155),vec3(.415,.41,.28),repair)*(.78+.32*chips);
