@@ -16,7 +16,7 @@ const roster = {
   awd: 'subaru-22b', B: 'hummer-h1', coupe: 'nissan-240z', gt: 'aston-vantage', buggy: 'ford-raptor-r', ev: 'tesla-model-3',
   classic: 'audi-quattro-s1', super: 'lamborghini-huracan',
 };
-const change = { B: { tyre: 1.12, lift: .05 } };
+const change = { C: { plate: [.48, .64] }, pickup: { plate: [.6, .74] }, B: { tyre: 1.12, lift: .05 } };
 const lin = (c) => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
 const zig = (d) => ((d << 1) ^ (d >> 31)) & 0xffff;
 const lampGroups = /^(lamp|lampFace|lampLight|bowl|reflector|tailLamp|tailFace|turnF)$/;
@@ -104,7 +104,7 @@ function file(head, body) {
   return Buffer.concat([size, json, body]);
 }
 // 车牌挂在车尾最平的一块：把车尾投成高度图，在每个高度拟合一块 46×13 厘米的平面，取最平、最靠外的。
-function plateSpot(list, lift) {
+function plateSpot(list, lift, [low, high] = [0, 9]) {
   const W = 61, H = 100, X0 = -.305, Y0 = .3, C = .01, map = new Float32Array(W * H).fill(9);
   for (const m of list) if (m.part === 'paint' || m.part === 'detail') for (const side of m.flags & MIRROR ? [1, -1] : [1]) for (let t = 0; t < m.idx.length; t += 3) {
     const v = [0, 1, 2].map((k) => { const i = m.idx[t + k] * 3; return [m.pos[i] * GRID * side, m.pos[i + 1] * GRID, m.pos[i + 2] * GRID]; });
@@ -124,7 +124,7 @@ function plateSpot(list, lift) {
   for (let j = 7; j < H - 7; j++) {
     let n = 0, sz = 0, szy = 0, syy = 0, miss = 0;
     for (let y = -6; y <= 6; y++) for (let i = 7; i < W - 7; i += 2) { const z = map[(j + y) * W + i]; if (z > 5) { miss++; continue; } n++; sz += z; szy += z * y * C; syy += (y * C) ** 2; }
-    if (miss > 6) continue;
+    if (miss > 6 || Y0 + j * C < low || Y0 + j * C > high) continue;
     const mean = sz / n, tilt = szy / syy;
     let err = 0, front = 9;
     for (let y = -6; y <= 6; y++) for (let i = 7; i < W - 7; i += 2) { const z = map[(j + y) * W + i], e = z - mean - tilt * y * C; if (z < 5) { err += e * e; front = Math.min(front, e); } }
@@ -203,7 +203,7 @@ const roadside = [
 const only = process.argv[3]?.split(','), out = {};
 await Promise.all(Object.entries(roster).filter(([id]) => !only || only.includes(id)).map(async ([id, name]) => {
   const [def, far, cabin, driver] = await Promise.all([load(name), load(name + '/lod1'), load(name + '/silhouette'), load(name + '/driver')]);
-  const outside = read(def), lining = read(cabin).map((m) => ({ ...m, part: 'cabin' })), moved = tuck(lining, outside), rings = dropWheel(outside, driver.steer.pos), body = [...outside, ...lining], { tyre = 1, lift = 0 } = change[id] || {};
+  const outside = read(def), lining = read(cabin).map((m) => ({ ...m, part: 'cabin' })), moved = tuck(lining, outside), rings = dropWheel(outside, driver.steer.pos), body = [...outside, ...lining], { tyre = 1, lift = 0, plate } = change[id] || {};
   const [width, height, length] = extent(body), rear = def.wheel.rear || [1, 1];
   const radius = [0, 1, 2, 3].map((i) => (def.wheel.radii?.[i] ?? def.wheel.r) * tyre);
   const [near, low] = await Promise.all([pack(body), pack(read(far))]);
@@ -215,7 +215,7 @@ await Promise.all(Object.entries(roster).filter(([id]) => !only || only.includes
   out[id] = {
     source: name, width, height: +(height + lift).toFixed(3), length, lift, tyre, rear: rear.map((v) => +v.toFixed(4)),
     hubs: def.wheel.pos.map(([x, , z], i) => [+x.toFixed(4), +radius[i].toFixed(4), +z.toFixed(4)]),
-    eye: def.cockpit.eye, paint: def.paint, plate: plateSpot(outside, lift),
+    eye: def.cockpit.eye, paint: def.paint, plate: plateSpot(outside, lift, plate),
   };
   console.log('内衬压低', String(moved).padEnd(5), '去掉的方向盘面', String(rings).padEnd(5), id.padEnd(8), name.padEnd(20), `${width}×${height}×${length}`, '轴距', (def.wheel.pos[0][2] - def.wheel.pos[2][2]).toFixed(2), 'KB', near.length >> 10, low.length >> 10, '漆 0x' + def.paint.toString(16), '牌', out[id].plate.join(','));
 }));

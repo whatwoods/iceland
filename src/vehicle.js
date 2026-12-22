@@ -277,6 +277,16 @@ export class Vehicle extends Motion {
     this.inside = inside;
     if (this.cockpit) this.cockpit.group.visible = inside;
     this.finish.inside.value = +inside;
+    // 有的车顶棚没铺满，车漆又只有朝外一面，从里面会漏天：给外壳垫一层深色里子
+    if (inside && !this.lining) {
+      const g = new T.BufferGeometry(), paint = this.panels.paint;
+      g.index = paint.geometry.index;
+      g.setAttribute('position', paint.geometry.attributes.position);
+      this.lining = new T.Mesh(g, new T.MeshBasicMaterial({ color: 0x0b0c0d, side: T.BackSide }));
+      this.lining.position.copy(paint.position);
+      this.body.add(this.lining);
+    }
+    if (this.lining) this.lining.visible = inside;
     // 车内只画驾驶位看得到的车身，影子仍按整车投
     for (const [part, mesh] of Object.entries(this.panels)) {
       const g = mesh.geometry, count = inside ? g.userData.inside : Infinity;
