@@ -335,6 +335,8 @@ function siteMaterial(env) {
       if(kind==49.)lit=mix(vec3(.19,.14,.10),vec3(.55,.46,.34),texture(photoGround,vec3(local.xz*1.1,2.)).g)*(.8+.4*grain)*(.43+.57*daylight);
       if(kind==18. || kind==19. || kind==44.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
       if(kind>4.5&&kind<6.5)lit+=color*.13*(1.-daylight);
+      // 白教堂墙背光时也该是白的：补一层天光和雪地、路面的反光。
+      if(kind==28. || kind==72. || (kind>=63. && kind<67.))lit+=color*.24*daylight;
       gl_FragColor=vec4(emitColor(haze(lit,-view,length(p-cameraPosition),p.y)),alpha);
     }`,
   });

@@ -12,6 +12,7 @@ export function foot(s, x, y) {
 }
 const cell = 256, cellMargin = 14;
 const vik = project(63.419, -19.006);
+const vikChurch = project(63.42052, -19.00291);
 const empty = [];
 // 赛事起终点、收藏里程及已保存的探索位图均使用首发道路的桩号。
 function stationing(points) {
@@ -89,8 +90,8 @@ export class Roads {
     }
     const joins = yield* roadJoins(graph, nodes);
     for (let e = 0; e < graph.edges.length; e++) {
-      const [a, b, k, line] = graph.edges[e],
-        attr = graph.attrs[k];
+      const [a, b, k, line] = graph.edges[e];
+      let attr = graph.attrs[k];
       const survey = [nodes[a], ...decodeLine(line, ...nodes[a]), nodes[b]];
       const stations = stationing(survey);
       const highland = /^F/.test(attr[0]) || (attr[0] === '35' && attr[1] === 'Kjalvegur' && !!attr[2]);
@@ -109,6 +110,12 @@ export class Roads {
         if (roundabouts.has(e)) half = 2.25;
         else if (attr[0] === '1') half = 4;
         else if (access) half = 1.65;
+      }
+      // 维克教堂脚下的几条小路实地是窄的碎石道。
+      if (village && ['residential', 'service', 'unclassified'].includes(attr[6]) &&
+          Math.hypot(middle[0] - vikChurch[0], middle[1] - vikChurch[1]) < 115) {
+        half = Math.min(half, 1.9);
+        attr = Object.assign([...attr], { 2: 1 });
       }
       let referenceLength = 0;
       for (let i = 1; i < stations.length; i++)
