@@ -652,7 +652,7 @@ const sprays = {
   kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
   svartifoss: { width: 9, depth: 7, out: -8, size: .17, count: 36, strength: .6, rise: .07 },
   hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },
-  dettifoss: { width: 100, depth: 36, out: 6, size: .28, count: 90, strength: .42, rise: .07 },
+  dettifoss: { width: 100, depth: 38, out: 6, size: .34, count: 100, strength: .55, rise: .09 },
   godafoss: { width: 40, depth: 16, out: -18, size: .34, count: 70, strength: .6 },
 };
 const decorated = sites.filter(
