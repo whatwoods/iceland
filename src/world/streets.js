@@ -81,7 +81,7 @@ export function dressStreets({ x, y, tier, ground, add }, batches) {
   }
   // 车模小样每辆约 4.6 千面，只给眼前几辆用，远处的用两个盒子。
   cars.sort((a, b) => a.far - b.far);
-  const models = batches['parked-yaris'] ? [0, 6, 10][tier] : 0;
+  const models = batches['parked-yaris'] ? [0, 4, 6][tier] : 0;
   cars.forEach(({ px, py, heading, seed }, i) => {
     const h = ground.contact(px, py).h, paint = parkedPaint[seed % 8];
     if (i < models) add('parked-' + parkedCars[seed % 5], px, py, h - 0.02, 1, 1, 1, heading, paint);
