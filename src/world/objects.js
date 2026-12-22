@@ -75,9 +75,9 @@ export function rail(ground, s, t, side) {
 // 冰岛的路边桩：淡黄色扁桩，顶端斜切，靠顶一段白色反光片。
 function stika() {
   const m = new SiteMesh();
-  m.box(0, 0, 0, 1, .74, 1, 0xdcb53c);
+  m.box(0, 0, 0, 1, .74, 1, 0xe0ad22);
   m.box(0, .74, 0, 1.04, .15, 1.06, 0xe6eaea);
-  m.box(0, .89, 0, 1, .11, 1, 0xdcb53c);
+  m.box(0, .89, 0, 1, .11, 1, 0xe0ad22);
   const g = m.geometry(), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) if (p.getY(i) > .99) p.setY(i, 1 + p.getX(i) * .09);
   g.computeVertexNormals();

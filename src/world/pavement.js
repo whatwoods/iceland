@@ -265,6 +265,11 @@ export function pavement(scene, ground, jobs, climate) {
       if (attr[5]) {
         for (let i = 1; i < arch.length; i++)
           ribbon(arch[i - 1][0] * side, arch[i][0] * side, arch[i - 1][1], arch[i][1], 3);
+        // 两侧的混凝土路缘台，盖住墙脚露出来的地表。
+        for (const sign of [-1, 1]) {
+          ribbon(sign * (side - .75), sign * (side - .75), 0, .3, 3);
+          ribbon(sign * (side - .75), sign * side, .3, .36, 3);
+        }
         ribbon(-side * 0.96, side * 0.96, 5.43, 5.43, 4);
         for (const sign of [-1, 1]) ribbon(sign * side * 0.96, sign * (side + 9), 5.43, -1.2, 4);
         for (const end of [0, 1])
