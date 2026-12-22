@@ -21,7 +21,7 @@ const rings = [
   { spacing: 11, from: 94, to: 290, detail: 1, variants: 2, capacity: 2400, step: 60 },
 ];
 const reachScale = [.62, .8, 1];
-const solidTall = .6;
+const solidTall = 1.0;
 const near = {};
 
 // 半球面加几层起伏，底边埋进地里。rough 越大越像破碎的熔岩块。
@@ -71,7 +71,7 @@ void main(){
  }
  // 车轮压过的地方塌下去。
  // 挡车的露岩团不压扁。
- float car=band.x<0.&&!(lavaTrait.x>.5&&length(m[1])>.6)?1.-smoothstep(1.9,3.6,length(ctr.xz-eye)):0.;
+ float car=band.x<0.&&!(lavaTrait.x>.5&&length(m[1])>${solidTall.toFixed(2)})?1.-smoothstep(1.9,3.6,length(ctr.xz-eye)):0.;
  local.y*=grow*(1.-.8*car);
  vec3 p=m*local+ctr;p.y-=(1.-grow)*.15;
  float near=(1.-smoothstep(12.,19.,length(ctr.xz-eye)))*(1.-.6*lavaTrait.w);
