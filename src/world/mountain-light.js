@@ -206,16 +206,20 @@ float aspectGully(vec2 p,vec2 grade,float height){
 void rhyolite(inout vec3 color,inout vec3 normal,Hillside hill,float height,float steep,float rhy,vec4 broad,vec4 grain){
  // 流纹岩山是大块的赭黄、粉红、青灰分区，山脊到沟底换色。
  vec2 p=xy-vec2(497000.,387500.);
- vec4 a=texture(field,p*.00033+vec2(.31,.07)),b=texture(field,p.yx*.00078+(a.ra-.5)*.35);
+ // 查表坐标里掺进海拔，色区的边界斜着爬过山坡，不围成一圈圈。
+ vec4 a=texture(field,p*.00033+vec2(.31,.07)+vec2(.00045,-.0003)*height),b=texture(field,p.yx*.00078+(a.ra-.5)*.14+vec2(-.0009,.0014)*height);
  vec3 tint=mix(vec3(.560,.420,.215),vec3(.700,.590,.390),smoothstep(.40,.60,a.r+.3*(b.a-.5)));
- tint=mix(tint,vec3(.610,.390,.300),smoothstep(.53,.60,b.r+.25*(a.a-.5)));
- tint=mix(tint,vec3(.520,.270,.150),smoothstep(.60,.68,a.a+.3*(b.r-.5)));
- tint=mix(tint,vec3(.385,.400,.370),smoothstep(.54,.61,b.a+.25*(a.r-.5)));
+ tint=mix(tint,vec3(.610,.390,.300),smoothstep(.49,.65,b.r+.25*(a.a-.5)+.06*(grain.a-.5)));
+ tint=mix(tint,vec3(.520,.270,.150),smoothstep(.57,.72,a.a+.3*(b.r-.5)+.07*(grain.r-.5)));
+ tint=mix(tint,vec3(.385,.400,.370),smoothstep(.50,.66,b.a+.25*(a.r-.5)+.06*(grain.r-.5)));
  tint*=vec3(1.14,1.12,1.06)+.30*(grain.r-.5)+.20*(broad.a-.5);
  vec2 grade=vec2(-normal.x,normal.z)/max(.25,normal.y);
  float slope=smoothstep(.10,.32,steep);
  float gully=aspectGully(p,grade,height)*slope;
- tint*=1.-.34*gully;
+ // 走近了大冲沟里还有细沟，沟壁在法线上也凹下去。
+ float texel=fwidth(xy.x)+fwidth(xy.y),close=(1.-smoothstep(.6,3.5,texel))*slope;
+ float rill=close>.01?aspectGully(p*3.1+77.,grade,height*3.1)*close:0.;
+ tint*=1.-.46*gully-.24*rill+.10*slope*(1.-smoothstep(.0,.25,gully));
  tint=mix(tint,vec3(.700,.640,.500),smoothstep(.45,.9,gully)*smoothstep(.55,.66,b.g)*.45);
  float winterless=1.-winter;
  float moss=smoothstep(.54,.68,.5*b.r+.5*a.a+.30*(1.-hill.hollow-.45))*(1.-smoothstep(.35,.75,steep))*(1.-smoothstep(700.,900.,height))*winterless;
@@ -224,30 +228,35 @@ void rhyolite(inout vec3 color,inout vec3 normal,Hillside hill,float height,floa
  // 谷底是灰色的碎石滩，几股浅水在上面分汊。
  float flats=(1.-smoothstep(.04,.11,steep))*(1.-smoothstep(640.,700.,height))*(1.-smoothstep(1700.,2600.,length(p)));
  if(flats>.01){
-   vec3 gravel=mix(vec3(.300,.285,.255),vec3(.450,.420,.355),smoothstep(.35,.66,b.r+.5*(grain.a-.5)))*(.85+.6*(grain.r-.5)+.3*grain.a);
-   gravel=mix(gravel,vec3(.230,.270,.090),smoothstep(.62,.72,a.a+.4*(b.g-.5))*.7*winterless);
+   vec3 gravel=mix(vec3(.420,.405,.370),vec3(.600,.565,.490),smoothstep(.35,.66,b.r+.5*(grain.a-.5)))*(.85+.6*(grain.r-.5)+.3*grain.a);
+   gravel=mix(gravel,vec3(.250,.330,.085),smoothstep(.56,.64,a.a+.5*(b.g-.5)+.2*(grain.r-.5)+.45*(texture(field,p*.011).r-.5))*.9*winterless);
    vec2 q=vec2(dot(p,vec2(.8,.6)),dot(p,vec2(-.6,.8)));
    float bed=smoothstep(380.,120.,abs(q.y+130.+90.*sin(q.x*.0031)+40.*sin(q.x*.0097)));
    float n=layeredNoise(vec2(q.x*.0016,q.y*.0075)+(a.ra-.5)*.12);
    float line=abs(n-.5),edge=max(.012,fwidth(n));
    float water=(1.-smoothstep(.018,.018+edge,line))*bed*winterless;
    gravel=mix(gravel,gravel*.55,(1.-smoothstep(.03,.06,line))*bed);
-   gravel=mix(gravel,vec3(.330,.420,.470),water);
+   gravel=mix(gravel,vec3(.420,.540,.620),water);
    color=mix(color,gravel,flats*rhy);
  }
  // 夏天沟里还挂着残雪。
- float snowPatch=smoothstep(.69,.74,.55*layeredNoise(p*.0031+.7)+.25*a.r+.45*gully+.2*smoothstep(700.,950.,height))*smoothstep(700.,780.,height)*(1.-smoothstep(.7,1.,steep))*winterless;
+ float snowPatch=smoothstep(.71,.75,.55*layeredNoise(p*.0031+.7)+.25*a.r+.45*gully+.2*smoothstep(700.,950.,height))*smoothstep(700.,780.,height)*(1.-smoothstep(.7,1.,steep))*winterless;
  color=mix(color,vec3(.80,.83,.87),snowPatch*rhy);
  // Laugahraun 黑曜岩熔岩舌：从西南的火山口流到营地边上，边缘成舌状，表面是棱角分明的黑色乱块。
- vec2 w=p+(vec2(layeredNoise(p*.0021),layeredNoise(p.yx*.0021+.3))-.5)*420.;
+ // 边界的起伏和 lava.js 摆熔岩块用同一个式子。
+ vec2 w=p+vec2(90.*sin(p.y*.0093)+55.*sin(p.y*.031+p.x*.013),90.*sin(p.x*.0081+1.7)+55.*sin(p.x*.027-p.y*.017));
  float d=min(length((w-vec2(-1100.,-900.))/vec2(760.,520.)),min(length((w-vec2(-560.,-520.))/vec2(560.,260.)),length((w-vec2(-190.,-270.))/vec2(300.,150.))));
  float lava=(1.-smoothstep(.90,1.08,d+.10*(grain.a-.5)))*(1.-smoothstep(.22,.42,steep));
  if(lava>.01){
-   vec4 rubble=texture(field,p*.012),lump=texture(field,p.yx*.0036+.19);
-   vec3 rock=mix(vec3(.035,.034,.036),vec3(.165,.150,.135),smoothstep(.35,.72,rubble.r+.8*(lump.a-.5)));
-   rock=mix(rock,vec3(.220,.235,.130),smoothstep(.62,.72,lump.r+.4*(rubble.a-.5))*.7*winterless);
+   vec4 rubble=texture(field,p*.012),lump=texture(field,p.yx*.0036+.19),block=texture(field,p*.047+.6);
+   // 熔岩流的弧形压力脊：灰黑乱石里夹着灰白苔。
+   float ridge=abs(fract(d*7.5+(lump.g-.5)*1.3)-.5)*2.;
+   vec3 rock=mix(vec3(.098,.092,.088),vec3(.270,.245,.215),smoothstep(.30,.74,rubble.r+.5*(lump.a-.5)+.5*(block.g-.5)));
+   rock*=.72+.56*smoothstep(.15,.85,ridge);
+   rock=mix(rock,vec3(.300,.305,.205),smoothstep(.58,.72,lump.r+.4*(rubble.a-.5)+.2*ridge)*.75*winterless);
    color=mix(color,rock,lava);
-   normal=normalize(normal+vec3(rubble.g-.5,0.,rubble.a-.5)*1.4*lava);
+   float rough=1.-smoothstep(6.,30.,texel);
+   normal=normalize(normal+(vec3(rubble.g-.5,0.,rubble.a-.5)*1.1+vec3(block.a-.5,0.,block.g-.5)*2.2*rough)*lava);
  }
 }
 // 冬天和深秋的玄武岩山：雪只留得住岩阶平台，陡坎露出黑岩，远看一道道水平条纹。

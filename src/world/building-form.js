@@ -89,6 +89,20 @@ function plotLevel(ctx, x, y, w, d, cos, sin, distance) {
   return plot;
 }
 
+// 尼龙帐篷：一块地上散着几顶人字帐。
+function tents(x, y, seed, count, spread, ctx) {
+  const tone = [[0xc0562d, 0], [0x4d7a3a, 4], [0x2f66a8, 5], [0xd9d5c8, 8], [0xd79a2b, 1], [0x2b3034, 2]];
+  for (let i = 0; i < count; i++) {
+    const n = Math.imul(seed * 31 + i + 1, 0x9e3779b1) >>> 0, r = spread * Math.sqrt((i + .5) / count), t = i * 2.4 + seed;
+    const px = x + r * Math.cos(t) + (n % 17) / 8 - 1, py = y + r * Math.sin(t) + ((n >>> 5) % 17) / 8 - 1;
+    if (ctx.ground.roads.nearest(px, py, 6)) continue;
+    const [color, coat] = tone[(n >>> 11) % tone.length], size = 2.2 + ((n >>> 17) % 9) / 8;
+    ctx.add('roof', px, py, ctx.ground.height(px, py) + .06, size, 1.0 + ((n >>> 23) % 5) / 10, size * .78,
+      ((n >>> 8) % 63) / 10, color, 0, coat);
+  }
+  return 0;
+}
+
 export function drawBuilding(row, ctx) {
   const [
     px,
@@ -133,6 +147,14 @@ export function drawBuilding(row, ctx) {
     } else levels = 2;
   }
   const look = finish(kind, area, where, seed, kind === 5 && ctx.coastal(parentX, parentY));
+  // Landmannalaugar 只有营地：深色木屋、小棚换成帐篷。
+  const camp = Math.hypot(px - 497000, py - 387500) < 700;
+  if (camp) {
+    if (area < 50) return tents(px, py, seed, 3, 7, ctx);
+    levels = 1;
+    if (area > 140) tents(px + 45, py + 25, seed, 26, 34, ctx);
+  }
+  if (camp) Object.assign(look, { wall: 0x43342a, clad: 2, roof: roofs.black, trim: 1, code: 1 + 32 + 128 * look.win });
   if (kind === 15) Object.assign(look, { wall: 0x4a3d31, clad: 2, win: 0, roof: roofs.turf, trim: 1, code: 1 + 32 });
   if (paint) Object.assign(look, paint, { trim: 1, code: kind + 16 * paint.clad });
   const shop = capital && !paint ? shopFront(px, py, Math.floor(identity), ground.roads) : null;
