@@ -30,7 +30,7 @@ const supplemental = [
   ['halsanefshellir', 'columns', 63.4025, -19.04069, 197, 18, 48],
   ['strokkur', 'geyser', 64.3128, -20.3007, 0, 26, 10],
 ];
-const sites = records
+export const sites = records
   .concat(
     supplemental.map(([id, type, lat, lon, facing_deg, height_m, width_m]) => ({
       id,
@@ -54,6 +54,8 @@ export function heroFootprint(x, y) {
     const dx = x - s.x,
       dy = y - s.y;
     if (Math.abs(dx) + Math.abs(dy) > s.size.width_m * 2 + 30) return false;
+    // 草皮屋是一组房子，连同黄屋和教堂所在的整块地。
+    if (s.id === 'glaumbaer') return Math.hypot(dx, dy) < 75;
     const across = dx * s.cs + dy * s.sn,
       along = dx * s.sn - dy * s.cs;
     const half = s.size.width_m * 0.52;
@@ -333,6 +335,8 @@ function siteMaterial(env) {
       if(kind==49.)lit=mix(vec3(.19,.14,.10),vec3(.55,.46,.34),texture(photoGround,vec3(local.xz*1.1,2.)).g)*(.8+.4*grain)*(.43+.57*daylight);
       if(kind==18. || kind==19. || kind==44.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
       if(kind>4.5&&kind<6.5)lit+=color*.13*(1.-daylight);
+      // 白教堂墙背光时也该是白的：补一层天光和雪地、路面的反光。
+      if(kind==28. || kind==72. || (kind>=63. && kind<67.))lit+=color*.24*daylight;
       gl_FragColor=vec4(emitColor(haze(lit,-view,length(p-cameraPosition),p.y)),alpha);
     }`,
   });
@@ -411,7 +415,7 @@ function* makeSite(s, level, geo, model) {
         airport ? 54 : 53,
       );
     }
-    yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base);
+    yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base, geo);
   } else if (s.type === 'arch') {
     base = 0;
     if (s.id === 'dyrholaey') {

@@ -237,6 +237,23 @@ export function* houses(x, y, r) {
         if (Math.abs(x - row[0]) <= r && Math.abs(y - row[1]) <= r) yield row;
       }
 }
+const town = new Map();
+// 草皮屋周围虽然没有房子，草地也是修剪过的。
+const mown = [[...project(65.61147, -19.5047), 85]];
+/** 建成区（64 米一格）：周围 75 米内有三栋以上房子。草在这里剪短，不长鲁冰花。 */
+export function builtUp(x, y) {
+  if (!network) return false;
+  if (mown.some(([a, b, r]) => Math.hypot(x - a, y - b) < r)) return true;
+  const i = Math.floor(x / 64), j = Math.floor(y / 64), k = i + j * 16384;
+  let built = town.get(k);
+  if (built === undefined) {
+    let n = 0;
+    for (const row of houses(i * 64 + 32, j * 64 + 32, 75)) if (++n > 2) break;
+    if (town.size > 4096) town.clear();
+    town.set(k, built = n > 2);
+  }
+  return built;
+}
 export function nearbyBuildingCount(x, y) {
   let n = 0;
   for (const row of houses(x, y, 260)) if (row[7] < 14 && ++n > 11) break;
@@ -250,6 +267,7 @@ export function* prepareSettlements(ground) {
   network = ground.roads;
   terrain = ground.geo;
   mapped.clear();
+  town.clear();
   function place(x, y, w, d, angle, use = 1) {
     const hit = ground.roads.nearest(x, y, Math.max(w, d) * 0.7 + 8);
     if (hit && hit.d < hit.s.half + Math.max(w, d) * 0.52) return;
@@ -276,6 +294,8 @@ export function* prepareSettlements(ground) {
     }
     if (n % 5 < 3) put(9 + n % 6, 2.8 + 1.35 * (n % 3), 14, 0);
     if (n % 13 === 4) put(8.5, 5.4, 15, 2.6);
+    // 弧顶铁皮谷仓。
+    if (n % 3 === 0) put(15, 8.6, 6, 4.1);
   }
   for (const [x, y, w, d, angle, paint] of walkHouses) add(x, y, w, d, angle, 1, paint);
   // 塞济斯菲厄泽的木屋资料缺得多，沿街按两排补齐。
