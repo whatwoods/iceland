@@ -94,7 +94,8 @@ float volcanicSand(inout vec3 albedo,inout vec4 response,vec2 metric,vec2 origin
  float stoneMix=smoothstep(.54,.81,broad.a*.64+clods.a*.36);
  float value=dot(albedo,vec3(.24,.60,.16));
  vec3 ash=mix(vec3(.133,.138,.148),vec3(.237,.226,.206),.58*broad.r+.42*clods.a);
- vec3 sand=ash*(.72+1.26*clamp(value,.0,.54))*(1.-.31*damp);
+ // 海滩上的黑沙干处是深灰褐色，不是纯黑。
+ vec3 sand=ash*(.72+1.26*clamp(value,.0,.54))*(1.-.31*damp)*mix(vec3(1.),vec3(1.26,1.21,1.15),beach);
  float chips=0.;
  if(close>.003){
    vec2 uv=metric*.68+fract(origin*.68);

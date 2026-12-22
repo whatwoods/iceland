@@ -60,7 +60,7 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
     float cut=fissure.x*exposed,lip=fissure.y*exposed;
     float firn=clamp(.27+.45*drift.r+.23*snow+.13*winter-.29*strain-.18*ablation,0.,1.);
     float scanTone=clamp((dot(col,vec3(.26,.56,.18))-.63)*.33,-.12,.10);
-    vec3 surface=mix(vec3(.47,.61,.66),vec3(.79,.825,.83),firn)+scanTone;
+    vec3 surface=mix(vec3(.54,.63,.66),vec3(.80,.825,.83),firn)+scanTone;
     surface=mix(surface,vec3(.11,.295,.37)+scanTone*.3,cut*(.95-.32*winter));
     surface+=vec3(.094,.106,.11)*lip;
     // 冰脊之间的槽里积着火山灰，越往冰舌末端越脏；粒雪线以上看不见。
@@ -68,6 +68,26 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
     float ashes=ablation*(1.-.8*winter)*hill.amount*(1.-.6*snow);
     surface=mix(surface,vec3(.265,.272,.272),ashes*clamp(.62*trough+.22*smoothstep(.45,.7,drift.a)-.1,0.,.7));
     surface=mix(surface,vec3(.36,.56,.66),hill.amount*trough*(1.-ashes)*.42);
+    // 布雷达梅尔克冰川：几道顺流的中碛黑带，末端一段裹着灰。
+    vec2 from=xy-vec2(636300.,398600.);
+    float reach=length(from);
+    if(reach<16000.){
+      float across=dot(from,vec2(.80,.60))+260.*(drift.r-.5)+110.*(drift.a-.5);
+      float band=max(1.-smoothstep(130.,240.,abs(across+1500.)),max(1.-smoothstep(220.,420.,abs(across-350.)),1.-smoothstep(60.,130.,abs(across-1900.))));
+      float near=1.-smoothstep(2500.,9000.,reach-4000.*(drift.r-.5));
+      surface=mix(surface,vec3(.17,.175,.175)+scanTone*.4,(1.-winter*.8)*max(band*.88,near*.45*smoothstep(.35,.65,drift.a)));
+    }
+    // 低处的冰舌裹着火山灰：顺流的黑条带，越靠末端越黑。
+    float low=1.-smoothstep(40.,390.,altitude+150.*(drift.r-.5));
+    if(low>.01){
+      vec2 along=vec2(.011,.0009);
+      float lineA=textureGrad(field,q*along+fract(anchor*along)+warp*.3,qx*along,qy*along).a;
+      float lineB=textureGrad(field,q.yx*along+fract(anchor.yx*along)+warp*.3,qx.yx*along,qy.yx*along).a;
+      float line=mix(lineB,lineA,xFlow);
+      float soot=smoothstep(.70-.28*low,.90-.22*low,line+.35*(drift.a-.5)+.22*(b.r-.5))*(1.-winter*.85);
+      surface=mix(surface,vec3(.13,.128,.122)*(.8+.5*a.r),soot*low*.92);
+      surface=mix(surface,vec3(.40,.41,.41)+scanTone,.5*low*(1.-soot));
+    }
     col=mix(col,surface,ice);
     // 裂口明暗由槽底与朝一侧突起的冰唇塑造，避免对抗锯齿宽度再次求导。
     relief+=ice*.64*mix(b.a,a.a,xFlow);

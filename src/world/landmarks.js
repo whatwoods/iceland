@@ -10,7 +10,8 @@ import { farGeometry, loadCar } from '../fleet.js';
 import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
 import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss } from './falls.js';
-import { waterfall, arch, basaltShore, pools, gorge, breakers } from './site-nature.js';
+import { waterfall, pools, gorge, breakers } from './site-nature.js';
+import { basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { fallsGLSL, mistVertex, mistFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
 import { heroSurface } from './hero-material.js';
@@ -408,32 +409,18 @@ function* makeSite(s, level, geo, model) {
     yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base);
   } else if (s.type === 'arch') {
     base = 0;
-    if (!model) arch(m, s, fine);
+    if (s.id === 'dyrholaey') {
+      headland(m, fine, elev);
+      const [lx, ly] = project(63.4025, -19.13028), dx = lx - s.x, dy = ly - s.y;
+      const u = dx * s.cs + dy * s.sn, v = dx * s.sn - dy * s.cs;
+      lighthouse(m, u, v, elev(u, v));
+    } else stapiArch(m, fine);
   } else if (s.type === 'sea_stack') {
     base = 0;
-    for (const [x, z, r] of [
-      [-65, 2, 29],
-      [9, 9, 8],
-      [67, -3, 17],
-    ])
-      m.grid(
-        46,
-        4,
-        (u, v) => {
-          const a = u * Math.PI * 2,
-            radius = r * (0.78 + v * 0.44 + 0.09 * Math.sin(a * 7));
-          return [
-            x + radius * Math.cos(a),
-            0.68 + 1.04 * Math.sin(v * Math.PI) * (.75 + .25 * Math.sin(a * 5)),
-            z + radius * 0.78 * Math.sin(a),
-          ];
-        },
-        0xe0e6df,
-        f.foam,
-      );
+    seaStacks(m, fine);
   } else if (s.type === 'columns') {
-    basaltShore(m, fine, (u, v) => elev(u, v) - base);
-  } else if (s.id === 'kirkjufell' || s.id === 'jokulsarlon') {
+    basaltCliff(m, fine, (u, v) => elev(u, v) - base);
+  } else if (s.id === 'kirkjufell') {
     base = 0;
   } else if (s.type === 'relic') {
     yield* relic(m, yield* farGeometry(model));
@@ -465,7 +452,8 @@ function* makeSite(s, level, geo, model) {
       );
     }
   }
-  if (surf[s.id]) {
+  // 迪霍拉里的浪沿岸线走，条带浪会在深水里画出白弧。
+  if (surf[s.id] && s.id !== 'dyrholaey') {
     base = 0;
     breakers(m, surf[s.id], fine, s.id !== 'diamond-beach');
   }
@@ -625,8 +613,8 @@ const sprays = {
 };
 const decorated = sites.filter(
   (s) =>
-    ['kirkjufell', 'jokulsarlon'].includes(s.id) ||
-    (!['mountain', 'glacier', 'geothermal'].includes(s.type) &&
+    s.id === 'kirkjufell' ||
+    (s.id !== 'jokulsarlon' && !['mountain', 'glacier', 'geothermal'].includes(s.type) &&
       (!['lagoon', 'beach'].includes(s.type) || s.id === 'svartsengi-geothermal-lagoon' || surf[s.id])),
 );
 function relicLevel(distance, current) {
@@ -696,11 +684,8 @@ export function landmarks(scene, geo, env, jobs) {
             (s.type === 'waterfall' && !grownFalls[s.id]) ||
             s.type === 'church' ||
             [
-              'dyrholaey',
               'solheimasandur-dc3',
-              'reynisdrangar',
               'kirkjufell',
-              'jokulsarlon',
             ].includes(s.id)
           ) {
             pending++;

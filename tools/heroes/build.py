@@ -361,80 +361,6 @@ def falls(s):
         )
 
 
-def stacks():
-    for x, z, h, w, bend, bulk in [
-        (-64, 1, 65, 16, 1, 0.42),
-        (-80, 4, 43, 8, -5, 0.31),
-        (-49, 1, 42, 7, 1, 0.46),
-        (9, 9, 29, 5, -4, 0.24),
-        (64, -3, 47, 11, -6, 0.51),
-        (76, -2, 24, 6, 1, 0.4),
-    ]:
-        shape = [1.12, 0.88, 0.62, bulk, bulk * 0.91, 0.15]
-
-        def face(u, v):
-            a = TAU * u
-            t = v * (len(shape) - 1)
-            k = min(len(shape) - 2, int(t))
-            r = w * (shape[k] + (shape[k + 1] - shape[k]) * (t - k))
-            ribs = (
-                1
-                + 0.085 * cos(a * 13)
-                + 0.12 * sin(a * 3 + v * 2)
-                + 0.065 * fb(u * 12, v * 7)
-                + 0.05 * cos(v * 57)
-            )
-            return (
-                x + r * ribs * cos(a) + bend * v**1.6,
-                h * v - 2,
-                z + r * ribs * 0.75 * sin(a) + 2 * sin(v * 3),
-            )
-
-        grid(35, 35, face, COLUMN, 0.56, 0.38)
-
-
-def arch():
-    def wall(u, v, side):
-        x = (u - 0.5) * 126
-        opening = max(0, 1 - abs((x + 2) / 32) ** 3) ** 0.65 * 29
-        top = 42 + 3 * cos(x * 0.047) + fb(x * 0.064, 1) * 2.6 - 5 * (abs(x) / 63) ** 4
-        return (
-            x,
-            opening - 3 + (top - opening + 3) * v,
-            side * (13 + 2 * sin(x * 0.08) + 1.8 * fb(x * 0.06, v * 7) + 1.1 * cos(v * 43)),
-        )
-
-    for s in [-1, 1]:
-        grid(105, 28, lambda u, v: wall(u, v, s), 40, 1.05, 0.32)
-    for top in [0, 1]:
-
-        def cross(u, v):
-            x, y, z = wall(u, top, -1)
-            _, _, end = wall(u, top, 1)
-            return x, y + fb(u * 8, v) * 1.7, z + (end - z) * v
-
-        grid(85, 16, cross, MOSS if top else 40, 0.73, 0.44)
-
-    # 海岬在陆侧连续抬高，接入已有 DEM 的主崖，而非孤立石门。
-    def mainland(u, v):
-        x = -53 - 190 * u
-        z = 15 + 156 * u + 23 * sin(4 * u) + 9 * fb(u * 5, v * 0.42)
-        crest = 39 + 59 * u + 11 * sin(5.3 * u) + 6 * fb(u * 8, 0.5)
-        return (
-            x + 5 * fb(u * 8, v * 2),
-            -3 + v * crest,
-            z + 6 * fb(u * 8, v * 4) + 2 * cos(v * 33 + u * 6),
-        )
-
-    grid(95, 33, mainland, 40, 1.35, 0.42)
-
-    def grass(u, v):
-        x, y, z = mainland(u, 1)
-        return x + v * 13, y + v * (6 + 7 * sin(u * 6)), z - v * (33 + 42 * u)
-
-    grid(89, 11, grass, MOSS, 1.04, 0.52)
-
-
 def rim(key):
     if key == "kirkjufell":
 
@@ -450,36 +376,6 @@ def rim(key):
             return (480 * r * cos(a) + 65 * t, 462 * v - 4, 320 * r * sin(a))
 
         grid(97, 65, mountain, ROCK, 4, 0.28)
-    else:
-
-        def ice(u, v):
-            x = (u - 0.5) * 2700
-            return (
-                x,
-                5 + v * (54 + 31 * fb(u * 26, v * 2)) + v**1.7 * 135,
-                -1000 - v * 1950 + 75 * sin(u * 12) + 38 * fb(u * 25, v * 9),
-            )
-
-        grid(170, 62, ice, ICE, 19, 0.32)
-        grid(
-            120,
-            7,
-            lambda u, v: (ice(u, 0)[0], -4 + v * (37 + 15 * fb(u * 31, 0)), ice(u, 0)[2] + 12 * v),
-            ICE,
-            5,
-            0.65,
-        )
-        for side in [-1, 1]:
-
-            def ridge(u, v):
-                x = side * (630 + u * 2600 + v * 700)
-                return (
-                    x,
-                    v * (370 + 165 * sin(u * 8) + 142 * fb(u * 8, 2)),
-                    -2500 - u * 700 - v * 1350,
-                )
-
-            grid(63, 22, ridge, 39, 11, 0.45)
 
 
 def wreck():
@@ -772,13 +668,9 @@ if __name__ == "__main__":
             falls(s)
         elif s["type"] == "church":
             church(key)
-        elif key == "reynisdrangar":
-            stacks()
-        elif key == "dyrholaey":
-            arch()
         elif key == "solheimasandur-dc3":
             wreck()
-        elif key in ["jokulsarlon", "kirkjufell"]:
+        elif key == "kirkjufell":
             rim(key)
         else:
             continue
