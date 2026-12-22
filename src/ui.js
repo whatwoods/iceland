@@ -1,3 +1,4 @@
+import { nextBend } from './world/advice.js';
 import { decodeLine } from './world/line-codec.js';
 import { snapRoad } from './world/navigation.js';
 import { townSigns } from './world/towns.js';
@@ -216,6 +217,22 @@ export function drivingUI({
     el.querySelector('.shield').textContent = hit?.s.edge.attr[0] || '';
     el.querySelector('.name').textContent = hit?.s.edge.attr[1] || region(c.x, c.y);
     return hit;
+  }
+  // 前面的弯：路牌上一个箭头、距离、建议车速。箭头的弯度跟半径走。
+  let ticks = 0;
+  const arrows = ['M32 54V26a9 9 0 0 1 18 0V42M41 33L50 42L59 33', 'M22 54V29H47M36 18L47 29L36 40', 'M22 54V37Q22 26 45 23M35 12L47 22L36 34', 'M24 54V40Q24 28 42 18M28 14L44 16L41 32', 'M27 54V40Q27 28 39 16M25 18L40 14L44 29'];
+  function bend(c) {
+    const nav = route(), run = journey()?.race, el = $('#bend');
+    const n = nav && Math.abs(c.speed) > 8 && (!run || run.phase === 'running') ? nextBend(nav, nav.progress || 0, Math.abs(c.speed)) : null;
+    el.hidden = !n;
+    document.body.classList.toggle('bending', !!n);
+    if (!n) return;
+    const shape = [20, 35, 60, 100].filter((r) => n.radius > r).length, path = el.querySelector('path');
+    path.setAttribute('d', arrows[shape]);
+    path.setAttribute('transform', n.dir < 0 ? 'translate(64 0) scale(-1 1)' : '');
+    el.children[1].textContent = Math.round((n.speed * 3.6) / 5) * 5;
+    el.children[2].textContent = Math.ceil(n.at / 10) * 10 + ' m';
+    el.classList.toggle('late', Math.abs(c.speed) ** 2 > n.speed ** 2 + 2 * 6 * n.at);
   }
   function clearSign() {
     signRequest++;
@@ -451,6 +468,7 @@ export function drivingUI({
       $('#hud').hidden = !visible;
       if (!visible) return;
       const c = car(), t = c.core.tel, engine = c.core.spec.engine;
+      if (++ticks % 6 === 0) bend(c);
       const put = (key, el, value) => {
         if (shown[key] === value) return;
         shown[key] = value;

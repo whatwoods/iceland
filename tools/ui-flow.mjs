@@ -88,6 +88,19 @@ const groups = {
     const r = await t.get(() => ({ phase: __g.game.race?.phase, t: __g.game.race?.elapsed }));
     t.ok('重来后重新倒数', r.t < 3, JSON.stringify(r));
   }),
+  // 弯道路牌和时间差：开进一条公路之旅，车停在弯前不远处，给它车速。
+  signs: () => group('signs', 'event=rally-05', async (t) => {
+    await t.wait(4500);
+    const near = () => t.page.waitForFunction(() => { const b = document.querySelector('#bend'); return !b.hidden; }, null, { timeout: 25000 }).then(() => true, () => false);
+    await t.get(() => { const c = __g.vehicle(); c.settle(c.x, c.y, c.heading, 24); });
+    await t.pad({ 7: 1 });
+    t.ok('弯前出路牌', await near(), await t.get(() => document.querySelector('#bend').textContent.trim().replace(/\s+/g, ' ')));
+    await t.shot('bend');
+    await t.wait(2500);
+    t.ok('时间差', await t.get(() => !document.querySelector('#racebar .gap').hidden), await t.get(() => document.querySelector('#racebar .gap strong').textContent));
+    await t.shot('gap');
+    await t.pad({});
+  }),
   // B 站包：假 SDK，云存档放在页面外，换台设备（清掉本机存档）要能读回来。
   toy: () => group('toy', '', async (t) => {
     await t.page.exposeFunction('cloudSet', (o) => { Object.assign(cloud, o); });

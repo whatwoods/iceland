@@ -1321,3 +1321,74 @@ input:focus-visible {
 .photo-lens button {
   min-width: 42px;
 }
+
+/* 弯道路牌：和路名牌同一个位置，弯道优先 */
+#bend {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  gap: 8px;
+  padding: 6px 16px 6px 8px;
+}
+#bend svg {
+  width: 44px;
+  height: 44px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#bend b {
+  font-size: 30px;
+  min-width: 36px;
+  text-align: center;
+}
+#bend small {
+  font-size: 15px;
+  font-weight: 700;
+  min-width: 50px;
+}
+#bend.late {
+  background: var(--lava);
+  box-shadow:
+    inset 0 0 0 2px var(--lava),
+    inset 0 0 0 4px #fff,
+    0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.racing #bend {
+  top: 88px;
+}
+.touring #bend {
+  top: 76px;
+}
+.bending #toast {
+  visibility: hidden;
+}
+.gap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gap[hidden] {
+  display: none;
+}
+#racebar .gap strong,
+#tripbar .gap strong {
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  min-width: 62px;
+  text-align: right;
+}
+.gap .pb {
+  font-size: 15px;
+}
+.gap.late strong {
+  color: var(--lava);
+}
+.gap .medal:before {
+  margin: -4px 0 0;
+}

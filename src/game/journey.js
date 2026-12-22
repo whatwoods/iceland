@@ -8,6 +8,7 @@ import { cars } from '../drivetrain.js';
 import { buildCourse } from './course.js';
 import { Race } from './race.js';
 import { Challenges, Combo } from './activities.js';
+import { target } from '../world/advice.js';
 import { award, dailyBook, checkBadges, levelOf, settleRace, dateKey, PHYS } from './progress.js';
 import { RoadSurvey } from './road-survey.js';
 import { gameUI } from './drive-ui.js';
@@ -123,6 +124,7 @@ export function journey(api) {
     raceTime = lastCount = 0;
     const course = buildCourse(roads, e);
     race = new Race(e, course, api.car().spec.grade, api.settings().difficulty, p.finishes[e.id]?.phys === PHYS ? p.ghosts[e.id] : null, api.car().id);
+    if (e.special !== 'aurora') race.target = target(course, e.medals, p.finishes[e.id], race.ghost);
     if (again) race.count = 1.5;
     api.raceMix(true);
     if (e.special === 'aurora') env.setSeason('winter');

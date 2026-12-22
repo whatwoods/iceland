@@ -19,7 +19,7 @@ export function gameUI(actions) {
   layer.id = 'journey';
   hud.append(layer);
   layer.innerHTML =
-    '<aside id="chain" hidden><span></span> <b></b><strong></strong><i><em></em></i></aside><div id="activity" class="panel lava" hidden><b></b><span></span></div><section id="entry" class="panel lava" hidden></section><section id="racebar" hidden><div class="panel lava"><strong></strong><small></small></div><div class="panel"><b></b><span></span><i><em></em></i></div></section><b id="count" hidden></b><div id="checkpoint" hidden></div><section id="race-result" hidden></section><figure id="freeze" hidden><img/><figcaption></figcaption></figure>';
+    '<aside id="chain" hidden><span></span> <b></b><strong></strong><i><em></em></i></aside><div id="activity" class="panel lava" hidden><b></b><span></span></div><section id="entry" class="panel lava" hidden></section><section id="racebar" hidden><div class="panel lava"><strong></strong><small></small></div><div class="panel"><b></b><span></span><i><em></em></i></div><div class="panel gap" hidden><b class="medal"></b><strong></strong></div></section><b id="count" hidden></b><div id="checkpoint" hidden></div><section id="race-result" hidden></section><figure id="freeze" hidden><img/><figcaption></figcaption></figure>';
   const msg = $('activity'),
     chain = $('chain'),
     entry = $('entry'),
@@ -84,6 +84,20 @@ export function gameUI(actions) {
     if (!el.firstChild) el.append(document.createTextNode(text));
     else if (el.firstChild.data !== text) el.firstChild.data = text;
   }
+  /** 和目标差几秒：慢是正数。 */
+  function gap(el, aim, seconds, meters) {
+    el.hidden = !aim || meters < 30;
+    if (el.hidden) return;
+    const d = seconds - aim.at(meters),
+      text = (d < 0 ? '−' : '+') + Math.abs(d).toFixed(1);
+    if (el.children[0].dataset.tier !== aim.tier) {
+      el.children[0].dataset.tier = aim.tier;
+      el.children[0].className = aim.tier === 'pb' ? 'pb' : 'medal ' + aim.tier;
+      el.children[0].textContent = aim.tier === 'pb' ? 'PB' : '';
+    }
+    if (el.children[1].textContent !== text) el.children[1].textContent = text;
+    el.classList.toggle('late', d > 0);
+  }
   function tick(r, c) {
     bar.hidden = !r || r.phase === 'result';
     $('count').hidden = !r || r.phase !== 'countdown';
@@ -112,6 +126,8 @@ export function gameUI(actions) {
         value += '　领头马 ' + (gap >= 0 ? '+' : '−') + Math.abs(gap) + ' m';
       }
       label(time.children[1], value);
+      if (r.phase !== 'countdown') gap(bar.children[2], r.target, r.elapsed, r.course.progress);
+      else bar.children[2].hidden = true;
       time.lastChild.firstChild.style.width = (100 * r.course.progress) / r.course.length + '%';
       label($('count'), Math.max(1, Math.ceil(r.count)));
     }
@@ -172,6 +188,7 @@ export function gameUI(actions) {
     );
   }
   return {
+    gap,
     bank(points) {
       const el = document.createElement('b');
       el.className = 'banked';

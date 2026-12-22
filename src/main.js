@@ -53,7 +53,8 @@ import { snapRoad, trip, follow, aheadOnRoute } from './world/navigation.js';
 import { airport, itinerary } from './world/itineraries.js';
 import { pilot } from './world/pilot.js';
 import { drivingUI, loadingScreen } from './ui.js';
-import { tripRoute, settleTrip } from './game/trips.js';
+import { tripMedals, tripRoute, settleTrip } from './game/trips.js';
+import { target } from './world/advice.js';
 import { clock } from './shell/kit.js';
 import { flushSave, initStore, trustSave, writeSave, validate, fresh } from './store.js';
 import { buzz, initHost, keepScreen } from './host.js';
@@ -726,6 +727,7 @@ async function startGame() {
     if (tripRun && value !== tripRun.route) {
       tripRun = null;
       tripBar.hidden = true;
+      document.body.classList.remove('touring');
     }
     nav = value;
     road.navigate(value);
@@ -818,8 +820,9 @@ async function startGame() {
     game.progress.ring = null;
     place({ s, x: s.x + s.dx * first.a, y: s.y + s.dy * first.a }, first.dir);
     setNav(route);
-    tripRun = { t, route, time: 0 };
+    tripRun = { t, route, time: 0, target: target(route, tripMedals(t, route.length).reverse(), game.progress.trips[t.id]) };
     tripBar.hidden = false;
+    document.body.classList.add('touring');
     ui.show('drive');
   }
   function resolution(tier) {
@@ -989,13 +992,14 @@ async function startGame() {
   tripBar.id = 'tripbar';
   tripBar.className = 'panel sign';
   tripBar.hidden = true;
-  tripBar.innerHTML = '<b class="num">0:00.0</b><span class="num"></span><button aria-label="结束公路之旅">×</button>';
+  tripBar.innerHTML = '<b class="num">0:00.0</b><span class="num"></span><div class="gap" hidden><b class="medal"></b><strong></strong></div><button aria-label="结束公路之旅">×</button>';
   tripBar.querySelector('button').onclick = () => setNav(null);
   document.querySelector('#hud').append(tripBar);
   function finishTrip() {
     const run = tripRun;
     tripRun = null;
     tripBar.hidden = true;
+    document.body.classList.remove('touring');
     const r = settleTrip(game.progress, run.t, run.route.length, run.time);
     audio?.chime('finish');
     if (r.medal) audio?.chime('medal', r.medal, 0.54);
@@ -1231,6 +1235,7 @@ async function startGame() {
         tripBar.querySelector('b').textContent = clock(tripRun.time);
         tripBar.querySelector('span').textContent =
           (Math.max(0, tripRun.route.length - tripRun.route.progress) / 1000).toFixed(1) + ' km';
+        game.screen.gap(tripBar.querySelector('.gap'), tripRun.target, tripRun.time, tripRun.route.progress);
       }
     }
     if (ui.screen === 'home' && !transferring) {
