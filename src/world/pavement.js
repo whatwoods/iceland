@@ -127,7 +127,9 @@ export function pavement(scene, ground, jobs, climate) {
         float downpour=smoothstep(.08,.62,rain);
         float hollow=.45*soft(wetUV*vec2(.53,.10))+.31*soft(wetUV*vec2(.25,.037)+11.)+.24*soft(wetUV*vec2(1.85,.42)+3.);
         hollow+=.066*(smoothstep(.08,.98,lat)-.5)+.05*tracks-.04*tracks*downpour;
-        vec3 N=normalize(cross(dFdx(local),dFdy(local))),across=vec3(0.);
+        // 路面只剩一两个像素时叉积为零，归一化会得到坏值，再经环境图映到车漆上。
+        vec3 N=cross(dFdx(local),dFdy(local)),across=vec3(0.);
+        N=dot(N,N)>0.?normalize(N):vec3(0.,1.,0.);
         if(wetness>.001 && v.z>=-.4 && v.z<1.5){
           across=cross(dFdy(local),N)*dFdx(v.x)+cross(N,dFdx(local))*dFdy(v.x);
           across/=max(length(across),.000001);
