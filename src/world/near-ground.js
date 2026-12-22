@@ -11,6 +11,7 @@ import { rockGround, solidRocks, solidStones, stoneFragment, stoneShape } from '
 import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
 import { lagoon } from './ice.js';
 import { lavaField } from './lava.js';
+import { hummocks } from './meadow-hummocks.js';
 import { mossyLavaAt } from './volcanic-ground.js';
 import * as T from 'three';
 import { project, westLava } from './projection.js';
@@ -82,6 +83,7 @@ export function nearGround(scene, ground, climate, jobs) {
   const patches = [false, true].map((dense) => coverPatch(root, ground, climate, jobs, dense, map));
   const stones = solidStones(root, climate);
   const lavaRocks = lavaField(root, ground, climate, jobs, cleared);
+  const dunes = hummocks(root, ground, climate);
   const projection = new T.Matrix4(), frustum = new T.Frustum();
   return {
     solidRocks,
@@ -100,6 +102,7 @@ export function nearGround(scene, ground, climate, jobs) {
       for (const patch of patches) patch.update(x, y, ox, oy, tier, on);
       const height = (px, py, cx, cy, normal) => plantingHeight(ground, px, py, cx, cy, tier === 0 ? 12 : 32, normal);
       lavaRocks.update(x, y, ox, oy, tier, on, height);
+      dunes(x, y, ox, oy, tier, on);
       if (on) stones.update(x, y, ox, oy, tier, ground, jobs, height);
     },
   };
