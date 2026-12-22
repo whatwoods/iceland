@@ -25,10 +25,10 @@ ${snowGLSL}
 ${fordGLSL}
 in vec3 local,landNormal;in vec2 xy,coastal;in float altitude,ridgeLight,terrainBend;
 out vec4 pixel;
-${mountainLightGLSL}
-${localSunlightGLSL}
 ${photoGLSL}
 ${basaltGLSL}
+${mountainLightGLSL}
+${localSunlightGLSL}
 ${mineralPools}
 ${volcanicGLSL}
 ${shoreGroundGLSL}
@@ -65,7 +65,11 @@ void main(){
  float coast=localCoast(xy,(255.*coastGrid((xy-gridOrigin)/200.)-127.)*3.);
  float sea=(1.-smoothstep(-2.,2.,coast))*(1.-smoothstep(1.8,5.,altitude));
  vec4 broad=texture(field,xy*.008);
- float snow=snowRetention(max(float(id==9),max(winter,smoothstep(950.,1220.,altitude))),N,frame.x,broad.r,broad.a);
+ Hillside hill=hillside(xy,altitude,N,d);
+ float steepness=length(N.xz)/N.y;
+ N=hillNormal(N,hill);
+ vec3 aerialColor=islandColor(xy);
+ float snow=snowField(float(id==9),smoothstep(950.,1220.,altitude),aerialColor,N,frame.x,hill,broad.r,broad.a);
  bool parking=reynisParking(xy);
  int baseLayer=id==4||coast<16.||reynisSand(xy)>.5||parking?1:id==3||id==8?2:id==5?0:3;
  int layer=id==2?8:id==9||snow>.65?7:baseLayer;
@@ -76,9 +80,10 @@ void main(){
  if(layer==7&&id!=9&&snow<.94)
    ground=mix(texture(photoGround,vec3(uv,float(baseLayer))).rgb,ground,smoothstep(.35,.94,snow));
  float grain=broad.r;
- vec3 dry=surveyColor(ground,islandColor(xy),(.32+.56*smoothstep(12.,260.,d))*(1.-snow)*float(layer<7));
+ vec3 dry=surveyColor(ground,aerialColor,(.32+.56*smoothstep(12.,260.,d))*(1.-snow)*float(layer<7));
  ${meadowLowTerrain}
  volcanicLow(dry,xy,altitude,N,d,id,(1.-snow)*(1.-mossHabitat)*float(layer!=1&&layer<7),broad);
+ hillsideCover(dry,hill,N,altitude,steepness,(1.-snow)*(1.-sea)*float(id!=2),d,broad,texture(field,groundMeters*.013+fract(origin*.013)));
  vec4 lowResponse=vec4(.5,.5,.78,1.);
  float surge=sin(seconds*.85+.45*sin(xy.x*.02));
  float reach=5.8+5.5*surge,wetEdge=reach;
@@ -93,12 +98,13 @@ void main(){
    vec4 clods=texture(field,groundMeters*.083+fract(origin*.083));
    volcanicSand(dry,lowResponse,groundMeters,origin,coast,altitude,max(wetness,damp),1.-snow,d,broad,clods);
  }
+ if(id==4)braidedPlain(dry,xy,altitude,1.-N.y,(1.-snow)*(1.-sea),broad.arga);
  if(coastal.x>0. && xy.x>600000. && coast<75. && altitude<17. && id!=8){
    float shingle=coastal.x*(1.-smoothstep(14.,68.,coast))*(1.-smoothstep(6.,17.,altitude))*(1.-snow);
    dry=mix(dry,vec3(.31,.34,.34)*(.56+.78*broad.a+.34*ground.g)*(1.-.32*max(wetness,damp)),.76*shingle);
  }
  frozenLand(dry,N,xy,snow,float(id==2),d);
- float openSky=ambientMap((xy-gridOrigin)/800.)*(1.-.17*smoothstep(.016,.19,-frame.x));
+ float openSky=ambientMap((xy-gridOrigin)/800.)*(.48+.84*hill.hollow)*(1.-.17*smoothstep(.016,.19,-frame.x));
  float visibility=localSunlight(local);
  vec3 lampBase=dry*(.86+.28*grain);
  moonDiffuse=max(0.,dot(N,moon.xyz));
@@ -172,19 +178,24 @@ void main(){
  float carpark=float(reynisParking(xy));
  sandCover=max(sandCover,max(reynisSand(xy),carpark));
  float ice=weight(ids,w,2),snow=weight(ids,w,9);
- float rock=weight(ids,w,3);
- float westLava=(1.-smoothstep(365000.,390000.,xy.x))*(1.-smoothstep(412000.,438000.,xy.y));
+ float rock=weight(ids,w,3)+snow;
+ float westLava=mossyLava(xy)*(1.-smoothstep(.06,.17,slope));
  float moss=clamp(weight(ids,w,5)+rock*westLava+weight(ids,w,6)*westLava*.65,0.,1.);
  vec3 facet=normalize(cross(dFdx(local),dFdy(local)));
  if(facet.y<0.)facet=-facet;
  float cliff=1.-smoothstep(.67,.88,mix(n.y,min(n.y,facet.y),.20*(1.-smoothstep(50.,420.,dist))));
+ Hillside hill=hillside(xy,altitude,n,dist);
+ float steepness=length(n.xz)/n.y;
+ n=hillNormal(n,hill);
  vec2 provinces=volcanicProvinces(xy);
  float rhyolite=provinces.x,hot=provinces.y;
  float lagoonShore=1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.)));
  sandCover=max(sandCover,lagoonShore*(1.-smoothstep(8.,40.,altitude)));
  moss*=1.-sandCover;
  float crest=smoothstep(960.-autumn*350.,1260.-autumn*350.,altitude+macro.r*155.-cliff*165.);
- float snowCover=snowRetention(max(max(snow,crest),winter),n,frame.x,basin.r,middle.a);
+ vec2 surveyUV;
+ vec3 aerialColor=islandColor(xy,surveyUV);
+ float snowCover=snowField(snow,crest,aerialColor,n,frame.x,hill,basin.r,middle.a);
  float steep=cliff*(1.-max(ice,snowCover));
  float urban=weight(ids,w,8);
  float weights[9];
@@ -228,8 +239,6 @@ void main(){
  col*=mix(vec3(1.),vec3(.82,.95,.80),float(first==3)*(.28+.46*macro.r));
  float bare=1.-max(snowCover,ice);
  float medium=smoothstep(10.,220.,dist);
- vec2 surveyUV;
- vec3 aerialColor=islandColor(xy,surveyUV);
  float inland=lakeBoundary(xy,base,ids,weight(ids,w,1),surveyUV,aerialColor,dist)*(1.-smoothstep(.002,.048,slope));
  vec3 substrate=col;
  col=surveyColor(col,aerialColor,(.34+.53*medium)*bare*(1.-carpark));
@@ -276,6 +285,7 @@ void main(){
  float wet=max(wetness,damp*sandCover);
  float sand=clamp(sandCover*bare*(1.-max(sea,inland))*(1.-carpark)*(1.-steep),0.,1.);
  float sandHeight=volcanicSand(col,material.response,uvLocal,origin,fringe,altitude,wet,sand,dist,middle,clods);
+ braidedPlain(col,xy,altitude,slope,sand,middle);
  col*=1.-wet*(.31-.21*sand)*(1.-snowCover);
  vec2 detailN=(material.response.rg-.5)*2.;
  n=normalize(n+vec3(detailN.x,0.,-detailN.y)*(1.-smoothstep(80.,400.,dist))*(.66+cliff*.7));
@@ -294,9 +304,10 @@ void main(){
  float hillCover=bare*(1.-max(inland,sea))*(1.-max(urban,sandCover))*(1.-max(hot,rhyolite));
  float turf=clamp(weight(ids,w,6)+weight(ids,w,7)+moss,0.,1.)*(1.-.76*max(vegetationCover.r,vegetationCover.g));
  rockOutcrops(col,n,xy,altitude,frame.x,slope,hillCover*(1.-steep*.55),turf,dist,macro);
+ hillsideCover(col,hill,n,altitude,steepness,hillCover+rhyolite*.35*bare,dist,macro,stones);
  frozenLand(col,n,xy,snowCover,ice,dist);
  float landAO=ambientMap((xy-gridOrigin)/800.);
- float openSky=landAO*(1.-.19*hollow)*(.88+.12*max(0.,n.y));
+ float openSky=landAO*(.48+.84*hill.hollow)*(1.-.19*hollow)*(.88+.12*max(0.,n.y));
  vec2 lightUV=sunlightUV(local);
  float localWeight=sunlightCoverage(lightUV);
  float visibility=localWeight>0.?mappedSunlight(lightUV,local.y):1.;

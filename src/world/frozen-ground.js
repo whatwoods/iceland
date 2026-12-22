@@ -7,6 +7,17 @@ float snowRetention(float amount,vec3 N,float bend,float basinNoise,float driftN
   float pocket=.16*smoothstep(.015,.17,-bend)+.10*(basinNoise-.5);
   return clamp(amount*(1.-scour+pocket)-(1.-amount)*.18*scour,0.,1.);
 }
+// 地类和海拔只说明哪里可能有雪。夏天留不留得住看八月的卫星底色，留下的也只在沟里，边缘清楚。
+float snowField(float mapped,float crest,vec3 august,vec3 N,float bend,Hillside hill,float basinNoise,float driftNoise){
+  float kept=smoothstep(.40,.66,dot(august,vec3(.25,.61,.14)));
+  float high=max(mapped,crest);
+  float amount=max(winter,max(high*mix(.34,1.,kept),crest*autumn));
+  float bare=smoothstep(.10,.45,hill.rock);
+  float cover=snowRetention(amount,N,bend+.5*(hill.hollow-.62),basinNoise,driftNoise);
+  float drifts=cover+.62*high*hill.amount*(.56-hill.hollow);
+  float summer=smoothstep(.30,.56,drifts+.16*(driftNoise-.5));
+  return mix(summer,cover,winter)*(1.-.9*bare);
+}
 
 vec2 glacierFissure(vec2 metres,vec2 anchor,vec2 warp,float footprint){
   vec2 size=vec2(34.,79.),grid=anchor/size;
