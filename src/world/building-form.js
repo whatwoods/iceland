@@ -1,5 +1,5 @@
 import { district, finish, roofs } from './building-style.js';
-import { nearbyBuildingCount } from './settlement-data.js';
+import { nearbyBuildingCount, seaUnder } from './settlement-data.js';
 
 const pipeColors = [0x707b77, 0x87908d, 0x626c6b];
 const gutterRange = [72, 112, 138];
@@ -158,6 +158,9 @@ export function drawBuilding(row, ctx) {
         bottom = Math.min(bottom, ground.height(px + u * cos + v * sin, py + u * sin - v * cos) - 0.36);
       }
   }
+  // 岸线资料比码头粗：仍落在海面上的房子垫一块水泥码头。
+  if (primary && seaUnder(px, py, width, depth, a))
+    add('box', px, py, (z + 0.12 - 1.6) / 2, width + 4, z + 0.12 + 1.6, depth + 4, a, 0x8a877e);
   function part(type, along, across, h, xsize, ysize, zsize, color, angle = roofAngle) {
     add(
       type,

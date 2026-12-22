@@ -3,6 +3,7 @@ import places from '../generated/places.js';
 import { towns } from './itineraries.js';
 import { project } from './projection.js';
 import { heroFootprint } from './landmarks.js';
+import { onHarpaQuay } from './harpa-quay.js';
 
 const cells = new Map(),
   farms = new Map(),
@@ -16,6 +17,7 @@ for (const p of extra.farms) {
 function add(x, y, w, d, angle, use) {
   const row = [x, y, w, d, angle, w * d, x + y, use, 0, 0];
   if (network && !offRoad(row, [...network.segments(x, y, Math.max(w, d) + 8)])) return;
+  if (wet(row[0], row[1], row[2], row[3], row[4])) return;
   const k = key(row[0], row[1]);
   if (!cells.has(k)) cells.set(k, []);
   cells.get(k).push(row);
@@ -28,6 +30,57 @@ function* rings(x, y, r) {
     for (let by = -j; by <= j; by++)
       for (let bx = -j; bx <= j; bx++) if (Math.max(Math.abs(bx), Math.abs(by)) === j) yield [a + bx, b + by];
 }
+// 画面里的水：河湖是 100 米地类格，海面按 200 米的岸距场，和房屋轮廓对不齐。
+// 只用开机就读齐的粗资料，同一栋房任何时候算出来的位置相同。
+let terrain = null;
+function waterAt(x, y) {
+  const g = terrain, u = (x - g.x) / 100, v = (y - g.y) / 100, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  const lake = (i, j) => {
+    const pair = g.classes[j * g.w + (i >> 1)];
+    return +((i % 2 ? pair & 15 : pair >> 4) === 1);
+  };
+  if ((lake(i, j) * (1 - a) + lake(i + 1, j) * a) * (1 - b) + (lake(i, j + 1) * (1 - a) + lake(i + 1, j + 1) * a) * b > 0.47) return 2;
+  const p = Math.floor(u / 2), q = Math.floor(v / 2), s = u / 2 - p, t = v / 2 - q, at = q * g.w + p;
+  const c = (g.coast[at] * (1 - s) + g.coast[at + 1] * s) * (1 - t) + (g.coast[at + g.w] * (1 - s) + g.coast[at + g.w + 1] * s) * t;
+  // 0 是还没读进来的格子。
+  return c > 0 && (c - 127) * 3 < 1 && g.coarseHeight(x, y) < 5 && !onHarpaQuay(x, y) ? 1 : 0;
+}
+function wet(x, y, w, d, angle) {
+  if (!terrain) return 0;
+  const c = Math.cos(angle), n = Math.sin(angle);
+  let worst = 0;
+  for (let i = -2; i <= 2; i++)
+    for (let j = -2; j <= 2; j++) {
+      const u = i * w * 0.23, v = j * d * 0.23;
+      worst = Math.max(worst, waterAt(x + u * c + v * n, y + u * n - v * c));
+    }
+  return worst;
+}
+/** 泡在水里的房子就近挪上岸：[dx, dy]。挪不上去的，港区浅水里留着（画面给它垫码头），其余返回 null。 */
+function ashore(x, y, w, d, angle, others, segs) {
+  const kind = wet(x, y, w, d, angle);
+  if (!kind) return [0, 0];
+  const size = Math.hypot(w, d) * 0.46;
+  for (let r = 6; r <= 66; r += 6)
+    for (let k = 0; k < 16; k++) {
+      const a = (k * Math.PI) / 8, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      if (wet(px, py, w + 3, d + 3, angle)) continue;
+      const row = [px, py, w, d, angle];
+      if (!offRoad(row, segs) || row[2] !== w || row[3] !== d) continue;
+      if (others.some((o) => Math.hypot(o[0] - px, o[1] - py) < (size + Math.hypot(o[2], o[3]) * 0.46) * 0.8)) continue;
+      return [px - x, py - y];
+    }
+  return kind === 1 && terrain.coarseHeight(x, y) < 4 && !wet(x, y, w + 130, d + 130, angle) ? [0, 0] : quayside(x, y) ? [0, 0] : null;
+}
+// 离岸不过一个多街区的海上房子多半本来就在码头填海地上。
+function quayside(x, y) {
+  if (waterAt(x, y) !== 1) return false;
+  for (let k = 0; k < 8; k++)
+    if (!waterAt(x + Math.cos(k * 0.785) * 90, y + Math.sin(k * 0.785) * 90)) return true;
+  return false;
+}
+export const seaUnder = (x, y, w, d, angle) => wet(x, y, w, d, angle) === 1;
+
 // 房屋资料是外接方盒，拐角楼的方盒会压住路。压到路面的一侧收进来，收不出一间房就不建。
 let network = null;
 function offRoad(row, segs) {
@@ -90,8 +143,15 @@ function footprints(i, j) {
     if (length) rows.push(data.subarray(cursor, cursor + length));
     cursor += length;
   }
+  // 本格原始占地，挪房时不叠到别家。
+  const taken = [];
+  for (const row of rows)
+    for (let n = 0; n < row.length; n += 5) taken.push([i * 256 + row[n], j * 256 + row[n + 1], row[n + 2], row[n + 3]]);
+  const segs = network ? [...network.segments((i + .5) * 256, (j + .5) * 256, 290)] : [];
+  let index = -1;
   for (const row of rows)
     for (let n = 0; n < row.length; n += 5) {
+      index++;
       const flags = data ? integer() : 0,
         use = flags & 15,
         levels = (flags >> 4) & 63,
@@ -106,12 +166,20 @@ function footprints(i, j) {
           wings.push([dx, dy, data[cursor++], data[cursor++]]);
         }
       }
-      const x = i * 256 + row[n],
+      let x = i * 256 + row[n],
         y = j * 256 + row[n + 1];
       if (heroFootprint(x, y)) continue;
       const w = row[n + 2],
         d = row[n + 3],
         angle = (row[n + 4] * Math.PI) / 128;
+      const self = taken[index];
+      const shift = ashore(x, y, w, d, angle, taken.filter((o) => o !== self), segs);
+      if (!shift) continue;
+      x += shift[0];
+      y += shift[1];
+      self[0] = x;
+      self[1] = y;
+      if (heroFootprint(x, y)) continue;
       wings ??= extra.wings?.[k]?.find(
         ([px, py]) => Math.abs(px - row[n]) + Math.abs(py - row[n + 1]) < 4,
       )?.[2];
@@ -139,10 +207,7 @@ function footprints(i, j) {
         }
       } else buildings.push([x, y, w, d, angle, w * d, x + y, use, levels, roof]);
     }
-  if (network) {
-    const segs = [...network.segments((i + .5) * 256, (j + .5) * 256, 210)];
-    buildings = buildings.filter((b) => offRoad(b, segs));
-  }
+  if (network) buildings = buildings.filter((b) => offRoad(b, segs));
   if (mapped.size >= 512) mapped.delete(mapped.keys().next().value);
   mapped.set(k, buildings);
   return buildings;
@@ -165,6 +230,7 @@ export function* nearbyFarms(x, y, r) {
 }
 export function* prepareSettlements(ground) {
   network = ground.roads;
+  terrain = ground.geo;
   mapped.clear();
   function place(x, y, w, d, angle, use = 1) {
     const hit = ground.roads.nearest(x, y, Math.max(w, d) * 0.7 + 8);
