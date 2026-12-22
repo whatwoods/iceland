@@ -395,7 +395,8 @@ vec3 skyColor(vec3 v,float sunDiscVisibility){
    float ign=auroraSteps>4?fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))):.5;
    base=1.-(1.-base)*exp(-1.25*curtain*auroraSky(v,ign));
  }
- float bank=(1.-smoothstep(.0,.37,h))*smoothstep(.0002,.0025,mist);
+ // 人在雾里，头顶也隔着一层，云缝不会透出干净的蓝。
+ float bank=mix(1.-smoothstep(.0,.37,h),1.,.72*smoothstep(.001,.0035,mist))*smoothstep(.0002,.0025,mist);
  base=mix(base,horizonColor(v),bank*.94);
  return clamp(base,0.,1.);
 }
