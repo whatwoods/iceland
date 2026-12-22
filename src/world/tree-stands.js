@@ -1,6 +1,6 @@
 import { junctionClearance } from './road-junction.js';
 import { houses } from './settlement-data.js';
-import { habitatCorners, mappedTrees, woodsNearby } from './woodland.js';
+import { birchScrub, habitatCorners, mappedTrees, woodsNearby } from './woodland.js';
 import { meadowPatch } from './meadow-ground.js';
 import { heroFootprint } from './landmarks.js';
 
@@ -112,7 +112,7 @@ export function treeStands(ground, x, y, tier, add) {
         seed,
       );
     }
-    if (!woodsNearby(x, y, radius + 96)) return;
+    if (!woodsNearby(x, y, radius + 96) && !birchScrub(x, y)) return;
     // 固定地理坐标出苗。向远处分层抽稀，同片林地反复进入时保留相同的树种、树龄与林间空地。
     const step = 12,
       count = Math.ceil(radius / step),
@@ -133,7 +133,8 @@ export function treeStands(ground, x, y, tier, add) {
           const space = Math.max(1, (d - 90) / (tier === 0 ? 111 : 147));
           if (thinning > 1 / (space * space)) continue;
           habitatCorners(px, py, habitat);
-          const woods = habitat[1] + habitat[2] + habitat[3];
+          const lava = birchScrub(px, py),
+            woods = Math.max(habitat[1] + habitat[2] + habitat[3], 0.62 * lava);
           if (woods < 0.04) continue;
           const colony = meadowPatch(px, py);
           const shelter =
@@ -160,6 +161,7 @@ export function treeStands(ground, x, y, tier, add) {
           const age = random(col, row, 283),
             heightLoss = Math.max(0.38, 1 - Math.max(0, base - 230) * 0.0019);
           const h =
+            (1 - 0.42 * lava) *
             (needle ? 6.1 + 8.6 * age + 2.2 * stand : 2.4 + 4.9 * age + 2.3 * stand) *
             heightLoss *
             (0.75 + 0.25 * woods);

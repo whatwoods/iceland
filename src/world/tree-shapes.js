@@ -33,96 +33,59 @@ export function treeModel(kind) {
       roll,
       patch: (tree === 2 ? 2 : 0) + (random() < 0.5 ? 0 : 1),
       sag: tree === 2 ? 0.014 + random() * 0.021 : 0.025 + random() * 0.023,
-      light: 0.81 + random() * 0.22,
+      light: 0.78 + random() * 0.30,
     });
   }
   function stem(points, radii, sides) {
     stems.push({ points, radii, sides });
   }
+  // 一团树冠：叶簇朝外长在起伏的壳上，团心只有枝。下半壳稀，免得树底成球。
+  function lobe(center, rx, ry, count, reach, width) {
+    for (let i = 0; i < count; i++) {
+      const h = 1 - (2 * (i + 0.5)) / count, az = i * 2.39996 + random() * 0.7;
+      if (h < -0.55 && random() < 0.6) continue;
+      const ring = Math.sqrt(1 - h * h), lump = 0.72 + 0.34 * random() + 0.1 * Math.sin(az * 3 + center[1] * 9);
+      const d = [Math.cos(az) * ring, h, Math.sin(az) * ring], long = reach * (0.8 + 0.45 * random());
+      const root = [0, 1, 2].map((k) => center[k] + d[k] * (k === 1 ? ry : rx) * lump - d[k] * long * 0.55);
+      spray(root, az + (random() - 0.5) * 1.1, long * (0.25 + 0.45 * ring), long * (0.45 * h + 0.62 + 0.3 * random()),
+        width * (0.85 + 0.4 * random()), (random() - 0.5) * 1.9);
+    }
+  }
   if (tree === 0) {
     const trunk = [
       [0, -0.5, 0],
-      [0.006, -0.24, -0.016],
-      [-0.026, -0.035, 0],
-      [0.018, 0.21, 0.024],
-      [0.049, 0.435, 0.015],
+      [0.006, -0.24, -0.012],
+      [-0.018, -0.035, 0],
+      [0.014, 0.21, 0.018],
+      [0.03, 0.42, 0.012],
     ];
-    stem(trunk, [0.024, 0.019, 0.014, 0.008, 0.002], 6);
-    for (let i = 0; i < 13; i++) {
-      const t = i / 12,
-        az = 2.4 * i + random() * 0.47;
-      const j = t < 0.37 ? 1 : t < 0.78 ? 2 : 3,
-        u = j === 1 ? t / 0.37 : j === 2 ? (t - 0.37) / 0.41 : (t - 0.78) / 0.22;
-      const root = mix3(trunk[j], trunk[j + 1], Math.min(0.85, u) * 0.87);
-      const reach = (0.235 + 0.049 * random()) * (1 - 0.8 * t);
-      const elbow = point(root, az, reach * 0.7, 0.042 + 0.041 * random());
-      const tip = point(elbow, az + 0.21, reach * 0.36, 0.05 + 0.045 * random());
-      const r = 0.012 * (1 - 0.62 * t);
-      stem([root, elbow, tip], [r, r * 0.57, 0.002], 3);
-      if (i % 2 === 0)
-        spray(
-          mix3(root, elbow, 0.5),
-          az + (i % 4 ? 1 : -1) * 1.28,
-          0.14 * (1 - 0.48 * t),
-          0.115,
-          0.087,
-          (random() - 0.5) * 1.1,
-        );
-      for (let k = 0; k < 4; k++) {
-        const dir = az + (k % 2 ? 1 : -1) * (0.16 + 0.98 * random());
-        spray(
-          k < 2 ? elbow : tip,
-          dir,
-          (0.089 + 0.087 * random()) * (1 - 0.54 * t),
-          (0.095 + 0.107 * random()) * (1 - 0.4 * t),
-          (0.082 + 0.047 * random()) * (1 - 0.32 * t),
-          (random() - 0.5) * 1.14,
-        );
-      }
+    stem(trunk, [0.0155, 0.0115, 0.0085, 0.0048, 0.001], 6);
+    for (let i = 0; i < 15; i++) {
+      const t = i / 14, az = 2.4 * i + random() * 0.47;
+      const j = t < 0.4 ? 1 : t < 0.8 ? 2 : 3, u = j === 1 ? t / 0.4 : j === 2 ? (t - 0.4) / 0.4 : (t - 0.8) / 0.2;
+      const root = mix3(trunk[j], trunk[j + 1], Math.min(0.9, u));
+      const reach = (0.21 + 0.07 * random()) * (1 - 0.72 * t);
+      const elbow = point(root, az, reach * 0.6, 0.05 + 0.04 * random()), tip = point(elbow, az + 0.21, reach * 0.5, 0.075);
+      const r = 0.0068 * (1 - 0.6 * t);
+      stem([root, elbow, tip], [r, r * 0.6, 0.001], 3);
+      lobe(tip, 0.12 - 0.035 * t, 0.10, 9, 0.15, 0.088);
     }
+    lobe([0.012, 0.1, 0.01], 0.2, 0.33, 34, 0.17, 0.10);
   } else if (tree === 1) {
-    for (let j = 0; j < 4; j++) {
-      const az = j * 2.31 + 0.17,
-        shift = 0.033 + random() * 0.037,
-        tall = j === 0 ? 0.79 : 0.47 + random() * 0.25;
-      const root = point([0, -0.5, 0], az, shift, 0);
-      const knee = point(root, az, 0.073 + random() * 0.041, tall * 0.26);
-      const shoulder = point(knee, az + 0.48, 0.1 + random() * 0.058, tall * 0.27);
-      const end = point(shoulder, az - 0.22, 0.054, tall * 0.47);
-      const upper = point(mix3(shoulder, end, 0.57), az + (j % 2 ? 1 : -1) * 1.47, 0.036, 0.003);
-      stem([root, knee, shoulder, upper, end], [0.014, 0.011, 0.0066, 0.0036, 0.0009], 4);
-      spray(end, az - 0.23, 0.065, 0.082, 0.052, 0.27);
+    for (let j = 0; j < 5; j++) {
+      const az = j * 2.51 + 0.17, tall = j === 0 ? 0.8 : 0.46 + random() * 0.27, out = j === 0 ? 0.45 : 1;
+      const root = point([0, -0.5, 0], az, 0.018 + random() * 0.03, 0);
+      const knee = point(root, az, (0.07 + random() * 0.05) * out, tall * 0.28);
+      const shoulder = point(knee, az + 0.4, (0.09 + random() * 0.06) * out, tall * 0.3);
+      const end = point(shoulder, az - 0.3, 0.05, tall * 0.36);
+      stem([root, knee, shoulder, end], [0.0115, 0.0088, 0.0052, 0.0008], 5);
       for (let i = 0; i < 5; i++) {
-        const t = i / 4,
-          dir = az + (i % 2 ? 1 : -1) * (0.61 + random() * 1.31);
-        const v = (t - 0.5) * 1.7;
-        const start =
-          t < 0.5
-            ? mix3(knee, shoulder, t * 2)
-            : v < 0.57
-              ? mix3(shoulder, upper, v / 0.57)
-              : mix3(upper, end, (v - 0.57) / 0.43);
-        const joint = point(start, dir, 0.1 * (1 - 0.55 * t), 0.058);
-        stem([start, joint], [0.0058 * (1 - 0.47 * t), 0.00085], 3);
-        if (i > 0 && i < 4)
-          spray(
-            start,
-            dir + (j % 2 ? 1 : -1) * 1.53,
-            0.154 - 0.043 * t,
-            0.082 + 0.025 * t,
-            0.097,
-            (random() - 0.5) * 1.36,
-          );
-        for (const side of [-1, 1])
-          spray(
-            joint,
-            dir + side * (0.28 + 0.6 * random()),
-            0.09 + 0.065 * random(),
-            0.078 + 0.08 * random(),
-            0.087 + 0.045 * random(),
-            (random() - 0.5) * 1.28,
-          );
+        const t = i / 4, start = t < 0.5 ? mix3(knee, shoulder, t * 2) : mix3(shoulder, end, (t - 0.5) * 1.7);
+        const dir = az + (i % 2 ? 1 : -1) * (0.7 + random() * 1.3), joint = point(start, dir, 0.115 * (1 - 0.45 * t), 0.055);
+        stem([start, joint], [0.0042 * (1 - 0.47 * t), 0.0008], 3);
+        lobe(joint, 0.105, 0.085, 6, 0.135, 0.082);
       }
+      lobe(end, 0.13, 0.115, 13, 0.145, 0.09);
     }
   } else {
     const trunk = [
@@ -156,7 +119,7 @@ export function treeModel(kind) {
         const side = (j + i) % 2 ? 1 : -1;
         const reach = extent * (0.69 - 0.24 * along) * (0.86 + 0.28 * random());
         const rake = az + side * (0.48 + random() * 0.64);
-        const slope = (i + j) % 3 === 0 ? 0.2 + 0.32 * random() : -0.25 - 0.43 * random();
+        const slope = (i + j) % 3 === 0 ? 0.2 + 0.32 * random() : -0.08 - 0.30 * random();
         spray(
           start,
           rake,
@@ -294,12 +257,13 @@ export function treeGeometry(model, far) {
         const x = p[0] * w,
           y = (p[1] + 0.5) * h - 0.5,
           z = p[2] * w;
+        // 冠面朝外，再按枝簇各自偏一点，明暗才分得出团。
         n.set(
-          x + 0.091 * Math.cos(f.az),
-          0.15 + 0.46 * y + 0.05 * Math.abs(f.roll),
-          z + 0.091 * Math.sin(f.az),
+          x + 0.17 * Math.cos(f.az) - 0.13 * f.roll * Math.sin(f.az),
+          0.15 + 0.46 * y + 0.9 * (f.light - 0.93),
+          z + 0.17 * Math.sin(f.az) + 0.13 * f.roll * Math.cos(f.az),
         ).normalize();
-        put([x, y, z], f.patch, (s + 1) * 0.5, t, f.light * (0.76 + 0.21 * t + 0.19 * (0.5 + y)), feature, [
+        put([x, y, z], f.patch, (s + 1) * 0.5, t, f.light * (needle ? 0.66 + 0.31 * t + 0.19 * (0.5 + y) : 0.40 + 0.52 * t + 0.27 * (0.5 + y)), feature, [
           n.x,
           n.y,
           n.z,

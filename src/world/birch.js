@@ -1,12 +1,13 @@
 import * as T from 'three';
 import { species, treeModel, treeGeometry } from './tree-shapes.js';
 import { treeAtlas } from './tree-atlas.js';
+import { ditherPhase } from './camera-fade.js';
 
 function treeMaterials(map, climate) {
   const leaves = new T.MeshLambertMaterial({
     map,
     vertexColors: true,
-    alphaTest: 0.23,
+    alphaTest: 0.5,
     alphaToCoverage: true,
     side: T.DoubleSide,
   });
@@ -17,6 +18,14 @@ function treeMaterials(map, climate) {
     depthPacking: T.RGBADepthPacking,
   });
   const varying = 'varying vec3 treePart;\n';
+  // 叶片在低层级会变稀，按层级把覆盖率补回来。
+  const coverage = `
+          vec2 leafTexel=vMapUv*1024.;
+          float leafLod=max(0.,.5*log2(max(dot(dFdx(leafTexel),dFdx(leafTexel)),dot(dFdy(leafTexel),dFdy(leafTexel)))));
+          // 门槛按像素错开，树冠边缘散成碎叶，不是一整块硬边。
+          float grit=fract(52.9829189*fract(dot(gl_FragCoord.xy+ditherPhase*37.,vec2(.06711056,.00583715))));
+          if(treePart.x>.5)diffuseColor.a=clamp(diffuseColor.a*(1.+.10*min(leafLod,4.))+(grit-.5)*.42*min(1.,leafLod),0.,1.);
+          else diffuseColor.a=1.;`;
   for (const material of [leaves, depth]) {
     material.onBeforeCompile = (shader) => {
       for (const k of ['seconds', 'wind', 'winter', 'autumn', 'daylight', 'sun'])
@@ -52,7 +61,11 @@ function treeMaterials(map, climate) {
           treePart=vec3(treeSurface,height,habit);
         `,
           );
-      if (material === depth) return;
+      if (material === depth) {
+        shader.uniforms.ditherPhase = ditherPhase;
+        shader.fragmentShader = varying + 'uniform float ditherPhase;\n' + shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>' + coverage);
+        return;
+      }
       shader.fragmentShader =
         varying +
         'uniform float autumn,winter,daylight; uniform vec3 sun;\n' +
@@ -61,11 +74,12 @@ function treeMaterials(map, climate) {
             '#include <color_fragment>',
             `
           #include <color_fragment>
+          ${coverage}
           float decid=float(abs(treePart.x-1.)<.2||abs(treePart.x-3.)<.2);
           float needle=float(abs(treePart.x-2.)<.2||abs(treePart.x-4.)<.2);
           float green=decid*(1.-winter)+needle;
           float crown=clamp(.27+.67*treePart.y+.12*treePart.z,0.,1.);
-          diffuseColor.rgb*=mix(vec3(1.),mix(vec3(1.72,.76,.29),vec3(1.98,.98,.35),treePart.z),decid*autumn);
+          diffuseColor.rgb*=mix(vec3(1.),treePart.z<.3?vec3(1.95,.62,.28):mix(vec3(1.62,.80,.30),vec3(2.02,1.06,.34),treePart.z),decid*autumn);
           diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.90,.96,.86),vec3(1.16,1.13,1.04),treePart.z),needle);
           float frost=needle*winter*smoothstep(.30,.95,crown)*.48;
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.58,.65,.66),frost);
@@ -75,7 +89,11 @@ function treeMaterials(map, climate) {
             '#include <normal_fragment_begin>',
             `
           #include <normal_fragment_begin>
-          if(treePart.x>.5)normal*=faceDirection;
+          if(treePart.x>2.5){
+            // 远景剪影按一团圆冠受光，不留平板的明暗。
+            vec2 at=fract(vMapUv*4.);
+            normal=normalize(vec3((at.x*2.-1.)*sign(dFdx(vMapUv.x)+1e-9),0.,.75)+mat3(viewMatrix)*vec3(0.,(at.y-.45)*1.5,0.));
+          }else if(treePart.x>.5)normal*=faceDirection;
         `,
           )
           .replace(
