@@ -11,6 +11,7 @@ import { raced } from './rocks.js';
 import { mossyLavaAt } from './volcanic-ground.js';
 import { westLava } from './projection.js';
 import { inRift } from './rift.js';
+import { inLagoon } from './lagoon.js';
 
 // 苔藓熔岩：一团团圆鼓的苔垫盖着熔岩块，团间是深缝。三圈网格，越远越大越稀。只画不挡车。
 // spacing 格距，from/to 渐入渐出的距离（按档缩放），detail 网格细分，variants 外形数。
@@ -239,7 +240,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
       // 路边修路时推平过，矮一些。
       tall *= Math.min(1, .45 + gap / 16);
     }
-    if (inParking(px, py) || raced(px, py, r) || clear(px, py, r) || inRift(px, py, r)) return null;
+    if (inParking(px, py) || raced(px, py, r) || clear(px, py, r) || inRift(px, py, r) || inLagoon(px, py, r * .6)) return null;
     for (const [hx, hy, w, d] of houses(px, py, 40)) if (Math.hypot(hx - px, hy - py) < (w + d) * .6 + r + 3) return null;
     const bed = height(px, py, x, y, normal);
     if (normal.y < .86) return null;

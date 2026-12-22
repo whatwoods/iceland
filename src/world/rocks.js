@@ -10,6 +10,7 @@ import { inParking } from './reynis-parking.js';
 import { houses } from './settlement-data.js';
 import content from '../generated/events.js';
 import { inRift, riftSolids } from './rift.js';
+import { inLagoon } from './lagoon.js';
 
 // 野外赛的赛道两侧各留十米，不放石头。
 const lanes = new Map(), LANE = 64;
@@ -67,7 +68,7 @@ function survey(i, j) {
   if (lava) { chance *= .25; moss = .95; }
   // 地热光地上没有散石，石锥由 hverir.js 摆。
   if (Math.hypot(x - 600700, y - 573300) < 700) return null;
-  if (inRift(x, y, 0)) return null;
+  if (inRift(x, y, 0) || inLagoon(x, y, 1) || geo.type(x, y) === 1) return null;
   if (u > chance) return null;
   const f = u/chance, r = .30 + big*(.22*f + 1.05*f**6);
   const q = ground.roads.nearest(x, y, 14, {});

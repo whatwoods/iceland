@@ -16,6 +16,8 @@ for (const p of extra.farms) {
   farms.get(k).push(p);
 }
 function add(x, y, w, d, angle, use, paint) {
+  // 蓝湖的房子是低矮的黑色木石建筑，由 lagoon.js 摆；地图轮廓挤成楼会不像。
+  if ((x - 330619) ** 2 + (y - 379716) ** 2 < 550 ** 2) return;
   const row = [x, y, w, d, angle, w * d, x + y, use, 0, 0];
   if (paint) row[15] = paint;
   if (network && !offRoad(row, [...network.segments(x, y, Math.max(w, d) + 8)])) return;
@@ -212,6 +214,8 @@ function footprints(i, j) {
       else scatter(buildings, x, y, w, d, angle, use, levels, roof);
     }
   if (network) buildings = buildings.filter((b) => offRoad(b, segs));
+  // 蓝湖的地图轮廓同样不建。
+  buildings = buildings.filter((b) => (b[0] - 330619) ** 2 + (b[1] - 379716) ** 2 > 600 ** 2);
   if (mapped.size >= 512) mapped.delete(mapped.keys().next().value);
   mapped.set(k, buildings);
   return buildings;
