@@ -121,7 +121,7 @@ function siteMaterial(env) {
         vec4 seen=vec4(0.,0.,0.,1.);
         if(level<79.){
           float bank=min(st.x,1.-st.x);
-          seen.rgb=creekWater(world,view,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,bank),.14+.52*exp(-abs(local.z)*(local.z<0.?.12:.035)),c.r>.8?1.:0.,sunshine,range);
+          seen.rgb=creekWater(world,view,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,bank),.14+.52*exp(-abs(local.z)*(local.z<0.?.12:.035))*(c.r>.8?1.:smoothstep(-.05,.28,c.b)),c.r>.8?1.:0.,sunshine,range);
           seen.a=smoothstep(0.,.06,bank);
         }else if(level<90.){
           vec3 plain=norm;
@@ -606,7 +606,7 @@ function* makeSite(s, level, geo, model) {
 const sprays = {
   skogafoss: { width: 58, depth: 34, out: 9, size: .34, count: 60, strength: .8 },
   seljalandsfoss: { width: 26, depth: 20, out: 6, size: .22, count: 36, strength: .7 },
-  gullfoss: { width: 100, depth: 60, out: 12, size: .62, count: 60, strength: .7 },
+  gullfoss: { width: 100, depth: 60, out: 8, size: .62, count: 60, strength: 2 },
   kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
   svartifoss: { width: 7, size: .22, count: 14, strength: .7 },
   hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },

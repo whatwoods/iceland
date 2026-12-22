@@ -144,5 +144,5 @@ void main(){vec2 q=sprite;float fall=step(.5,strength);
  vec3 band=exp(-(vec3(42.1,41.2,40.2)-deg)*(vec3(42.1,41.2,40.2)-deg)*1.1);
  float bow=fall*(1.-smoothstep(.45,.85,cloud))*daylight;
  vec3 lightTone=mix(vec3(.93,.955,.97),vec3(1.02,.86,.70),gold);
- vec3 mist=lightTone*(.80+.18*grain)*(.14+.86*daylight)+band*bow*.36;
+ vec3 mist=lightTone*(.80+.18*grain)*(.14+.86*daylight)+band*bow*.24;
  gl_FragColor=vec4(emitColor(mist),min(1.,a*(1.+bow*.35*max(band.g,max(band.r,band.b)))));}`;

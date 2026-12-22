@@ -110,11 +110,11 @@ export function boil(m, x, z, rx, rz, level, fine) {
 }
 
 // 溪床沿 z 向外流，两岸散着卵石。
-export function creek(m, groundAt, { from, reach, fine, center, width }) {
+export function creek(m, groundAt, { from, reach, fine, center, width, calm = 0 }) {
   m.grid(fine ? 20 : 8, fine ? 80 : 36, (u, v) => {
     const z = from + v * reach, x = center(z) + (u - .5) * width(z), bank = Math.min(1, 7 * Math.min(u, 1 - u));
     return [x, groundAt(x, z) + .07 + bank * (1 - ease(.8, 1, v)) * (.46 + .06 * Math.sin(x * .61 + z * .23)), z];
-  }, 0x789094, 47);
+  }, () => [.2, .28, .3 * (1 - calm)], 47);
   for (let i = 0; i < (fine ? 74 : 24); i++) {
     const z = from + 6 + noise(i, 2) * reach, side = i % 2 ? 1 : -1, x = center(z) + side * (width(z) * .46 + noise(i) * 9);
     const r = .14 + noise(i, 4) ** 3 * .8;
@@ -202,7 +202,7 @@ export function kirkjufellsfoss(m, s, fine, groundAt) {
     return [x, Math.max(groundAt(x, z) + .1, mix(b + h + .1, groundAt(0, -34) + .2, v)), z];
   }, 0x789094, 47);
   boil(m, -.8, -1.4, 11, 4, groundAt(0, 2) + .35, fine);
-  creek(m, groundAt, { from: -2, reach: 34, fine, center: (z) => -1 + 22 * ease(2, 34, z), width: (z) => mix(20, 11, ease(0, 22, z)) });
+  creek(m, groundAt, { calm: .72, from: -2, reach: 34, fine, center: (z) => -1 + 22 * ease(2, 34, z), width: (z) => mix(20, 11, ease(0, 22, z)) });
 }
 
 // 高程里只剩二十五米落差（实地四十四米），崖沿跟着峡谷缘走。
