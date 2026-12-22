@@ -81,7 +81,7 @@ export function* architecture(m, s, detail, grade) {
     yield* stykkisholm(m, grade);
     return;
   }
-  if (id === 'stykkisholmur-harbour') {
+  if (id === 'stykkisholmur-harbour' || id === 'reykjavik-harbour') {
     yield* fleet(m);
     return;
   }
@@ -101,7 +101,10 @@ export function* architecture(m, s, detail, grade) {
     const x = i * 20,
       z = Math.sin(i * 2.8) * 4,
       scale = 0.7 + (i % 2 === 0 ? 0.36 : 0);
-    m.box(x, 1, -14 + z, 14, 4.8, 11, i % 2 ? 0xb8afa1 : 0x965440);
+    const timber = id === 'husavik-harbour' && Math.abs(i) < 2;
+    m.box(x, 1, -14 + z, 14, 4.8, 11, timber ? 0x7c3a20 : i % 2 ? 0xb8afa1 : 0x965440);
+    if (timber) for (const side of [-1, 1])
+      m.grid(1, 1, (u, v) => [x + side * 7.3 * (1 - u), 5.8 + u * 3 + v * .25, z - 8.15], white);
     m.gable(x, 5.8, -14 + z, 14.6, 3, 11.6, slate);
     for (let j = -1; j <= 1; j++) opening(m, x + j * 3.7, 2.3, z - 8.3, 1.6, 1.7);
     const boat = z + 20,
@@ -141,6 +144,7 @@ export function* architecture(m, s, detail, grade) {
     for (let j = -1; j <= 1; j++) m.box(x + j * 2.6, 1.1, 7, 0.55, 1.0, 0.6, 0x474c49);
   }
   m.box(0, -1, 5, 115, 2.4, 6, 0x77736b);
+  if (id === 'husavik-harbour') schooner(m, 12, 34);
 }
 
 // 屋脊横着的山墙屋顶（沿 x），用在十字形的两翼和门廊上。
@@ -302,6 +306,7 @@ function* stykkisholm(m, grade) {
 function* fleet(m) {
   const hulls = [0xe9e8e0, 0xe9e8e0, 0x2b5584, 0xe9e8e0, 0xb3372c, 0xe9e8e0, 0xd9a127];
   const trims = [0xbc3a2c, 0x24507e, 0xe9e8e0, 0xd86a22, 0xe9e8e0, 0x2f6b4f, 0x2d3032];
+  const lift = .5;
   function boat(x, z, along, n) {
     const L = 7.6 + (n % 4) * 1.1, B = 2.7 + (n % 3) * .25, hull = hulls[n % 7], trim = trims[(n * 3) % 7];
     const at = (u, v) => (along ? [x + v, z + u] : [x + u, z + v]);
@@ -310,16 +315,16 @@ function* fleet(m) {
       for (const [y0, y1, color] of [[-.5, .62, hull], [.62, .86, trim]])
         m.grid(8, 1, (s, v) => {
           const [px, pz] = at((s - .5) * L, side * beam(s) * (y0 < 0 && v === 0 ? .72 : 1));
-          return [px, y0 + v * (y1 - y0) + s * s * .34, pz];
+          return [px, y0 + v * (y1 - y0) + s * s * .34 + lift, pz];
         }, color);
     }
     m.grid(8, 1, (s, v) => {
       const [px, pz] = at((s - .5) * L, (v * 2 - 1) * beam(s));
-      return [px, .82 + s * s * .34, pz];
+      return [px, .82 + s * s * .34 + lift, pz];
     }, 0xa9aaa2);
     const block = (u, y, w, h, d, color, surface) => {
       const [px, pz] = at(u, 0);
-      m.box(px, y, pz, along ? d : w, h, along ? w : d, color, surface);
+      m.box(px, y + lift, pz, along ? d : w, h, along ? w : d, color, surface);
     };
     block(L * .08, .8, L * .26, 1.45, B * .66, 0xe9e8e0);
     block(L * .09, 1.55, L * .262, .46, B * .67, window, f.glass);
@@ -329,7 +334,7 @@ function* fleet(m) {
   }
   let n = 0;
   for (const px of [-13, 9]) {
-    m.box(px, -.3, -2, 2.2, .75, 40, 0x77736a);
+    m.box(px, -.3, -2, 2.2, 1.2, 40, 0x77736a);
     for (let i = 0; i < 6; i++) {
       for (const side of [-1, 1]) {
         n++;
@@ -416,6 +421,23 @@ function* glaumbaer(m, grade) {
   // 门前石板路。
   for (let k = -18; k < 19; k += 1.1)
     m.box(k, grade(k, 2.6) - .12, 2.6 + Math.sin(k * 2.3) * .2, 1.0, .18, 1.5 + Math.cos(k * 1.7) * .3, 0x8d877a);
+}
+
+function schooner(m, x, z) {
+  const wood = 0x8a4a1e, black = 0x1f2224;
+  const half = (s) => 3.1 * Math.max(.04, 1 - Math.abs(s * 2 - 1) ** 2.6);
+  const sheer = (s) => .9 * (s * 2 - 1) ** 2;
+  for (const side of [-1, 1])
+    for (const [y0, y1, color, k0] of [[-.4, .9, black, .7], [.9, 1.5, white, 1], [1.5, 2.3, wood, 1]])
+      m.grid(14, 1, (s, v) => [x + (s - .5) * 22, y0 + v * (y1 - y0) + sheer(s), z + side * half(s) * (v ? 1 : k0)], color);
+  m.grid(14, 1, (s, v) => [x + (s - .5) * 22, 2.0 + sheer(s), z + (v * 2 - 1) * half(s)], 0xa07a50);
+  m.box(x + 5, 2.0, z, 4.2, 1.8, 3.0, white);
+  for (const [at, h] of [[-4.5, 17], [2, 14.5]]) {
+    m.box(x + at, 2, z, .28, h, .28, wood);
+    m.box(x + at, 2 + h * .62, z, .14, .14, 6, wood);
+  }
+  m.rings(x - 4.5, 15.6, z, [[0, .62, .62], [1.2, .7, .7]], 10, 0xb0762c);
+  m.grid(1, 1, (u, v) => [x + 11 + u * 4.5, 2.6 + u * 1.5 + v * .16, z], wood);
 }
 
 // 阿库雷里教堂门前顺坡下到街上的长台阶：中间有平台，两侧矮墙。
@@ -741,7 +763,7 @@ vec3 buildingGlass(float kind,vec2 face,vec3 N,vec3 V,float sunshine){
     glass=mix(glass,vec3(.38,.47,.245)*light,.44*smoothstep(.924,.96,seed));
     glass=mix(glass,vec3(.222,.443,.476)*light,.48*(1.-smoothstep(.035,.070,seed)));
     float fold=1.-smoothstep(0.,.015+aa*.43,min(abs(h.y-.57735*abs(h.x)),h.y<0.?abs(h.x):1.));
-    return mix(glass*(1.-fold*.09),vec3(.11,.139,.142)*light,frame*.78);
+    return mix(glass*(1.-fold*.09)*vec3(.62,.70,.72),vec3(.09,.115,.12)*light,frame*.78);
   }
   float fres=pow(1.-max(0.,dot(V,N)),3.);
   vec3 glass=mix(vec3(.133,.197,.213)*light,horizonColor(ray),.18+.26*fres);
