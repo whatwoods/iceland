@@ -1,5 +1,6 @@
 import { district, finish, roofs } from './building-style.js';
 import { nearbyBuildingCount, seaUnder } from './settlement-data.js';
+import { shopFront, shopDetail } from './streets.js';
 
 const pipeColors = [0x707b77, 0x87908d, 0x626c6b];
 const gutterRange = [72, 112, 138];
@@ -134,6 +135,8 @@ export function drawBuilding(row, ctx) {
   const look = finish(kind, area, where, seed, kind === 5 && ctx.coastal(parentX, parentY));
   if (kind === 15) Object.assign(look, { wall: 0x4a3d31, clad: 2, win: 0, roof: roofs.turf, trim: 1, code: 1 + 32 });
   if (paint) Object.assign(look, paint, { trim: 1, code: kind + 16 * paint.clad });
+  const shop = capital && !paint ? shopFront(px, py, Math.floor(identity), ground.roads) : null;
+  if (shop?.paint) Object.assign(look, shop.paint, { trim: 1, code: kind + 16 * shop.paint.clad + 128 * look.win });
   const roof = kind === 15 || paint || (shed && kind !== 6) ? 'roof' : chooseRoof(kind, sourceRoof, area, parentSpan, seed, where);
   const farm = kind === 6,
     utility = farm || kind === 5,
@@ -240,6 +243,11 @@ export function drawBuilding(row, ctx) {
     sign = front < 2 ? 1 : -1;
   const frontSpan = lateral ? depth : width,
     halfLength = (lateral ? width : depth) / 2;
+  if (shop && street && primary && distance < (tier ? 170 : 90) && (ctx.shops = (ctx.shops || 0) + 1) <= 14) {
+    // 朝街立面的外法线：局部 x 为 (cos, sin)，z 为 (sin, -cos)。
+    const nx = lateral ? cos * sign : sin * sign, ny = lateral ? sin * sign : -cos * sign;
+    shopDetail(shop, { x: px + nx * halfLength, y: py + ny * halfLength, nx, ny, wide: frontSpan, z }, seed, add);
+  }
   const units =
     kind === 11
       ? clamp(Math.round(frontSpan / 6.8), 1, 8)
