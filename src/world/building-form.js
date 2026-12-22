@@ -1,19 +1,19 @@
-const housePaints = [
-  0xe8e8de, 0xd8dfd3, 0xe2dfd2, 0xbfced2, 0xe1e4da, 0xd0d6c7, 0xeae6db, 0xc8d7d1, 0xdcdccf, 0xded0bd,
-  0xe4e4d9, 0xb9c8c9, 0xc5a568, 0x55796d, 0x6c8699, 0xd8dbd1,
-];
-const workPaints = [0xa5aaa5, 0x85999a, 0xb8b9ac, 0x869087, 0xb4a292];
+import { district, finish, roofs } from './building-style.js';
+import { nearbyBuildingCount } from './settlement-data.js';
+
 const pipeColors = [0x707b77, 0x87908d, 0x626c6b];
 const gutterRange = [72, 112, 138];
 const floorHeights = { 3: 3.5, 4: 3.7, 7: 2.56, 8: 4.1, 9: 2.8, 11: 2.81 };
-const roofPitches = { 5: 0.15, 6: 0.29, 7: 0.24, 8: 0.52, 11: 0.37 };
+const roofPitches = { 5: 0.15, 6: 0.29, 7: 0.24, 8: 0.62, 11: 0.37 };
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
-function classify(use, area, length, span, capital, seed) {
+function classify(use, area, length, span, capital, seed, where) {
   if (use) return use;
+  // 乡下没有注明用途的大房子是牲口棚。
+  if (where === 'farm' && (area > 330 || (area > 175 && seed % 3))) return 6;
   if (area < 43 && length < 10 && seed % 3 !== 1) return 7;
   if (area > 650 && length > span * 1.5 && !capital) return 5;
-  if (area > 390) return capital || area < 1050 ? 2 : 5;
+  if (area > 390) return capital || (area < 1050 && (where === 'old' || seed % 2)) ? 2 : 5;
   if (length > 21 && span < 11 && capital) return 11;
   return 1;
 }
@@ -27,7 +27,7 @@ function stories(kind, supplied, area, seed) {
   if (kind === 1) return area > 80 && seed % 5 < 3 ? 2 : 1;
   return 1;
 }
-function chooseRoof(kind, source, area, span, seed) {
+function chooseRoof(kind, source, area, span, seed, where) {
   if (kind === 10) return 'tank';
   if (kind === 9) return 'glass';
   if (source === 1) return 'flat';
@@ -37,8 +37,24 @@ function chooseRoof(kind, source, area, span, seed) {
   if (kind === 5) return area > 1000 && seed % 3 !== 1 ? 'flat' : 'utility';
   if (kind === 6) return span > 6 && seed % 5 < 2 ? 'barrel' : 'utility';
   if (kind === 7) return seed % 3 ? 'mono' : 'utility';
+  if (where === 'old' && [2, 3, 12].includes(kind) && span < 14 && seed % 4) return 'roof';
   if ([2, 3, 4, 12].includes(kind) && area > 205) return 'flat';
-  return kind === 1 && span > 6 && seed % 7 === 2 ? 'hip' : 'roof';
+  return kind === 1 && span > 6 && where !== 'old' && seed % 7 === 2 ? 'hip' : 'roof';
+}
+
+// 裹膜草捆立着排成行，占地与碰撞用的矩形相同。
+function hayBales(px, py, w, d, a, ctx) {
+  const c = Math.cos(a), s = Math.sin(a), size = 1.24;
+  if (Math.hypot(px - ctx.x, py - ctx.y) > (ctx.tier ? 700 : 260)) return 14;
+  const nx = Math.max(1, Math.floor((w * 0.92) / size)), ny = Math.max(1, Math.floor((d * 0.92) / size));
+  const color = Math.floor(px + py) % 3 ? 0xd9dcd4 : 0x8fa890;
+  for (let i = 0; i < nx; i++)
+    for (let j = 0; j < ny; j++) {
+      const u = (i - (nx - 1) / 2) * size, v = (j - (ny - 1) / 2) * size, x = px + u * c + v * s, y = py + u * s - v * c;
+      const turn = i * 2.4 + j * 1.7;
+      ctx.add('tank', x, y, ctx.ground.height(x, y) - 0.06, 1.22, 1.22, 1.22, turn, color, 0, 15);
+    }
+  return 14;
 }
 
 function plotLevel(ctx, x, y, w, d, cos, sin, distance) {
@@ -98,9 +114,13 @@ export function drawBuilding(row, ctx) {
     depth = d * 0.92,
     length = Math.max(width, depth),
     span = Math.min(width, depth);
-  const kind = classify(use, area, parentLength, parentSpan, capital, seed),
+  if (use === 14) return hayBales(px, py, w, d, a, ctx);
+  const where = use === 15 ? 'farm' : district(parentX, parentY, nearbyBuildingCount);
+  const kind = classify(use, area, parentLength, parentSpan, capital, seed, where),
     levels = stories(kind, storedLevels, area, seed);
-  const roof = chooseRoof(kind, sourceRoof, area, parentSpan, seed);
+  const look = finish(kind, area, where, seed, kind === 5 && ctx.coastal(parentX, parentY));
+  if (kind === 15) Object.assign(look, { wall: 0x4a3d31, clad: 2, win: 0, roof: roofs.turf, trim: 1, code: 1 + 32 });
+  const roof = kind === 15 ? 'roof' : chooseRoof(kind, sourceRoof, area, parentSpan, seed, where);
   const farm = kind === 6,
     utility = farm || kind === 5,
     home = kind === 1 || kind === 11 || (kind === 12 && area < 240);
@@ -110,11 +130,24 @@ export function drawBuilding(row, ctx) {
   const roofAngle = width >= depth ? a : a + Math.PI * 0.5;
   const rc = Math.cos(roofAngle),
     rs = Math.sin(roofAngle);
-  const tint =
-    utility || kind === 7 ? workPaints[seed % workPaints.length] : housePaints[seed % housePaints.length];
+  const tint = look.wall, coat = look.roof + 16 * look.clad + 128 * look.trim + 256 * Number(home && seed % 5 < 2 && kind !== 15);
 
-  const plot = plotLevel(ctx, parentX, parentY, parentW, parentD, cos, sin, distance),
-    z = plot.z;
+  const plot = plotLevel(ctx, parentX, parentY, parentW, parentD, cos, sin, distance);
+  const street = primary ? plot.street : null;
+  let front = width >= depth ? (seed % 2 ? 0 : 2) : seed % 2 ? 1 : 3;
+  let normalDistance = 0;
+  if (street) {
+    const dx = street.x - px,
+      dy = street.y - py,
+      u = dx * cos + dy * sin,
+      v = dx * sin - dy * cos;
+    front = Math.abs(u / width) > Math.abs(v / depth) ? (u > 0 ? 1 : 3) : v > 0 ? 0 : 2;
+    normalDistance = Math.abs(front % 2 ? u : v);
+  }
+  // 老木屋坐在半层高的石基上，门前有踏步；临街贴路的放不下踏步，不抬。
+  const raised = where === 'old' && home && !splitWing &&
+    (!street || normalDistance - (front % 2 ? width : depth) / 2 - street.s.half > 2.9);
+  const z = plot.z + (raised ? 0.5 + 0.11 * (seed % 4) : 0);
   let bottom = Math.min(z, ground.height(px, py)) - 0.48;
   if (distance < (tier ? 1050 : 320)) {
     const step = distance < 150 ? 1 : 2;
@@ -136,6 +169,8 @@ export function drawBuilding(row, ctx) {
       zsize,
       angle,
       color,
+      0,
+      coat,
     );
   }
   if (kind === 10) {
@@ -184,17 +219,6 @@ export function drawBuilding(row, ctx) {
     return kind;
   }
 
-  const street = primary ? plot.street : null;
-  let front = width >= depth ? (seed % 2 ? 0 : 2) : seed % 2 ? 1 : 3;
-  let normalDistance = 0;
-  if (street) {
-    const dx = street.x - px,
-      dy = street.y - py,
-      u = dx * cos + dy * sin,
-      v = dx * sin - dy * cos;
-    front = Math.abs(u / width) > Math.abs(v / depth) ? (u > 0 ? 1 : 3) : v > 0 ? 0 : 2;
-    normalDistance = Math.abs(front % 2 ? u : v);
-  }
   const lateral = front % 2 === 1,
     sign = front < 2 ? 1 : -1;
   const frontSpan = lateral ? depth : width,
@@ -206,12 +230,13 @@ export function drawBuilding(row, ctx) {
         ? clamp(Math.floor(frontSpan / (kind === 7 ? 3.9 : 7.8)), 1, 6)
         : 1;
   let storyHeight = 2.78 + 0.067 * (seed % 4);
-  if (kind === 5) storyHeight = clamp(parentSpan * 0.2 + 2.65, 4.6, 7.1);
+  if (kind === 15) storyHeight = 1.75;
+  else if (kind === 5) storyHeight = clamp(parentSpan * 0.2 + 2.65, 4.6, 7.1);
   else if (farm) storyHeight = clamp(parentSpan * 0.25 + 1.45, 3.3, 5.4);
   else if (floorHeights[kind]) storyHeight = floorHeights[kind];
   const height = levels * storyHeight + 0.22,
     top = z + height;
-  const pitch = roofPitches[kind] ?? 0.28 + 0.032 * (seed % 5);
+  const pitch = kind === 15 ? 0.6 : where === 'old' && home ? 0.42 + 0.03 * (seed % 4) : (roofPitches[kind] ?? 0.28 + 0.032 * (seed % 5));
   const rise =
     roof === 'flat'
       ? 0.38
@@ -240,7 +265,7 @@ export function drawBuilding(row, ctx) {
     tint,
     z + 0.19 - bottom,
     primary ? front : -1,
-    kind,
+    look.code,
     units,
     setback ? levels - 1 : levels,
   );
@@ -280,7 +305,7 @@ export function drawBuilding(row, ctx) {
   if (setback) {
     const sw = width * (width > depth ? 0.84 : 0.76),
       sd = depth * (depth > width ? 0.84 : 0.76);
-    wall(px, py, shoulder + 0.12, top, sw, sd, a, tint, 0, -1, 2, 1, 1);
+    wall(px, py, shoulder + 0.12, top, sw, sd, a, tint, 0, -1, look.code, 1, 1);
     part('flat', 0, 0, top, Math.max(sw, sd) + 0.24, 0.24, Math.min(sw, sd) + 0.24, tint);
   }
   if (
@@ -325,11 +350,17 @@ export function drawBuilding(row, ctx) {
     const belfry = top + rise * 0.74,
       crown = top + rise + tw * 0.48;
     part('box', along, 0, (belfry + crown) * 0.5, tw, crown - belfry, tw, 0xe1dfce);
-    part('spire', along, 0, crown, tw * 1.14, tw * 1.55, tw * 1.14, tint);
+    part('spire', along, 0, crown, tw * 1.14, tw * 2.1, tw * 1.14, tint);
   }
   if (!decorate) return kind;
+  if (kind === 1 || kind === 6) flagpole();
+  if (
+    tier && home && roof === 'roof' && !splitWing && where === 'old' && rise > 2.5 && length > 6.4 &&
+    distance < (tier > 1 ? 330 : 210) && seed % 4 !== 3
+  ) dormers();
+  if ((kind === 2 || kind === 12) && levels > 2 && where !== 'old' && !setback && tier && distance < (tier > 1 ? 330 : 190)) balconies();
   if (primary && distance < (capital ? (tier ? 275 : 120) : tier ? 660 : 280)) {
-    if (home && roof === 'roof' && !splitWing && span > 6.6 && length > 9.2 && kind === 1 && seed % 3 === 1) {
+    if (home && roof === 'roof' && !splitWing && where !== 'old' && span > 6.6 && length > 9.2 && kind === 1 && seed % 5 === 1) {
       const side = seed % 2 ? 1 : -1,
         wing = clamp(length * 0.34, 2.7, 5.8);
       // 横向山墙与主坡相交，谷线由实体交线形成。横翼收在同一底层占地内。
@@ -349,7 +380,7 @@ export function drawBuilding(row, ctx) {
       const along = length * 0.19,
         across = span * 0.092,
         base = top + rise * (1 - (2 * across) / (span + overhang));
-      part('box', along, across, base + 0.38, 0.47, 1.13, 0.59, 0x796e64);
+      part('box', along, across, base + 0.38, 0.47, 1.13, 0.59, look.trim ? 0x8e8a80 : tint);
       if (distance < 125) part('box', along, across, base + 0.94, 0.59, 0.12, 0.71, 0x515552);
     } else if ([2, 3, 4, 5].includes(kind) && roof === 'flat' && !splitWing && length > 11) {
       const vents = kind === 5 && length > 35 ? 2 : 1;
@@ -360,6 +391,62 @@ export function drawBuilding(row, ctx) {
         part('box', along, span * 0.17, top + 1.31, unit + 0.12, 0.1, 1.66, 0x767d77);
       }
     }
+  }
+  // 老虎窗是真的小盒子：正面一扇窗，后身埋进坡里。
+  function dormers() {
+    const eave = (span + overhang) / 2,
+      roofAt = (across) => top + rise * (1 - Math.abs(across) / eave);
+    const count = length > 13 ? 3 : length > 9 ? 2 : 1,
+      out = span * 0.36,
+      base = roofAt(out),
+      head = Math.min(base + 1.52, top + rise - 0.42);
+    if (head - base < 1.1) return;
+    const back = Math.max(0.05, eave * (1 - (head + 0.3 - top) / rise));
+    const sides = plot.street
+      ? [Math.sign((plot.street.x - px) * rs - (plot.street.y - py) * rc) || 1]
+      : [-1, 1];
+    for (const side of sides)
+      for (let i = 0; i < count; i++) {
+        const along = length * ((i + 0.5) / count - 0.5) + (count === 1 ? -length * 0.09 : 0),
+          middle = (side * (out + back)) / 2;
+        wall(
+          px + along * rc + middle * rs,
+          py + along * rs - middle * rc,
+          base - 0.12,
+          head,
+          1.62,
+          out - back,
+          roofAngle,
+          tint,
+          0.12,
+          -1,
+          13 + 16 * look.clad + 1024 * (look.code >> 10),
+          1,
+          1,
+        );
+        part('roof', along, middle + side * 0.12, head, out - back + 0.3, 0.62, 1.92, tint, roofAngle + Math.PI / 2);
+      }
+  }
+  // 阳台只挂在不临街的长边。
+  function balconies() {
+    const long = width >= depth ? width : depth,
+      bays = Math.max(1, Math.floor(long / 7.4)),
+      side = plot.street
+        ? -(Math.sign((plot.street.x - px) * rs - (plot.street.y - py) * rc) || 1)
+        : seed % 2 ? 1 : -1;
+    if (long < 10) return;
+    for (let j = 0; j < bays; j++)
+      for (let k = 1; k < levels; k++)
+        part('box', long * ((j + 0.5) / bays - 0.5) + 1.2, side * (span / 2 + 0.56), z + k * storyHeight + 0.42,
+          3.1, 1.16, 1.12, seed % 3 ? 0xcfccc2 : tint);
+  }
+  function flagpole() {
+    if (where !== 'farm' || !primary || seed % 3 || distance > 300) return;
+    const u = width / 2 + 3.6, x = px + u * cos, y = py + u * sin;
+    if (ground.roads.nearest(x, y, 6)) return;
+    const h = ground.height(x, y);
+    add('box', x, y, h + 3.6, 0.09, 7.4, 0.09, a, 0xd9dad4);
+    add('box', x, y, h + 7.36, 0.17, 0.13, 0.17, a, 0xb79a4a);
   }
   if (!street || distance > (tier ? 220 : 74) || ![1, 2, 3, 4, 5, 6, 11, 12].includes(kind)) return kind;
   const clearance = normalDistance - halfLength - street.s.half;
