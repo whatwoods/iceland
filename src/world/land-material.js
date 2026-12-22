@@ -184,7 +184,7 @@ void main(){
  float rock=weight(ids,w,3)+snow;
  float westLava=mossyLava(xy)*(1.-smoothstep(.06,.17,slope));
  float moss=clamp(weight(ids,w,5)+rock*westLava+weight(ids,w,6)*westLava*.65,0.,1.);
- vec3 facet=normalize(cross(dFdx(local),dFdy(local)));
+ vec3 facet=normalize(cross(dFdx(local),dFdy(local))+vec3(0.,1e-12,0.));
  if(facet.y<0.)facet=-facet;
  float cliff=1.-smoothstep(.67,.88,mix(n.y,min(n.y,facet.y),.20*(1.-smoothstep(50.,420.,dist))));
  Hillside hill=hillside(xy,altitude,n,dist,ice);

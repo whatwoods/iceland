@@ -97,7 +97,7 @@ export function fittingMaterial(climate) {
 export function buildingMaterial(climate, maps) {
   const material = new T.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
-    for (const name of ['linearOutput','daylight','sun','cloud','wetness','cloudPhoto','field','carReflection','localReflection','reflectionCenter'])
+    for (const name of ['linearOutput','daylight','sun','cloud','skyK','wetness','cloudPhoto','field','carReflection','localReflection','reflectionCenter'])
       shader.uniforms[name] = climate.u[name];
     shader.uniforms.clapboard = { value: maps };
     shader.vertexShader = varyings + 'uniform vec3 sun;attribute vec2 buildingInfo;attribute vec3 buildingStyle;\n' +

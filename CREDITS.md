@@ -56,5 +56,5 @@ SOFTWARE.
 ## 环境摄影素材
 
 - 柏油、砂石路基、碎石和卵石使用 ambientCG 的 Asphalt015、Gravel043、Gravel040、Rocks006，均为 CC0。[柏油](https://ambientcg.com/a/Asphalt015) · [路基](https://ambientcg.com/a/Gravel043) · [碎石](https://ambientcg.com/a/Gravel040) · [卵石](https://ambientcg.com/a/Rocks006)
-- 晴天、多云和阴雨的天空使用 Kloofendal、Kloppenheim 三组全景，均为 CC0。[晴天](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) · [多云](https://polyhaven.com/a/kloppenheim_03_puresky) · [阴雨](https://polyhaven.com/a/kloofendal_overcast_puresky)
+- 云的形状和明暗取自 Kloofendal 48d、Evening Road 01、Overcast Soil 三组全景（天空底色由程序计算），均为 CC0。[积云](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) · [高积云](https://polyhaven.com/a/evening_road_01_puresky) · [阴天](https://polyhaven.com/a/overcast_soil_puresky)
 - 维克镇目标图以本作驾驶截图为基础生成，保存在 `docs/art-direction/`，用于同机位美术对照。

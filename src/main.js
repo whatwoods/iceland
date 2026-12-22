@@ -528,7 +528,7 @@ async function startGame() {
   }
   function renderWorld(still = 0) {
     detail.cull(camera);
-    post.render(scene, camera, car.body, { dt: Math.min(.1, dtMs / 1000), time: performance.now() / 1000, daylight: env.u.daylight.value, still });
+    post.render(scene, camera, car.body, { dt: Math.min(.1, dtMs / 1000), time: performance.now() / 1000, daylight: env.u.daylight.value, still, sun });
   }
   function stats() {
     const [lat, lon] = unproject(car.x, car.y),
@@ -1263,6 +1263,7 @@ async function startGame() {
       env.setTime(17.6 + 1.6 * (1 - race.sunAltitude / 13));
       const azimuth = car.heading + .105;
       sun.set(Math.sin(azimuth), Math.tan(race.sunAltitude * rad), -Math.cos(azimuth)).normalize();
+      env.colour();
     }
     sound.planeGap = race?.event.special === 'plane' ? race.rival - race.course.progress : Infinity;
     if (audio && now >= ambientAt) {

@@ -136,6 +136,7 @@ export function roofMaterial(climate) {
       field: climate.u.field,
       sun: climate.u.sun,
       cloud: climate.u.cloud,
+      skyK: climate.u.skyK,
       cloudPhoto: climate.u.cloudPhoto,
       daylight: climate.u.daylight,
     });

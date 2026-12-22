@@ -10,6 +10,7 @@ export function rivalMaterial(env) {
     shader.uniforms.daylight = env.u.daylight;
     shader.uniforms.sun = env.u.sun;
     shader.uniforms.cloud = env.u.cloud;
+    shader.uniforms.skyK = env.u.skyK;
     shader.vertexShader =
       'attribute float bodyPaint;uniform float cameraRange;varying float visibility;varying vec3 panel;\n' +
       shader.vertexShader.replace('#include <color_vertex>', `
