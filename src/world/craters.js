@@ -17,9 +17,9 @@ void main(){
  grass=mix(grass,vec3(.215,.135,.065),smoothstep(.62,.84,mid.a+.3*(wide.r-.5))*.7);
  grass*=.74+.46*fine.a+.12*fine.b;
  grass*=mix(vec3(1.),vec3(1.30,.90,.55),autumn*.7);
- vec3 cinder=mix(vec3(.130,.108,.090),vec3(.255,.160,.100),smoothstep(.4,.75,mid.r+wide.a-.5))*(.55+1.0*fine.a);
+ vec3 cinder=mix(vec3(.110,.096,.082),vec3(.200,.150,.108),smoothstep(.4,.75,mid.r+wide.a-.5))*(.55+1.0*fine.a);
  // 火山渣：丘顶一圈和外坡上部成片，往下被草爬回。
- float bare=smoothstep(.52,.86,(1.-smoothstep(.02,.36,abs(ring-1.08)))*.72+height*.10+(mid.r-.5)*.85+(wide.a-.5)*.4+(fine.a-.5)*.3);
+ float bare=smoothstep(.52,.86,(1.-smoothstep(.10,.52,abs(ring-1.14)))*.86+height*.10+(mid.r-.5)*.30+(wide.a-.5)*.22+(fine.a-.5)*.3);
  // 口内同心的踩踏和沉积纹。
  grass*=1.-.22*(1.-smoothstep(.55,.85,ring))*smoothstep(.55,.9,sin(ring*31.+wide.r*5.)*.5+.5);
  vec3 c=mix(grass,cinder,bare);
@@ -100,7 +100,7 @@ vec4 w=modelMatrix*vec4(position,1.);pos=w.xyz;gl_Position=projectionMatrix*view
       const water = ground.geo.type(px, py) < 2;
       const mesh = meshes[next];
       mesh.geometry.dispose();
-      const [g, base] = crater(ground, px, py, radius, radius * .24 + 1.2, next * 1.9);
+      const [g, base] = crater(ground, px, py, radius, radius * .32 + 1.4, next * 1.9);
       mesh.geometry = g;
       mesh.userData = { px, py, base };
       mesh.visible = !water;

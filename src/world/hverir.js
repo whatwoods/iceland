@@ -90,7 +90,7 @@ export function hverir(scene, ground, climate, vents) {
     fragmentShader: airGLSL + `varying vec2 st;varying float age,seed,strength;
     void main(){vec2 q=(st-.5)*2.;
       float grain=.5+.6*(texture2D(field,st*.55+vec2(seed*3.,age*.6-seconds*.03)).r-.5);
-      float fine=texture2D(field,st*1.7+vec2(seed*7.,-seconds*.09)).g;
+      float fine=texture2D(field,st*.9+vec2(seed*7.,-seconds*.09)).r;
       float puff=1.-smoothstep(.2,1.,length(q)+(.5-grain)*.9+(.5-fine)*.5);
       float opacity=puff*smoothstep(0.,.05,age)*(1.-smoothstep(.45,1.,age))*(.30+.42*strength);
       vec3 lit=mix(vec3(.36,.40,.47),vec3(1.12,1.10,1.06),clamp(.5+q.y*.6+(grain-.5)*1.5+(fine-.5)*.5,0.,1.))*(.12+.88*daylight)*(1.-.18*smoothstep(.5,.95,cloud));
@@ -119,9 +119,9 @@ export function hverir(scene, ground, climate, vents) {
     uniforms: climate.u, vertexShader: coneVertex, side: T.DoubleSide,
     fragmentShader: airGLSL + shadowGLSL + localSunlightGLSL + `
 varying vec3 pos,norm,body;
-void main(){vec3 N=normalize(norm);vec4 wear=texture(field,body.xz*.17),fine=texture(field,body.xz*.8+body.y*.3);
+void main(){vec3 N=normalize(norm);vec4 wear=texture(field,body.xz*.045+body.y*.02),fine=texture(field,body.xz*.6+body.y*.3);
  vec3 c=mix(vec3(.47,.47,.44),vec3(.60,.53,.38),smoothstep(.35,.70,wear.r));
- c=mix(c,vec3(.68,.62,.22),smoothstep(.55,.74,wear.a+.4*(fine.r-.5)));
+ c=mix(c,vec3(.62,.57,.27),smoothstep(.55,.82,wear.r+.3*(fine.a-.5))*.85);
  c=mix(c,vec3(.52,.31,.19),smoothstep(.56,.76,wear.b*.25+wear.r*.75+.3*(fine.a-.5))*.8)*(.72+.5*fine.a);
  float visibility=castVisibility(pos)*localSunlight(pos);
  vec3 lit=illuminate(c,max(0.,dot(N,sun)),visibility);
@@ -162,13 +162,13 @@ void main(){vec3 N=normalize(norm);vec4 wear=texture(field,body.xz*.17),fine=tex
       });
       big.forEach(([px, py, r], i) => {
         const h = ground.height(px, py);
-        matrix.compose(at.set(px - base[0], h, base[1] - py), spin.identity(), scale.set(r * .62, r * .34, r * .62));
+        matrix.compose(at.set(px - base[0], h, base[1] - py), spin.identity(), scale.set(r * .50, r * .50, r * .50));
         mounds.setMatrixAt(i, matrix);
         for (let j = 0; j < per; j++) {
           const k = i * per + j, level = (j / per) ** 1.5, a = j * 2.4;
-          const reach = (1 - level) * r * .48 + .25, size = .28 + .60 * rnd(k, 2) * (1 - level * .45);
+          const reach = (1 - level) * r * .48 + .25, size = .40 + .75 * rnd(k, 2) * (1 - level * .45);
           euler.set(rnd(k, 3) * 6, rnd(k, 4) * 6, rnd(k, 5) * 6);
-          matrix.compose(at.set(px - base[0] + Math.cos(a) * reach, h + level * r * .30 + r * .10 + (1 - level) * r * .04, base[1] - py + Math.sin(a) * reach),
+          matrix.compose(at.set(px - base[0] + Math.cos(a) * reach, h + level * r * .40 + r * .16, base[1] - py + Math.sin(a) * reach),
             spin.setFromEuler(euler), scale.set(size, size * .75, size));
           cones.setMatrixAt(k, matrix);
         }

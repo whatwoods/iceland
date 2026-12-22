@@ -22,8 +22,8 @@ uniform vec3 pool;uniform float phase;
 varying vec3 pos;varying vec2 at;
 void main(){
  float R=pool.x,A=pool.y,r=length(at),a=atan(at.y,at.x);
- vec4 wide=texture(field,at*.012+pool.z),mid=texture(field,at*.055+wide.ra*.6),fine=texture(field,at*.31+mid.gb*.3);
- float wob=(mid.r-.5)*1.5+(fine.g-.5)*.5;
+ vec4 wide=texture(field,at*.021+pool.z),mid=texture(field,at*.085+wide.ra*.06),fine=texture(field,at*.37);
+ float wob=(mid.r-.5)*1.3+(fine.r-.5)*.5;
  float edge=R+wob*.45+.35*sin(a*5.+pool.z*9.)*.6;
  vec3 V=normalize(cameraPosition-pos);
  float dist=length(cameraPosition-pos);
@@ -34,21 +34,32 @@ void main(){
  float out_=smoothstep(R*1.6,A,r+wob*4.+(wide.g-.5)*14.);
  float step_=fract((r+mid.a*1.1+wide.r*2.)*.40);
  float lip=smoothstep(.72,.97,step_)*(1.-smoothstep(.97,1.,step_));
- float runoff=smoothstep(.66,.84,texture(field,vec2(a*.72+wide.a*.35,r*.012+pool.z)).r+.22*(mid.b-.5))*(1.-out_*.55);
- runoff*=smoothstep(edge+.2,edge+2.,r);
- vec3 crust=mix(vec3(.53,.50,.45),vec3(.36,.30,.235),smoothstep(.3,.75,mid.g+(wide.b-.5)*.8));
+ // 两三条弯弯的溢水沟从池口淌向外圈。
+ float runoff=0.;
+ for(int i=0;i<3;i++){
+   float dir=pool.z*9.+float(i)*2.25+(wide.a-.5)*1.3+sin(r*(.19+float(i)*.05))*.34;
+   float off=abs(atan(sin(a-dir),cos(a-dir)))*r;
+   float width=.35+r*.055*(.6+mid.r);
+   runoff=max(runoff,1.-smoothstep(width*.45,width,off+(fine.r-.5)*.9));
+ }
+ runoff*=smoothstep(edge-.2,edge+.6,r)*(1.-out_*.7);
+ vec3 crust=mix(vec3(.47,.43,.37),vec3(.33,.265,.20),smoothstep(.3,.75,mid.r+(wide.a-.5)*.6));
  crust=mix(crust,vec3(.66,.645,.60),(1.-smoothstep(edge+.5,edge+4.5,r))*.85+lip*.22);
  vec3 rust=mix(vec3(.30,.115,.055),vec3(.44,.25,.085),fine.r);
- crust=mix(crust,rust,smoothstep(.62,.84,wide.a*.6+mid.r*.55)*smoothstep(.18,.55,out_)*.75);
+ crust=mix(crust,rust,smoothstep(.62,.84,wide.a*.6+mid.r*.55)*smoothstep(.18,.55,out_)*.55);
  // 翘起的壳板，板缝发黑。
  vec4 plate=texture(field,at*.075+vec2(mid.a,fine.r)*.035+pool.z);
  float crack=(1.-smoothstep(.02,.10,plate.g))*smoothstep(.35,.6,wide.a);
- crust*=1.-.42*crack*(1.-out_*.5);
+ crust*=1.-.55*crack*(1.-out_*.5);
  crust=mix(crust,vec3(.64,.62,.565),smoothstep(.45,.7,mid.a+.5*(wide.r-.5))*(1.-out_)*.6);
  crust=mix(crust,vec3(.25,.20,.14),smoothstep(.55,.95,out_)*smoothstep(.35,.7,mid.a));
- crust*=.70+.55*fine.a+.14*fine.g-.20*smoothstep(.55,.9,fine.b);
+ crust*=.90+.18*fine.a+.06*fine.g-.08*smoothstep(.6,.9,fine.b);
+ // 成片的薄水膜：深一号、映着天。
+ vec4 film=texture(field,at*.047+vec2(.37,.11)+mid.aa*.02);
+ float sheet=smoothstep(.54,.66,film.r*.7+film.a*.3)*(1.-out_*.6)*smoothstep(edge+1.,edge+3.,r);
+ runoff=max(runoff,sheet*.8);
  float wet=max(runoff,1.-smoothstep(edge+.1,edge+1.4+mid.r,r));
- crust*=1.-wet*.34;
+ crust*=1.-wet*.45;
  float relief=lip*.03+fine.a*.05+mid.a*.07+smoothstep(.02,.16,plate.g)*.06;
  vec3 q=dFdx(pos),s=dFdy(pos),bump=cross(s,n)*dFdx(relief)+cross(n,q)*dFdy(relief);
  float area=dot(q,cross(s,n));
@@ -56,7 +67,7 @@ void main(){
  col=illuminate(crust,max(0.,dot(N,sun)),visibility);
  vec3 Rf=reflect(-V,n);
  float fres=.03+.97*pow(1.-max(0.,V.y),5.);
- col=mix(col,horizonColor(Rf)*.9,runoff*(.12+.75*fres)+wet*.08);
+ col=mix(col,horizonColor(Rf)*.8,runoff*(.06+.55*fres)+wet*.05);
  // 水池
  if(r<edge){
    float deep=1.-smoothstep(0.,edge,r);
@@ -172,6 +183,37 @@ export function geyser(scene, ground, climate) {
   }));
   bulge.renderOrder = 9;
   root.add(bulge);
+  // 台地上散落的硅华碎块。
+  const chips = 900;
+  const stones = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0), new T.ShaderMaterial({
+    uniforms: climate.u,
+    vertexShader: `varying vec3 pos;void main(){vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);pos=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+    fragmentShader: airGLSL + shadowGLSL + localSunlightGLSL + `varying vec3 pos;void main(){
+ vec3 N=normalize(cross(dFdx(pos),dFdy(pos)));
+ float n=texture2D(field,pos.xz*.9+pos.y).a;
+ vec3 c=mix(vec3(.20,.17,.135),vec3(.42,.38,.31),n);
+ vec3 lit=illuminate(c,max(0.,dot(N,sun)),castVisibility(pos)*localSunlight(pos));
+ vec3 V=normalize(cameraPosition-pos);
+ lit=haze(lit,-V,length(cameraPosition-pos),pos.y);
+ gl_FragColor=vec4(finishColor(lit,toScene(c)*headLight(pos,N,.05)*airTransmit),1.);}`,
+  }), chips);
+  stones.frustumCulled = false;
+  root.add(stones);
+  const stoneAt = (base) => {
+    const m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), p = new T.Vector3(), s = new T.Vector3();
+    for (let i = 0; i < chips; i++) {
+      const [px, py, pool, apron] = geysers[i % 3 === 2 ? 1 : 0];
+      const a = rnd(i, 4) * Math.PI * 2, r = pool + .8 + (apron - pool) * rnd(i, 5) ** 1.4;
+      const x = px + r * Math.cos(a), y = py + r * Math.sin(a);
+      const size = .05 + .38 * rnd(i, 6) ** 4;
+      e.set(rnd(i, 7) * .5, rnd(i, 8) * 6, rnd(i, 9) * .5);
+      m.compose(p.set(x - geysers[0][0], ground.height(x, y) + .07 + size * .15 - base, geysers[0][1] - y),
+        q.setFromEuler(e), s.set(size * 1.4, size * .55, size));
+      stones.setMatrixAt(i, m);
+    }
+    stones.instanceMatrix.needsUpdate = true;
+    stones.userData.base = base;
+  };
   let key = '';
   return (x, y, ox, oy, on) => {
     root.visible = on && Math.hypot(x - 437100, y - 424090) < 1800;
@@ -185,7 +227,9 @@ export function geyser(scene, ground, climate) {
         basins[i].geometry = geometry;
         basins[i].userData.base = base;
       });
+      stoneAt(basins[0].userData.base);
     }
+    stones.position.set(geysers[0][0] - ox, stones.userData.base, oy - geysers[0][1]);
     geysers.forEach(([px, py], i) => basins[i].position.set(px - ox, basins[i].userData.base, oy - py));
     // 喷发后安静一阵，末尾鼓包。
     const t = (climate.u.seconds.value + 3) % period / period;

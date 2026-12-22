@@ -10,13 +10,14 @@ import { houses } from './settlement-data.js';
 import { raced } from './rocks.js';
 import { mossyLavaAt } from './volcanic-ground.js';
 import { westLava } from './projection.js';
+import { inRift } from './rift.js';
 
 // 苔藓熔岩：一团团圆鼓的苔垫盖着熔岩块，团间是深缝。三圈网格，越远越大越稀。只画不挡车。
 // spacing 格距，from/to 渐入渐出的距离（按档缩放），detail 网格细分，variants 外形数。
 const rings = [
   { spacing: 1.75, from: -30, to: 32, detail: 4, variants: 3, capacity: 1500, step: 5 },
   { spacing: 3.6, from: 27, to: 100, detail: 1, variants: 2, capacity: 3000, step: 16 },
-  { spacing: 9.5, from: 96, to: 300, detail: 0, variants: 2, capacity: 3200, step: 45 },
+  { spacing: 11, from: 94, to: 290, detail: 0, variants: 2, capacity: 2400, step: 60 },
 ];
 const reachScale = [.62, .8, 1];
 
@@ -61,11 +62,15 @@ void main(){
  float grow=smoothstep(band.x,band.x+band.z,far)*(1.-smoothstep(band.y-band.z,band.y,far));
  if(grow<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
  vec3 local=position;
+ if(lavaTrait.w>.5&&lavaTrait.x>.5){
+  float spike=fract(sin(dot(floor(position*3.1+lavaTrait.z*7.),vec3(12.98,78.23,37.71)))*43758.5);
+  local*=.72+.6*spike;
+ }
  // 车轮压过的地方塌下去。
  float car=band.x<0.?1.-smoothstep(1.9,3.6,length(ctr.xz-eye)):0.;
  local.y*=grow*(1.-.8*car);
  vec3 p=m*local+ctr;p.y-=(1.-grow)*.15;
- float near=1.-smoothstep(12.,19.,length(ctr.xz-eye));
+ float near=(1.-smoothstep(12.,19.,length(ctr.xz-eye)))*(1.-.6*lavaTrait.w);
  if(shell>0.&&near<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
  body=m*position;above=position.y;trait=lavaTrait;
  norm=m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
@@ -106,13 +111,15 @@ void main(){
  vec3 clump=textureGrad(mossMap,st*1.45+wear.ba*.2,dx*1.45,dy*1.45).rgb;
  float knob=textureGrad(field,st*.53+wear.ar*.6+tuft.rg*.05,dx*.53,dy*.53).g;
  moss*=(.55+.34*tuft.r+.26*tuft.g+.36*clump.b)*(.88+.28*smoothstep(.2,.8,knob))*1.08;
+ // 雷克雅内斯的苔薄而发灰暗。
+ moss*=mix(vec3(1.),vec3(.60,.61,.62),trait.w);
  // 团顶受天光发亮，团脚稍深。
  moss*=mix(.78,1.12,smoothstep(.0,.9,above+(wear.g-.5)*.4));
  // 低处的红褐色矮草。
  float rust=smoothstep(.66,.78,wear.b+.25*patchy)*(1.-smoothstep(.10,.50,above))*step(.55,trait.z);
  moss=mix(moss,vec3(.28,.135,.085)*(.6+.9*tuft.g),rust);
  vec3 rock=textureGrad(rockMap,st*.36,dx*.36,dy*.36).rgb;
- rock=mix(vec3(dot(rock,vec3(.3,.6,.1))),rock,.40)*vec3(1.55,1.48,1.38)+.035;
+ rock=mix(vec3(dot(rock,vec3(.3,.6,.1))),rock,.40)*vec3(1.55,1.48,1.38)*(1.-.45*trait.w)+.035*(1.-trait.w);
  // 黑岩上的灰白地衣。
  rock=mix(rock,vec3(.36,.36,.31),smoothstep(.55,.72,wear.g*.6+clump.r*.45)*.7);
  // 苔几乎盖满，只有露岩团的侧面和零星破口见黑岩。
@@ -140,7 +147,7 @@ void main(){
  vec3 lit=illuminate(c,diffuse,visibility)*mix(.72,1.,clamp(N.y*.7+.5,0.,1.));
  vec3 V=normalize(cameraPosition-pos);
  float rim=1.-max(0.,dot(N,V));
- lit+=lit*rim*rim*.85*cover*(1.-winter);
+ lit+=lit*rim*rim*(shell>0.?.35:.75)*cover*(1.-winter);
  vec3 E=headLight(pos,N,.05);
  lit=haze(lit,-V,dist,pos.y);
  gl_FragColor=vec4(finishColor(lit,toScene(lampBase)*E*airTransmit),1.);
@@ -202,12 +209,12 @@ export function lavaField(root, ground, climate, jobs, clear) {
         return [m, base];
       });
     });
-    return { ring, index, uniforms, meshes, fur, capacity, list: [], baseX: 0, baseY: 0, key: '', serial: 0 };
+    return { ring, index, uniforms, meshes, fur, capacity, list: [], cells: new Map(), version: -1, baseX: 0, baseY: 0, key: '', serial: 0 };
   });
 
   const hit = {}, normal = new T.Vector3(), up = new T.Vector3(0, 1, 0);
-  // 返回 [矩阵, 性状, 变体, 半径]，空格子返回 null。
-  function place(layer, i, j, x, y, height, baseX, baseY) {
+  // 返回 [矩阵, 性状, 变体, 半径, 东, 北]，空格子返回 null。矩阵的水平平移在换批时填。
+  function place(layer, i, j, x, y, height) {
     const { spacing, variants } = layer.ring, salt = 800 + layer.index * 20;
     const px = (i + .15 + .7 * hash(i, j, salt)) * spacing, py = (j + .15 + .7 * hash(i, j, salt + 1)) * spacing;
     const lava = mossyLavaAt(px, py);
@@ -220,7 +227,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
     const swell = .5 + .5 * Math.sin(px * .043 + 2. * Math.sin(py * .031)) * Math.sin(py * .057 - px * .012);
     // 蓝湖边是发黑的碎熔岩，苔少。
     const lagoon = Math.hypot(px - 330619, py - 379716) < 900;
-    const rocky = hash(i, j, salt + 3) < (lagoon ? .8 : (west ? .34 : .13) * (1.5 - swell)) ? 1 : 0;
+    const rocky = hash(i, j, salt + 3) < (lagoon ? .8 : (west ? .55 : .13) * (1.5 - swell)) ? 1 : 0;
     let r = spacing * (.40 + .85 * hash(i, j, salt + 4) ** 2.4) * (.82 + .36 * swell);
     let tall = r * (.20 + .46 * hash(i, j, salt + 5) ** 1.7) * (.55 + .9 * swell) * (rocky ? 1.6 : 1);
     if (rocky) r *= .78;
@@ -232,32 +239,47 @@ export function lavaField(root, ground, climate, jobs, clear) {
       // 路边修路时推平过，矮一些。
       tall *= Math.min(1, .45 + gap / 16);
     }
-    if (inParking(px, py) || raced(px, py, r) || clear(px, py, r)) return null;
+    if (inParking(px, py) || raced(px, py, r) || clear(px, py, r) || inRift(px, py, r)) return null;
     for (const [hx, hy, w, d] of houses(px, py, 40)) if (Math.hypot(hx - px, hy - py) < (w + d) * .6 + r + 3) return null;
     const bed = height(px, py, x, y, normal);
     if (normal.y < .86) return null;
     const matrix = new T.Matrix4().compose(
-      new T.Vector3(px - baseX, bed - tall * .10, baseY - py),
+      new T.Vector3(0, bed - tall * .10, 0),
       new T.Quaternion().setFromUnitVectors(up, normal).multiply(new T.Quaternion().setFromAxisAngle(up, hash(i, j, salt + 6) * 6.28)),
       new T.Vector3(r * (.85 + .4 * hash(i, j, salt + 7)), tall, r * (.75 + .35 * hash(i, j, salt + 8))));
     const tone = hash(i >> 2, j >> 2, salt + 9) * .6 + hash(i, j, salt + 10) * .4;
-    return [matrix, [rocky ? .55 + .4 * hash(i, j, salt + 11) : (west ? .22 : .0), tone, hash(i, j, salt + 12), 0],
-      Math.floor(hash(i, j, salt + 13) * variants), r];
+    return [matrix, [rocky ? .55 + .4 * hash(i, j, salt + 11) : (west ? .46 : 0), tone, hash(i, j, salt + 12), west ? 1 : 0],
+      Math.floor(hash(i, j, salt + 13) * variants), r, px, py];
   }
 
   function* gather(layer, x, y, reach, id, height) {
     const { spacing, from } = layer.ring, n = Math.ceil(reach / spacing) + 1;
     const ci = Math.floor(x / spacing), cj = Math.floor(y / spacing), slack = layer.ring.step;
     const next = [], baseX = Math.round(x / 512) * 512, baseY = Math.round(y / 512) * 512;
-    let spent = 0;
+    // 算过的格子留着，开车时只补新露出的一圈。
+    if (layer.version !== ground.geo.version || layer.cells.size > 16000) { layer.cells.clear(); layer.version = ground.geo.version; }
+    let slice = performance.now();
     for (let j = -n; j <= n; j++) {
       for (let i = -n; i <= n; i++) {
         const d = Math.hypot(i, j) * spacing;
         if (d > reach + slack || d < from - slack) continue;
-        const item = place(layer, ci + i, cj + j, x, y, height, baseX, baseY);
+        const key = (ci + i) * 262144 + cj + j;
+        let item = layer.cells.get(key);
+        if (item === undefined) {
+          layer.cells.set(key, item = place(layer, ci + i, cj + j, x, y, height));
+          if (performance.now() - slice > 1.6) {
+            yield;
+            if (id !== layer.serial) return;
+            slice = performance.now();
+          }
+        }
         if (item) next.push(item);
-        if (++spent % 12 === 0) { yield; if (id !== layer.serial) return; }
       }
+    }
+    for (const item of next) {
+      const e = item[0].elements;
+      e[12] = item[4] - baseX;
+      e[14] = baseY - item[5];
     }
     layer.list = next;
     layer.baseX = baseX;
