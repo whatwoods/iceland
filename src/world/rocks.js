@@ -105,13 +105,13 @@ void main(){
  vec4 wear=textureGrad(field,at*.17,dx*.17,dy*.17);
  float fine=dot(textureGrad(photoGround,vec3(at*.55,11.),dx*.55,dy*.55).rgb,vec3(.33));
  vec3 moss=textureGrad(photoGround,vec3(at*.46,0.),dx*.46,dy*.46).rgb;
- vec3 tone=mix(vec3(.33,.335,.34),vec3(.52,.505,.475),fract(trait.z*5.7)*.62+.30*trait.x);
+ vec3 tone=mix(vec3(.27,.267,.26),vec3(.46,.445,.415),fract(trait.z*5.7)*.62+.30*trait.x);
  float crack=1.-smoothstep(.02,.16,wear.g);
  vec3 c=tone*(.56+1.05*fine)*(.80+.42*wear.r)*(1.-.42*crack*(1.-trait.x));
  c=mix(c,vec3(.57,.575,.53),.55*smoothstep(.70,.82,wear.b*.35+wear.r*.75)*(1.-trait.x*.6));
  float up=N.y+.55*(wear.r-.5)+.30*(moss.g-.4);
  float cover=trait.y*smoothstep(.92-.85*trait.y,1.20-.62*trait.y,up);
- c=mix(c,mix(vec3(.37,.405,.29),vec3(.60,.605,.44),wear.a)*(.42+1.35*moss.g)*mix(vec3(1.),vec3(1.13,.80,.62),autumn*.5),cover);
+ c=mix(c,mix(vec3(.45,.485,.345),vec3(.68,.69,.50),wear.a)*(.42+1.35*moss.g)*mix(vec3(1.),vec3(1.13,.80,.62),autumn*.5),cover);
  c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.35,.75,N.y+.3*(wear.r-.5)));
  c*=1.-wetness*.34*(1.-winter);
  float relief=fine*.55+wear.r*.25;

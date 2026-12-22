@@ -299,6 +299,8 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           size = (.86 + .30*value)*(1 - .34*exposed);
         } else if (dense) kind = 1;
         if (kind < 0 || !flat && kind === 0) continue;
+        // 熔岩缝里的草偏褐，不是牧场的绿。
+        const lean = type === 3 ? Math.max(.85, exposed) : exposed;
         const q = ground.roads.nearest(px, py, 14, hit);
         let gap = q ? q.d - q.s.half : Infinity;
         if (q) {
@@ -334,7 +336,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         }
         dummy.updateMatrix();
         dummy.matrix.toArray(pool.matrix, dst*16);
-        bedInfo[0] = slope.x; bedInfo[1] = slope.z; bedInfo[2] = exposed; bedInfo[3] = woods > wet ? woods : -wet;
+        bedInfo[0] = slope.x; bedInfo[1] = slope.z; bedInfo[2] = lean; bedInfo[3] = woods > wet ? woods : -wet;
         const span = (kind === 0 ? cardSpan(dense) : 2.5)*.36, mat = dummy.matrix.elements;
         let rise = 0;
         for (let c = 0; c < 4; c++) {

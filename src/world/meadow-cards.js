@@ -244,7 +244,8 @@ void main(){
  vec3 root=(instanceMatrix*vec4(tuft.x,0.,tuft.y,1.)).xyz;
  float near=length(root.xz-eye);
  float fade=(1.-smoothstep(reach*.62,reach,near+4.*(seed-.5)))*smoothstep(innerBand.x,innerBand.y,near);
- if(ctr.y<-9999.||fade<.02||kind<-.5){gl_Position=vec4(2.,2.,2.,1.);return;}
+ // 雪把草簇埋得只剩零星几丛，真叶片留得多一些。
+ if(ctr.y<-9999.||fade<.02||kind<-.5||fract(seed*5.31)<(tuft.w>1.5?.45:kind>4.5&&kind<6.5?.6:.97)*winter){gl_Position=vec4(2.,2.,2.,1.);return;}
  int species=int(kind+.5);
  vec2 uvRoot=tuft.xy/${(cardSpan(close) * 0.72).toFixed(4)}+.5;
  root.y+=mix(mix(groundLift.x,groundLift.y,uvRoot.x),mix(groundLift.z,groundLift.w,uvRoot.x),uvRoot.y);
@@ -253,11 +254,11 @@ void main(){
  turf=turfTone(xy,colony,bed.z,max(vec2(0.),vec2(bed.w,-bed.w)),cover.w,near,dry);
  float grow=length(instanceMatrix[1].xyz)*(.72+.5*seed)*(species==5?1.:.78+.44*colony);
  float grassy=species<3?1.:0.;
- grow*=mix(1.,.30,cover.w*grassy)*mix(1.,species==5?.8:species==6?.74:.42,winter)*mix(1.,.93,wetness);
+ grow*=mix(1.,.30,cover.w*grassy)*mix(1.,species==5?.8:species==6?.74:.55,winter)*mix(1.,.93,wetness);
  vec2 size=frond[species]*vec2(grow*(species<3?1.+2.4*cover.w:1.),grow)*(species==1&&cover.w>.3?.7:1.)*fade;
  vec3 blade;
  if(tuft.w<.5){
-   vec2 away=normalize(root.xz-eye);
+   vec2 away=(root.xz-eye)/max(.01,near);
    float a=(seed-.5)*1.1;
    away=mat2(cos(a),sin(a),-sin(a),cos(a))*away;
    blade=vec3(-away.y*position.x*size.y,position.y*size.x,away.x*position.x*size.y);
@@ -272,7 +273,7 @@ void main(){
  float top=max(0.,position.y*size.x);
  float gust=sin(dot(root.xz,vec2(.092,.047))+windPhase.x-seconds*(.77+.53*wind));
  float ripple=sin(dot(root.xz,vec2(-.21,.16))+windPhase.y-seconds*(1.71+.61*wind)+seed*2.);
- float stiff=species==5?.25:species==6||species==4?.5:1.;
+ float stiff=species==5?.25:species==4?.3:species==6?.5:1.;
  float bend=stiff*top*(.35+top)*(.10+wind*(.55+.45*gust+.16*ripple));
  blade.xz+=vec2(.92,.40)*bend*1.3;
  blade.y-=bend*(.10+.22*wind);
@@ -315,7 +316,7 @@ void main(){
    c=mix(vec3(.225,.335,.165),vec3(.30,.40,.235),t.g+cell.z*.4);
    c=mix(c,vec3(.46,.40,.25),autumn*.8);
  }else if(kind==5){
-   c=mix(vec3(.215,.265,.125),vec3(.38,.275,.17),t.g);
+   c=mix(vec3(.25,.29,.155),vec3(.41,.325,.215),t.g);
    c=mix(c,mix(vec3(.47,.17,.095),vec3(.42,.30,.14),cell.z),autumn*(.35+.5*step(.45,cell.z)));
    c=mix(c,turf,.30);
  }else if(kind==6){
@@ -329,15 +330,17 @@ void main(){
  // 草簇稀的档位，根部直接化进地面色，不留一条黑边。
  float rooted=mix(smoothstep(.12,.62,high),1.,thick);
  c=mix(turf,c,rooted)*mix(1.,shade,rooted);
+ // 临近淡出的草簇收成地面的颜色，消失时不留一圈边。
+ if(t.b<.35)c=mix(c,turf,.75*smoothstep(55.,135.,length(pos-cameraPosition)));
  if(t.b>.35){
-   vec3 bloom=kind==4?mix(vec3(.20,.17,.40),mix(vec3(.47,.42,.74),vec3(.62,.50,.74),cell.z),t.r):kind==3?vec3(.80,.79,.72)*(.72+.4*t.r):vec3(.50,.30,.42);
+   vec3 bloom=kind==4?mix(vec3(.19,.165,.345),mix(vec3(.44,.40,.66),vec3(.60,.50,.69),cell.z),t.r)*mix(.62,1.,smoothstep(.3,.8,high)):kind==3?vec3(.80,.79,.72)*(.72+.4*t.r):vec3(.50,.30,.42);
    if(kind==4)bloom=mix(bloom,vec3(.36,.30,.19),max(autumn,winter));
    if(kind==3)bloom=mix(bloom,c,autumn*.7);
    c=bloom;
  }
  if(kind!=5&&kind!=6)c=mix(c,vec3(.47,.41,.29)*shade,winter*.8);
  else if(kind==6)c=mix(c,vec3(.27,.22,.18)*shade,winter*.8);
- c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.25,.9,high+.25*(t.r-.5))*.55);
+ c=mix(c,vec3(.80,.84,.88),winter*max(.55*smoothstep(.25,.9,high+.25*(t.r-.5)),.85*(1.-smoothstep(.03,.34,high))));
  c*=1.-wetness*.16;
  vec3 V=normalize(cameraPosition-pos);
  float through=pow(max(0.,-dot(V,sun)),3.)*(1.-cloud*.8);
