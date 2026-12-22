@@ -1,3 +1,4 @@
+import { advice } from './advice.js';
 import * as T from 'three';
 import { pavementGLSL } from './pavement-material.js';
 import { foot } from './roads.js';
@@ -47,6 +48,7 @@ export function pavement(scene, ground, jobs, climate) {
     carVisible: { value: 1 },
     axle: { value: new T.Vector2(.802,1.22) },
     routeAt: { value: 0 },
+    routeSpeed: { value: 0 },
     lapLength: { value: 0 },
     forward: { value: new T.Vector2() },
     origin: { value: new T.Vector2() },
@@ -234,10 +236,11 @@ export function pavement(scene, ground, jobs, climate) {
             px = s.x + s.dx * t,
             py = s.y + s.dy * t;
           const normal = t === 0 ? start : t === 1 ? end : left;
+          const station = path.start + Math.abs(t - path.a) * s.len, pace = advice(navigation, station) / 100;
           for (const off of [-1.45, 1.45]) {
             const h = shaped ? ground.roadSurface(s, t, off) + .056 : ground.roadHeight(s, t) + .096;
             positions.push(px - x + normal[0] * off, h, y - py - normal[1] * off);
-            section.push(off, path.start+Math.abs(t-path.a)*s.len, navigation.race ? 8 : 6);
+            section.push(off, station, 6 + pace);
           }
           const k = begin + j * 2;
           if (j) indices.push(k - 2, k - 1, k, k, k - 1, k + 1);
@@ -343,7 +346,7 @@ export function pavement(scene, ground, jobs, climate) {
       navigation = route;
       tag = '';
     },
-    update(x, y, ox, oy, carHeight, heading, wheel, showCar = true) {
+    update(x, y, ox, oy, carHeight, heading, wheel, showCar = true, speed = 0) {
       const cx = Math.round(x / 256) * 256,
         cy = Math.round(y / 256) * 256,
         key = cx + ',' + cy + ',' + ground.geo.version + ',' + climate.u.detailLevel.value;
@@ -356,6 +359,7 @@ export function pavement(scene, ground, jobs, climate) {
       uniforms.carVisible.value = +showCar;
       if (wheel) uniforms.axle.value.set(Math.abs(wheel.x), Math.abs(wheel.z));
       uniforms.routeAt.value=navigation?.progress || 0;
+      uniforms.routeSpeed.value = Math.abs(speed);
       uniforms.lapLength.value=navigation?.lapLength || 0;
       uniforms.forward.value.set(Math.sin(heading), Math.cos(heading));
       uniforms.origin.value.set(ox, oy);

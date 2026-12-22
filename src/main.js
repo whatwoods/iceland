@@ -371,7 +371,7 @@ async function startGame() {
     car.draw(ox, oy, dt);
     land.update(car.x, car.y, ox, oy, car.heading);
     const roadStart = performance.now();
-    road.update(car.x, car.y, ox, oy, car.h, car.heading, car.wheels[0], car.body.visible || mode === 'hood');
+    road.update(car.x, car.y, ox, oy, car.h, car.heading, car.wheels[0], car.body.visible || mode === 'hood', car.speed);
     scenery.update(car.x, car.y, ox, oy, profiles[profile].detail);
     generateMs += performance.now() - roadStart;
     const tier = profiles[profile].detail;

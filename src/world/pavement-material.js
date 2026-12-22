@@ -12,7 +12,7 @@ shadowGLSL +
 roadStateGLSL + snowGLSL +
 fordGLSL +
 roadCarsGLSL +
-`uniform vec3 keyDir;uniform highp sampler2DArray photoResponse;varying vec3 roadData;varying vec3 local;uniform vec3 car;uniform vec2 driveWater;uniform sampler2D carHorizon;uniform vec2 forward,origin,axle;uniform float routeAt,lapLength,carVisible;
+`uniform vec3 keyDir;uniform highp sampler2DArray photoResponse;varying vec3 roadData;varying vec3 local;uniform vec3 car;uniform vec2 driveWater;uniform sampler2D carHorizon;uniform vec2 forward,origin,axle;uniform float routeAt,routeSpeed,lapLength,carVisible;
 uniform sampler2D roadMirror;uniform mat4 roadMatrix;uniform vec4 roadPlane;uniform float roadMirrorOn;
 float soft(vec2 q){return texture2D(field,q/32.).a;}
 vec2 rippleTilt(vec2 pos,float t){
@@ -286,10 +286,13 @@ void main(){
     if(ahead<0. || ahead>110. || vehicleDistance<15.)discard;
     float scale=clamp(.54+dist*.009,.55,1.40);
     float x=abs(v.x)/scale;
-    float stripe=mod(v.y+x*1.15*scale,22.)/scale;
+    float stripe=mod(v.y+x*.95*scale,8.)/scale;
     float fade=smoothstep(15.,26.,vehicleDistance);
-    if(x>.98 || stripe>.84 || fade<fract(dot(gl_FragCoord.xy,vec2(.7548777,.5698403))))discard;
-    gl_FragColor=vec4(emitColor(abs(v.z)>7.?vec3(.94,.51,.145):vec3(.16,.49,.93)),1.);return;
+    if(x>.98 || stripe>1.25 || fade<fract(dot(gl_FragCoord.xy,vec2(.7548777,.5698403))))discard;
+    // 小数部分是这里的建议车速（百米每秒），超过 1 m/s 起变橙，7 m/s 全红。
+    float over=routeSpeed-fract(abs(v.z))*100.;
+    vec3 tint=mix(mix(vec3(.16,.49,.93),vec3(.96,.55,.10),smoothstep(1.,3.5,over)),vec3(.86,.09,.05),smoothstep(3.5,7.,over));
+    gl_FragColor=vec4(emitColor(tint),1.);return;
   }
   vec2 rel=vec2(local.x-car.x,car.z-local.z);
   float along=dot(rel,forward),side=dot(rel,vec2(forward.y,-forward.x));

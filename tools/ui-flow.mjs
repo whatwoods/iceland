@@ -117,6 +117,16 @@ const groups = {
     await t.shot('gap');
     await t.pad({});
   }),
+  // 路面引导带按车速变色：同一处，慢、快各一张。
+  band: () => group('band', 'event=circuit-01', async (t) => {
+    await t.wait(5000);
+    // 起步后往前挪五十米，前面就是急弯
+    const at = await t.get(() => { const c = __g.vehicle(), h = c.heading; return [c.x + 50 * Math.sin(h), c.y + 50 * Math.cos(h), h]; });
+    for (const v of [6, 16, 30]) {
+      await t.get(([x, y, h, v]) => { const c = __g.vehicle(); c.settle(x, y, h, v); }, [...at, v]);
+      await t.wait(300); await t.shot('v' + v);
+    }
+  }),
   // B 站包：假 SDK，云存档放在页面外，换台设备（清掉本机存档）要能读回来。
   toy: () => group('toy', '', async (t) => {
     await t.page.exposeFunction('cloudSet', (o) => { Object.assign(cloud, o); });
