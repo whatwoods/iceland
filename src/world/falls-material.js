@@ -5,6 +5,7 @@ export const fallsGLSL = `
 ${islandGLSL}
 ${surveyGLSL}
 float luma3(vec3 c){return dot(c,vec3(.27,.61,.12));}
+uniform highp sampler2DArray fallRock;uniform float fallReady;
 vec3 tilted(vec3 N,float height){
  vec3 dx=dFdx(p),dy=dFdy(p),r1=cross(dy,N),r2=cross(N,dx);
  float area=dot(dx,r1);
@@ -36,34 +37,99 @@ vec3 barrenCap(vec3 world,float dist){
  vec2 q=vec2(world.x,-world.z);
  return vec3(.80,.77,.70)*surveyColor(texture(photoGround,vec3(q*.17,2.)).rgb,islandColor(q),.4+.5*smoothstep(10.,220.,dist));
 }
-// style：0 苔崖，2 夹红土层，3 几乎不长苔的灰崖。
+// style，2 夹红土层，3 几乎不长苔的灰崖。
+// 层 0 岩壁反照率，1 岩壁法线，2 黑玄武岩反照率，3 苔草反照率。没到货前用地表贴图顶着。
+vec4 rockTap(float layer,vec2 uv){
+ if(fallReady>.5)return texture(fallRock,vec3(uv,layer));
+ if(layer==1.)return vec4(.5,.5,1.,1.);
+ vec3 c=texture(photoGround,vec3(uv*1.7,layer>2.5?3.:4.)).rgb;float g=luma3(c);
+ return vec4((layer>2.5?vec3(.446,.381,.143):layer>1.5?vec3(.129,.110,.092):vec3(.486,.324,.194))*(.3+1.9*g),1.);
+}
 vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist,float style){
- vec3 w=abs(N);w.xz=w.xz*w.xz;w.xz/=max(.001,w.x+w.z);
- vec3 broad=texture2D(field,vec2(dot(world.xz,vec2(.0061,-.0047)),world.y*.011)).rga;
- vec2 zy=vec2(world.z,world.y),xy2=vec2(world.x,world.y);
- vec2 warp=(broad.xy-.5)*.35;
- vec3 far=texture(photoGround,vec3(zy*vec2(.043,-.043)+warp,4.)).rgb*w.x+texture(photoGround,vec3(xy2*vec2(.043,-.043)+warp,4.)).rgb*w.z;
- vec3 close=texture(photoGround,vec3(zy*vec2(.157,-.157)-warp,4.)).rgb*w.x+texture(photoGround,vec3(xy2*vec2(.157,-.157)-warp,4.)).rgb*w.z;
- float a=luma3(far),b=luma3(close),h=a*.62+b*.38;
- float green=clamp((mix(far,close,.4).g-mix(far,close,.4).r)*7.+.12,0.,1.);
- N=tilted(N,(a*2.1+b*.55)*(1.-.6*smoothstep(120.,900.,dist)));
- vec3 rock=mix(far,close,.42);
- rock=mix(vec3(luma3(rock)),rock,style>2.5?.08:.38)*(style>2.5?vec3(1.,.985,.95):vec3(1.02,.97,.93));
- float seep=smoothstep(.56,.80,texture2D(field,vec2(dot(world.xz,vec2(.041,.036)),world.y*.0043)).r);
- rock*=(1.-.33*seep)*(.80+.55*broad.z);
- float moss=smoothstep(.20,.66,N.y+.55*(broad.y-.42)+.38*green+.20*paint.z+.95*(broad.x-.5)-.17);
- if(style>1.)moss*=style>2.5?.16:.34;
+ // 两个竖直投影按法线加权，不做坐标扭曲：扭曲会把岩纹拧成圈。
+ vec3 w=abs(N);w*=w;w*=w;w.xz/=max(.001,w.x+w.z);
+ vec2 zy=vec2(world.z,-world.y),xy2=vec2(world.x,-world.y);
+ float along=dot(world.xz,vec2(.83,.56));
+ vec4 broad=texture2D(field,vec2(along*.0046,world.y*.0071));
+ vec4 mid=texture2D(field,vec2(along*.019,world.y*.031)+.37);
+ vec4 fine=texture2D(field,vec2(along*.094,world.y*.083)+.71);
+ // 熔岩一层层叠上去：层厚不一，层顶积苔，层底被上一层遮住发暗。
+ float at=world.y*.094+1.5*(broad.r-.5)+.6*(mid.a-.5);
+ float bed=floor(at),f=at-bed;
+ float soft=clamp(fwidth(at),.02,.5),keep=1.-smoothstep(.2,.5,soft);
+ // style<0：草苔盖满、岩层只零星露出的湿润崖壁。
+ float lush=step(style,-.5);
+ float under=smoothstep(.62,.97,f)*keep*(1.-.6*lush);
+ float lip=(1.-smoothstep(.0,.22,f))*keep*(1.-.6*lush);
+ float tone=texture2D(field,vec2(bed*.173+.11,along*.0031)).a;
+ float columnar=smoothstep(.46,.60,texture2D(field,vec2(bed*.411+.63,along*.0017)).r);
+ vec2 s0=vec2(.071,.071),shift=vec2(bed*.37,0.);
+ vec3 strata=rockTap(0.,zy*s0+shift).rgb*w.x+rockTap(0.,xy2*s0+shift).rgb*w.z;
+ vec3 block=rockTap(2.,zy*.093).rgb*w.x+rockTap(2.,xy2*.093).rgb*w.z;
+ vec3 macro=rockTap(0.,zy*.019+.37).rgb*w.x+rockTap(0.,xy2*.019+.61).rgb*w.z;
+ float g=luma3(strata)/.345,gb=luma3(block)/.112,gm=luma3(macro)/.345;
+ vec3 nt=(rockTap(1.,zy*s0+shift).rgb*w.x+rockTap(1.,xy2*s0+shift).rgb*w.z)*2.-1.;
+ float relief=1.-.75*smoothstep(150.,900.,dist);
+ // 贴图的横轴沿 z 或 x，纵轴向上是法线贴图的绿通道。
+ vec3 bump=vec3(nt.x*w.z,nt.y*(w.x+w.z),nt.x*w.x*sign(N.x));bump.x*=sign(N.z);
+ N=normalize(N+bump*relief*.9);
+ // 柱状节理：竖直的暗缝，只在一部分熔岩层里出现。
+ float jn=texture2D(field,vec2(along*.083+bed*.29,world.y*.0035+bed*.13)).r;
+ float joint=(1.-smoothstep(.0,.06,abs(jn-.5)))*columnar*(1.-smoothstep(70.,320.,dist));
+ vec3 rock=mix(vec3(.130,.124,.115),vec3(.250,.215,.170),smoothstep(.30,.72,tone));
+ rock=mix(rock,vec3(.255,.185,.115),smoothstep(.56,.82,mid.g)*.65);
+ if(style>2.5){rock=mix(vec3(.24,.238,.228),vec3(.40,.385,.35),tone);strata=vec3(luma3(strata))*vec3(1.01,1.,.97);columnar=max(columnar,.7);joint=max(joint,(1.-smoothstep(.0,.07,abs(jn-.5)))*(1.-smoothstep(90.,420.,dist)));}
+ rock*=mix(mix(strata/max(.05,luma3(strata)),vec3(1.),.55)*g,vec3(gb),columnar*.7)*(.55+.45*gm);
+ rock*=(1.-.52*under)*(1.-.45*joint)*(1.+.22*lip);
+ float seep=smoothstep(.58,.80,texture2D(field,vec2(along*.047,world.y*.0046)).g);
+ rock*=1.-.38*seep;
+ vec3 moss3=rockTap(3.,zy*.16).rgb*w.x+rockTap(3.,xy2*.16).rgb*w.z;
+ float tuft=luma3(moss3)/.385;
+ float moss=1.30*(broad.g-.5)+.95*(mid.r-.5)+.50*(fine.a-.5)+.90*max(0.,N.y)+.50*lip-.36*under+(tuft-1.)*.55;
+ moss=smoothstep(-.02,.14,moss+.20*paint.z*(1.-seep)-.14+.34*lush-.45*lush*smoothstep(.52,.66,broad.r)*smoothstep(.45,.75,st.y));
+ // 崖沿垂下来的草帘，下缘参差。
+ float drape=smoothstep(.76-.12*lush,.92-.08*lush,st.y+.36*(mid.g-.5)+.24*(fine.r-.5)+.06*(tuft-1.));
+ moss=max(moss,drape*.97);
+ if(style>1.)moss*=style>2.5?.12:.38;
  moss=max(moss,paint.y*(style>2.5?.25:1.));
  if(style>1.5&&style<2.5){
-  float at=world.y*.094+.5*(broad.x-.5)+.10*(a-.5),band=abs(fract(at)-.5);
-  float clay=(1.-smoothstep(.07,.115,band))*smoothstep(.30,.52,texture2D(field,vec2(floor(at)*.37,dot(world.xz,vec2(.0023,.0019)))).a);
-  rock=mix(rock,vec3(.335,.150,.105)*(.7+.7*b),clay*.86);moss*=1.-.8*clay;
+  float red=world.y*.094+.5*(broad.r-.5)+.10*(g-1.),band=abs(fract(red)-.5);
+  float clay=(1.-smoothstep(.07,.115,band))*smoothstep(.30,.52,texture2D(field,vec2(floor(red)*.37,along*.0023)).a);
+  rock=mix(rock,vec3(.335,.150,.105)*g,clay*.86);moss*=1.-.8*clay;
  }
- vec3 turf=slopeTurf(world,dist);
- vec3 cushion=turf*vec3(.90,.97,.66)*(.50+1.12*h);
- vec3 c=mix(rock*(.62+.75*h),mix(cushion,turf,paint.y),moss*.92);
- c*=1.-.40*paint.z*(1.-.5*moss);
+ vec3 cushion=mix(vec3(.185,.250,.070),vec3(.420,.485,.130),clamp((mid.a-.5)*1.7+(broad.a-.5)+.5,0.,1.));
+ cushion=mix(cushion,vec3(.36,.31,.12),smoothstep(.58,.78,fine.g)*.55);
+ cushion*=1.-.22*lush;
+ cushion=mix(cushion*(.25+.75*tuft),slopeTurf(world,dist)*(.6+.4*tuft),max(paint.y,.35+.4*drape-.15*lush));
+ vec3 c=mix(rock,cushion,moss);
+ c*=1.-.24*paint.z*(1.-.55*moss);
  return c*paint.x;
+}
+// 河滩卵石：两档大小的石块，缝里发黑，远处收成带斑驳的灰。
+vec3 shingle(vec3 world,inout vec3 N,float dist){
+ vec2 q=world.xz;
+ vec3 sum=vec3(0.);float height=0.,keep=1.-smoothstep(80.,300.,dist);
+ for(int k=0;k<2;k++){
+  float size=k==0?.34:1.15;
+  vec2 st=q/size+(texture2D(field,q*.09).ra-.5)*.9,cell=floor(st),f=fract(st);
+  float best=8.,id=0.;vec2 way=vec2(0.);
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+   vec2 o=vec2(i,j),c=cell+o;
+   vec2 r=fract(sin(vec2(dot(c,vec2(12.7,31.1)),dot(c,vec2(26.9,8.3))))*4375.5);
+   vec2 d=o+.15+.7*r-f;float l=dot(d,d);
+   if(l<best){best=l;id=fract(r.x*7.3+r.y*3.1);way=d;}
+  }
+  float stone=1.-smoothstep(.20,.50,best);
+  vec3 c=mix(vec3(.22,.214,.20),vec3(.62,.60,.555),id*id);
+  c=mix(c,vec3(.34,.27,.19),step(.86,fract(id*13.7))*.7);
+  float cover=k==0?1.:step(.62,id)*stone;
+  c*=mix(.42,1.,stone);
+  sum=k==0?c:mix(sum,c,cover);
+  if(cover>.5||k==0){height=stone;N=normalize(vec3(way.x*.9*keep,1.,way.y*.9*keep));}
+ }
+ vec4 mottle=texture2D(field,q*.021);
+ vec3 mean=vec3(.34,.328,.30)*(.8+.45*texture2D(field,q*.074+.3).a);
+ return mix(mean,sum,keep)*(.74+.55*mottle.r)*(.9+.2*texture2D(field,q*.13).g);
 }
 vec3 fallSheet(vec2 uv){
  vec2 q=uv*vec2(.5,.5),f=abs(fract(q)*2.-1.);
@@ -97,7 +163,7 @@ vec4 fallingWater(float layer,vec3 tint,float sunshine){
  float glassy=1.-smoothstep(.3,3.4,drop+2.*(strand-.5));
  vec3 c=mix(vec3(.36,.45,.51),vec3(.955,.970,.97),white);
  c=mix(c,vec3(.40,.52,.52)+.35*strand,.62*glassy);
- c=mix(c,c*vec3(.86,.84,.76),tint.z);
+ c=mix(c,c*mix(vec3(.66,.58,.45),vec3(.84,.78,.66),white),tint.z);
  vec3 lit=illuminate(c,.34+.46*max(0.,dot(normalize(n),sun))+.55*(body-.5),sunshine);
  return vec4(lit,dense*side*(1.-.35*smoothstep(.86,1.,fallen)));
 }
@@ -136,13 +202,13 @@ void main(){vec2 q=sprite;float fall=step(.5,strength);
  float grain=texture2D(field,q*mix(.28,.075,fall)+vec2(seed*3.,age*.16+seed)).r,curl=texture2D(field,q*mix(.67,.13,fall)+vec2(age*.20,seed*5.)).a;
  q+=.22*(vec2(grain,curl)-.5)*2.;
  float body=max(0.,1.-dot(q,q));
- float cloudy=mix(smoothstep(.22,.82,grain*.6+curl*.4),.34+.66*smoothstep(.25,.75,grain),fall);
- float a=body*body*cloudy*sin(age*3.14159)*mix(.38,.27*strength,fall)*nearFade;
+ float cloudy=mix(smoothstep(.22,.82,grain*.6+curl*.4),.62+.38*grain,fall);
+ float a=body*body*mix(1.,body,fall)*cloudy*sin(age*3.14159)*mix(.38,.24*strength,fall)*nearFade;
  if(a<.004)discard;
  // 虹在反日点外 42 度，和观者的位置有关，不贴在水雾上。
  float mu=dot(normalize(-eyeP),normalize(eyeSun)),deg=degrees(acos(clamp(mu,-1.,1.)));
  vec3 band=exp(-(vec3(42.1,41.2,40.2)-deg)*(vec3(42.1,41.2,40.2)-deg)*1.1);
- float bow=fall*(1.-smoothstep(.45,.85,cloud))*daylight;
+ float bow=.55*fall*(1.-smoothstep(.45,.85,cloud))*daylight;
  vec3 lightTone=mix(vec3(.93,.955,.97),vec3(1.02,.86,.70),gold);
- vec3 mist=lightTone*(.80+.18*grain)*(.14+.86*daylight)+band*bow*.24;
+ vec3 mist=lightTone*mix(.80+.18*grain,1.04+.06*grain,fall)*(.14+.86*daylight)+band*bow*.24;
  gl_FragColor=vec4(emitColor(mist),min(1.,a*(1.+bow*.35*max(band.g,max(band.r,band.b)))));}`;
