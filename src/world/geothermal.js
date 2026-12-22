@@ -1,3 +1,4 @@
+import { outputGLSL } from '../render/scene-color.js';
 import * as T from 'three';
 
 const vents = [
@@ -37,12 +38,12 @@ export function geothermal(scene, ground, climate) {
       vec4 eye=viewMatrix*vec4(p,1.);eye.xy+=position.xy*(2.+age*9.);
       st=uv;gl_Position=projectionMatrix*eye;}`,
     fragmentShader: `
-    uniform sampler2D field;uniform float daylight,seconds;varying vec2 st;varying float age,seed;
+    ${outputGLSL}uniform sampler2D field;uniform float daylight,seconds;varying vec2 st;varying float age,seed;
     void main(){vec2 q=(st-.5)*2.;
       float grain=texture2D(field,st*.59+vec2(seed,age*.23)).r;
       float puff=1.-smoothstep(.19,.99,length(q)+(.51-grain)*.68);
       float opacity=puff*sin(age*3.14159)*.31;
-      gl_FragColor=vec4(mix(vec3(.095,.11,.13),vec3(.80,.81,.79),daylight),opacity);}`,
+      gl_FragColor=vec4(emitColor(mix(vec3(.095,.11,.13),vec3(.80,.81,.79),daylight)),pow(opacity,mix(1.,1.35,linearOutput)));}`,
   });
   const m = new T.Mesh(geometry, material);
   m.frustumCulled = false;

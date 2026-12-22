@@ -1,3 +1,4 @@
+import { linearOutput } from '../render/scene-color.js';
 // 取自半岛环线 app/src/render/skid.js；改动：每铺一段只上传那一段（原来整块重传）。
 // 胎痕写进环形缓冲，胎烟复用固定数量的粒子。
 import { AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, Mesh, Points, ShaderMaterial, SrcColorFactor, Vector3, ZeroFactor } from 'three';
@@ -25,7 +26,8 @@ export function createSkid(opts) {
   const marks = new Mesh(g, new ShaderMaterial({
     vertexShader: 'attribute float aA; varying float vA;\n'
       + 'void main() { vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'varying float vA;\nvoid main() { gl_FragColor = vec4(vec3(1.0 - vA), 1.0); }',
+    uniforms: { linearOutput },
+    fragmentShader: 'uniform float linearOutput;varying float vA;\nvoid main() { gl_FragColor = vec4(vec3(pow(1.0 - vA, 1. + 1.2 * linearOutput)), 1.0); }',
     transparent: true,
     depthWrite: false,
     blending: CustomBlending,

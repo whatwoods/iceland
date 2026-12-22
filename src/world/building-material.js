@@ -3,8 +3,9 @@ import { skyPhotoGLSL } from './climate.js';
 
 const varyings = `
 varying vec2 wallPoint;
-varying vec4 wallFace;
-varying vec3 building,wallEye;
+flat varying vec4 wallFace;
+flat varying vec3 building;
+varying vec3 wallEye;
 `;
 
 const openings = `
@@ -78,7 +79,7 @@ float buildingPCF(sampler2D sm,vec2 size,float intensity,float bias,float radius
 export function buildingMaterial(climate, maps) {
   const material = new T.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
-    for (const name of ['daylight','sun','cloud','wetness','cloudPhoto','field','carReflection','localReflection','reflectionCenter'])
+    for (const name of ['linearOutput','daylight','sun','cloud','wetness','cloudPhoto','field','carReflection','localReflection','reflectionCenter'])
       shader.uniforms[name] = climate.u[name];
     shader.uniforms.sheetMetal = { value: maps[0] };
     shader.uniforms.clapboard = { value: maps[1] };
@@ -100,7 +101,7 @@ export function buildingMaterial(climate, maps) {
         building=buildingStyle;
       `);
     shader.fragmentShader = varyings +
-      'uniform float daylight,cloud,wetness,localReflection;uniform vec3 sun,reflectionCenter;uniform sampler2D cloudPhoto,sheetMetal,clapboard,field;uniform samplerCube carReflection;\n' +
+      'uniform float linearOutput,daylight,cloud,wetness,localReflection;uniform vec3 sun,reflectionCenter;uniform sampler2D cloudPhoto,sheetMetal,clapboard,field;uniform samplerCube carReflection;\n' +
       skyPhotoGLSL + openings + shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',buildingShadow)
       .replace('#include <color_fragment>', `
         #include <color_fragment>
@@ -289,7 +290,7 @@ export function buildingMaterial(climate, maps) {
             if(locality>.01){
               float b=dot(offset,ray), travel=-b+sqrt(max(1.,5184.-dot(offset,offset)+b*b));
               vec4 street=textureCube(carReflection,normalize(offset+ray*travel));
-              environment=mix(environment,pow(max(street.rgb,vec3(0.)),vec3(2.2)),street.a*locality*.85);
+              environment=mix(environment,(linearOutput>.5?street.rgb:pow(max(street.rgb,vec3(0.)),vec3(2.2))),street.a*locality*.85);
             }
           }
           float fresnel=.16+.63*pow(1.-clamp(dot(normal,view),0.,1.),4.);

@@ -35,7 +35,7 @@ export function createSunlight(renderer, geo, climate) {
   u.sunVisibilityMap = { value: null };
   u.sunVisibilityGrid = { value: grid };
   const uniforms = {
-    field: u.field, sun: u.sun, cloud: u.cloud, movingClouds: u.movingClouds, windTravel: u.windTravel,
+    field: u.field, sun: u.keyDir, cloud: u.cloud, movingClouds: u.movingClouds, windTravel: u.windTravel,
     baseMap: { value: geo.heightTex }, detailMap: { value: geo.detailTex },
     reliefMap: { value: geo.relief.texture }, reliefRegion: geo.relief.region,
     gridOrigin: { value: new T.Vector2(geo.x, geo.y) }, detailCell: { value: new T.Vector2() },
@@ -101,7 +101,7 @@ export function createSunlight(renderer, geo, climate) {
   return {
     update(x, y, ox, oy) {
       const centerX = Math.round(x / 320) * 320, centerY = Math.round(y / 320) * 320;
-      const sun = u.sun.value, tangent = sun.y / Math.max(.01, Math.hypot(sun.x, sun.z));
+      const sun = u.keyDir.value, tangent = sun.y / Math.max(.01, Math.hypot(sun.x, sun.z));
       const moving = u.movingClouds.value, wind = u.windTravel.value, cloud = u.cloud.value;
       grid.set(centerX - ox, centerY - oy, 1 / span, tangent - lastTangent);
       if (cx === centerX && cy === centerY && version === geo.version && moving === lastMoving &&

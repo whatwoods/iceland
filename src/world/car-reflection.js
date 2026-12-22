@@ -3,7 +3,7 @@ import { cameraRange } from './camera-fade.js';
 
 export function carReflection(renderer, scene, objects) {
   const target = new T.WebGLCubeRenderTarget(96, {
-    minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false,
+    minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false, type: T.HalfFloatType,
   });
   const eye = new T.CubeCamera(.32, 14000, target);
   eye.coordinateSystem = renderer.coordinateSystem;

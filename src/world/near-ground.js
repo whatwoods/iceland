@@ -6,7 +6,7 @@ import { inParking } from './reynis-parking.js';
 import { cutHay, meadowPatch } from './meadow-ground.js';
 import { habitatCorners } from './woodland.js';
 import { hash, meadow, plantSpan, plantDeformation, plantPigment } from './meadow-plants.js';
-import { cameraRange, cameraDiscard } from './camera-fade.js';
+import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
 import { loadHero } from './hero-assets.js';
 import outcrop from '../generated/outcrop.js';
 import * as T from 'three';
@@ -130,7 +130,7 @@ function coverPatch(scene, ground, climate, jobs, dense) {
     const vegetation = kind > 0 && kind < 4;
     if (vegetation) g.setAttribute('groundLift', new T.InstancedBufferAttribute(new Float32Array(slots*4), 4).setUsage(T.DynamicDrawUsage));
     const mat = new T.ShaderMaterial({
-      uniforms: { ...u, cameraRange },
+      uniforms: { ...u, cameraRange, ditherPhase },
       vertexColors: kind === 0,
       side: T.DoubleSide,
       vertexShader: `uniform vec2 eye,offset,windPhase,innerBand;uniform float seconds,wind,reach,winter,wetness;
@@ -147,7 +147,7 @@ function coverPatch(scene, ground, climate, jobs, dense) {
         `uniform highp sampler2DArray photoGround;uniform sampler2D lichenPhoto;
     ${vegetation ? 'varying float leafCross;' : ''}
     varying vec3 tint,norm,pos,obj,objectNormal;varying vec2 surfaceUV;
-    uniform float cameraRange;
+    uniform float cameraRange,ditherPhase;
     void main(){
     ${cameraDiscard}
     vec3 c;
@@ -170,8 +170,11 @@ function coverPatch(scene, ground, climate, jobs, dense) {
     ${vegetation ? '' : 'c=mix(c,c*vec3(1.13,.72,.54),autumn*.68);'}
     c=mix(c,vec3(.77,.82,.87),winter*${vegetation ? 'smoothstep(.18,.91,abs(norm.y))*(.12+.55*surfaceUV.y)' : 'smoothstep(-.3,.65,norm.y)'});
     float visibility=castVisibility(pos)*localSunlight(pos);
+    vec3 lampBase=c;moonDiffuse=${vegetation ? '.55' : 'max(0.,dot(normalize(norm),moon.xyz))'};
     c=illuminate(c,${vegetation ? 'max(.15,.76*sun.y+.24*abs(dot(normalize(norm),sun)))' : 'max(0.,dot(normalize(norm),sun))'},visibility);
-    gl_FragColor=vec4(haze(c,normalize(pos-cameraPosition),length(pos-cameraPosition),pos.y),1.);
+    vec3 E=headLight(pos,normalize(norm),${vegetation ? '.7' : '.05'});
+    c=haze(c,normalize(pos-cameraPosition),length(pos-cameraPosition),pos.y);
+    gl_FragColor=vec4(finishColor(c,toScene(lampBase)*E*airTransmit),1.);
    }`,
     });
     const m = new T.InstancedMesh(g, mat, slots);
@@ -534,7 +537,7 @@ export function icebergs(scene, ground, climate) {
  float sunlight=localSunlight(p);
  vec3 lit=illuminate(ice,max(0.,dot(N,sun)),sunlight);
  lit+=.10*daylight*sunlight*pow(max(0.,dot(sun,reflect(-V,normalize(N+vec3(bake.rg-.5,0.)*.17)))),28.);
- gl_FragColor=vec4(haze(lit,-V,length(p-cameraPosition),p.y),mix(.65+.34*rim,1.,drifting));}`,
+ gl_FragColor=vec4(emitColor(haze(lit,-V,length(p-cameraPosition),p.y)),mix(.65+.34*rim,1.,drifting));}`,
   });
   const m = new T.InstancedMesh(g, mat, size),
     d = new T.Object3D();

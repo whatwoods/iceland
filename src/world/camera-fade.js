@@ -1,10 +1,11 @@
 // 在追车机位的近裁面到车尾之间按像素渐隐，保留不透明物体的深度顺序。
 export const cameraRange = { value: 0 };
+export const ditherPhase = { value: 0 };
 export const cameraDiscard = `
   if(cameraRange>0.){
     float depth=1./gl_FragCoord.w;
     float density=smoothstep(cameraRange*.63,cameraRange,depth);
-    if(density<fract(dot(gl_FragCoord.xy,vec2(.7548777,.5698403))))discard;
+    if(density<fract(dot(gl_FragCoord.xy,vec2(.7548777,.5698403))+ditherPhase))discard;
   }`;
 
 export function fadeScenery(material) {
@@ -14,8 +15,9 @@ export function fadeScenery(material) {
   material.onBeforeCompile = (shader, renderer) => {
     compile(shader, renderer);
     shader.uniforms.cameraRange = cameraRange;
+    shader.uniforms.ditherPhase = ditherPhase;
     shader.fragmentShader =
-      'uniform float cameraRange;\n' +
+      'uniform float cameraRange,ditherPhase;\n' +
       shader.fragmentShader.replace(
         '#include <clipping_planes_fragment>',
         '#include <clipping_planes_fragment>\n' + cameraDiscard,

@@ -1,5 +1,6 @@
+import { outputGLSL } from '../render/scene-color.js';
 import { relicModels } from '../game/discovery-models.js';
-import { cameraRange, cameraDiscard } from './camera-fade.js';
+import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
 import { basaltGLSL } from './basalt.js';
 import * as T from 'three';
 import surf from '../generated/surf.json';
@@ -58,7 +59,7 @@ function siteMaterial(env) {
   const loader = new T.TextureLoader();
   return new T.ShaderMaterial({
     uniforms: {
-      ...env.u, cameraRange,
+      ...env.u, cameraRange, ditherPhase,
       atlas: { value: atlas },
       heroAtlas: { value: loader.load('./tex/hero-surfaces.webp') },
       siteOrigin: { value: new T.Vector2() },
@@ -99,7 +100,7 @@ function siteMaterial(env) {
     fragmentShader:
       airGLSL + localSunlightGLSL +
       `
-    uniform float cameraRange;uniform sampler2D atlas,heroAtlas,waterAtlas,bakedFace;uniform highp sampler2DArray photoGround;uniform vec2 siteOrigin;varying vec3 st,p,local,n,objectNormal,axisX,c;varying vec2 breakWave;
+    uniform float cameraRange,ditherPhase;uniform sampler2D atlas,heroAtlas,waterAtlas,bakedFace;uniform highp sampler2DArray photoGround;uniform vec2 siteOrigin;varying vec3 st,p,local,n,objectNormal,axisX,c;varying vec2 breakWave;
     vec3 tile(vec2 cell,vec2 uv){return texture2D(atlas,(cell+.018+.964*fract(uv))*.5).rgb;}
     ${basaltGLSL}
     ${heroSurface}
@@ -262,7 +263,7 @@ function siteMaterial(env) {
       if(kind==49.)lit=mix(vec3(.19,.14,.10),vec3(.55,.46,.34),texture(photoGround,vec3(local.xz*1.1,2.)).g)*(.8+.4*grain)*(.43+.57*daylight);
       if(kind==18. || kind==19. || kind==44. || kind==47.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
       if(kind>4.5&&kind<6.5)lit+=color*.13*(1.-daylight);
-      gl_FragColor=vec4(haze(lit,-view,length(p-cameraPosition),p.y),alpha);
+      gl_FragColor=vec4(emitColor(haze(lit,-view,length(p-cameraPosition),p.y)),alpha);
     }`,
   });
 }
@@ -288,14 +289,14 @@ function mistGeometry(env) {
       vec3 q=sprayOrigin+vec3(age*age*(wind+.19)*r,age*r*.60,sin(seed*86.)*r*.24*age);
       vec4 eye=modelViewMatrix*vec4(q,1.);bow=dot(normalize(cameraPosition-(modelMatrix*vec4(q,1.)).xyz),sun);nearFade=smoothstep(.4,8.,-eye.z);sprite=position.xy*2.;
       eye.xy+=position.xy*vec2(1.47,1.)*r*(.84+.67*age);gl_Position=projectionMatrix*eye;}`,
-    fragmentShader: `uniform sampler2D field;uniform vec3 sun;uniform float daylight,cloud;varying float age,seed,wet,bow,nearFade;varying vec2 sprite;
+    fragmentShader: `${outputGLSL}uniform sampler2D field;uniform vec3 sun;uniform float daylight,cloud;varying float age,seed,wet,bow,nearFade;varying vec2 sprite;
     void main(){vec2 q=sprite;float grain=texture2D(field,q*.28+vec2(seed,age*.16)).r;
       float curl=texture2D(field,q*.67+vec2(age*.20,seed)).a;
       q+=.13*vec2(sin(age*8.+seed*30.+q.y*4.),cos(q.x*4.+age*6.));
       float a=pow(max(0.,1.-dot(q,q)),1.65)*smoothstep(.15,.81,grain*.65+curl*.35)*sin(age*3.14159)*mix(.38,.42,wet)*nearFade;
       vec3 hue=.55+.45*cos(vec3(0.,2.1,4.2)+(bow-.744)*160.);
       vec3 mist=mix(vec3(.89,.91,.90),hue,wet*(1.-cloud)*exp(-pow((bow-.744)*65.,2.))*.54);
-      gl_FragColor=vec4(mist*(.17+.83*daylight),a);}`,
+      gl_FragColor=vec4(emitColor(mist*(.17+.83*daylight)),a);}`,
   });
   const mesh = new T.Mesh(g, mat);
   mesh.frustumCulled = false;

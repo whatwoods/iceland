@@ -126,7 +126,7 @@ function packCarStreams(source) {
 
 // 单独的普通脚本由宿主按序执行，归档中可以分别计量代码与路网。
 function dataScripts() {
-  const names = ['manifest', 'roads', 'places', 'rivers', 'landuse', 'woodland', 'fleet', 'touring', 'rivals', 'events'],
+  const names = ['manifest', 'roads', 'places', 'rivers', 'landuse', 'woodland', 'fleet', 'touring', 'rivals', 'events', 'settlements'],
     urls = {};
   return {
     name: 'island-data',

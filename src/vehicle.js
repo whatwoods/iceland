@@ -1,3 +1,4 @@
+import { roadStateReader, roadGripOf } from './world/road-state.js';
 import * as T from 'three';
 import { applyCarAppearance, wheelFinish } from './car-appearance.js';
 import { lowWheel } from './fleet.js';
@@ -128,7 +129,7 @@ export class Vehicle {
             vec3 env=pow(mix(land,sky,smoothstep(ridge-.021,ridge+.028,elevation)),vec3(2.2));
             if(localReflection>.5){
               vec4 sceneColor=textureCube(carReflection,reflected);
-              env=mix(env,pow(max(sceneColor.rgb,vec3(0.)),vec3(2.2)),sceneColor.a*.89);
+              env=mix(env,(linearOutput>.5?sceneColor.rgb:pow(max(sceneColor.rgb,vec3(0.)),vec3(2.2))),sceneColor.a*.89);
             }
             float grazing=pow(1.-max(0.,dot(normalize(vViewPosition),normal)),3.);
             float fleck=texture2D(field,panel.xz*12.+panel.xy*6.).b;
@@ -174,6 +175,8 @@ export class Vehicle {
       mesh.castShadow = mesh.receiveShadow = true;
       this.body.add(mesh);
     }
+    this.climate = climate;
+    this.roadAt = roadStateReader(climate.u.field.value, climate.u.roadWx.value);
     this.wheels = model.wheels.map((w) => {
       const pivot = new T.Group(),
         spin = new T.Group();
@@ -195,7 +198,7 @@ export class Vehicle {
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.scale.x = Math.sign(w.x);
       }
-      return { ...w, pivot, spin, caliper, compression: 0, contact: { nearest: {} } };
+      return { ...w, pivot, spin, caliper, compression: 0, contact: { nearest: {} }, road: {} };
     });
     const shell = model.geo.rear || model.geo.paint;
     shell.computeBoundingBox();
@@ -225,7 +228,7 @@ export class Vehicle {
       plate.rotateY(Math.PI);
     }
     plate.receiveShadow = true;
-    sunlitMaterial(plate.material, climate);
+    sunlitMaterial(plate.material, climate, false);
     this.body.add(plate);
     // 流畅档各车身部件共用一套轻量光照，保留车漆、条纹和刹车灯。
     this.body.traverse(mesh => {
@@ -289,7 +292,7 @@ export class Vehicle {
           }`;
       };
       applyCarAppearance(mat,id,part,this.bodyCoat);
-      sunlitMaterial(mat, climate);
+      sunlitMaterial(mat, climate, false);
     });
     this.odometer(0);
     this.centerContact = { nearest: {} };
@@ -402,14 +405,14 @@ export class Vehicle {
       type = ground.geo.type(this.x, this.y);
     const contact = ground.contact(this.x, this.y, this.h, this.centerContact);
     const center = contact.nearest, onRoad = !!contact.hit;
-    this.surface = onRoad ? Number(contact.gravelFraction >= .5) : landSurface[type];
+    this.surface = onRoad ? Number(contact.gravelFraction >= .5) : this.climate.u.winter.value > .5 ? 5 : landSurface[type];
     const mat = materials[this.surface],
       ford = fordDistance(this.x, this.y);
     const wasWet = this.water > 0.025;
     this.water = 0;
     if (ford < 15 && !(onRoad && center.s.edge.attr[4])) {
       this.water = 0.14 * Math.max(0, 1 - (ford / 15) ** 2);
-    } else if (!onRoad) {
+    } else if (!onRoad && !(this.climate.u.winter.value > .5 && type === 1)) {
       this.water = ground.geo.waterDepth(this.x, this.y);
     }
     if (this.water > 0.025 && !wasWet) this.splashes++;
@@ -461,7 +464,9 @@ export class Vehicle {
         if (q.hit) {
           paved++;
           const grip = this.spec.grip;
-          roadGrip += grip[0] + (grip[1] - grip[0]) * q.gravelFraction;
+          const s = q.hit.s;
+          this.roadAt(w.road, wx, wy, q.h, q.hit.d / s.half, s.edge.attr[2] ? .45 : 1, 0, s.edge.attr[5] ? 1 : 0);
+          roadGrip += (grip[0] + (grip[1] - grip[0]) * q.gravelFraction) * roadGripOf(w.road, this.spec.winterTyre);
           this.hit = q.hit;
         }
       }

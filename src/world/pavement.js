@@ -1,8 +1,10 @@
 import * as T from 'three';
 import { fordGLSL } from './ford.js';
 import { localSunlightGLSL } from './sunlight.js';
-import { airGLSL, shadowGLSL, beamGLSL } from './climate.js';
+import { airGLSL, shadowGLSL } from './climate.js';
+import { roadStateGLSL, snowGLSL } from './road-state.js';
 import { foot } from './roads.js';
+import { roadCarsGLSL } from './road-cars.js';
 import { junctionEnd, drawJunction, trimJunctions } from './road-junction.js';
 import { profiledRoad, roadJoinNormal, roadSurfaceHeight, vergeHeight } from './road-section.js';
 
@@ -65,9 +67,24 @@ export function pavement(scene, ground, jobs, climate) {
       airGLSL +
       localSunlightGLSL +
       shadowGLSL +
-      beamGLSL +
+      roadStateGLSL + snowGLSL +
       fordGLSL +
-      `varying vec3 roadData;varying vec3 local;uniform vec3 car;uniform vec2 driveWater;uniform sampler2D carHorizon;uniform vec2 forward,origin,axle;uniform float routeAt,lapLength,carVisible;
+      roadCarsGLSL +
+      `uniform vec3 keyDir;varying vec3 roadData;varying vec3 local;uniform vec3 car;uniform vec2 driveWater;uniform sampler2D carHorizon;uniform vec2 forward,origin,axle;uniform float routeAt,lapLength,carVisible;
+      uniform sampler2D roadMirror;uniform mat4 roadMatrix;uniform vec4 roadPlane;uniform float roadMirrorOn;
+      float soft(vec2 q){return texture2D(field,q/32.).a;}
+      vec2 rippleTilt(vec2 pos,float t){
+        vec2 sum=vec2(0.);
+        for(int layer=0;layer<2;layer++){
+          vec2 q=pos*(layer==0?3.3:4.4)+float(layer)*7.31,c=floor(q),f=q-c;
+          vec3 h=fract(vec3(c.xyx)*vec3(.1031,.1030,.0973));
+          h+=dot(h,h.yzx+33.33);h=fract((h.xxy+h.yzz)*h.zyx);
+          float age=fract(t*(.9+.4*h.z)+h.z*7.);
+          vec2 d=f-(.28+.44*h.xy);float r=length(d),x=r-age*.3;
+          sum+=d/max(r,.001)*(sin(x*70.)*exp(-x*x*1600.)*(1.-age)*(1.-age));
+        }
+        return sum*.9;
+      }
       float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
       vec2 chip(vec2 p,float frequency){
         vec2 uv=p*frequency, grid=floor(uv),f=fract(uv);
@@ -91,7 +108,7 @@ export function pavement(scene, ground, jobs, climate) {
       void main(){
         vec3 v=roadData;
         bool graded=v.z< -1.5, earth=v.z>4.5 && v.z<=5.;
-        if(graded)v.z=-2.-v.z;
+        if(graded)v.z=max(0.,-2.-v.z);
         bool junctionCenter=v.z>=-.391 && v.z<=-.309;
         bool junction=junctionCenter || (v.z>=-.181 && v.z<=-.099);
         float looseJunction=junction?clamp((v.z+(junctionCenter?.39:.18))/.08,0.,1.):0.;
@@ -106,7 +123,10 @@ export function pavement(scene, ground, jobs, climate) {
         if(!graded && v.z>=0. && v.z<1.5 && lat>verge+.095*(aggregate.a-.48))discard;
         float tracks=1.-smoothstep(.048,.171,min(abs(lat-.29),abs(lat-.73)));
         vec2 roadUV=vec2(v.y*.13,v.x*4.);
-        float hollow=.40*repair+.36*texture2D(field,roadUV*vec2(.21,.37)).r+.24*shoulder+.069*tracks;
+        vec2 wetUV=vec2(v.x*3.3,v.y);
+        float downpour=smoothstep(.08,.62,rain);
+        float hollow=.45*soft(wetUV*vec2(.53,.10))+.31*soft(wetUV*vec2(.25,.037)+11.)+.24*soft(wetUV*vec2(1.85,.42)+3.);
+        hollow+=.066*(smoothstep(.08,.98,lat)-.5)+.05*tracks-.04*tracks*downpour;
         vec3 N=normalize(cross(dFdx(local),dFdy(local))),across=vec3(0.);
         if(wetness>.001 && v.z>=-.4 && v.z<1.5){
           across=cross(dFdy(local),N)*dFdx(v.x)+cross(N,dFdx(local))*dFdy(v.x);
@@ -118,13 +138,16 @@ export function pavement(scene, ground, jobs, climate) {
           float runoff=smoothstep(.002,.052,-across.y*sign(v.x));
           hollow+=mix(-.052,.115,runoff)*smoothstep(.34,.94,lat)-.055*(1.-smoothstep(.06,.35,lat));
         }
-        float pools=smoothstep(.625-.145*wetness,.657-.145*wetness,hollow+.026*(chips-.5));
+        float poolAA=min(.13,.52*fwidth(hollow)),dry=.17*(1.-wetness);
+        hollow+=.022*(chips-.5);
+        float pools=smoothstep(.687-.141*downpour+dry-poolAA,.801-.135*downpour+dry+poolAA,hollow)*step(.001,wetness);
+        float film=smoothstep(.42-.09*downpour,.73-.12*downpour,hollow)*mix(.5,1.,downpour);
         bool tunnelFloor=v.z>.42 && v.z<.46;
         bool tunnelWall=v.z>2.9 && v.z<3.1;
         bool tunnel=tunnelFloor||tunnelWall;
         float cover=tunnel?smoothstep(0.,1.,1.-100.*(v.z-(tunnelFloor?.44:3.))):0.;
         float exposed=tunnelFloor?0.:1.;
-        float damp=exposed*wetness*(.31+.69*pools);
+        float damp=exposed*wetness*max(pools,mix(.08+.67*film,.48+.52*film,downpour));
         vec3 V=normalize(cameraPosition-local);
         vec3 c=vec3(.30);
         float chipMask=1.;
@@ -168,7 +191,7 @@ export function pavement(scene, ground, jobs, climate) {
             c=mix(c,unpaved,gravelMix);
             damp=max(damp,exposed*wetness*wheel*smoothstep(.38,.71,shoulder)*.82);
           }
-          c*=1.-damp*.38;
+          c*=mix(1.,.60,damp)*mix(1.,.72,pools*exposed);
         }
         if((v.z>=0. && v.z<.5)||junctionCenter){
           float aa=max(.001,fwidth(v.x)*.55);
@@ -201,8 +224,19 @@ export function pavement(scene, ground, jobs, climate) {
           damp=wetness*(.16+.80*pools);
           c*=1.-.17*channel-.50*damp;
         }
-        float frost=earth?.44+.37*N.y+.14*shoulder:.90-.55*exp(-pow((lat-.53)*4.,2.));
-        c=mix(c,vec3(.79,.84,.87)*(.74+.21*repair+.07*grain),exposed*winter*(frost+.06*(chips-.5)));
+        vec2 anchor=origin-vec2(500000.,400000.);
+        bool loose_=v.z>.5&&v.z<1.5;
+        vec4 rs=roadState(p,anchor,local.y,earth?1.1+lat*.2:lat,earth?.0:loose_?.45:1.,0.,1.-exposed);
+        // 雪先填骨料之间的缝，再盖住顶；冰让柏油变深、发亮。
+        float cover_=smoothstep(.0,.55,rs.x*1.5-.5*(1.-rs.x)*(.35+.65*aggregate.a));
+        vec4 crust=texture2D(field,roadUV*vec2(.9,1.3)+fract(anchor.x*.01));
+        vec3 packed=mix(vec3(.66,.725,.78),vec3(.875,.895,.905),.35+.45*crust.a+.20*shoulder);
+        packed=mix(packed,vec3(.50,.52,.535),clamp(rs.w,0.,1.)*(earth?0.:.55)*(.6+.8*crust.r));
+        packed*=1.+.10*grain;
+        c=mix(c,c*.50+vec3(.030,.044,.054),rs.y*.85);
+        c=mix(c,packed,cover_);
+        float blown=exposed*groundDrift(p,anchor,dist);
+        c=mix(c,vec3(.83,.865,.885),blown*.72);cover_=max(cover_,blown*.72);
         if(v.z>1.5 && v.z<4.5){
           float alongWall=dot(xy,vec2(.69,.72));
           vec2 wall=vec2(alongWall,local.y);
@@ -226,18 +260,15 @@ export function pavement(scene, ground, jobs, climate) {
           float stripe=mod(v.y+x*1.15*scale,22.)/scale;
           float fade=smoothstep(15.,26.,vehicleDistance);
           if(x>.98 || stripe>.84 || fade<fract(dot(gl_FragCoord.xy,vec2(.7548777,.5698403))))discard;
-          gl_FragColor=vec4(abs(v.z)>7.?vec3(.94,.51,.145):vec3(.16,.49,.93),1.);return;
+          gl_FragColor=vec4(emitColor(abs(v.z)>7.?vec3(.94,.51,.145):vec3(.16,.49,.93)),1.);return;
         }
         vec2 rel=vec2(local.x-car.x,car.z-local.z);
         float along=dot(rel,forward),side=dot(rel,vec2(forward.y,-forward.x));
-        float underside=exp(-pow(abs(side)/(axle.x+.07),4.)-pow(abs(along)/(axle.y+.60),4.));
-        vec2 tyre=vec2(abs(side)-axle.x,abs(along)-axle.y);
-        float contact=exp(-dot(tyre*vec2(5.4,3.8),tyre*vec2(5.4,3.8)));
-        float grounded=1.-smoothstep(.13,.92,car.y-local.y);
-        float contactShadow=carVisible*grounded*max(.52*underside,.78*contact);
+        float contactShadow=1.-carContact(local);
         c*=1.-contactShadow;
         float visibility=castVisibility(local)*localSunlight(local);
-        vec3 outdoor=illuminate(c,max(.06,dot(N,sun)),visibility);
+        vec3 lampBase=c;moonDiffuse=max(0.,dot(N,moon.xyz));
+        vec3 outdoor=illuminate(c,mix(max(.06,dot(N,sun)),max(0.,(dot(N,sun)+.30)/1.30),cover_),visibility);
         if(tunnel){
           // 顶灯按实际里程每 24 米一盏。洞口越远，外光越弱，灯池的照度仍然保留。
           float lampDistance=mod(v.y+12.,24.)-12.;
@@ -245,23 +276,50 @@ export function pavement(scene, ground, jobs, climate) {
           vec3 fixedLight=vec3(.065,.073,.09)+vec3(.26,.216,.162)*pool;
           c=mix(outdoor,c*fixedLight,cover);
         }else c=outdoor;
+        vec3 extra=vec3(0.);float glaze=rs.y*(1.-cover_);damp=max(damp*(1.-winter)*(1.-cover_),glaze*.95);
         if(((v.z>=-.4 && v.z<1.5) || (earth && pools>.12)) && damp>.001){
           vec3 camber=graded||earth?vec3(0.):.024*clamp(v.x,-1.,1.)*across;
-          vec3 wetN=normalize(N+(1.-.78*pools)*camber+vec3(aggregate.r-.5,0.,aggregate.a-.5)*(.051-.044*damp));
+          vec3 wetN=normalize(N+(1.-pools)*(camber+vec3(aggregate.r-.5,0.,aggregate.a-.5)*(.10-.06*film)));
+          float near=(1.-smoothstep(10.,26.,dist))*(1.-smoothstep(.006,.02,fwidth(local.x)+fwidth(local.z)));
+          if(rain>.02&&near>.01){
+            vec2 tilt=rippleTilt(p+mod(origin,4096.),seconds)*near*smoothstep(0.,.5,rain)*mix(.22,1.,pools);
+            wetN=normalize(wetN+vec3(tilt.x,0.,-tilt.y));
+          }
           vec3 R=reflect(-V,wetN);
-          float fres=pow(1.-clamp(dot(V,wetN),0.,1.),4.);
+          float grazing=1.-clamp(dot(V,wetN),0.,1.),fres=.04+.96*grazing*grazing*grazing*grazing*grazing;
           float ridge=texture2D(carHorizon,vec2(atan(R.z,R.x)/6.2831853+.5,.5)).r;
           float skyVisible=smoothstep(ridge-.016,ridge+.032,asin(clamp(R.y,-1.,1.)));
           vec3 reflected=mix(vec3(.16,.18,.15)*(.14+.86*daylight),skyColor(R,visibility),skyVisible);
-          c=mix(c,reflected,damp*(.088+.85*fres)*(1.-winter)*(1.-contactShadow));
+          if(roadMirrorOn>.5){
+            vec4 q=roadMatrix*vec4(local,1.);
+            vec2 uv=q.xy/q.w*.5+.5,bend=(viewMatrix*vec4(wetN-N,0.)).xy*(.008+.026*downpour);
+            float off=abs(dot(roadPlane,vec4(local,1.)));
+            float fit=(1.-smoothstep(.22,1.5,off))*(1.-smoothstep(90.,190.,dist))*step(0.,q.w);
+            vec2 border=smoothstep(vec2(0.),vec2(.05),min(uv,1.-uv));
+            fit*=border.x*border.y;
+            if(fit>.004){
+              vec4 clear=textureLod(roadMirror,uv+bend,.7*(1.-pools));
+              vec4 soft=vec4(0.);
+              if(pools<.98)for(int i=0;i<4;i++)soft+=.25*textureLod(roadMirror,uv+bend+vec2(0.,(float(i)-1.5)*.034),2.6);
+              vec4 seen=mix(soft,clear,pools);if(linearOutput>.5)seen.rgb=toDisplay(seen.rgb);seen*=fit;
+              reflected=reflected*(1.-seen.a)+seen.rgb;
+            }
+          }
+          float gloss=mix(mix(.018+.11*film,.245+.51*film,downpour),mix(.68,.92,downpour),pools)*wetness*exposed;
+          gloss=max(gloss*(1.-winter)*(1.-cover_),glaze*.46);
+          c=mix(c,reflected,gloss*min(1.,fres*(1.+.45*downpour))*(1.-contactShadow));
+          if(wetLamp[0].w>0.){
+            float alpha=mix(.30-.10*film,.085+.05*downpour,pools);
+            vec3 lampN=normalize(N+(wetN-N)*.45);
+            extra+=lampGlint(local,lampN,V,alpha)*gloss*(.62+.9*chips*(1.-pools));
+          }
         }
-        vec2 relCar=vec2(local.x-car.x,car.z-local.z);
-        float beam=dot(relCar,forward),lateral=abs(dot(relCar,vec2(forward.y,-forward.x)));
-        float lamps=headlights(beam,lateral);
-        if(tunnelWall)lamps*=1.-smoothstep(.6,1.55,v.x);
-        c+=lamps*(.65+.39*chips)*(vec3(.40,.39,.33)+c*1.3)*(1.-daylight*(1.-cover));
+        vec3 lampN=normalize(N+vec3(aggregate.r-.5,0.,aggregate.a-.5)*.10);
+        extra+=toScene(lampBase*(.8+.5*chips))*headLight(local,lampN,exposed*winter*.18)*mix(1.,.8,cover)*(1.-.58*damp);
+        if(cover_>.2){vec3 HL=normalize(headP-local);extra+=cover_*(vec3(1.,.93,.80)*iceSparkle(local,V,N,HL,dist)*min(1.,beamLobe(-HL)*2.)*step(.01,headK.x)+(daylight+moon.w*.5)*iceSparkle(local,V,N,keyDir,dist))*.8;}
         if(abs(v.z)<1.5 || earth)c=fordWater(c,local,V);
-        gl_FragColor=vec4(haze(c,-V,dist*(1.-cover),local.y),1.);
+        c=haze(c,-V,dist*(1.-cover),local.y);
+        gl_FragColor=vec4(finishColor(c,extra*airTransmit),1.);
       }`,
   });
   const mesh = new T.Mesh(new T.BufferGeometry(), material);

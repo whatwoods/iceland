@@ -78,6 +78,7 @@ export function tune(id, setup = {}) {
   return {
     ...base,
     grip,
+    winterTyre: setup.tyres === 2,
     power: base.power * (1 + 0.12 * (setup.power || 0)),
     wade: base.wade + 0.14 * (setup.lift || 0),
     clearance: base.clearance + 0.055 * (setup.lift || 0),

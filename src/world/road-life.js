@@ -587,6 +587,7 @@ export function roadLife(scene, ground, climate) {
     render,
     metrics,
     nearby,
+    list: () => traffic,
     closePass(c) {
       for (const v of traffic) {
         const dx = v.x - c.x,

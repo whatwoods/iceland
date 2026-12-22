@@ -1,4 +1,6 @@
+import { outputGLSL } from '../render/scene-color.js';
 import * as T from 'three';
+import { lampGLSL } from './lamps.js';
 
 export function precipitation(scene, climate) {
   const count = 850;
@@ -26,7 +28,7 @@ export function precipitation(scene, climate) {
     depthWrite: false,
     side: T.DoubleSide,
     forceSinglePass: true,
-    vertexShader: `attribute vec3 drop;
+    vertexShader: lampGLSL + `attribute vec3 drop;varying vec3 glint;
       uniform vec3 anchor, worldOrigin, eyeVelocity;
       uniform vec2 viewport;
       uniform float seconds,rain,wind,flakes,sand,groundH,daylight;
@@ -56,14 +58,18 @@ export function precipitation(scene, climate) {
         uvDrop=position.xy;
         float edge=smoothstep(.5,2.6,depth)*(1.-smoothstep(16.,22.,length(q.xz-eye.xz)));
         opacity=edge*(.35+.65*daylight)*(dust?sand*.10:snow?flakes*.69:rain*(.19+.21*drop.x));
+        vec3 rel=q-headP;float r2=dot(rel,rel);
+        float lit=headK.x>.002?beamLobe(rel*inversesqrt(r2+.01))*headAtt(r2)*(snow?620.:260.):0.;
+        glint=vec3(1.,.93,.80)*min(1.4,lit);
+        opacity=max(opacity,edge*(snow?flakes:rain)*min(.95,lit));
       }`,
-    fragmentShader: `varying float kind, opacity; varying vec2 uvDrop;
+    fragmentShader: outputGLSL + `uniform float daylight;varying vec3 glint;varying float kind, opacity; varying vec2 uvDrop;
       void main(){
         float radial=dot(uvDrop,uvDrop);
         float mask=kind>1.5?exp(-2.7*radial)*(1.-smoothstep(.7,1.,radial)):
           kind>.5?1.-smoothstep(.18,1.,radial):
           (1.-smoothstep(.08,1.,abs(uvDrop.x)))*(1.-smoothstep(.53,1.,abs(uvDrop.y)));
-        gl_FragColor=vec4(kind>1.5?vec3(.61,.53,.40):vec3(.81,.86,.90),mask*opacity);
+        gl_FragColor=vec4(finishColor((kind>1.5?vec3(.61,.53,.40):vec3(.81,.86,.90))*(.30+.70*daylight),glint),pow(mask*opacity,mix(1.,1.35,linearOutput)));
       }`,
   }));
   mesh.onBeforeRender = (renderer) => {

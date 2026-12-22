@@ -3,7 +3,7 @@ import { cameraRange } from './camera-fade.js';
 import { onFjordCoast } from './shore-ground.js';
 
 export function waterMirror(renderer, scene, land, geo) {
-  const target = new T.WebGLRenderTarget(1, 1);
+  const target = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType });
   const eye = new T.PerspectiveCamera(), dir = new T.Vector3();
   const plane = new T.Plane(), clip = new T.Vector4(), corner = new T.Vector4();
   const u = land.uniforms;

@@ -1,3 +1,4 @@
+import { carContactGLSL } from './road-cars.js';
 import { parkingGLSL } from './reynis-parking.js';
 import { basaltGLSL } from './basalt.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -9,7 +10,8 @@ import { shoreGroundGLSL } from './shore-ground.js';
 import { volcanicGLSL } from './volcanic-ground.js';
 import { photoGLSL } from './photo-ground.js';
 import { fordGLSL } from './ford.js';
-import { airGLSL, shadowGLSL, beamGLSL } from './climate.js';
+import { snowGLSL } from './road-state.js';
+import { airGLSL, shadowGLSL } from './climate.js';
 import { palette } from './classes.js';
 
 export const landMaterial = `
@@ -18,7 +20,8 @@ ${airGLSL}
 #define detailLevel 0.
 #endif
 ${shadowGLSL}
-${beamGLSL}
+uniform vec4 roadWx;uniform vec3 keyDir;
+${snowGLSL}
 ${fordGLSL}
 in vec3 local,landNormal;in vec2 xy,coastal;in float altitude,ridgeLight,terrainBend;
 out vec4 pixel;
@@ -29,7 +32,7 @@ ${basaltGLSL}
 ${mineralPools}
 ${volcanicGLSL}
 ${shoreGroundGLSL}
-uniform vec2 carXY,carDir,origin;
+uniform vec2 carXY,carDir,origin;${carContactGLSL}
 ${frozenGroundGLSL}
 uniform bool debugMap,reflecting;uniform sampler2D lakeMirror;
 uniform vec2 hydroSize,aoSize;
@@ -97,7 +100,9 @@ void main(){
  frozenLand(dry,N,xy,snow,float(id==2),d);
  float openSky=ambientMap((xy-gridOrigin)/800.)*(1.-.17*smoothstep(.016,.19,-frame.x));
  float visibility=localSunlight(local);
- vec3 col=mountainLight(dry*(.86+.28*grain),max(0.,dot(N,sun)),visibility,openSky);
+ vec3 lampBase=dry*(.86+.28*grain);
+ moonDiffuse=max(0.,dot(N,moon.xyz));
+ vec3 col=mountainLight(lampBase,mix(max(0.,dot(N,sun)),max(0.,(dot(N,sun)+.30)/1.30),snow),visibility,openSky);
  if(coast<22. && altitude<7.){
    float film=(1.-smoothstep(wetEdge-2.,wetEdge+5.,coast))*damp;
    col=mix(col,horizonColor(-V)*.72,film*(.05+.52*pow(1.-max(0.,V.y),4.)));
@@ -124,10 +129,10 @@ void main(){
    col=mix(col,illuminate(vec3(.89,.92,.91),max(.2,sun.y),visibility),coastal.x*foam*(1.-smoothstep(1.8,5.,altitude)));
  }
  col=fordWater(col,local,V);
- vec2 p=xy-carXY;
- col*=1.-.28*exp(-pow(abs(dot(p,vec2(carDir.y,-carDir.x))),2.)*1.3-pow(abs(dot(p,carDir)),2.)*.28);
- col+=vec3(1.,.84,.62)*headlights(dot(p,carDir),dot(p,vec2(carDir.y,-carDir.x)))*(1.-daylight);
- pixel=vec4(haze(col,-V,d,altitude),1.);
+ col*=carContact(local);
+ vec3 E=headLight(local,N,.12+.22*winter);
+ col=haze(col,-V,d,altitude);
+ pixel=vec4(finishColor(col,toScene(id==1?mix(vec3(.05),waterAlbedo,waterIsIce):lampBase)*E*airTransmit),1.);
 }
 #else
 void main(){
@@ -297,7 +302,9 @@ void main(){
  float visibility=localWeight>0.?mappedSunlight(lightUV,local.y):1.;
  if(localWeight<1.)visibility=mix(mountainShadow(dist,frame.y)*cloudShade(xy),visibility,localWeight);
  visibility*=castVisibility(local);
- float diffuse=max(0.,dot(sun,n));
+ float diffuse=mix(max(0.,dot(sun,n)),max(0.,(dot(sun,n)+.30)/1.30),snowCover);
+ vec3 lampBase=col,lampNormal=n;
+ moonDiffuse=max(0.,dot(n,moon.xyz));
  col=mountainLight(col,diffuse,visibility,openSky)*material.response.a;
  if(fjordCoast>.001 && fringe<86. && altitude<17.){
    // 湾内滩脊的向海脚部被潮水浸暗，较高的砾石舌依坡面和冲沟间断露出。
@@ -372,7 +379,7 @@ void main(){
      vec2 st=uv.xy/uv.w*.5+.5+wn.xz*vec2(.028,.035);
      if(uv.w>0.&&all(greaterThan(st,vec2(.004)))&&all(lessThan(st,vec2(.996)))){
        float border=min(min(st.x,st.y),1.-max(st.x,st.y));
-       vec4 mirror=texture(lakeMirror,st);
+       vec4 mirror=texture(lakeMirror,st);if(linearOutput>.5)mirror.rgb=toDisplay(mirror.rgb);
        float strength=mix(.53,.84-.25*coastal.y,fjord)*smoothstep(.004,.10,border);
        env=env*(1.-mirror.a*strength)+mirror.rgb*strength;
      }
@@ -442,11 +449,16 @@ void main(){
    }
  }
  col=fordWater(col,local,V);
- vec2 p=xy-carXY;float along=dot(p,carDir),side=dot(p,vec2(carDir.y,-carDir.x));
- col*=1.-.29*exp(-side*side*1.3-along*along*.28);
- float lamps=headlights(along,side);
- col+=(col*(1.2+1.3*clods.a)+vec3(.37,.36,.30))*lamps*(1.-daylight);
- pixel=vec4(haze(col,-V,dist,altitude),1);
+ col*=carContact(local);
+ vec3 extra=toScene(mix(lampBase,mix(vec3(.05),waterAlbedo,waterIsIce),smoothstep(.45,.55,water)))*headLight(local,lampNormal,.12+.22*winter);
+ float frosted=snowCover*(1.-smoothstep(.45,.55,water)*(1.-waterIsIce));
+ if(frosted>.1&&dist<170.){
+  col=mix(col,illuminate(vec3(.85,.88,.90),.35,visibility),groundDrift(vec2(local.x,-local.z),origin-vec2(500000.,400000.),dist)*.55*frosted);
+  vec3 HL=normalize(headP-local);
+  extra+=frosted*.8*(vec3(1.,.93,.80)*iceSparkle(local,V,lampNormal,HL,dist)*min(1.,beamLobe(-HL)*2.)*step(.01,headK.x)+(daylight*visibility+moon.w*.5)*iceSparkle(local,V,lampNormal,keyDir,dist));
+ }
+ col=haze(col,-V,dist,altitude);
+ pixel=vec4(finishColor(col,extra*airTransmit),1);
 }
 #endif
 `;

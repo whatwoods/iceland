@@ -1,5 +1,7 @@
+import { outputGLSL, linearOutput } from '../render/scene-color.js';
 import * as T from 'three';
 import { region } from './itineraries.js';
+import { lampGLSL, lampUniforms } from './lamps.js';
 
 // 各列分别控制云量、降水、雾消光、风速、沙尘和降雪。
 const weather = {
@@ -44,6 +46,7 @@ export function climate(texture, sun, light, ambient) {
   const values = weather.clear.slice();
   const scalar = (value) => ({ value });
   const u = {
+    linearOutput,
     cloudObserver: scalar(new T.Vector2()),
     windTravel: scalar(0),
     field: scalar(texture),
@@ -69,11 +72,16 @@ export function climate(texture, sun, light, ambient) {
     townShadowReady: scalar(0),
     shadowDepth: scalar(null),
     lightMatrix: scalar(light.shadow.matrix),
+    ...lampUniforms(),
+    roadWx: scalar(new T.Vector4(8, 0, 0, 0)),
+    keyDir: scalar(new T.Vector3(0, 1, 0)),
   };
   function random() {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
+  const keyDir = u.keyDir.value;
+  let snowStock = 0;
   function lighting() {
     const lat = (64 * Math.PI) / 180,
       decl = ((season === 'summer' ? 23.44 : season === 'winter' ? -23.44 : 0) * Math.PI) / 180;
@@ -90,6 +98,12 @@ export function climate(texture, sun, light, ambient) {
       )
       .normalize();
     const day = T.MathUtils.smoothstep(sun.y, -0.14, 0.07);
+    // 满月与太阳相对：冬夜高、夏夜低。
+    const md = -decl * .86, ma = a + Math.PI;
+    const my = Math.sin(lat) * Math.sin(md) + Math.cos(lat) * Math.cos(md) * Math.cos(ma);
+    const m = keyDir.set(-Math.cos(md) * Math.sin(ma), my, -(Math.cos(lat) * Math.sin(md) - Math.sin(lat) * Math.cos(md) * Math.cos(ma))).normalize();
+    u.moon.value.set(m.x, m.y, m.z, T.MathUtils.smoothstep(-sun.y, .10, .20) * T.MathUtils.smoothstep(m.y, -.02, .16) * (1 - .82 * T.MathUtils.smoothstep(u.cloud.value, .45, .95)));
+    if (sun.y > -.10) keyDir.copy(sun);
     const warm = (1 - T.MathUtils.smoothstep(sun.y, 0.015, 0.33)) * day * (1 - 0.73 * u.cloud.value);
     u.daylight.value = day;
     u.gold.value = warm;
@@ -98,7 +112,8 @@ export function climate(texture, sun, light, ambient) {
     light.color.setRGB(1, .98 - .34 * warm, .93 - .56 * warm);
     const cloud = u.cloud.value;
     const direct = 1 - .34 * T.MathUtils.smoothstep(cloud, .33, .84) - .52 * T.MathUtils.smoothstep(cloud, .84, .98);
-    light.intensity = 2.30 * day * direct;
+    light.intensity = 2.30 * day * direct + .30 * u.moon.value.w;
+    if (sun.y <= -.10) light.color.setRGB(.60, .77, 1);
     ambient.color.setRGB(.63 + .12 * overcast + .11 * warm, .77 + .045 * overcast, .98 - .16 * warm);
     ambient.groundColor.setRGB(.22 + .44 * u.winter.value, .20 + .44 * u.winter.value, .151 + .48 * u.winter.value);
     ambient.intensity = .077 + day * (.86 + .42 * overcast) + .15 * u.curtain.value;
@@ -113,12 +128,15 @@ export function climate(texture, sun, light, ambient) {
     if (!['summer', 'autumn', 'winter', 'spring'].includes(s)) throw Error('未知季节');
     season = s;
     u.winter.value = +(s === 'winter');
+    snowStock = s === 'winter' ? .62 : 0;
     u.autumn.value = +(s === 'autumn');
     lighting();
   }
   function apply(k) {
     const target = weather[override || zone.sky];
     for (let i = 0; i < values.length; i++) values[i] += (target[i] - values[i]) * k;
+    snowStock += (Math.max(season === 'winter' ? .5 : 0, values[5]) - snowStock) * (k === 1 ? values[5] : Math.min(1, k * .2));
+    u.roadWx.value.set({ summer: 10, autumn: 4, winter: -4, spring: 3 }[season] + 4.5 * values[1] + 1.5 * values[0], snowStock, Math.max(u.wetness.value, .08), Math.max(0, values[3] - .4) * u.winter.value);
     [u.cloud.value, u.rain.value, u.mist.value, u.wind.value, u.sand.value, u.flakes.value] = values;
   }
   function setWeather(w) {
@@ -226,7 +244,8 @@ float cloudShade(vec2 xy){
  return mix(1.-opacity*mix(.69,.90,cover),.76,.62*smoothstep(.88,.98,cloud));
 }`;
 
-export const airGLSL = `
+export const airGLSL = outputGLSL + lampGLSL + `
+vec3 airTransmit=vec3(1.);
 uniform sampler2D field,cloudPhoto;uniform vec2 cloudObserver;uniform float windTravel;
 uniform float seconds,cloud,rain,mist,wind,sand,flakes,winter,autumn,daylight,gold,curtain,detailLevel,wetness,movingClouds;
 uniform vec3 sun;
@@ -253,22 +272,31 @@ float starPoints(vec3 v){
  float dotSize=1.-smoothstep(max(0.,area-px*.5),area+px*.5,length(delta));
  return dotSize*min(1.,area*1.7/px)*smoothstep(.82,.992,random.z);
 }
-vec3 auroraSheet(vec3 v,float offset,float phase){
- vec2 east=vec2(.98,-.20),north=vec2(-.20,-.98);
- float face=dot(v.xz,north),along=dot(v.xz,east)/max(.13,face);
- float height=v.y/max(.13,face);
- float drift=seconds*.016;
- float fold=sin(along*2.5+drift+phase)+.46*sin(along*5.3-drift*.54+phase);
- float foot=offset+.041*fold;
- float above=height-foot, angle=along+above*(.14+.11*sin(along*4.1));
- float ribs=texture2D(field,vec2(angle*.23-drift*.012,.37+phase)).a;
- float threads=texture2D(field,vec2(angle*1.9+drift*.016,.61+.09*phase)).a;
- float strength=.38+.82*texture2D(field,vec2(along*.17+phase,.28+drift*.015)).r;
- float edge=smoothstep(-.024,.010,above)*exp(-max(0.,above)*7.2);
- float rays=(.25+.75*ribs)*(.65+.35*threads);
- float top=smoothstep(.065,.29,above)*exp(-max(0.,above)*4.9);
- vec3 light=edge*rays*vec3(.085,.70,.36)+top*(.35+.65*ribs)*vec3(.22,.054,.15);
- return light*strength*smoothstep(.03,.49,face)*smoothstep(.008,.088,v.y);
+int auroraSteps=3;
+vec3 auroraSky(vec3 v,float dither){
+ int steps=auroraSteps;
+ if(v.y<.015)return vec3(0.);
+ vec2 dir=v.xz/(v.y+.10);
+ vec3 sum=vec3(0.);
+ float n=float(steps);
+ for(int i=0;i<10;i++){
+  if(i>=steps)break;
+  float k=(float(i)+dither)/n;
+  vec2 p=dir*(1.+1.5*k*k);
+  vec2 q=p*vec2(.023,.046)+vec2(.55+seconds*.00045,.18);
+  float bend=textureLod(field,q*.45+.17,4.).r-.5;
+  float r=textureLod(field,q+vec2(.0,.10*bend),3.).r*2.3+.12;
+  float d=abs(fract(r)-.5)*.435;
+  float sheet=exp(-d*d*950.)+.10*exp(-d*d*90.);
+  float gate=.22+.95*smoothstep(.30,.66,textureLod(field,p*.0091+vec2(.71-seconds*.0003,.23),3.).a);
+  float ray=textureLod(field,p*.135+vec2(seconds*.0021,0.),1.).a;
+  ray=.30+1.5*ray*ray+.5*textureLod(field,p*.42,1.).a*ray;
+  float up=exp(-3.0*k)*smoothstep(0.,.06,k)+.16*k*exp(-1.1*k);
+  vec3 tint=mix(vec3(.12,1.,.44),vec3(.50,.20,.78),smoothstep(.18,.80,k));
+  tint=mix(vec3(.80,.55,.60),tint,smoothstep(.02,.10,k));
+  sum+=sheet*gate*ray*up*tint;
+ }
+ return sum*(4.4/n)/(v.y+.40)*smoothstep(.015,.085,v.y);
 }
 vec3 skyColor(vec3 v,float sunDiscVisibility){
  float h=max(.001,v.y),mu=clamp(dot(v,sun),-1.,1.);
@@ -308,8 +336,8 @@ vec3 skyColor(vec3 v,float sunDiscVisibility){
    base=mix(dark,base,daylight);
  }
  if(curtain>.001){
-   vec3 light=auroraSheet(v,.19,.31)+.52*auroraSheet(v,.119,2.3);
-   base+=light*curtain*curtain;
+   float ign=auroraSteps>4?fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))):.5;
+   base=1.-(1.-base)*exp(-1.25*curtain*auroraSky(v,ign));
  }
  float bank=(1.-smoothstep(.0,.37,h))*smoothstep(.0002,.0025,mist);
  base=mix(base,horizonColor(v),bank*.94);
@@ -325,7 +353,7 @@ vec3 haze(vec3 color,vec3 v,float dist,float alt){
  float aerosol=dist*(.5*mist+max(0.,mist-.000042))*(.23+1.24*lowAir);
  molecular*=.50+.50*smoothstep(18.,160.,dist);
  vec3 tau=molecular*vec3(.70,.97,1.34)+vec3(aerosol);
- vec3 transmit=exp(-tau);
+ vec3 transmit=exp(-tau);airTransmit=transmit;
  vec3 horizon=horizonColor(v);
  float forward=pow(max(0.,dot(v,sun)),4.);
  float clearSky=(1.-smoothstep(.50,.97,cloud))*(1.-gold*.86);
@@ -344,13 +372,15 @@ vec3 haze(vec3 color,vec3 v,float dist,float alt){
    // 山体几乎完全消失时，与同一条视线的天空汇合，远脊不会留下较亮的纸边。
    if(transmit.g<.17)air=mix(air,skyColor(v),(1.-smoothstep(.045,.17,transmit.g))*(1.-sand));
  }
- return mix(air,color,transmit);
+ vec3 seen=mix(air,color,transmit);
+ if(detailLevel>.5&&headK.x>.002&&(mist>.0004||flakes>.05))seen+=lampShaft(v,dist,min(1.,mist*300.+flakes*.55));
+ return seen;
 }
 vec3 illuminate(vec3 col,float diffuse,float visibility){
  vec3 sky=mix(vec3(.42,.48,.57),vec3(.68,.72,.76),cloud);
  vec3 direct=mix(vec3(1.02,.98,.86),vec3(1.23,.87,.53),gold);
  float beam=.79*(1.-.34*smoothstep(.33,.84,cloud)-.52*smoothstep(.84,.98,cloud));
- return col*(daylight*(sky+direct*visibility*beam*diffuse)+vec3(.15,.181,.257)*(1.-daylight)+curtain*vec3(.085,.13,.105));
+ return col*(daylight*(sky+direct*visibility*beam*diffuse)+(vec3(.074,.095,.142)+vec3(.20,.245,.315)*moon.w*moonDiffuse*visibility)*(1.-daylight)+curtain*vec3(.040,.115,.072));
 }
 `;
 export const shadowGLSL = `
@@ -382,12 +412,3 @@ float castVisibility(vec3 pos){
  return min(close,mix(.17,1.,mix(near,far,f.y)));
 }`;
 
-export const beamGLSL = `
-float headlights(float along,float lateral){
- float spread=1.05+.132*max(0.,along);
- float left=(lateral-.68)/spread,right=(lateral+.68)/spread;
- float cones=exp(-left*left*1.85)+exp(-right*right*1.85);
- float pool=(1.-smoothstep(14.,56.,along))*exp(-pow(lateral/(1.6+.27*max(0.,along)),2.));
- return smoothstep(.9,3.,along)*(cones*.44/(1.+.00097*along*along)+.22*pool);
-
-}`;

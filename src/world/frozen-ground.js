@@ -58,24 +58,28 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
   }
   float cover=snow*(1.-ice*.86);
   if(cover>.015){
+    vec2 freq=vec2(.020,.0036);
 #if LOW_TERRAIN == 1
     vec4 pack=drift;
 #else
-    vec2 freq=vec2(.020,.0036);
     vec4 pack=textureGrad(field,q*freq+fract(anchor*freq)+(drift.ar-.5)*.31,qx*freq,qy*freq);
 #endif
     float dune=smoothstep(.28,.76,pack.a);
     float grain=clamp((dot(col,vec3(.26,.56,.18))-.60)*.52,-.17,.14);
     vec3 powder=mix(vec3(.61,.68,.72),vec3(.83,.86,.85),.33+.40*drift.r+.25*dune)+grain;
     col=mix(col,powder,cover*.77);
-    relief+=cover*(.14*dune+1.85*drift.a);
+    // 风纹的坡：隔 1.6 个纹素取差分。8 位纹理放大后逐像素求导，每个纹素一块，雪面会出砖纹。
+    vec2 e=1.6/256./freq;
+    float ax=textureGrad(field,q*freq+fract(anchor*freq)+(drift.ar-.5)*.31+vec2(1.6/256.,0.),qx*freq,qy*freq).a;
+    float ay=textureGrad(field,q*freq+fract(anchor*freq)+(drift.ar-.5)*.31+vec2(0.,1.6/256.),qx*freq,qy*freq).a;
+    vec2 g=cover*.55*vec2(ax-pack.a,ay-pack.a)/e*(1.-smoothstep(260.,900.,dist));
+    N=normalize(N-vec3(1,0,1)*vec3(turn[0].x*g.x+turn[0].y*g.y,0.,-(turn[1].x*g.x+turn[1].y*g.y)));
 #if LOW_TERRAIN != 1
     if(detailLevel>1.5 && dist<130.){
       vec2 fine=vec2(.084,.012);
       vec4 crust=textureGrad(field,q*fine+fract(anchor*fine)+.32*pack.ra,qx*fine,qy*fine);
       float shell=smoothstep(.32,.78,crust.a)*(1.-smoothstep(45.,130.,dist));
       col*=1.+cover*.068*(shell-.4)*(1.-smoothstep(45.,130.,dist));
-      relief+=cover*.038*shell;
     }
 #endif
   }
@@ -85,6 +89,7 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
   N=normalize(N-vec3(clamp(grad.x,-.30,.30),0.,clamp(grad.y,-.30,.30)));
 }
 
+vec3 waterAlbedo=vec3(.02);float waterIsIce=0.;
 vec3 frozenWater(vec3 liquid,vec2 xy,vec3 V,vec2 flow,float inland,float channel,float dist,float visibility){
   if(winter*inland<.01)return liquid;
   vec2 q=vec2(local.x,-local.z);
@@ -110,27 +115,29 @@ vec3 frozenWater(vec3 liquid,vec2 xy,vec3 V,vec2 flow,float inland,float channel
 #endif
   float margin=1.-smoothstep(.045,.23+fwidth(joint),joint);
   float fissure=margin*(.28+.72*smoothstep(.22,.72,weathering.a))*(1.-.63*drift)*(1.-.58*smoothstep(380.,1750.,dist));
-  float depth=.49*plate.r+.35*weathering.r+.16*plate.g;
-  vec3 body=mix(vec3(.31,.465,.51),vec3(.55,.67,.70),depth);
-  body=mix(body,vec3(.83,.87,.87),drift*(.69+.19*sheltered));
-  body=mix(body,vec3(.75,.84,.85),fissure*.81);
-  body=mix(body,vec3(.17,.29,.37),(1.-smoothstep(.014,.078+fwidth(joint),joint))*fissure*.89);
+  // 黑冰露在雪斑之间：暗、透、反天；裂缝发白；雪斑按风向拉长，盖住一半多。
+  float cloudIce=.55*plate.r+.45*weathering.r;
+  vec3 clear=mix(vec3(.055,.120,.150),vec3(.19,.31,.35),smoothstep(.25,.80,cloudIce));
+  clear=mix(clear,vec3(.60,.73,.77),fissure*(.75+.2*plate.a));
+  float powder=smoothstep(.46,.60,.62*weathering.a+.30*plate.a+.16*sheltered+.10*(plate.r-.5));
   if(dist<95.){
     vec2 grains=vec2(.059,.036);
     vec4 rind=textureGrad(field,q*grains+fract(anchor*grains)+.18*plate.ra,dx*grains,dy*grains);
     float closeIce=1.-smoothstep(29.,95.,dist);
-    float cluster=smoothstep(.22,.65,.63*plate.r+.37*weathering.a);
-    float frost=smoothstep(.37,.70,.73*rind.a+.27*plate.a);
-    body=mix(body,vec3(.78,.84,.85),closeIce*frost*(.26+.30*drift));
-    float hair=(1.-smoothstep(.035,.16+fwidth(rind.g),rind.g))*closeIce;
-    hair*=cluster*smoothstep(.25,.70,rind.a+.13*plate.g);
-    body=mix(body,vec3(.79,.87,.88),hair*.87);
-    body*=1.+closeIce*(.08+.11*frost)*(rind.b-.5);
+    clear+=closeIce*.10*smoothstep(.55,.80,rind.a);
+    float hair=(1.-smoothstep(.02,.12+fwidth(rind.g),rind.g))*closeIce*smoothstep(.35,.70,rind.a);
+    clear=mix(clear,vec3(.62,.75,.79),hair*.55);
+    powder=clamp(powder+closeIce*.35*(rind.a-.5)*(1.-abs(2.*powder-1.)),0.,1.);
   }
-  float fres=pow(1.-clamp(V.y,0.,1.),4.);
-  vec3 lit=illuminate(body,max(0.,sun.y),visibility);
-  vec3 reflected=horizonColor(vec3(-V.x,abs(V.y),-V.z));
-  lit=mix(lit,reflected,(.038+.28*fres)*(1.-.80*drift));
+  vec3 IN=normalize(vec3((plate.a-.5)*.030,1.,(weathering.r-.5)*.030));
+  vec3 R=reflect(-V,IN);R.y=abs(R.y);
+  float fres=.035+.90*pow(1.-clamp(dot(V,IN),0.,1.),5.);
+  moonDiffuse=max(0.,moon.y);
+  vec3 iceLit=mix(illuminate(clear,.35+.65*max(0.,sun.y),visibility),skyColor(R,visibility),fres);
+  iceLit+=vec3(1.,.80,.55)*pow(max(0.,dot(R,sun)),220.)*daylight*visibility*(1.-.85*cloud);
+  vec3 snowBase=mix(vec3(.74,.80,.84),vec3(.88,.90,.90),plate.r);
+  vec3 lit=mix(iceLit,illuminate(snowBase,max(0.,(sun.y+.30)/1.30),visibility),powder);
+  waterAlbedo=mix(clear*.7,snowBase,powder);waterIsIce=winter*inland*sheet;
   return mix(liquid,lit,winter*inland*sheet);
 }
 `;

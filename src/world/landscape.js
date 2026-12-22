@@ -373,7 +373,7 @@ export function atmosphere(scene, climate) {
       vertexShader:
         'varying vec3 dir;void main(){dir=position;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=p.xyww;}',
       fragmentShader:
-        airGLSL + `varying vec3 dir;void main(){gl_FragColor=vec4(skyColor(normalize(dir)),1.);}`,
+        airGLSL + `varying vec3 dir;void main(){auroraSteps=detailLevel>1.5?10:detailLevel>.5?7:4;gl_FragColor=vec4(emitColor(skyColor(normalize(dir))),1.);}`,
     }),
   );
   mesh.frustumCulled = false;

@@ -1,3 +1,4 @@
+import { createPost } from './render/index.js';
 import './compat.js';
 import { cameraRange } from './world/camera-fade.js';
 import { lineup } from './game/showroom.js';
@@ -31,6 +32,8 @@ import { fordUniforms } from './world/ford.js';
 import { waterMirror } from './world/water-mirror.js';
 import { precipitation } from './world/precipitation.js';
 import { createSkid } from './gt/skid.js';
+import { roadCars } from './world/road-cars.js';
+import { wetMirror } from './world/wet-mirror.js';
 import { Vehicle } from './vehicle.js';
 import { controls } from './controls.js';
 import { surfaces } from './world/classes.js';
@@ -40,7 +43,7 @@ import graph from './generated/roads.js';
 
 import { cars, carId } from './drivetrain.js';
 import { objects, nearBuildings, buildingHit } from './world/objects.js';
-import { spray } from './world/spray.js';
+import { wake } from './world/wake.js';
 import { snapRoad, trip, follow, aheadOnRoute } from './world/navigation.js';
 import { airport, itinerary } from './world/itineraries.js';
 import { pilot } from './world/pilot.js';
@@ -50,6 +53,8 @@ import { clock } from './shell/kit.js';
 import { initStore, writeSave, validate, fresh } from './store.js';
 import { initHost } from './host.js';
 import createAudio from './gtaudio/index.js';
+import { updateLamps } from './world/lamps.js';
+import { nightLights } from './world/night-lights.js';
 const params = new URLSearchParams(location.search);
 const timings = {},
   jobs = new Jobs();
@@ -123,7 +128,8 @@ async function startGame() {
   timings.coreWorkMs = { ...jobs.totals };
   timings.queueAndIoMs = timings.coreReadyMs - Object.values(jobs.totals).reduce((sum, v) => sum + v, 0);
   const renderAt = performance.now();
-  const antialias = requested !== 'low';
+  // 抗锯齿在后处理里做，画布自己不开多重采样。
+  const antialias = false;
   const context = canvas.getContext('webgl2', { antialias, alpha: false, powerPreference: 'high-performance' });
   if (!context) throw Error('此设备无法使用 WebGL 2');
   const renderer = new T.WebGLRenderer({
@@ -161,6 +167,9 @@ async function startGame() {
   light.shadow.normalBias = .055;
   light.shadow.bias = -.00008;
   const env = climate(field, sun, light, ambient);
+  const post = createPost(renderer);
+  const postTier = (tier) => ({ on: tier !== 'low' && post.supported, taa: tier === 'high', samples: tier === 'high' ? 0 : 4, bloom: tier === 'high' ? 5 : 4 });
+  post.setTier(postTier(profile));
   const sunlight = createSunlight(renderer, geo, env);
   Object.assign(env.u, photos.u);
   const { setTime, setSeason, setWeather } = env;
@@ -172,6 +181,8 @@ async function startGame() {
   env.u.carHorizon = { value: horizon.tex };
   const ford = fordUniforms(ground);
   Object.assign(env.u, ford.u);
+  const markCars = roadCars(env.u);
+  Object.assign(env.u, { roadMirror: { value: null }, roadMatrix: { value: new T.Matrix4() }, roadPlane: { value: new T.Vector4(0, 1, 0, 0) }, roadMirrorOn: { value: 0 } });
   const land = landscape(scene, geo, ground, env, terrainGeometry),
     road = pavement(scene, ground, jobs, env);
   land.lowDetail(profile === 'low');
@@ -179,12 +190,14 @@ async function startGame() {
   const life = roadLife(scene, ground, env);
   const sites = landmarks(scene, geo, env, jobs);
   const scenery = objects(scene, ground, jobs, env),
-    particles = spray(scene, env);
+    particles = wake(scene, env);
   const detail = nearGround(scene, ground, env, jobs),
     bergs = icebergs(scene, ground, env),
     steam = geothermal(scene, ground, env);
+  const wetRoad = wetMirror(renderer, scene, env.u, land.uniforms, road.mesh);
   const mirror = waterMirror(renderer, scene, land, geo),
     weatherParticles = precipitation(scene, env);
+  const lights = nightLights(scene, env, scenery.lamps);
   const villageShadow = townShadow(renderer, scene, scenery, env.u);
   const reflections = carReflection(renderer, scene, [land.mesh, land.patch, road.mesh, scenery.root, light, ambient]);
   Object.assign(env.u, reflections.uniforms);
@@ -317,6 +330,7 @@ async function startGame() {
   }
   function resize() {
     renderer.setSize(innerWidth, innerHeight, false);
+    post.resize();
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     snap = true;
@@ -335,7 +349,10 @@ async function startGame() {
       ny = Math.round(car.y / 1024) * 1024;
     camera.position.x += ox - nx;
     camera.position.z += ny - oy;
-    if (ox !== nx || oy !== ny) skid.shift(ox - nx, ny - oy);
+    if (ox !== nx || oy !== ny) {
+      skid.shift(ox - nx, ny - oy);
+      post.shift(ox - nx, ny - oy);
+    }
     ox = nx;
     oy = ny;
     if (!dt || transferring) env.update(0, car.x, car.y);
@@ -393,12 +410,15 @@ async function startGame() {
       405,
       snap,
     );
+    const others = nearCars();
     light.target.position.copy(car.body.position);
-    light.position.copy(car.body.position).addScaledVector(sun, 90);
-    env.u.nearShadow.value = +(active && tier > 0 && effects.shadows && sun.y > 0);
+    light.position.copy(car.body.position).addScaledVector(env.u.keyDir.value, 90);
+    updateLamps(env.u, car, highBeam(others));
+    env.u.nearShadow.value = +(active && tier > 0 && effects.shadows && env.u.keyDir.value.y > 0);
     renderer.shadowMap.needsUpdate = !!env.u.nearShadow.value && (tier === 2 || frameCount % 2 === 0 || snap);
     env.u.shadowDepth.value = light.shadow.map?.depthTexture || null;
-    particles(car, ox, oy, simulatedTime, active, tier, snap);
+    lights(car, others, ox, oy, tier, active);
+    particles(car, others, ox, oy, simulatedTime, active, tier, snap);
     if (mode === 'surface') {
       camera.up.set(0, 0, -1);
       camera.position.set(x, car.h + alt, z);
@@ -492,9 +512,46 @@ async function startGame() {
   function updateSunlight() {
     sunlight.update(car.x, car.y, ox, oy);
   }
-  function renderWorld() {
+  // 周围的车：平时是车流，赛事里是对手，字段一样。
+  const rivals = [];
+  function nearCars() {
+    const race = game?.race;
+    if (!race) return life.list();
+    rivals.length = race.ai.length;
+    race.ai.forEach((d, i) => {
+      const at = (rivals[i] ||= { type: 0, width: 1.8, length: 4.3 }), p = d.pose;
+      Object.assign(at, { x: p.x, y: p.y, ux: p.ux, uy: p.uy, speed: d.speed });
+      at.h = ground.contact(p.x, p.y).h;
+    });
+    return rivals;
+  }
+  // 夜里 45 km/h 以上、前方没有车时自动开远光。
+  let farBeam = false;
+  function highBeam(others) {
+    const sn = Math.sin(car.heading), cs = Math.cos(car.heading);
+    const clear = others.every((c) => {
+      const dx = c.x - car.x, dy = c.y - car.y, d = Math.hypot(dx, dy);
+      return d > 260 || dx * sn + dy * cs < d * .8;
+    });
+    farBeam = clear && Math.abs(car.speed) > (farBeam ? 10 : 12.5);
+    return farBeam;
+  }
+  function wetPass(force) {
+    const show = car.body.visible;
+    markCars(car, nearCars(), ox, oy, camera.position, show || mode === 'hood');
+    const hit = car.hit, on = profile !== 'low' && hit && env.u.wetness.value > .12 && env.u.winter.value < .5 && car.surface < 2 && !hit.s.edge.attr[5];
+    let slope = 0, tx = 0, tz = -1, h = car.h;
+    if (hit) {
+      const s = hit.s, dt = Math.min(.5, 6 / s.len), a = Math.max(0, hit.t - dt), b = Math.min(1, hit.t + dt);
+      slope = (ground.roadHeight(s, b) - ground.roadHeight(s, a)) / Math.max(.1, (b - a) * s.len);
+      tx = s.dx / s.len; tz = -s.dy / s.len; h = ground.roadHeight(s, hit.t) + .04;
+    }
+    if (!wetPass.done) { car.body.traverse((o) => o.layers.enable(4)); wetPass.done = true; }
+    wetRoad(camera, { h, tx, tz, slope }, car.x - ox, oy - car.y, on, 2, profile === 'high' ? 720 : 420, force);
+  }
+  function renderWorld(still = 0) {
     detail.cull(camera);
-    renderer.render(scene, camera);
+    post.render(scene, camera, car.body, { dt: Math.min(.1, dtMs / 1000), time: performance.now() / 1000, daylight: env.u.daylight.value, still });
   }
   function stats() {
     const [lat, lon] = unproject(car.x, car.y),
@@ -505,8 +562,8 @@ async function startGame() {
       traffic: { ...life.metrics },
       frames: frameCount,
       frameMs: dtMs,
-      drawCalls: info.render.calls,
-      triangles: info.render.triangles,
+      drawCalls: post.info.calls,
+      triangles: post.info.triangles,
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       photoSize: photos.u.photoGround.value.image.width,
@@ -562,7 +619,7 @@ async function startGame() {
     capture() {
       updateSunlight();
       mirror(camera, car.x, car.y, profile === 'high' && effects.reflection, true);
-      renderWorld();
+      renderWorld(12);
       return canvas.toDataURL('image/jpeg', 0.92);
     },
     exit() {
@@ -584,7 +641,7 @@ async function startGame() {
     camera.updateProjectionMatrix();
     updateSunlight();
     mirror(camera, car.x, car.y, profile === 'high' && effects.reflection && mode !== 'surface', true);
-    renderWorld();
+    renderWorld(12);
     let quality=album ? .82 : .94;
     let jpg=canvas.toDataURL('image/jpeg',quality);
     while(album && (jpg.length-23)*.75>60000 && quality>.08){
@@ -705,6 +762,7 @@ async function startGame() {
     land.lowDetail(tier === 'low');
     car.setLowDetail(tier === 'low');
     renderer.setPixelRatio(Math.min(1.5, devicePixelRatio) * profiles[profile].scale);
+    post.setTier(postTier(tier));
     resize();
   }
   function changeSetting(key, value) {
@@ -1149,6 +1207,7 @@ async function startGame() {
         updateSunlight();
         villageShadow(car.body.position, ox, oy, profile === 'high' && effects.shadows && mode !== 'surface');
         reflections.update(car.body, streetReflection(), transferring);
+        wetPass(transferring);
         mirror(
           camera,
           car.x,
@@ -1278,6 +1337,7 @@ async function startGame() {
   audio?.setMusicVolume?.(settings.music ?? 0.55);
   window.__g = {
     stats,
+    renderer,
     game,
     lineup,
     vehicle: () => car,

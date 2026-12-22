@@ -135,6 +135,7 @@ export function objects(scene, ground, jobs, climate) {
   const root = new T.Group();
   scene.add(root);
   const gates = [];
+  let streetLamps = [];
   for (const [name, lat, lon] of towns) {
     const q = snapRoad(ground.roads, ...project(lat, lon));
     for (const dir of [-1, 1]) {
@@ -206,7 +207,7 @@ export function objects(scene, ground, jobs, climate) {
       );
   };
   for (const material of new Set(Object.values(batches).map(mesh => mesh.material))) {
-    if (!material.isMeshBasicMaterial) sunlitMaterial(material, climate);
+    if (!material.isMeshBasicMaterial) sunlitMaterial(material, climate, true, material === mat ? '1.3' : material === batches.marker.material ? '(.35+3.*step(diffuseColor.b*3.,diffuseColor.r))' : '');
     fadeScenery(material);
   }
   let revision = 0, version = 0,
@@ -230,6 +231,7 @@ export function objects(scene, ground, jobs, climate) {
   let slots = new Float32Array(uvSlot.count), wallData = new Float32Array(wallInfo.array.length);
   let styleData = new Float32Array(wallStyle.array.length);
   function* build(x, y, id, tier) {
+    const lampsNext = [];
     const counts = {};
     treeLOD.begin();
     for (const key of Object.keys(batches)) counts[key] = 0;
@@ -294,6 +296,7 @@ export function objects(scene, ground, jobs, climate) {
           const z = ground.roadHeight(s, t) + 0.15;
           if (k % 3 === 0) {
             add('box', px, py, z + 2.3, 0.105, 4.6, 0.105, -a, 0x545955);
+            lampsNext.push([px + uy * sign * .5, py - ux * sign * .5, z + 4.5]);
             add('box', px, py, z + 4.65, 0.48, 0.17, 0.34, -a, 0xaca999);
           } else {
             const height = 6.2 + (k % 5) * 0.54;
@@ -431,12 +434,14 @@ export function objects(scene, ground, jobs, climate) {
     [wallStyle.array, styleData]=[styleData, wallStyle.array];
     wallStyle.needsUpdate=true;
     treeLOD.commit(x, y, tier);
+    streetLamps = lampsNext;
     bx = x;
     by = y;
     revision++;
   }
   return {
     root,
+    lamps: () => streetLamps,
     get revision() { return revision; },
     get hasBuildings() { return batches.walls.count > 0; },
     get hasWoodland() { return treeLOD.woodland; },
