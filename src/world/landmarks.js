@@ -228,6 +228,8 @@ function siteMaterial(env) {
         color*=.80+.22*texture2D(field,vec2(local.x+local.z,local.y*4.)*.84).r;
       }
       if(kind>8.5&&kind<9.5)color=mix(color*(.94+.06*cos(face.x*26.)),vec3(.87,.89,.90),winter*smoothstep(.2,.75,norm.y));
+      // 绿叶按季节换色：秋天转黄，冬天只剩灰褐的枝。
+      if(kind>9.5&&kind<10.5 && c.g>c.r*1.04)color=mix(mix(color,color*vec3(1.45,1.0,.55),.85*autumn),vec3(.20,.165,.13),winter);
       if(kind>9.5&&kind<10.5)color*=.71+.49*grain;
       if(kind>12.5)color*=.69+.43*grain;
       if(kind==12.){

@@ -443,7 +443,7 @@ function column(m, x, z, r, y0, y1, nx, nz, turn, shade, under) {
 export function svartifoss(m, s, fine, groundAt) {
   const h = s.size.height_m;
   const path = curve([[-30, 44], [-27, 20], [-22, 3], [-13, -7], [0, -10.5], [13, -7], [21, 2], [26, 18], [31, 42]]);
-  const pitch = fine ? .92 : 2, n = Math.floor(path.span / pitch);
+  const pitch = fine ? .62 : 1.6, n = Math.floor(path.span / pitch);
   const at = (u) => {
     const [x, z] = path(u), [x0, z0] = path(u - .006), [x1, z1] = path(u + .006);
     const len = Math.max(.001, Math.hypot(x1 - x0, z1 - z0));
@@ -451,11 +451,12 @@ export function svartifoss(m, s, fine, groundAt) {
   };
   const rim = (u) => {
     const [x] = at(u);
-    return mix(h + .6 + 4.5 * fbm(u * 8, 4) + 1.6 * fbm(u * 29, 6) + 2 * ease(8, 26, Math.abs(x)), h - .3, 1 - ease(1.4, 5, Math.abs(x))) -
-      16 * (1 - ease(0, .14, Math.min(u, 1 - u)));
+    return mix(h - .4 + 2 * fbm(u * 8, 4) + 1.1 * fbm(u * 29, 6) + 1.2 * ease(8, 26, Math.abs(x)), h - .3, 1 - ease(1.4, 5, Math.abs(x))) -
+      13 * (1 - ease(0, .3, Math.min(u, 1 - u)));
   };
   // 悬挑段的下沿：瀑布两侧高、往外越压越低。
   const hang = (u) => h * (.46 + .16 * fbm(u * 7, 9)) + 2 * ease(10, 2, Math.abs(at(u)[0]));
+  const jut = (u) => 1.5 + 1.9 * (fbm(u * 13, 2) * .5 + .5);
   for (let i = 0; i < n; i++) {
     const u = (i + .5) / n, [x, z, nx, nz] = at(u), foot = groundAt(x, z) - 2;
     const top = rim(u), turn = Math.atan2(nz, nx) + Math.PI / 6 + .5 * (noise(i, 31) - .5);
@@ -463,11 +464,11 @@ export function svartifoss(m, s, fine, groundAt) {
       const g = .18 + .17 * noise(i + k * 977, 32), warm = noise(i + k * 977, 33) ** 2;
       return [g * (1 + .34 * warm), g * (1 + .15 * warm), g];
     };
-    const r = pitch * .6;
+    const r = pitch * .6, bundle = Math.floor(i / 3);
     // 下段退在里面，上段挑出两排。
-    column(m, x - nx * 1.3, z - nz * 1.3, r, foot, Math.min(top, hang(u) + 1.5), nx, nz, turn, tone(0).map((c) => c * .55), false);
-    const out = 1.7 + 2.6 * (fbm(u * 13, 2) * .5 + .5) + .9 * noise(i, 34);
-    const low = hang(u) + 5.5 * (noise(Math.floor(i / 2), 35) - .5) + 1.8 * (noise(i, 48) - .5);
+    column(m, x - nx * 2.1, z - nz * 2.1, r, foot, Math.min(top, hang(u) + 1.5), nx, nz, turn, tone(0).map((c) => c * .5), false);
+    const out = jut(u) + .8 * noise(i, 34);
+    const low = hang(u) + 4.5 * (noise(bundle, 35) - .5) + 3.4 * (noise(i, 48) - .5) ** 3 * 4 + 1.6 * (noise(i, 49) - .5);
     const mid = mix(low, top, .42 + .2 * noise(i, 36));
     if (top - low > 1.5 && Math.abs(x) > 2.4) {
       column(m, x + nx * (out - 1), z + nz * (out - 1), r, mid - .5, top - .4 * noise(i, 37), nx, nz, turn, tone(1), false);
@@ -475,19 +476,51 @@ export function svartifoss(m, s, fine, groundAt) {
       if (i % 2) column(m, x + nx * out * 1.25, z + nz * out * 1.25, r * .9, low + 1.1 + 3 * noise(i, 38), mid - .3 + noise(i, 39), nx, nz, turn, tone(3), true);
     }
   }
-  // 崖顶：从柱头往后铺草皮接到山坡。
-  m.grid(fine ? 100 : 36, fine ? 10 : 5, (u, v) => {
-    const [x, z, nx, nz] = at(u), back = 14 * v;
-    const px = x + nx * (.9 * (1 - v) - back), pz = z + nz * (.9 * (1 - v) - back);
-    const y = mix(rim(u) - .25, Math.max(groundAt(px, pz), rim(u) - 6) + .3, ease(0, 1, v)) + (v ? .8 * fbm(px * .2, pz * .2) * Math.sin(Math.PI * v) : 0);
-    return [px, v === 1 ? groundAt(px, pz) - .4 : y, pz];
-  }, () => [1, 1, 0], 81);
-  // 崖沿挂下来的苔草团。
-  for (let i = 0; i < (fine ? 260 : 60); i++) {
-    const u = .04 + .92 * noise(i, 51), [x, z, nx, nz] = at(u);
-    if (Math.abs(x) < 3.5) continue;
-    const r = .5 + noise(i, 52) * .9, back = 4.2 * noise(i, 53) - 3 * noise(i, 54);
-    m.ellipsoid(x + nx * back, rim(u) - .5 + .7 * noise(i, 55), z + nz * back, r * 1.5, r * .38, r, noise(i, 56) > .5 ? 0x55642a : 0x6d6e33, 10, 6);
+  // 崖顶：厚草皮从柱头上垂下来一截，往后隆成缓坡再接回山体。
+  const turf = (u, v) => {
+    const [x, z, nx, nz] = at(u), back = 13 * v * v;
+    const lump = .9 * fbm(u * 41, v * 5 + 3) + .45 * fbm(u * 113, v * 11);
+    // 前沿盖住挑出来的柱头。
+    const front = mix(jut(u) + 1, -.4, ease(.12, .55, v)) - back;
+    const px = x + nx * front, pz = z + nz * front;
+    const crest = rim(u) + (2.6 + 1.3 * fbm(u * 9, 13)) * Math.sin(Math.min(1, v * 1.35) * Math.PI / 2) * ease(1.5, 7, Math.abs(x));
+    const y = v === 0 ? rim(u) - .7 - 1.2 * Math.max(0, fbm(u * 37, 17)) * ease(2, 6, Math.abs(x)) : mix(crest + lump, groundAt(px, pz) - .4, ease(.62, 1, v));
+    return [px, y, pz];
+  };
+  m.grid(fine ? 160 : 44, fine ? 14 : 6, turf, () => [1, 1, 0], 81);
+  // 两侧和崖顶的桦树灌丛：一丛是几百片朝向随机的小叶。
+  const leaf = [0x4c6422, 0x61782a, 0x768a32, 0x8c9a3c];
+  const shrub = (cx, cy, cz, rx, ry, seed, tones = leaf) => {
+    const count = fine ? Math.round(150 * rx) : Math.round(36 * rx), size = fine ? .2 : .42;
+    for (let k = 0; k < count; k++) {
+      const a = noise(seed + k, 61) * Math.PI * 2, c = noise(seed + k, 62) * 2 - 1, d = .45 + .55 * noise(seed + k, 63) ** .4;
+      const q = Math.sqrt(1 - c * c) * d;
+      const px = cx + Math.cos(a) * q * rx, py = cy + c * d * ry, pz = cz + Math.sin(a) * q * rx;
+      const t = noise(seed + k, 64) * 6.283, tilt = noise(seed + k, 65) - .5;
+      const ax = Math.cos(t) * size, az = Math.sin(t) * size;
+      m.grid(1, 1, (i, j) => [px + (i - .5) * ax - (j - .5) * az, py + (j - .5) * size * tilt * 2 + (i - .5) * size * .5,
+        pz + (i - .5) * az + (j - .5) * ax], tones[Math.min(3, Math.floor((c + 1) * 1.3 + noise(seed + k, 66) * 1.6))], 10);
+    }
+  };
+  // 前沿挂着的苔草和矮枝，打散草皮的下缘。
+  const moss = [0x3f4a1c, 0x55561f, 0x6b6526, 0x6f7a2c];
+  for (let i = 0; i < (fine ? 150 : 44); i++) {
+    const u = .06 + .88 * ((i + noise(i, 81)) / (fine ? 150 : 44)), [x, y, z] = turf(u, .04 + .2 * noise(i, 82) ** 2);
+    if (Math.abs(x) < 3.2) continue;
+    const rx = .35 + .6 * noise(i, 83);
+    shrub(x, y - .35 * noise(i, 84), z, rx, rx * (.6 + .7 * noise(i, 85)), 140000 + i * 977, moss);
+  }
+  for (let i = 0; i < (fine ? 58 : 26); i++) {
+    const side = i % 2 ? 1 : -1, z = -1 + noise(i, 71) * 40;
+    const x = side * (8 + 3 * ease(0, 30, z) + noise(i, 72) ** 1.5 * 12 - (side > 0 ? 2 : 0)) - z * .14;
+    const rx = .9 + noise(i, 73) * 1.5, ry = rx * (.7 + .4 * noise(i, 74));
+    shrub(x, groundAt(x, z) + ry * .75, z, rx, ry, 1000 + i * 977);
+  }
+  for (let i = 0; i < (fine ? 46 : 16); i++) {
+    const u = .08 + .84 * noise(i, 75), v = .22 + .4 * noise(i, 76), [x, y, z] = turf(u, v);
+    if (Math.abs(x) < 4) continue;
+    const rx = .7 + noise(i, 77);
+    shrub(x, y + rx * .4, z, rx, rx * .65, 70000 + i * 977);
   }
   // 崖脚到溪边是灰色的碎石滩。
   m.grid(fine ? 26 : 10, fine ? 44 : 18, (u, v) => {
