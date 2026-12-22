@@ -9,7 +9,9 @@ import { project, convergence } from './projection.js';
 import { carGeometry } from '../fleet.js';
 import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
+import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss } from './falls.js';
 import { waterfall, arch, basaltShore, pools, gorge, breakers } from './site-nature.js';
+import { fallsGLSL, mistVertex, mistFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
 import { heroSurface } from './hero-material.js';
 import { airGLSL } from './climate.js';
@@ -19,7 +21,7 @@ import { seaTrainGLSL } from './shore-ground.js';
 export const sights = new Map(records.filter((s) => s.kind === 'sight').map((s) => [s.id, s]));
 const supplemental = [
   ['vikurkirkja', 'church', 63.42052, -19.00291, 207, 18, 10],
-  ['halsanefshellir', 'columns', 63.4018, -19.0404, 216, 18, 48],
+  ['halsanefshellir', 'columns', 63.4025, -19.04069, 197, 18, 48],
   ['strokkur', 'geyser', 64.3128, -20.3007, 0, 26, 10],
 ];
 const sites = records
@@ -54,6 +56,8 @@ export function heroFootprint(x, y) {
     );
   });
 }
+// 这些瀑布的崖壁和水由程序长出，不读模型文件。
+const grownFalls = { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss };
 function siteMaterial(env) {
   const atlas = new T.TextureLoader().load('./tex/landmarks.webp');
   const loader = new T.TextureLoader();
@@ -105,11 +109,45 @@ function siteMaterial(env) {
     ${basaltGLSL}
     ${heroSurface}
     ${architectureSurface}
+    ${fallsGLSL}
     void main(){
       ${cameraDiscard}
       vec3 norm=normalize(n);norm=faceforward(norm,normalize(p-cameraPosition),norm);
       vec3 view=normalize(cameraPosition-p);vec3 color=c;
       float sunshine=localSunlight(p);
+      if(st.z>79.5||abs(st.z-47.)<.3){
+        vec3 world=p+vec3(siteOrigin.x,0.,-siteOrigin.y);
+        float range=length(p-cameraPosition),level=floor(st.z+.5);
+        vec4 seen=vec4(0.,0.,0.,1.);
+        if(level<79.){
+          float bank=min(st.x,1.-st.x);
+          seen.rgb=creekWater(world,view,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,bank),.14+.52*exp(-abs(local.z)*(local.z<0.?.12:.035))*(c.r>.8?1.:smoothstep(-.05,.28,c.b)),c.r>.8?1.:0.,sunshine,range);
+          seen.a=smoothstep(0.,.06,bank);
+        }else if(level<90.){
+          vec3 plain=norm;
+          if(level>85.5){
+            // 草帽山顶：水平岩阶之间长草，颜色和下面的山坡同一来源。
+            float ledge=smoothstep(.30,.62,norm.y+.22*(texture2D(field,world.xz*.013).r-.5));
+            color=mix(fallCliff(world,norm,vec3(.9,0.,0.),range,3.),slopeTurf(world,range),ledge);
+          }else if(level>84.5)color=columnFace(world,norm,c,range);
+          else color=level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
+          float drift=texture2D(field,world.xz*.017).r+.35*(texture2D(field,world.xz*.11).a-.5);
+          color=mix(color,vec3(.80,.84,.88),winter*smoothstep(.30,.72,plain.y)*mix(smoothstep(.22,.50,drift)*.82,1.,smoothstep(60.,320.,world.y)));
+          seen.rgb=illuminate(color,max(0.,dot(norm,sun)),sunshine);
+        }else if(level<92.5)seen=fallingWater(level-90.,c,sunshine);
+        else if(level<93.5){
+          float churn=texture2D(field,local.xz*.06-normalize(local.xz-vec2(0.,4.))*seconds*.05).r;
+          float lace=sampleCell(waterAtlas,vec2(1,0),local.xz*.11-normalize(local.xz-vec2(0.,4.))*seconds*.09).g;
+          seen=vec4(illuminate(vec3(.90,.935,.94)*(.82+.2*lace),.6,sunshine),
+            smoothstep(st.y*st.y*1.05,st.y*st.y*1.05+.45,.30+.45*lace+.45*churn));
+        }else{
+          vec2 away=local.xz-vec2(0.,5.);float far=length(away);
+          seen.rgb=creekWater(world,view,away/max(.1,far),1.5*(1.-st.y),.72*exp(-far*.055),0.,sunshine,range);
+          seen.a=1.-smoothstep(.90,1.,st.y);
+        }
+        gl_FragColor=vec4(emitColor(haze(seen.rgb,-view,range,p.y)),seen.a);
+        return;
+      }
       vec3 projectionNormal=abs(normalize(objectNormal));
       vec2 face=projectionNormal.y>.64?local.xz:vec2(projectionNormal.x>projectionNormal.z?local.z:local.x,local.y);
       float grain=texture2D(field,face*.071).r;
@@ -176,33 +214,24 @@ function siteMaterial(env) {
         vec2 ripples=texture2D(field,local.xz*.072+vec2(seconds*.014,-seconds*.027)).rg-.5;
         face=normalize(face+vec3(.22*ripples.x,.07*ripples.y,.24*ripples.y));
         // 北大西洋是深石板色，青绿只在浪峰前坡透光处出现
-        vec3 deep=vec3(.05,.095,.105);
-        vec3 glass=mix(deep,vec3(.12,.31,.27),front*front*(.40+.60*backlight));
+        vec3 deep=vec3(.034,.104,.126);
+        vec3 glass=mix(deep,vec3(.13,.36,.31),front*front*(.40+.60*backlight));
         float fresnel=pow(1.-clamp(dot(face,view),0.,1.),3.);
-        color=mix(glass,horizonColor(reflect(-view,face)),.16+.56*fresnel);
+        color=mix(glass,horizonColor(reflect(-view,face))*vec3(.82,.92,1.),.05+.50*fresnel);
         float lip=smoothstep(.81,.98,crest+(chop-.5)*.48);
         lip+=front*.33*smoothstep(.54,.88,lace+.2*chop);
         float white=lip*smoothstep(.14,.76,lace+.24*chop)*breakWave.y;
         color=mix(color,vec3(.84,.92,.90)*(.81+.25*lace),white);
       }
       float alpha=1.;
-      if(kind>=14. && kind<=16.){
-        float layer=kind-14.,down=1.-st.y;
-        vec2 flow=vec2(local.x*(.081+.011*layer)+layer*.21,local.y*.029+seconds*(.39+.103*layer));
-        flow.x+=.04*sin(st.y*7.+layer+seconds*.47)+grain*.039;
-        float sheet=sampleCell(waterAtlas,vec2(1),flow).g;
-        float billow=texture2D(field,vec2(local.x*.061,local.y*.048+seconds*.33+layer)).r;
-        float margin=min(st.x,1.-st.x);
-        alpha=smoothstep(-.035,.064,margin-(.016+.094*down)*billow)*(.16+.64*sheet+.22*down);
-        color=mix(vec3(.43,.54,.58),vec3(.94,.975,.97),smoothstep(.09,.88,sheet+.33*down+.13*billow));
-      }
+      if(kind==44.)alpha=clamp(smoothstep(.22,.62,.5+.5*cos(breakWave.x))*smoothstep(.02,.30,breakWave.y)+.0,0.,1.);
       if(kind==7. || kind==17.){
         vec3 rapids=sampleCell(waterAtlas,vec2(1,0),local.xz*vec2(.083,.054)+vec2(grain*.87,-seconds*.11));
         color=kind==7.?mix(vec3(.50,.60,.58),vec3(.94,.96,.93),rapids.g):mix(vec3(.13,.22,.23),rapids*.77,smoothstep(.34,.82,rapids.g));
       }
-      if(kind==18. || kind==19. || kind==47.){
+      if(kind==18. || kind==19.){
         float row=17.*st.y;
-        float drop=kind==19.?1.:kind==47.?0.:
+        float drop=kind==19.?1.:
           max(smoothstep(2.,3.5,row)*(1.-smoothstep(5.,6.4,row)),
               smoothstep(8.,9.6,row)*(1.-smoothstep(12.,13.7,row)));
         vec2 plane=vec2(local.x,local.z-local.y);
@@ -218,13 +247,6 @@ function siteMaterial(env) {
         }
         vec3 bed=sampleCell(waterAtlas,vec2(0),local.xz*.64+warp*.03);
         vec3 water=mix(bed*vec3(.47,.65,.64),horizonColor(view)*vec3(.50,.65,.68),.29+.49*fres);
-        if(kind==47.){
-          vec2 world=vec2(p.x,-p.z)+siteOrigin;
-          bed=texture(photoGround,vec3(world*.64+warp*.012,9.)).rgb;
-          float depth=smoothstep(0.,.21,min(st.x,1.-st.x)+.045*(filament-.5));
-          water=mix(bed*.76,mix(bed*vec3(.51,.62,.56),water,.66),depth);
-          bubbles*=depth*.83;
-        }
         color=mix(water,vec3(.82,.88,.85),bubbles);
       }
       if(kind==46.){
@@ -234,7 +256,7 @@ function siteMaterial(env) {
         color=mix(vec3(.66,.74,.74),vec3(.94,.96,.93),jet);
       }
       if(kind>=53. && kind<=55.)color=forecourt(kind,c,local.xz,grain);
-      if(kind>=20. && kind!=44. && kind!=46. && kind!=47. && (kind<50. || kind>=62.)){
+      if(kind>=20. && kind!=44. && kind!=46. && (kind<50. || kind>=62.)){
         if(kind==43. || kind==45.){
           vec3 outward=normalize(n);
           if(kind==45. && outward.y<0.)outward=-outward;
@@ -261,7 +283,7 @@ function siteMaterial(env) {
         lit=mix(bath,skyColor(reflection,sunshine),.13+.3*fres)*(.41+.59*daylight)+.018*wave;
       }
       if(kind==49.)lit=mix(vec3(.19,.14,.10),vec3(.55,.46,.34),texture(photoGround,vec3(local.xz*1.1,2.)).g)*(.8+.4*grain)*(.43+.57*daylight);
-      if(kind==18. || kind==19. || kind==44. || kind==47.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
+      if(kind==18. || kind==19. || kind==44.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
       if(kind>4.5&&kind<6.5)lit+=color*.13*(1.-daylight);
       gl_FragColor=vec4(emitColor(haze(lit,-view,length(p-cameraPosition),p.y)),alpha);
     }`,
@@ -284,19 +306,8 @@ function mistGeometry(env) {
     uniforms: env.u,
     transparent: true,
     depthWrite: false,
-    vertexShader: `uniform float seconds,wind;uniform vec3 sun;attribute vec3 sprayInfo,sprayOrigin;varying float age,seed,wet,bow,nearFade;varying vec2 sprite;
-      void main(){seed=sprayInfo.x;wet=sprayInfo.z;age=fract(seed+seconds*(.14+.07*wet));float r=sprayInfo.y;
-      vec3 q=sprayOrigin+vec3(age*age*(wind+.19)*r,age*r*.60,sin(seed*86.)*r*.24*age);
-      vec4 eye=modelViewMatrix*vec4(q,1.);bow=dot(normalize(cameraPosition-(modelMatrix*vec4(q,1.)).xyz),sun);nearFade=smoothstep(.4,8.,-eye.z);sprite=position.xy*2.;
-      eye.xy+=position.xy*vec2(1.47,1.)*r*(.84+.67*age);gl_Position=projectionMatrix*eye;}`,
-    fragmentShader: `${outputGLSL}uniform sampler2D field;uniform vec3 sun;uniform float daylight,cloud;varying float age,seed,wet,bow,nearFade;varying vec2 sprite;
-    void main(){vec2 q=sprite;float grain=texture2D(field,q*.28+vec2(seed,age*.16)).r;
-      float curl=texture2D(field,q*.67+vec2(age*.20,seed)).a;
-      q+=.13*vec2(sin(age*8.+seed*30.+q.y*4.),cos(q.x*4.+age*6.));
-      float a=pow(max(0.,1.-dot(q,q)),1.65)*smoothstep(.15,.81,grain*.65+curl*.35)*sin(age*3.14159)*mix(.38,.42,wet)*nearFade;
-      vec3 hue=.55+.45*cos(vec3(0.,2.1,4.2)+(bow-.744)*160.);
-      vec3 mist=mix(vec3(.89,.91,.90),hue,wet*(1.-cloud)*exp(-pow((bow-.744)*65.,2.))*.54);
-      gl_FragColor=vec4(emitColor(mist*(.17+.83*daylight)),a);}`,
+    vertexShader: mistVertex,
+    fragmentShader: outputGLSL + mistFragment,
   });
   const mesh = new T.Mesh(g, mat);
   mesh.frustumCulled = false;
@@ -353,6 +364,7 @@ function* relic(m, model) {
   }
   for (const geo of Object.values(model.wheelGeo)) geo.dispose();
 }
+const isWater = (kind) => (kind >= 14 && kind <= 16) || kind === 44 || kind === 46 || kind === 47 || kind >= 90;
 function* makeSite(s, level, geo, model) {
   const m = new LandmarkMesh(),
     fine = level === 2;
@@ -362,7 +374,8 @@ function* makeSite(s, level, geo, model) {
     w = s.size.width_m;
   if (s.type === 'waterfall') {
     base = Math.min(base, elev(0, h * 0.5 + 4), elev(0, h * 0.9 + 6), elev(0, h * 0.28 + 4));
-    waterfall(m, s, fine, (u, v) => elev(u, v) - base);
+    const own = grownFalls[s.id] || waterfall;
+    own(m, s, fine, (u, v) => elev(u, v) - base);
   } else if (['church', 'building', 'lighthouse'].includes(s.type)) {
     if (s.type === 'church') base = Math.min(base, elev(0, w * 0.34));
     if (s.id.endsWith('harbour')) base = 0.35;
@@ -408,7 +421,7 @@ function* makeSite(s, level, geo, model) {
         f.foam,
       );
   } else if (s.type === 'columns') {
-    basaltShore(m, fine);
+    basaltShore(m, fine, (u, v) => elev(u, v) - base);
   } else if (s.id === 'kirkjufell' || s.id === 'jokulsarlon') {
     base = 0;
   } else if (s.type === 'relic') {
@@ -418,7 +431,7 @@ function* makeSite(s, level, geo, model) {
     base = elev(0,0);
   } else if (s.type === 'geyser' || s.id === 'svartsengi-geothermal-lagoon') pools(m,s,fine);
   else if (s.type === 'rift' || s.type === 'canyon') gorge(m, s, (u, v) => elev(u, v) - base, fine);
-  else if (s.id === 'kerid') m.ellipsoid(0, 0.75, 0, 47, 0.09, 29, 0x335e61, f.pool);
+  else if (s.id === 'kerid') m.ellipsoid(-12, 3.3, -20, 62, 0.09, 62, 0x335e61, f.pool, fine ? 40 : 16); // 岸线由坑底地形切出来
   else if (s.id === 'skutustadagigar') {
     for (let i = 0; i < 7; i++) {
       const x = (noise(i) - 0.5) * 340,
@@ -448,6 +461,17 @@ function* makeSite(s, level, geo, model) {
   }
   yield;
   const g = yield* m.build();
+  if (!model) {
+    const land = [], wet = [], q = m.indices;
+    for (let j = 0; j < q.length; j += 3) {
+      (isWater(m.surfaces[q[j] * 3 + 2]) ? wet : land).push(q[j], q[j + 1], q[j + 2]);
+      if (j % 6144 === 0) yield;
+    }
+    q.set(land);
+    q.set(wet, land.length);
+    g.addGroup(0, land.length, 0);
+    if (wet.length) g.addGroup(land.length, wet.length, 1);
+  }
   if (model) {
     const offset = g.attributes.position.count,
       count = model.position.length / 3;
@@ -514,28 +538,13 @@ function* makeSite(s, level, geo, model) {
         if (i % 256 === 0) yield;
       }
     }
-    if (s.id === 'skogafoss' || s.id === 'kirkjufellsfoss') {
-      positions = positions.slice();
-      for (let i = 0; i < count; i++) {
-        const k = i * 3, kind = model.mat[i];
-        const x = positions[k], z = positions[k + 2];
-        if (kind === 20 || kind === 26) {
-          const span = Math.max(72, w * 2.8, h * 3.7);
-          const edge = Math.min(1, Math.max(0, (Math.abs(x) / span - .34) / .15));
-          const back = kind === 26 ? Math.min(1, Math.max(0, -z / (h * .78))) : 0;
-          const bury = Math.max(edge, back);
-          positions[k + 1] += (elev(x, z) - base - 2 - positions[k + 1]) * bury * bury;
-        }
-        if (i % 256 === 0) yield;
-      }
-    }
     if (s.id === 'kirkjufell') {
       positions = model.position.slice();
       for (let i = 0; i < count; i++) {
         const k = i * 3;
         const shell = Math.min(1, positions[k + 1] / 35);
         positions[k + 1] = Math.max(positions[k + 1], elev(positions[k], positions[k + 2]) + shell * 5 - 1);
-        surface[k + 2] = 38;
+        surface[k + 2] = 86;
         if (i % 256 === 0) yield;
       }
     }
@@ -565,7 +574,7 @@ function* makeSite(s, level, geo, model) {
     g.setAttribute('color', new T.BufferAttribute(colors, 3, true));
     const waterFace = (j) => {
       const kind = m.surfaces[m.indices[j] * 3 + 2];
-      return (kind >= 14 && kind <= 16) || kind === 46;
+      return isWater(kind);
     };
     let waterCount = 0;
     for (let j = 0; j < m.indices.length; j += 3) if (waterFace(j)) waterCount += 3;
@@ -593,6 +602,16 @@ function* makeSite(s, level, geo, model) {
   }
   return { geometry: g, base };
 }
+// 各瀑布水雾的宽度、纵深、颗粒大小（按落差）和浓度。
+const sprays = {
+  skogafoss: { width: 58, depth: 34, out: 9, size: .34, count: 60, strength: .8 },
+  seljalandsfoss: { width: 26, depth: 20, out: 6, size: .22, count: 36, strength: .7 },
+  gullfoss: { width: 100, depth: 60, out: 8, size: .62, count: 60, strength: 2 },
+  kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
+  svartifoss: { width: 7, size: .22, count: 14, strength: .7 },
+  hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },
+  dettifoss: { width: 110, depth: 34, size: .62, count: 70, strength: 1 },
+};
 const decorated = sites.filter(
   (s) =>
     ['kirkjufell', 'jokulsarlon'].includes(s.id) ||
@@ -658,7 +677,7 @@ export function landmarks(scene, geo, env, jobs) {
           pool.set(s, slot);
           if (
             s.kind === 'hotspring' ||
-            s.type === 'waterfall' ||
+            (s.type === 'waterfall' && !grownFalls[s.id]) ||
             s.type === 'church' ||
             [
               'dyrholaey',
@@ -727,7 +746,7 @@ export function landmarks(scene, geo, env, jobs) {
                 return;
               }
               if (!slot.mesh) {
-                slot.mesh = new T.Mesh(asset.geometry, slot.model ? [slot.paint || material, water] : material);
+                slot.mesh = new T.Mesh(asset.geometry, [slot.paint || material, water]);
                 slot.mesh.layers.enable(3);
                 if (['church', 'building', 'lighthouse'].includes(s.type)) slot.mesh.layers.enable(1);
                 root.add(slot.mesh);
@@ -763,34 +782,20 @@ export function landmarks(scene, geo, env, jobs) {
         const fall = s.type === 'waterfall';
         if (!fall && s.kind !== 'hotspring' && s.type !== 'geyser' && s.id !== 'svartsengi-geothermal-lagoon')
           continue;
-        const h = s.size.height_m,
-          range = s.id === 'kirkjufellsfoss' ? 8 : s.id === 'gullfoss' ? 78 : Math.min(150, s.size.width_m) * (fall ? (s.id === 'skogafoss' ? 3.2 : 1.65) : 0.23),
-          d = fall ? h * 0.24 : 0;
+        const h = s.size.height_m;
+        const spray = fall && { width: Math.min(150, s.size.width_m) * .9, depth: h * .22, out: h * .12, rise: .10, size: .40, count: 40, strength: .8, ...sprays[s.id] };
         const base = fall
           ? Math.min(geo.base(s.x, s.y), geo.base(s.x + s.sn * (h * 0.9 + 6), s.y - s.cs * (h * 0.9 + 6)))
           : geo.base(s.x, s.y);
-        for (let i = 0; i < (fall ? 78 : 22) && k < mist.pos.count; i++, k++) {
-          const a = (noise(i) - 0.5) * range,
-            z = d + noise(i, 2) * (s.id === 'gullfoss' ? 59 : fall ? h * 0.36 : Math.max(1,s.size.width_m*.37));
-          mist.pos.setXYZ(
-            k,
-            s.x + s.cs * a + s.sn * z,
-            base + (fall ? (s.id === 'skogafoss' ? .12 : .17) * h * noise(i, 3) : 0.5),
-            -s.y - s.sn * a + s.cs * z,
-          );
-          mist.seeds.setXYZ(
-            k,
-            noise(i, 4),
-            fall
-              ? Math.max(
-                  3,
-                  h *
-                    (0.64 + 0.72 * noise(i, 7)) *
-                    (s.id === 'seljalandsfoss' || s.id === 'svartifoss' ? 0.36 : 0.54),
-                )
-              : 1.35+noise(i,6)*2.2,
-            fall ? 1 : 0,
-          );
+        for (let i = 0; i < (fall ? spray.count : 22) && k < mist.pos.count; i++, k++) {
+          const a = (noise(i) - 0.5) * (fall ? spray.width : s.size.width_m * .23);
+          const z = fall ? spray.out + noise(i, 2) * spray.depth : noise(i, 2) * Math.max(1, s.size.width_m * .37);
+          // 近水面密，越高越稀。
+          const low = noise(i, 3) ** 2;
+          mist.pos.setXYZ(k, s.x + s.cs * a + s.sn * z, base + (fall ? low * h * spray.rise * 3 : .5), -s.y - s.sn * a + s.cs * z);
+          mist.seeds.setXYZ(k, noise(i, 4),
+            fall ? Math.max(2.4, h * (.6 + .8 * noise(i, 7)) * spray.size) : 1.35 + noise(i, 6) * 2.2,
+            fall ? .5 + (spray.strength - .5) * (1 - .55 * low) : 0);
         }
       }
       mist.mesh.geometry.instanceCount = k;

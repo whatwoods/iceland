@@ -1,8 +1,7 @@
 import layout from './imagery-layout.json';
 
 // 三角网格角点只平移纹理，保留风纹和岩层方向。显式导数避免过渡边界取错 mip。
-export const photoGLSL = `
-uniform highp sampler2DArray photoResponse;
+export const islandGLSL = `
 uniform sampler2D islandPhoto;
 vec3 islandColor(vec2 p,out vec2 detailUV){
  detailUV=vec2(-1.);
@@ -25,7 +24,20 @@ vec3 islandColor(vec2 p,out vec2 detailUV){
  return wide;
 }
 vec3 islandColor(vec2 p){vec2 unused;return islandColor(p,unused);}
-float lakeBoundary(vec2 point,vec2 base,ivec4 ids,float water,vec2 surveyUV,vec3 color,float distanceToEye){
+`;
+// 卫星图负责地块颜色，路面的细节来自近景采样。
+export const surveyGLSL = `
+vec3 surveyColor(vec3 ground,vec3 aerial,float strength){
+ float luma=dot(aerial,vec3(.24,.63,.13));
+ float grain=dot(ground,vec3(.24,.63,.13));
+ vec3 tone=aerial*(1.10+.18*(1.-luma))+vec3(.018,.023,.016);
+ return mix(ground,tone*(.77+.81*grain),strength*smoothstep(.016,.07,luma));
+}
+`;
+export const photoGLSL = `
+uniform highp sampler2DArray photoResponse;
+${islandGLSL}
+${surveyGLSL}float lakeBoundary(vec2 point,vec2 base,ivec4 ids,float water,vec2 surveyUV,vec3 color,float distanceToEye){
  if(surveyUV.x<0.||distanceToEye<420.||water<=.005||water>=.995)return water;
  vec4 wet=vec4(equal(ids,ivec4(1)));
  float count=dot(wet,vec4(1.));
@@ -42,13 +54,6 @@ float lakeBoundary(vec2 point,vec2 base,ivec4 ids,float water,vec2 surveyUV,vec3
  float match=clamp(.5+dot(color-(lake+bank)*.5,delta)/max(.0001,contrast),0.,1.);
  float strength=smoothstep(.002,.018,contrast)*smoothstep(420.,1150.,distanceToEye);
  return mix(water,match,strength*3.8*water*(1.-water));
-}
-// 卫星图负责地块颜色，路面的细节来自近景采样。
-vec3 surveyColor(vec3 ground,vec3 aerial,float strength){
- float luma=dot(aerial,vec3(.24,.63,.13));
- float grain=dot(ground,vec3(.24,.63,.13));
- vec3 tone=aerial*(1.10+.18*(1.-luma))+vec3(.018,.023,.016);
- return mix(ground,tone*(.77+.81*grain),strength*smoothstep(.016,.07,luma));
 }
 vec2 jitter(vec2 p){
  vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
