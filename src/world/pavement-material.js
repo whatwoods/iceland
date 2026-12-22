@@ -302,17 +302,20 @@ void main(){
   c=mix(c,c*.50+vec3(.030,.044,.054),rs.y*.85);
   float side_=earth?1.2+lat*1.6:lat;
   float snowing=smoothstep(.02,.35,roadWx.y)*exposed;
-  if(snowing>0.&&v.z<1.5&&(earth||v.z>=-.4)){
+  // 路基土坡也走这一段，否则只剩按气温撒的硬边雪斑，像撕碎的纸。
+  if(snowing>0.&&(earth||(v.z<1.5&&v.z>=-.4))){
     if(side_>.9){
       // 铲雪推到路肩的雪垄和风吹的雪条：沿路拉长、起伏有阴影，低处露出碎石和枯草。
       vec2 along=vec2(v.y,side_*3.3*sign(v.x));
       vec4 d0=texture2D(field,along*vec2(.017,.21)),d1=texture2D(field,along*vec2(.071,.62)+.37);
       float berm=1.-smoothstep(.02,.2,abs(side_-1.16-.14*(d0.a-.5)));
       float heap=(d0.a-.5)*1.5+(d1.a-.5)*.9+.34*berm+(aggregate.b-.5)*.25*close;
-      float snowy=smoothstep(-.42,.16,heap+(relief-.5)*.55+(aggregate.a-.5)*.5);
+      // 路边连成一片，只有低处零星露出碎石；过渡放宽，边缘不像撕开的纸。
+      float snowy=smoothstep(-1.05,-.15,heap+(relief-.5)*.3+(aggregate.a-.5)*.25);
       float grassy=smoothstep(.42,.60,d1.b*.55+d0.g*.45)*smoothstep(1.12,1.4,side_);
       vec3 straw=vec3(.36,.285,.15)*(.55+.9*texture2D(field,p*1.9+fract(origin*1.9)).b);
       c=mix(c,straw,grassy*.85*(1.-berm));
+      cover_=max(cover_,.95*snowing*smoothstep(.9,1.0,side_));
       // 雪坡朝路和背路两面明暗不同：高度差当坡度
       float rise=texture2D(field,(along+vec2(0.,.35))*vec2(.071,.62)+.37).a-d1.a;
       vec3 outward=cross(dFdy(local),N)*dFdx(v.x)+cross(N,dFdx(local))*dFdy(v.x);
@@ -320,17 +323,22 @@ void main(){
       packed*=mix(.84,1.06,smoothstep(-.15,.45,heap));
       packed=mix(packed,packed*vec3(.62,.57,.50),(1.-smoothstep(1.0,1.2,side_))*smoothstep(.35,.7,d1.a)*.8);
       cover_*=mix(1.,snowy,smoothstep(.9,1.03,side_));
-      // 路基外缘的雪要薄下去，和两边田野接上。
-      if(earth)cover_*=1.-.75*smoothstep(.02,.3,lat+.15*(d1.a-.5));
+      // 草尖从雪里戳出来；路基往外雪色略沉，和两边田野接上。
+      cover_*=1.-.55*grassy*(1.-berm)*smoothstep(.56,.78,aggregate.a+.3*(d1.g-.5));
+      // 路基往外和田野雪色接近，和地表相交处不露出撕纸似的硬边。
+      packed*=mix(vec3(1.),vec3(.70,.705,.72)*(.86+.28*d1.g),smoothstep(1.14,1.55,side_+.24*(d1.a-.5)));
     }else{
       // 柏油上顺风向拖出的薄雪条，轮迹里压没了
       vec2 along=vec2(v.y,v.x*3.3+.05*v.y);
       float s0=texture2D(field,along*vec2(.011,.21)).a,s1=texture2D(field,along*vec2(.047,.6)+.61).a;
       float streak=smoothstep(.36,.74,s0*.65+s1*.45);
       float patch_=smoothstep(.3,.7,texture2D(field,along*vec2(.0043,.09)+.19).a);
-      // 两道宽轮迹压得见黑，中间和两侧积一层薄雪。
-      float wheels=1.-smoothstep(.08,.24+.06*s1,min(abs(lat-.29),abs(lat-.73)));
-      cover_=max(cover_,(.3+.28*streak+.16*patch_)*(1.-.82*wheels)*snowing*(.7+.6*aggregate.a));
+      // 整条路压着一层白雪和冰，只有轮迹磨出深色，轮迹里还拖着细雪丝。
+      float wheels=1.-smoothstep(.055,.115+.05*s1,min(abs(lat-.29),abs(lat-.73))+.03*(s0-.5));
+      float packed_=clamp(.90+.07*streak+.07*patch_+.10*(aggregate.a-.5),0.,1.);
+      cover_=max(cover_,mix(packed_,.10+.42*smoothstep(.55,.9,s1*.6+streak*.5),wheels*(.90+.10*patch_))*snowing);
+      // 压实的雪比刚落的灰一点蓝一点。
+      packed*=mix(vec3(1.),vec3(.88,.91,.95),(.7-.3*streak)*(1.-smoothstep(.86,1.,lat)));
     }
   }
   c=mix(c,packed,cover_);
