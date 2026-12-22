@@ -270,7 +270,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         if (lupin > pick && !worked && type !== 5 && (type !== 4 || lupin > .5)) {
           kind = 0;
           cover[0] = plant.lupin; cover[1] = type === 4 ? plant.lyme : plant.grass;
-          cover[2] = type === 4 ? .5 : .52 - .34*patch;
+          cover[2] = type === 4 ? .55 : .58 - .28*patch;
           size = .92 + .30*value;
           if (type === 4) cover[1] = -1;
         } else if (moss || lava) {

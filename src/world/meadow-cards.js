@@ -84,33 +84,37 @@ const painters = [
     }
   },
   (ctx, r) => {
-    for (let i = 0; i < 95; i++) {
-      const x = W * (0.09 + 0.82 * r()), y = H * (0.42 + 0.55 * r()), light = 0.26 + 0.3 * r() + 0.24 * (1 - y / H);
-      ink(ctx, light * 0.7, 0.2);
-      ctx.lineWidth = 1.6;
+    // 鲁冰花：下面一层掌状叶，上面稀稀几支大花穗；G 记花穗高处，越高越白。
+    for (let i = 0; i < 74; i++) {
+      const x = W * (0.09 + 0.82 * r()), y = H * (0.36 + 0.60 * r()), light = 0.34 + 0.34 * r() + 0.30 * (1 - y / H);
+      ink(ctx, light * 0.6, 0.2);
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x + (r() - 0.5) * 24, H - 2);
       ctx.stroke();
-      const tilt = 0.42 + 0.5 * r(), fingers = 8, turn = r() * 6.28;
+      const tilt = 0.45 + 0.5 * r(), fingers = 9, turn = r() * 6.28;
       for (let k = 0; k < fingers; k++) {
         const a = turn + (k * 6.283) / fingers;
-        ink(ctx, light + 0.15 * r() - 0.12 * Math.sin(a), 0.1 + 0.15 * r());
+        ink(ctx, light + 0.2 * r() - 0.18 * Math.sin(a), 0.1 + 0.15 * r());
         const dx = Math.cos(a), dy = Math.sin(a) * tilt, n = Math.hypot(dx, dy);
-        leaf(ctx, x, y, Math.atan2(dy, dx), 25 * n * (0.8 + 0.3 * r()), 4.2);
+        leaf(ctx, x, y, Math.atan2(dy, dx), 34 * n * (0.8 + 0.3 * r()), 4.6);
       }
     }
-    for (let i = 0; i < 8; i++) {
-      const x = W * (0.12 + 0.76 * r()), rise = H * (0.62 + 0.34 * r()), reach = (r() - 0.5) * 22;
-      ink(ctx, 0.36, 0.25);
-      stalk(ctx, x, reach, rise, 2.6);
-      const long = H * (0.24 + 0.14 * r());
-      for (let k = 0; k < 120; k++) {
-        const t = r(), wide = 9.5 * (1 - 0.8 * t) * Math.min(1, 0.45 + t * 5);
-        ink(ctx, 0.3 + 0.55 * r() + 0.1 * t, 0, 0.72 + 0.28 * r() * (1 - t));
-        ctx.beginPath();
-        ctx.ellipse(x + reach + (r() * 2 - 1) * wide, H - rise + long * (1 - t), 3.4 * (1 - 0.5 * t), 2.5, (r() - 0.5) * 1.6, 0, 6.29);
-        ctx.fill();
+    for (let i = 0; i < 5; i++) {
+      const x = W * (0.11 + 0.19 * i + 0.07 * r()), rise = H * (0.66 + 0.30 * r()), reach = (r() - 0.5) * 22;
+      ink(ctx, 0.40, 0.25);
+      stalk(ctx, x, reach, rise, 3);
+      const long = H * (0.36 + 0.16 * r()), whorls = 13;
+      for (let k = 0; k < whorls; k++) {
+        const t = k / (whorls - 1), wide = 17 * (1 - 0.72 * t);
+        for (const s of [-1, -0.35, 0.35, 1]) {
+          ink(ctx, 0.35 + 0.6 * r(), Math.min(1, Math.max(0, (t - 0.42) * 2.4)), 0.8 + 0.2 * r());
+          ctx.beginPath();
+          ctx.ellipse(x + reach + s * wide + (r() - 0.5) * 4, H - rise + long * (1 - t) + Math.abs(s) * 3 + (r() - 0.5) * 3,
+            6.2 * (1 - 0.55 * t), 4.2 * (1 - 0.45 * t), s * 0.5, 0, 6.29);
+          ctx.fill();
+        }
       }
     }
   },
@@ -313,7 +317,7 @@ void main(){
    c=mix(turf*vec3(.94,1.05,.88),mix(turf,straw,.72),pigment);
    if(kind==3)c=mix(c,vec3(.33,.38,.20),.25);
  }else if(kind==4){
-   c=mix(vec3(.225,.335,.165),vec3(.30,.40,.235),t.g+cell.z*.4);
+   c=mix(vec3(.17,.31,.09),vec3(.33,.47,.19),clamp(t.r*.8+cell.z*.3,0.,1.));
    c=mix(c,vec3(.46,.40,.25),autumn*.8);
  }else if(kind==5){
    c=mix(vec3(.25,.29,.155),vec3(.41,.325,.215),t.g);
@@ -325,6 +329,7 @@ void main(){
    c=mix(c,turf,.15);
  }else c=mix(vec3(.27,.34,.255),vec3(.47,.44,.31),pigment);
  float shade=mix(.50,1.52,t.r);
+ if(kind==4)shade=mix(.78,1.25,t.r);
  // 根部落进草丛里：越低越暗，与地面同色相接。
  shade*=mix(mix(.62,1.,smoothstep(0.,.5,high)),1.,smoothstep(25.,90.,length(pos-cameraPosition))*.6);
  // 草簇稀的档位，根部直接化进地面色，不留一条黑边。
@@ -333,7 +338,7 @@ void main(){
  // 临近淡出的草簇收成地面的颜色，消失时不留一圈边。
  if(t.b<.35)c=mix(c,turf,.75*smoothstep(55.,135.,length(pos-cameraPosition)));
  if(t.b>.35){
-   vec3 bloom=kind==4?mix(vec3(.19,.165,.345),mix(vec3(.44,.40,.66),vec3(.60,.50,.69),cell.z),t.r)*mix(.62,1.,smoothstep(.3,.8,high)):kind==3?vec3(.80,.79,.72)*(.72+.4*t.r):vec3(.50,.30,.42);
+   vec3 bloom=kind==4?mix(mix(vec3(.14,.09,.31),mix(vec3(.33,.28,.58),vec3(.43,.30,.53),cell.z),t.r),vec3(.64,.62,.72),smoothstep(.45,1.,t.g))*mix(.70,1.,smoothstep(.3,.8,high)):kind==3?vec3(.80,.79,.72)*(.72+.4*t.r):vec3(.50,.30,.42);
    if(kind==4)bloom=mix(bloom,vec3(.36,.30,.19),max(autumn,winter));
    if(kind==3)bloom=mix(bloom,c,autumn*.7);
    c=bloom;
@@ -345,7 +350,7 @@ void main(){
  vec3 V=normalize(cameraPosition-pos);
  // 远处草簇和裸地同色：有草没草各拍一次量出来的比值。
  float away=smoothstep(10.,70.,length(pos-cameraPosition));
- c*=mix(1.,mix(.88,.73,away),(1.-winter)*(1.-.9*autumn));
+ c*=mix(1.,mix(.88,.73,away),(1.-winter)*(1.-.9*autumn)*(kind==4?.4:1.));
  float through=pow(max(0.,-dot(V,sun)),3.)*(1.-cloud*.8)*(1.-.6*away);
  float diffuse=light.x*(.72+.42*high)+through*(.25+.75*high)*.75;
  c+=c*vec3(.30,.34,.05)*through*high*light.y*daylight;
