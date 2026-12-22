@@ -250,6 +250,19 @@ void rhyolite(inout vec3 color,inout vec3 normal,Hillside hill,float height,floa
    normal=normalize(normal+vec3(rubble.g-.5,0.,rubble.a-.5)*1.4*lava);
  }
 }
+// 冬天和深秋的玄武岩山：雪只留得住岩阶平台，陡坎露出黑岩，远看一道道水平条纹。
+void snowLedges(inout vec3 color,Hillside hill,float height,float steep,float cover,float dist,vec4 broad,vec4 grain){
+ float k=hill.layered*smoothstep(.20,.46,steep)*smoothstep(.08,.40,cover)*smoothstep(80.,300.,dist);
+ if(k<.01)return;
+ vec2 p=xy-vec2(500000.,400000.);
+ float bedded=height+dot(p,vec2(-.021,.013))+4.*(broad.r-.5)+1.5*(grain.r-.5),px=fwidth(height)+.02*fwidth(xy.x);
+ vec4 run=texture(field,vec2(p.x+p.y*.6,p.y-p.x*.6)*.0021+vec2(bedded*.0011,0.));
+ vec3 thin=lavaBeds(bedded,31.,px/31.*.65,run),thick=lavaBeds(bedded+37.,88.,px/88.*.8,run.gbar);
+ float broken=smoothstep(.52,.74,texture(field,p*.0047+vec2(bedded*.0019,.31)).r+.3*(1.-hill.hollow-.5));
+ float face=max(thin.x,thick.x)*(1.-.7*broken);
+ vec3 white=vec3(.78,.82,.88)*(.92+.2*grain.a);
+ color=mix(color,mix(white,vec3(.052,.050,.052)*(.8+.6*grain.r),smoothstep(.25,.75,face)),k*.82);
+}
 void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height,float steep,float bare,float dist,vec4 broad,vec4 grain){
  float amount=hill.amount*bare;
  if(amount<.004&&intrusive(xy)+freshAsh(xy)+volcanicProvinces(xy).x<=0.&&length(xy-vec2(469000.,343500.))>20000.)return;
@@ -326,10 +339,12 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
    cinder=mix(cinder,vec3(.135,.128,.112),smoothstep(.55,.75,broad.a+.3*(grain.r-.5))*.7)*(.8+.6*grain.r);
    color=mix(color,cinder,ash*(.55+.4*smoothstep(150.,450.,height+200.*(broad.r-.5))));
  }
- // 赫克拉夏天山体上部还挂着顺沟的残雪条。
- float hekla=freshAsh(xy)*smoothstep(620.,1150.,height+260.*(broad.r-.5));
+ // 赫克拉夏天山体上部还挂着顺沟的宽残雪条，越往山顶连得越满。
+ float hekla=freshAsh(xy)*smoothstep(560.,1050.,height+260.*(broad.r-.5));
  if(hekla>.01&&winter<.5){
-   float streak=smoothstep(.50,.66,.55*(1.-hill.hollow)+.45*broad.a+.35*(grain.r-.5)+.25*smoothstep(1000.,1450.,height));
+   vec2 grade=vec2(-normal.x,normal.z)/max(.25,normal.y);
+   float run=aspectGully((xy-vec2(467400.,387800.))*.55,grade,height*.55);
+   float streak=smoothstep(.34,.52,.75*run+.8*(broad.a-.35)+.3*(grain.r-.5)+.55*smoothstep(950.,1450.,height));
    color=mix(color,vec3(.80,.83,.87),hekla*streak);
  }
 }
