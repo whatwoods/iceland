@@ -58,11 +58,12 @@ export function dressStreets({ x, y, tier, ground, add }, batches) {
     bands(...walk.from, ...walk.to, 0.17, 0.72);
   }
   if (Math.hypot(x - rx, y - ry) > 700) return;
+  const cars = [];
   for (const s of ground.roads.segments(rx, ry, 330)) {
     if (s.edge.attr[1] !== 'Skólavörðustígur' && s.edge.attr[1] !== 'Laugavegur') continue;
     const main = s.edge.attr[1] === 'Skólavörðustígur';
     const mx = s.x + s.dx / 2, my = s.y + s.dy / 2;
-    if (main && Math.hypot(mx - rx, my - ry) < 85) bands(s.x, s.y, s.x + s.dx, s.y + s.dy, 0.012, (s.half * 1.7) / 6);
+    if (main && Math.hypot(mx - rx, my - ry) < 85) bands(s.x, s.y, s.x + s.dx, s.y + s.dy, 0.04, (s.half * 1.7) / 6);
     // 两侧车位按路线里程排，隔一段空一个。
     const ux = s.dx / s.len, uy = s.dy / s.len, yaw = -Math.atan2(ux, uy);
     for (let along = (6.4 - (s.along % 6.4)) % 6.4; along < s.len; along += 6.4) {
@@ -74,8 +75,20 @@ export function dressStreets({ x, y, tier, ground, add }, batches) {
         const px = s.x + ux * along - uy * off, py = s.y + uy * along + ux * off;
         const near = ground.roads.nearest(px, py, 6);
         if (near && near.s.edge !== s.edge && near.d < near.s.half + 1.4) continue;
-        add(batches['parked-yaris'] ? 'parked-' + parkedCars[(k + n) % 5] : 'parked', px, py, ground.contact(px, py).h - 0.02, 1, 1, 1, yaw + (side > 0 ? 0 : Math.PI), parkedPaint[(k + n) % 8]);
+        cars.push({ px, py, heading: yaw + (side > 0 ? 0 : Math.PI), seed: k + n, far: Math.hypot(px - x, py - y) });
       }
     }
   }
+  // 车模小样每辆约 4.6 千面，只给眼前几辆用，远处的用两个盒子。
+  cars.sort((a, b) => a.far - b.far);
+  const models = batches['parked-yaris'] ? [0, 6, 10][tier] : 0;
+  cars.forEach(({ px, py, heading, seed }, i) => {
+    const h = ground.contact(px, py).h, paint = parkedPaint[seed % 8];
+    if (i < models) add('parked-' + parkedCars[seed % 5], px, py, h - 0.02, 1, 1, 1, heading, paint);
+    else {
+      add('box', px, py, h + 0.62, 1.8, 0.62, 4.2, heading, paint);
+      add('box', px, py, h + 1.2, 1.62, 0.56, 2.1, heading, 0x262b2e);
+      add('box', px, py, h + 0.24, 1.7, 0.34, 3.2, heading, 0x17181a);
+    }
+  });
 }
