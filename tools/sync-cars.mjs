@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { createRequire } from 'node:module';
-import { decodeVertex, decodeIndex, walk, readChunks, GRID, COLOR, MIRROR, UPSIDE } from '../src/car-mesh.js';
+import { decodeVertex, decodeIndex, walk, readChunks, GRID, COLOR, MIRROR, SEEN, UPSIDE } from '../src/car-mesh.js';
 const zopfli = createRequire(import.meta.url)('@gfx/zopfli');
 const library = path.resolve(process.argv[2] || new URL('../../car-models', import.meta.url).pathname);
 // tyre：换大轮胎的倍数；lift：车身抬高（米）
@@ -53,6 +53,17 @@ function read(def) {
       look: [mat.rough ?? .5, mat.metal ?? 0].map((v) => Math.round(v * 255)).concat(lamp, tint.map((v) => Math.round(v * 255)), Math.round((mat.opacity ?? 1) * 255)),
     });
   }
+  // 从驾驶位看得到的面，只有近景车身有
+  if (def.cockpit) {
+    let k = 0;
+    for (const [part, , , flags, , ni] of def.g) if (part !== 'steer') {
+      const m = list[k++];
+      if (part !== 'body') continue;
+      const n = Math.ceil(ni / 3 * (flags & 2 ? 2 : 1) / 8);
+      m.seen = take(2 * n).subarray(0, n);
+      m.flags |= SEEN;
+    }
+  }
   return list;
 }
 async function pack(list) {
@@ -78,7 +89,7 @@ async function pack(list) {
     if (m.flags & COLOR) C.push(...c);
     meta.push([m.part, m.flags, nv, m.ni, m.si.length, ...m.look]);
   }
-  const raw = Buffer.concat([...P, ...N, ...A, ...C, ...I]);
+  const raw = Buffer.concat([...P, ...N, ...A, ...C, ...I, ...list.filter((m) => m.seen).map((m) => m.seen)]);
   let step; const it = readChunks(raw, meta);
   do step = it.next(); while (!step.done);
   step.value.forEach((r, k) => {
@@ -158,6 +169,21 @@ function tuck(lining, shell) {
   }
   return moved;
 }
+// 有些车的外壳自带一个方向盘，车内视角换成座舱里那个，外壳上的不画。
+function dropWheel(shell, [cx, cy, cz]) {
+  let n = 0;
+  for (const m of shell) if (m.seen && m.part === 'detail') {
+    m.seen = Buffer.from(m.seen);
+    const T = m.idx.length / 3;
+    for (let t = 0; t < T * (m.flags & MIRROR ? 2 : 1); t++) {
+      const side = t < T ? 1 : -1, at = (t % T) * 3;
+      if (![0, 1, 2].every((k) => { const i = m.idx[at + k] * 3, x = m.pos[i] * GRID * side - cx, y = m.pos[i + 1] * GRID - cy, z = m.pos[i + 2] * GRID - cz; return Math.abs(x) < .27 && Math.abs(y) < .27 && z > -.3 && z < .16; })) continue;
+      if (m.seen[t >> 3] >> (t & 7) & 1) n++;
+      m.seen[t >> 3] &= ~(1 << (t & 7));
+    }
+  }
+  return n;
+}
 const target = new URL('../public/cars/', import.meta.url), table = new URL('../src/generated/garage.js', import.meta.url);
 fs.mkdirSync(target, { recursive: true });
 const load = async (file) => (await import('file://' + path.join(library, 'cars', file + '.js'))).default;
@@ -177,7 +203,7 @@ const roadside = [
 const only = process.argv[3]?.split(','), out = {};
 await Promise.all(Object.entries(roster).filter(([id]) => !only || only.includes(id)).map(async ([id, name]) => {
   const [def, far, cabin, driver] = await Promise.all([load(name), load(name + '/lod1'), load(name + '/silhouette'), load(name + '/driver')]);
-  const outside = read(def), lining = read(cabin).map((m) => ({ ...m, part: 'cabin' })), moved = tuck(lining, outside), body = [...outside, ...lining], { tyre = 1, lift = 0 } = change[id] || {};
+  const outside = read(def), lining = read(cabin).map((m) => ({ ...m, part: 'cabin' })), moved = tuck(lining, outside), rings = dropWheel(outside, driver.steer.pos), body = [...outside, ...lining], { tyre = 1, lift = 0 } = change[id] || {};
   const [width, height, length] = extent(body), rear = def.wheel.rear || [1, 1];
   const radius = [0, 1, 2, 3].map((i) => (def.wheel.radii?.[i] ?? def.wheel.r) * tyre);
   const [near, low] = await Promise.all([pack(body), pack(read(far))]);
@@ -191,7 +217,7 @@ await Promise.all(Object.entries(roster).filter(([id]) => !only || only.includes
     hubs: def.wheel.pos.map(([x, , z], i) => [+x.toFixed(4), +radius[i].toFixed(4), +z.toFixed(4)]),
     eye: def.cockpit.eye, paint: def.paint, plate: plateSpot(outside, lift),
   };
-  console.log('内衬压低', String(moved).padEnd(5), id.padEnd(8), name.padEnd(20), `${width}×${height}×${length}`, '轴距', (def.wheel.pos[0][2] - def.wheel.pos[2][2]).toFixed(2), 'KB', near.length >> 10, low.length >> 10, '漆 0x' + def.paint.toString(16), '牌', out[id].plate.join(','));
+  console.log('内衬压低', String(moved).padEnd(5), '去掉的方向盘面', String(rings).padEnd(5), id.padEnd(8), name.padEnd(20), `${width}×${height}×${length}`, '轴距', (def.wheel.pos[0][2] - def.wheel.pos[2][2]).toFixed(2), 'KB', near.length >> 10, low.length >> 10, '漆 0x' + def.paint.toString(16), '牌', out[id].plate.join(','));
 }));
 // 可以分几路同时跑：写之前重读一遍，只换自己做的那几台
 const flow = await Promise.all(roadside.map(async ([id, name, kind, share]) => {

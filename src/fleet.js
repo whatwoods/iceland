@@ -30,13 +30,14 @@ export function* inflateSteps(raw, size, step = 3072) {
   }
   return out;
 }
-export function geometry({ position, normal, color, finish, index }) {
+export function geometry({ position, normal, color, finish, index, inside = 0 }) {
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.BufferAttribute(position, 3));
   g.setAttribute('normal', new T.BufferAttribute(normal, 3, true));
   g.setAttribute('color', new T.BufferAttribute(color, color.length / position.length * 3, true));
   if (finish) g.setAttribute('finish', new T.BufferAttribute(finish, 4, true));
   g.setIndex(new T.BufferAttribute(index, 1));
+  g.userData.inside = inside;
   return g;
 }
 

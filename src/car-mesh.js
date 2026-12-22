@@ -128,11 +128,12 @@ export function* walk(idx, nv, visit) {
   }
 }
 export const GRID = 0.001;
-export const COLOR = 1, MIRROR = 2, UPSIDE = 63;
+export const COLOR = 1, MIRROR = 2, SEEN = 4, UPSIDE = 63;
 const linear = Float32Array.from({ length: 64 }, (_, i) => { const c = i / 63; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
 const undo = (v) => (v >>> 1) ^ -(v & 1);
 
 // 一块：[部位, 标志, nv, ni, 索引流长, 粗糙, 金属, 灯, r, g, b, 透明]。颜色是线性 0–255。
+// 标志带 SEEN 的块在流的末尾另有逐面标记：从驾驶位看得到的是 1，镜像那一半接在后面。
 export function* readChunks(raw, chunks) {
   let at = 0;
   const from = chunks.map((c) => { const o = at; at += c[2] * 6; return o; });
@@ -158,19 +159,24 @@ export function* readChunks(raw, chunks) {
       ao[v] = (p < 0 ? 0 : (ao[p] + ao[q]) >> 1) + undo(raw[os + i]);
       i++;
     });
-    out.push({ part, mirror: !!(flags & MIRROR), nv, idx, pos, nor, ao, rgb: tinted ? rgb : null, rough, metal, lamp, tint: [r, g, b], alpha });
+    out.push({ part, seen: null, mirror: !!(flags & MIRROR), nv, idx, pos, nor, ao, rgb: tinted ? rgb : null, rough, metal, lamp, tint: [r, g, b], alpha });
   }
+  for (const [n, c] of out.entries()) if (chunks[n][1] & SEEN) c.seen = raw.subarray(at, at += Math.ceil(c.idx.length / 3 * (c.mirror ? 2 : 1) / 8));
   return out;
 }
 
-// 同一部位的块并成一份几何。镜像块补出另一半。
+// 同一部位的块并成一份几何。镜像块补出另一半。车内看得到的面排在最前，inside 是它们的索引数。
 export function* mergeChunks(list, lens) {
   let nv = 0, ni = 0;
   for (const c of list) { const k = c.mirror ? 2 : 1; nv += c.nv * k; ni += c.idx.length * k; }
   const size = lens ? 4 : 3;
   const position = new Float32Array(nv * 3), normal = new Int8Array(nv * 3), color = new Uint8Array(nv * size), finish = new Uint8Array(nv * 4);
   const index = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
-  let v = 0, e = 0;
+  const seen = (c, t) => !!c.seen && !!(c.seen[t >> 3] & 1 << (t & 7));
+  let v = 0, inside = 0;
+  for (const c of list) for (let t = 0; t < c.idx.length / 3 * (c.mirror ? 2 : 1); t++) if (seen(c, t)) inside += 3;
+  const at = [inside, 0];
+  yield;
   for (const c of list) for (let pass = 0; pass < (c.mirror ? 2 : 1); pass++) {
     const sx = pass ? -1 : 1;
     for (let i = 0; i < c.nv; i++, v++) {
@@ -188,11 +194,13 @@ export function* mergeChunks(list, lens) {
     }
     const base = v - c.nv;
     for (let t = 0; t < c.idx.length; t += 3) {
-      index[e++] = c.idx[t] + base;
-      index[e++] = c.idx[t + (pass ? 2 : 1)] + base;
-      index[e++] = c.idx[t + (pass ? 1 : 2)] + base;
+      const s = +seen(c, t / 3 + (pass ? c.idx.length / 3 : 0)), e = at[s];
+      at[s] += 3;
+      index[e] = c.idx[t] + base;
+      index[e + 1] = c.idx[t + (pass ? 2 : 1)] + base;
+      index[e + 2] = c.idx[t + (pass ? 1 : 2)] + base;
     }
     yield;
   }
-  return { position, normal, color, finish, index };
+  return { position, normal, color, finish, index, inside };
 }

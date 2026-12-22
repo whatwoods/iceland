@@ -20,7 +20,7 @@ export class Vehicle extends Motion {
     this.stripes = { value: 0 };
     this.body = new T.Group();
     this.body.rotation.order = 'YXZ';
-    this.finish = { glassOpacity: { value: this.spec.windowOpacity }, dirt: { value: 0 }, wetBody: { value: 0 }, brakeLamp: { value: 0 }, lampNight: { value: 0 } };
+    this.finish = { glassOpacity: { value: this.spec.windowOpacity }, dirt: { value: 0 }, wetBody: { value: 0 }, brakeLamp: { value: 0 }, lampNight: { value: 0 }, inside: { value: 0 } };
     this.eye = model.eye;
     this.eyeLift = model.lift;
     this.panels = {};
@@ -40,7 +40,7 @@ export class Vehicle extends Motion {
             );
           shader.fragmentShader =
             airGLSL +
-            '\nvarying vec3 panel,panelBend;uniform float dirt,wetBody,stripeMode,brakeLamp,glassOpacity;uniform sampler2D carHorizon;uniform samplerCube carReflection;uniform float localReflection;\n' +
+            '\nvarying vec3 panel,panelBend;uniform float dirt,wetBody,stripeMode,brakeLamp,glassOpacity,inside;uniform sampler2D carHorizon;uniform samplerCube carReflection;uniform float localReflection;\n' +
             shader.fragmentShader.replace(
               '#include <opaque_fragment>',
               `
@@ -57,6 +57,8 @@ export class Vehicle extends Motion {
               vec4 sceneColor=textureCube(carReflection,reflected);
               env=mix(env,(linearOutput>.5?sceneColor.rgb:pow(max(sceneColor.rgb,vec3(0.)),vec3(2.2))),sceneColor.a*.89);
             }
+            // 坐在车里时，身边的板件照不到天空
+            env*=1.-inside*.93*(1.-smoothstep(.9,1.6,length(vViewPosition)));
             float grazing=pow(1.-max(0.,dot(normalize(vViewPosition),normal)),3.);
             float fleck=texture2D(field,panel.xz*12.+panel.xy*6.).b;
             ${glass ? `
@@ -274,7 +276,15 @@ export class Vehicle extends Motion {
     const inside = !!cabin && cabin === this.cockpit;
     this.inside = inside;
     if (this.cockpit) this.cockpit.group.visible = inside;
-    for (const part of ['cabin', 'glass']) if (this.panels[part]) this.panels[part].visible = !inside;
+    this.finish.inside.value = +inside;
+    // 车内只画驾驶位看得到的车身，影子仍按整车投
+    for (const [part, mesh] of Object.entries(this.panels)) {
+      const g = mesh.geometry, count = inside ? g.userData.inside : Infinity;
+      mesh.visible = !(inside && (part === 'cabin' || part === 'glass'));
+      g.setDrawRange(0, count);
+      mesh.onBeforeShadow = inside ? () => g.setDrawRange(0, Infinity) : () => {};
+      mesh.onAfterShadow = inside ? () => g.setDrawRange(0, count) : () => {};
+    }
   }
   draw(ox, oy, dt) {
     this.cockpit?.turn(this.steer);

@@ -62,7 +62,7 @@ export function chaseView(ground, near) {
       if (id !== car.id) {
         id = car.id;
         cam.fit(spec);
-        // 房车这类高车看得过车顶。
+        // 面包车、皮卡这类高车看得过车顶。
         o.height = Math.max(o.height, spec.size[1] * 1.05);
         distance = o.distance;
         height = o.height;

@@ -180,7 +180,7 @@ export function settleRace(p, event, seconds, place, medal, success) {
   if (event.intro && place === 1 && p.intro < 4) {
     if (!p.owned.includes('C')) p.owned.push('C');
     p.intro = 4;
-    unlock = '拉力掀背';
+    unlock = '高尔夫 GTI';
   }
   return { money, xp, unlock, pb, before };
 }
