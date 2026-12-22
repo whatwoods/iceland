@@ -343,7 +343,10 @@ void main(){
  c=mix(c,vec3(.80,.84,.88),winter*max(.55*smoothstep(.25,.9,high+.25*(t.r-.5)),.85*(1.-smoothstep(.03,.34,high))));
  c*=1.-wetness*.16;
  vec3 V=normalize(cameraPosition-pos);
- float through=pow(max(0.,-dot(V,sun)),3.)*(1.-cloud*.8);
+ // 远处草簇和裸地同色：有草没草各拍一次量出来的比值。
+ float away=smoothstep(10.,70.,length(pos-cameraPosition));
+ c*=mix(1.,mix(.88,.73,away),(1.-winter)*(1.-.9*autumn));
+ float through=pow(max(0.,-dot(V,sun)),3.)*(1.-cloud*.8)*(1.-.6*away);
  float diffuse=light.x*(.72+.42*high)+through*(.25+.75*high)*.75;
  c+=c*vec3(.30,.34,.05)*through*high*light.y*daylight;
  vec3 lampBase=c;moonDiffuse=.55;
