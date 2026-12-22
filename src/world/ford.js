@@ -39,48 +39,100 @@ export function fordUniforms(ground) {
     },
   };
 }
+// 植被也要按同一条河岸避开水面，单独导出。
+export const fordShapeGLSL = `
+// 河岸弯弯曲曲、宽窄不一；过路处中线仍穿过涉水点。返回 (离中泓的距离, 半宽)。
+vec2 fordShape(float stream,float crossing){
+ float middle=5.2*sin(stream*.082)+2.1*sin(stream*.21);
+ vec4 ragged=textureLod(field,vec2(stream*.021,.37),0.),nick=textureLod(field,vec2(stream,crossing)*.11,0.);
+ float half_=3.7+1.5*sin(stream*.12+2.1)+(ragged.a-.5)*2.6;
+ return vec2(abs(crossing-middle)+(nick.a-.5)*1.3,max(1.8,half_));
+}
+`;
 export const fordGLSL = `
 uniform highp sampler2DArray photoGround;
 uniform float wakeStrength;uniform vec2 fordCenter,fordAxis;uniform vec4 fordWake;
+${fordShapeGLSL}
+// 一层卵石：返回 (盖住的比例, 明暗, 石色)。
+vec3 fordCobble(vec2 at,float size,float aa){
+ vec2 cell=floor(at/size);
+ vec4 h=textureLod(field,(mod(cell,256.)+.5)/256.,0.),k=textureLod(field,(mod(cell.yx+vec2(91.,37.),256.)+.5)/256.,0.);
+ vec2 rel=fract(at/size)-.5-(vec2(h.b,k.b)-.5)*.45;
+ float turn=6.28*h.b+k.b*3.;
+ rel=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*rel*vec2(.85,1.2);
+ float radius=.17+.27*fract(h.b*7.31);
+ // 轮廓有棱有角，不是一个个圆泡。
+ float d=length(rel)*(1.+.62*(textureLod(field,at/size*.19,0.).a-.5)+.30*(textureLod(field,at/size*.53+.4,0.).r-.5));
+ float in_=1.-smoothstep(radius-aa/size,radius+aa/size,d);
+ float dome=.80+.24*clamp((radius-d)/radius*3.,0.,1.)+.14*(rel.x+rel.y)/radius;
+ return vec3(in_,dome,fract(k.b*13.7));
+}
 vec3 fordWater(vec3 bed,vec3 pos,vec3 V){
  vec2 rel=pos.xz-fordCenter;
  if(dot(rel,rel)>2704.)return bed;
  float stream=dot(rel,fordAxis),crossing=dot(rel,vec2(-fordAxis.y,fordAxis.x));
- float edge=abs(crossing-1.4*sin(stream*.11))+.63*sin(stream*.58);
- float cover=(1.-smoothstep(2.2,6.2,edge))*(1.-smoothstep(32.,51.,abs(stream)));
- if(cover<=0.)return bed;
+ float reach=1.-smoothstep(36.,51.,abs(stream));
+ vec2 shape=fordShape(stream,crossing);
+ float ad=shape.x,half_=shape.y;
  vec2 course=vec2(stream,crossing);
  vec4 noise=texture2D(field,course*vec2(.031,.058));
- vec2 currentUV=course*vec2(.079,.133)+(noise.ar-.5)*.12;
- vec4 wave=texture2D(field,currentUV-vec2(seconds*.067,.008*seconds));
- vec2 slope=(wave.ra-.5)*vec2(.15,.095);
+ float shingle=(1.-smoothstep(half_+.8,half_+3.6+3.*noise.a,ad))*reach*(1.-.85*winter);
+ if(shingle<=0.)return bed;
+ float cover=(1.-smoothstep(half_-.3,half_+.2,ad))*reach;
+ float aa=clamp(length(fwidth(pos.xz)),.004,.3),fine=1.-smoothstep(.06,.22,aa);
+ // 水流顺河向拉长的细波纹，两层错速。
+ vec4 wave=texture2D(field,course*vec2(.055,.30)+(noise.ar-.5)*.16-vec2(seconds*.050,.004*seconds));
+ vec4 chop=texture2D(field,course*vec2(.21,.62)-vec2(seconds*.17,0.)+wave.ra*.12);
+ vec2 slope=vec2((chop.a-.5)*.10,(wave.a-.5)*.17+(chop.r-.5)*.06);
  vec2 sideAxis=vec2(-fordAxis.y,fordAxis.x);
  vec2 tilt=fordAxis*slope.x+sideAxis*slope.y;
  vec3 normal=normalize(vec3(-tilt.x,1.,-tilt.y));
+ // 河滩和河底：深灰褐的砾石，大小两层卵石。
+ vec3 stone=texture(photoGround,vec3(rel*.61+tilt*.35,9.)).rgb;
+ float grey=dot(stone,vec3(.3,.55,.15));
+ vec3 gravel=vec3(.50,.465,.40)*(.55+1.1*grey);
+ vec2 wobble=tilt*.55*cover;
+ vec3 small=fordCobble(course+wobble,.34,aa),big=fordCobble(course+wobble+17.3,.92,aa);
+ vec3 tone=mix(vec3(.28,.25,.21),vec3(.80,.74,.62),small.z)*(.7+.6*grey);
+ gravel=mix(gravel,tone*small.y,small.x*fine);
+ tone=mix(vec3(.26,.235,.205),vec3(.76,.70,.60),big.z)*(.75+.5*grey);
+ gravel=mix(gravel,tone*big.y,big.x*(.4+.6*fine));
+ gravel*=.72+.56*grey*fine+.28*(1.-fine);
+ float wetBank=1.-smoothstep(half_,half_+1.1,ad);
+ gravel*=1.-.24*wetBank;
+ vec3 dry=illuminate(gravel,max(0.,sun.y),1.);
+ vec3 result=mix(bed,dry,shingle*.94);
+ if(cover<=0.)return result;
  vec3 reflected=reflect(-V,normal);
  float angle=clamp(.57*max(V.y,0.)+.43*dot(V,normal),0.,1.);
- float fresnel=.034+.64*pow(1.-angle,4.1);
- float depth=(1.-smoothstep(.5,6.2,edge))*(.13+.32*noise.r);
- vec3 stone=texture(photoGround,vec3(rel*.61+tilt*.12,9.)).rgb;
- vec3 gravel=illuminate(stone*vec3(.66,.71,.64),max(0.,sun.y),1.);
- vec3 transmission=exp(-vec3(1.24,.80,.69)*depth/max(.24,angle));
- vec3 water=mix(vec3(.12,.205,.20)*(.16+.84*daylight),gravel,transmission);
- water=mix(water,horizonColor(reflected)*.87,fresnel);
-
+ float fresnel=.025+.45*pow(1.-angle,4.);
+ float depth=smoothstep(half_+.1,half_-2.6,ad)*(.05+.22*noise.r);
+ // 冰川融水带泥沙，浅灰褐；浅处看得见石头。
+ vec3 silt=vec3(.63,.585,.49)*(.17+.83*daylight)*(.86+.28*noise.a);
+ vec3 transmission=exp(-vec3(2.1,2.3,2.7)*depth/max(.3,angle));
+ vec3 water=mix(silt,dry*vec3(1.04,.99,.90),transmission*.92);
+ water=mix(water,horizonColor(reflected)*vec3(.88,.85,.78),fresnel);
+ // 浪脊亮、浪谷暗，顺流拉成细纹。
+ water*=1.+.42*(wave.a-.5)+.30*(chop.a-.5)*fine;
+ // 露出水面的大石头，迎水面分流起沫。
  vec2 cell=floor(course/3.1);
  vec4 seed=texture2D(field,cell*.071+.23);
  vec2 pebble=(fract(course/3.1)-(.23+.54*seed.ra))*3.1;
- float radius=.11+.31*seed.g;
- float shape=length(pebble*vec2(.88,1.28));
- float rock=(1.-smoothstep(radius-.025,radius+.035,shape))*smoothstep(.35,.64,seed.a);
- water=mix(water,gravel*(.81+.31*stone.r),rock);
- // 涌水在砾石迎水面分流，泡沫沿下游散开，车轮的尾流跟随实际涉水方向。
+ float radius=.14+.30*seed.g;
+ float shape_=length(pebble*vec2(.88,1.28));
+ float rock=(1.-smoothstep(radius-.025,radius+.035,shape_))*smoothstep(.45,.70,seed.a);
+ water=mix(water,dry*(.85+.5*clamp(-pebble.y/radius+.3,0.,1.)),rock);
  float split=abs(abs(pebble.y)-radius*.67-max(0.,pebble.x)*.23);
  float eddy=(1.-smoothstep(.025,.11,split))*smoothstep(-radius,0.,pebble.x)
-   *(1.-smoothstep(.23,1.3,pebble.x))*smoothstep(.39,.67,seed.a)*smoothstep(.28,.71,wave.a);
+   *(1.-smoothstep(.23,1.3,pebble.x))*smoothstep(.45,.70,seed.a)*smoothstep(.28,.71,chop.a);
+ // 浅滩的白边和急流里的碎沫。
+ vec4 lace=texture2D(field,course*vec2(.33,.71)-vec2(seconds*.09,0.));
+ float shore=1.-smoothstep(.0,.55,abs(ad-half_+.35+.35*(lace.a-.5)));
+ float foam=shore*smoothstep(.38,.64,lace.a*.6+chop.a*.4)
+   +smoothstep(.60,.80,wave.a*.55+lace.r*.45)*smoothstep(.45,.62,noise.a)*.65*fine;
  vec2 tail=pos.xz-fordWake.xy;
  float back=-dot(tail,fordWake.zw),side=abs(dot(tail,vec2(-fordWake.w,fordWake.z)));
  float wake=exp(-abs(side-.83-back*.26)*3.)*smoothstep(0.,1.3,back)*(1.-smoothstep(2.,10.,back));
- water+=vec3(.26,.29,.29)*(eddy+.76*wake*wakeStrength)*daylight;
- return mix(bed,water,cover);
+ water=mix(water,vec3(.90,.91,.88)*(.15+.85*daylight),min(.85,foam*.75+eddy*.6+wake*wakeStrength*.8));
+ return mix(result,water,cover);
 }`;

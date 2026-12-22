@@ -57,9 +57,9 @@ void gravel_(vec2 uv,vec2 dx,vec2 dy,out vec4 color,out vec4 answer){
 void riverbed(){
   vec2 rel=local.xz-fordCenter,p=vec2(local.x,-local.z)+mod(origin,4096.);
   float stream=dot(rel,fordAxis),crossing=dot(rel,vec2(-fordAxis.y,fordAxis.x));
-  float edge=abs(crossing-1.4*sin(stream*.11))+.63*sin(stream*.58);
+  vec2 shape=fordShape(stream,crossing);float edge=shape.x-shape.y+3.;
   vec4 n=texture2D(field,p*.043),fine=texture2D(field,p*.51);
-  if(roadData.x>.4||edge>6.+3.6*n.a+1.6*(fine.a-.5)||abs(stream)>36.+16.*n.b)discard;
+  if(roadData.x>.4||edge>6.5+3.*n.a+1.6*(fine.a-.5)||abs(stream)>36.+16.*n.b)discard;
   vec3 N=normalize(cross(dFdx(local),dFdy(local)));if(N.y<0.)N=-N;
   vec2 gx=dFdx(p),gy=dFdy(p);
   vec4 color,answer;gravel_(p*.34,gx*.34,gy*.34,color,answer);
@@ -71,7 +71,7 @@ void riverbed(){
   vec2 tilt=mix(mix((answer.rg-.5)*2.,small.xy,small.z),big.xy,big.z);
   vec3 Nd=normalize(N+vec3(tilt.x,0.,-tilt.y));
   float visibility=castVisibility(local+N*.05)*localSunlight(local);
-  c*=mix(1.,.6,smoothstep(8.5,4.5,edge));
+  c*=mix(1.,.75,smoothstep(7.5,4.,edge));
   vec3 lit=illuminate(c,max(.05,dot(Nd,sun)),visibility);
   vec3 V=normalize(cameraPosition-local);
   lit=fordWater(lit,local,V);
