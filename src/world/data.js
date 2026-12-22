@@ -1,4 +1,5 @@
 import { onHarpaQuay } from './harpa-quay.js';
+import { townDry } from './harbours.js';
 import { inParking } from './reynis-parking.js';
 import { DataTexture, RedFormat, RedIntegerFormat, FloatType, UnsignedShortType, NearestFilter } from 'three';
 import { LocalRelief } from './local-relief.js';
@@ -388,7 +389,7 @@ export class Geography {
     return this.relief.sample(x,y,h);
   }
   waterDepth(x, y) {
-    if (onHarpaQuay(x, y)) return 0;
+    if (onHarpaQuay(x, y) || townDry(x, y)) return 0;
     const u = (x - this.x) / 100,
       v = (y - this.y) / 100,
       i = Math.floor(u),

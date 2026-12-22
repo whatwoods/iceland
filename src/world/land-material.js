@@ -8,7 +8,7 @@ import { meadowGLSL, meadowTerrain, meadowLowTerrain } from './meadow-ground.js'
 import { frozenGroundGLSL } from './frozen-ground.js';
 import { shoreGroundGLSL } from './shore-ground.js';
 import { waterSurfaceGLSL } from './water-surface.js';
-import { harbourGLSL } from './harbours.js';
+import { harbourGLSL, townDryGLSL } from './harbours.js';
 import { volcanicGLSL } from './volcanic-ground.js';
 import { photoGLSL } from './photo-ground.js';
 import { fordGLSL } from './ford.js';
@@ -57,6 +57,7 @@ float reynisSand(vec2 p){
    (1.-smoothstep(-6.,2.,p.y-322088.+.33*(p.x-497730.)))*(1.-smoothstep(8.,14.,altitude));
 }
 ${harbourGLSL}
+${townDryGLSL}
 float weight(ivec4 ids,vec4 w,int code){return dot(vec4(equal(ids,ivec4(code))),w);}
 ${meadowGLSL}
 #if LOW_TERRAIN == 1
@@ -67,6 +68,7 @@ void main(){
  float d=length(cameraPosition-local);
  vec2 frame=mountainSurface(N,d);
  float coast=localCoast(xy,(255.*coastGrid((xy-gridOrigin)/200.)-127.)*3.);
+ coast=mix(coast,max(coast,60.),townDry(xy));
  float sea=(1.-smoothstep(-2.,2.,coast))*(1.-smoothstep(1.8,5.,altitude));
  vec4 broad=texture(field,xy*.008);
  Hillside hill=hillside(xy,altitude,N,d,float(id==2));
@@ -177,6 +179,8 @@ void main(){
  vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);
  float coast=(255.*coastGrid((xy-gridOrigin)/200.)-127.)*3.;
  coast=localCoast(xy,coast);
+ // 城里漫到路上房前的水抠掉（harbours.js）。
+ float dryTown=townDry(xy);coast=mix(coast,max(coast,60.),dryTown);
  float shoreNoise=coastalRelief?7.+(middle.r-.5)*1.8:middle.r*6.+macro.r*10.;
  float fjordCoast=coastal.x*float(xy.x>600000.);
  shoreNoise+=fjordCoast*(1.-smoothstep(0.,80.,abs(coast)))*(10.*(middle.r-.5)+5.*(stones.a-.5));
@@ -248,6 +252,7 @@ void main(){
  float bare=1.-max(snowCover,ice);
  float medium=smoothstep(10.,220.,dist);
  float inland=lakeBoundary(xy,base,ids,weight(ids,w,1),surveyUV,aerialColor,dist)*(1.-smoothstep(.002,.048,slope));
+ inland*=1.-dryTown;
  // 数据里冰舌下段标成了水：冰河湖周围高出湖面的“水面”按冰处理。
  float tongue=smoothstep(10.,28.,altitude)*(1.-smoothstep(9000.,11000.,length(xy-vec2(637702.,397165.))));
  ice=max(ice,inland*tongue);inland*=1.-tongue;
