@@ -1,3 +1,4 @@
+import { westLava } from './projection.js';
 import { springs } from '../game/discovery-models.js';
 import { texture } from './data.js';
 import { foot } from './roads.js';
@@ -26,7 +27,7 @@ function roadbed(size, step, stride, data) {
 export function relief(x, y, type) {
   if (type < 2) return 0;
   const amp = type === 3 ? 0.23 : type === 5 ? 0.14 : 0.065;
-  const moss = type === 5 || (type === 3 && x < 372000 && y < 427000);
+  const moss = type === 5 || (type === 3 && westLava(x, y));
   const lava = moss
     ? 0.43 *
         Math.sin(x * 0.25 + y * 0.17 + 0.84 * Math.sin(y * 0.41)) *

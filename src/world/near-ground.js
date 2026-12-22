@@ -12,7 +12,7 @@ import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
 import { lagoon } from './ice.js';
 import outcrop from '../generated/outcrop.js';
 import * as T from 'three';
-import { project } from './projection.js';
+import { project, westLava } from './projection.js';
 import sites from '../../docs/data/landmarks.json';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -254,7 +254,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           wet = habitatWeights[4]*flat;
           woods = (1 - habitatWeights[0] - habitatWeights[4])*flat;
         }
-        const west = px < 372000 && py < 427000;
+        const west = westLava(px, py);
         const native = Math.max(wet, woods) > pick;
         const moss = !native && (type === 5 || (west && (type === 3 || type === 6)));
         const beach = Math.hypot(px - lagoon[0], py - lagoon[1]) < 3500 && bed < 20;

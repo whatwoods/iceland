@@ -1,3 +1,4 @@
+import { westLava } from './projection.js';
 import * as T from 'three';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -6,6 +7,23 @@ import { hash } from './meadow-plants.js';
 import { junctionClearance } from './road-junction.js';
 import { inParking } from './reynis-parking.js';
 import { houses } from './settlement-data.js';
+import content from '../generated/events.js';
+
+// 野外赛的赛道两侧各留十米，不放石头。
+const lanes = new Map(), LANE = 64;
+for (const { points = [] } of content.events)
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1], [bx, by] = points[i], seg = [ax, ay, bx - ax, by - ay];
+    for (let u = Math.floor((Math.min(ax, bx) - 12) / LANE); u <= (Math.max(ax, bx) + 12) / LANE; u++)
+      for (let v = Math.floor((Math.min(ay, by) - 12) / LANE); v <= (Math.max(ay, by) + 12) / LANE; v++) {
+        const k = u * 65536 + v;
+        lanes.has(k) ? lanes.get(k).push(seg) : lanes.set(k, [seg]);
+      }
+  }
+const raced = (x, y, r) => (lanes.get(Math.floor(x / LANE) * 65536 + Math.floor(y / LANE)) || []).some(([ax, ay, dx, dy]) => {
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(ax + dx * t - x, ay + dy * t - y) < 10 + r;
+});
 
 const CELL = 6;
 let scene; // 地形、道路和避让区，nearGround 建立时登记。
@@ -23,7 +41,7 @@ function survey(i, j) {
   if (type < 3 || type === 8 || type === 9) return null;
   const patch = .5 + .28*Math.sin(x*.031 + 1.7*Math.sin(y*.023)) + .22*Math.sin(y*.047 - x*.019);
   let chance, big, round = 0, moss = 0;
-  const west = x < 372000 && y < 427000;
+  const west = westLava(x, y);
   if (type === 3) { chance = .02 + .42*patch**3; big = .9; moss = west ? .75 : .12; }
   else if (type === 5) { chance = .05 + .34*patch**2; big = 1; moss = .85; }
   else if (type === 4) { chance = .10*Math.max(0, patch-.45); big = .5; round = 1; }
@@ -46,7 +64,7 @@ function survey(i, j) {
   const f = u/chance, r = .30 + big*(.22*f + 1.05*f**6);
   const q = ground.roads.nearest(x, y, 14, {});
   if (q && (q.d - q.s.half < 3.6 + r || junctionClearance(ground.roads, q.s, x, y) < 3.6 + r)) return null;
-  if (inParking(x, y) || clear(x, y, r)) return null;
+  if (inParking(x, y) || raced(x, y, r) || clear(x, y, r)) return null;
   for (const [hx, hy, w, d] of houses(x, y, 40)) if (Math.hypot(hx - x, hy - y) < (w + d)*.6 + r + 2) return null;
   // [东, 北, 半径, 露出高度, 圆石, 苔量, 种子]
   const seed = hash(i, j, 507);

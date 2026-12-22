@@ -9,7 +9,10 @@ float mossyLava(vec2 p){
   float west=(1.-smoothstep(365000.,390000.,p.x))*(1.-smoothstep(412000.,438000.,p.y));
   float thing=1.-smoothstep(.72,1.18,length((p-vec2(400500.,419500.))/vec2(11500.,15000.)));
   float laki=1.-smoothstep(.70,1.20,length((p-vec2(536000.,359000.))/vec2(26000.,15000.)));
-  return max(west,max(thing,laki));
+  // 首都圈和凯夫拉维克的街区不是熔岩苔藓地。
+  float town=max(1.-smoothstep(.85,1.15,length((p-vec2(360000.,404500.))/vec2(9000.,8000.))),
+    1.-smoothstep(.85,1.15,length((p-vec2(326000.,392500.))/vec2(4500.,3500.))));
+  return max(west*(1.-town),max(thing,laki));
 }
 void silicaSinter(inout vec3 color,inout float relief,vec2 point,vec4 blocks,vec4 fines,float bare){
   vec2 toGeysir=point-vec2(437133.,424148.),toStrokkur=point-vec2(437072.,424038.);

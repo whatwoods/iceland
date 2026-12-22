@@ -15,6 +15,11 @@
 
 - 小红书 zip 只收 html/css/js/图片/woff/json，`.bin` 整包被拒 → 高程存无损 PNG（R+G 16 位）。不用 Worker（会被标高消耗、只在 Android 13+ 跑）。
 - 采样器上限每程序 ≤ 14（手机 16）。
+- `photoGround`、`photoResponse` 的层号表在 `photo-textures.js`：地形、路面、水面共用，加层先看那里，别各自往后排。
+- 草簇改颜色后要和裸地对色：同一机位有草、没草各拍一张，框内比值应在 0.94–1.06（`meadow-cards.js` 的 `away`）。
+- 石头的位置只由 `rocks.js` 的 `solidRocks` 给，画面和碰撞同一份；野外赛的赛道两侧十米自动不放。
+- 雷克雅内斯苔藓熔岩的范围有两份：`projection.js` 的 `westLava` 和 `volcanic-ground.js` 的 `mossyLava`，改一处必改另一处。
+- 截图看画面用 `tools/look.mjs`（容器里是软件渲染，帧时不作数）。
 - 验收测量：`pnpm exec vite preview --port 5352`，再 `WAIT=8000 node tools/cdp.mjs "http://localhost:5352/?auto&quality=精致[&at=lat,lon,heading]" tools/realtime.js`，过滤掉 three 警告再看。5356 的 vite preview 只听 [::1]，脚本设 `LONGROAD_HOST=localhost`；5351 常被占，用 `LONGROAD_PORT=5354`。
 - Astra 的沙箱里 Chrome 起不了 Metal，M3 实测由我跑。Astra 改代码时开发页会不停刷新，测试改用 `vite build --mode m3 --outDir <scratch>` 加静态服务器。
 - Astra 曾把外壳和音乐从发行包排除，验收时检查。外壳要静态 import（动态 import 在 iife 输出下会出 EMPTY_IMPORT_META）。

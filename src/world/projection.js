@@ -32,3 +32,7 @@ export function unproject(x, y) {
 export function convergence(lon) {
   return n * (lon + 19);
 }
+
+// 雷克雅内斯和西南岸的苔藓熔岩；首都圈和凯夫拉维克的街区除外，和 volcanic-ground.js 的 mossyLava 一致。
+export const westLava = (x, y) => x < 372000 && y < 427000
+  && Math.hypot((x - 360000) / 9000, (y - 404500) / 8000) > 1 && Math.hypot((x - 326000) / 4500, (y - 392500) / 3500) > 1;
