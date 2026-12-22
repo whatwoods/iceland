@@ -160,7 +160,7 @@ function siteMaterial(env) {
           }else if(level>87.5)color=fallCliff(world,norm,c,range,-1.);
           else if(abs(level-87.)<.5)color=fallCliff(world,norm,c,range,3.)*vec3(.84,.81,.74);
           else if(level>84.5)color=columnFace(world,norm,c,range);
-          else color=abs(level-84.)<.5?shingle(world,norm,range)*vec3(.74,.70,.62):level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
+          else color=abs(level-84.)<.5?desertGravel(vec3(.4,.37,.3),vec2(world.x,-world.z),vec2(local.x,-local.z),range,0.,world.y):level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
           float drift=texture2D(field,world.xz*.017).r+.35*(texture2D(field,world.xz*.11).a-.5);
           color=mix(color,vec3(.80,.84,.88),winter*smoothstep(.30,.72,plain.y)*mix(smoothstep(.22,.50,drift)*.82,1.,smoothstep(60.,320.,world.y)));
           // 崖面凹凸多，背光面也有天光和对岸反上来的光。
@@ -620,7 +620,7 @@ const sprays = {
   kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
   svartifoss: { width: 9, depth: 7, out: -8, size: .17, count: 36, strength: .6, rise: .07 },
   hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },
-  dettifoss: { width: 100, depth: 38, out: 6, size: .34, count: 100, strength: .55, rise: .09 },
+  dettifoss: { width: 126, depth: 130, out: 6, size: .48, count: 280, strength: .6, rise: .44 },
   godafoss: { width: 40, depth: 16, out: -18, size: .34, count: 70, strength: .6 },
 };
 const decorated = sites.filter(

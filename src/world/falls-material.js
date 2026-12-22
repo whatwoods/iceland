@@ -1,9 +1,11 @@
 import { islandGLSL, surveyGLSL } from './photo-ground.js';
+import { fallsDesertGLSL } from './falls-ground.js';
 
 // 瀑布、崖壁、溪水和水雾的着色。材质编号：80 崖壁，81 崖顶草皮，90–92 水帘，93 落水白沫，94 水潭，47 溪流。
 export const fallsGLSL = `
 ${islandGLSL}
 ${surveyGLSL}
+${fallsDesertGLSL}
 float luma3(vec3 c){return dot(c,vec3(.27,.61,.12));}
 uniform highp sampler2DArray fallRock;uniform float fallReady;
 vec3 tilted(vec3 N,float height){
