@@ -1,3 +1,14 @@
+const inEllipse = (x, y, cx, cy, rx, ry) => Math.hypot((x - cx) / rx, (y - cy) / ry);
+const fade = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+// 和下面的 mossyLava 同一份范围，改一处必改另一处（projection.js 的 westLava 还有第三份）。
+export function mossyLavaAt(x, y) {
+  const west = (1 - fade(365000, 390000, x)) * (1 - fade(412000, 438000, y));
+  const thing = 1 - fade(.72, 1.18, inEllipse(x, y, 400500, 419500, 11500, 15000));
+  const laki = 1 - fade(.70, 1.20, inEllipse(x, y, 536000, 359000, 26000, 15000));
+  const town = Math.max(1 - fade(.85, 1.15, inEllipse(x, y, 360000, 404500, 9000, 8000)),
+    1 - fade(.85, 1.15, inEllipse(x, y, 326000, 392500, 4500, 3500)));
+  return Math.max(west * (1 - town), thing, laki);
+}
 // 盖层权重依次为苔生熔岩、裸岩与碎石、流纹岩、热液蚀变区。
 export const volcanicGLSL = `
 vec2 volcanicProvinces(vec2 point){
@@ -49,13 +60,14 @@ void volcanicSurface(inout vec3 color,inout vec4 response,inout float relief,vec
     float chips=smoothstep(.18,.77,fines.g);
     vec3 basalt=mix(vec3(.150,.146,.140),vec3(.300,.280,.248),.55*blocks.r+.45*fines.r)*grain;
     float hold=hump+.46*(flows.r-.5)+.30*(blocks.a-.5)+.24*(broad.a-.5)+.10*shoulder-.4*slope;
-    float lichen=mix(smoothstep(.33,.55,hold),.66+.7*(flows.r-.5),smoothstep(140.,620.,dist));
+    float lichen=mix(smoothstep(.22,.42,hold),.80+.6*(flows.r-.5),smoothstep(140.,620.,dist));
     float ash=smoothstep(.25,.74,.40*broad.r+.34*flows.a+.26*blocks.r);
-    float fibers=clamp(.40+1.9*dot(color,vec3(.27,.60,.13)),.55,1.40);
-    vec3 cushions=mix(vec3(.292,.312,.196),vec3(.500,.486,.342),ash)*fibers*(.66+.52*hump);
+    float fibers=clamp(.55+1.35*dot(color,vec3(.27,.60,.13)),.70,1.25);
+    // 和 lava.js 的苔同色，团与团之间由低处的苔连起来。
+    vec3 cushions=mix(vec3(.270,.250,.175),vec3(.375,.355,.285),ash)*fibers*(.35+1.05*smoothstep(.15,.75,hump));
     vec3 lava=mix(basalt*(1.-.27*joint),cushions,clamp(lichen,0.,1.));
     float moss=cover.x*regional;
-    color=mix(color,lava,moss*(.90-.40*smoothstep(200.,3600.,dist)));
+    color=mix(color,lava,moss*(.95-.22*smoothstep(400.,3600.,dist)));
     float talus=smoothstep(.006,.13,slope)*(1.-smoothstep(.25,.47,slope));
     talus=clamp(.20+.52*talus+.27*smoothstep(.01,.17,-bend)+.16*(flows.r-.5),0.,1.);
     vec3 scree=mix(vec3(.255,.238,.205),vec3(.459,.435,.382),.62*chips+.38*blocks.r)*grain;
@@ -85,22 +97,25 @@ void volcanicSurface(inout vec3 color,inout vec4 response,inout float relief,vec
     relief+=cover.z*detail*(.032*fines.g+.092*bed.g*smoothstep(.02,.27,slope));
   }
   if(cover.w>.002){
+    // 热液光地：赭黄的细土为主，灰白的泥滩成大片，硫黄只在喷口边，黑褐渣堆零星。
     float vent=ventRange(point);
-    float halo=1.-smoothstep(1.1,8.5,vent);
-    float apron=1.-smoothstep(5.,32.,vent);
-    float basin=1.-smoothstep(.61,1.03,vent+(fines.a-.5)*.15);
-    float drainage=1.-smoothstep(.14,.55,blocks.g+.21*(broad.a-.5));
-    float deposit=smoothstep(.33,.67,.38*broad.a+.30*blocks.a+.13*fines.r+.22*halo+.14*apron+.11*drainage);
-    vec3 ochre=mix(vec3(.445,.304,.209),vec3(.678,.496,.311),broad.r);
-    vec3 mineral=mix(ochre,vec3(.711,.668,.543),deposit);
-    float sulfur=halo*smoothstep(.43,.77,blocks.r+.19*fines.a)*(1.-basin);
-    mineral=mix(mineral,vec3(.705,.609,.334),sulfur*.69);
-    mineral=mix(mineral,vec3(.397,.383,.354),apron*drainage*.64);
-    mineral=mix(mineral,vec3(.296,.315,.323)*(.85+.21*fines.r),basin);
-    float grains=clamp(.42+1.64*dot(color,vec3(.27,.60,.13)),.63,1.34);
-    color=mix(color,mineral*grains,cover.w*(.56+.39*basin));
-    response.b=mix(response.b,mix(.85,.32,basin),cover.w*(.40+.57*basin));
-    relief+=detail*cover.w*(.038*deposit+.024*fines.g-.057*drainage*halo)*(1.-basin);
+    float halo=1.-smoothstep(1.1,7.5,vent);
+    float apron=1.-smoothstep(5.,30.,vent);
+    float flats=smoothstep(.50,.66,.55*broad.a+.30*broad.r+.20*blocks.a);
+    vec3 earth=mix(vec3(.530,.350,.208),vec3(.640,.470,.290),smoothstep(.3,.75,broad.r+.3*(blocks.r-.5)));
+    earth=mix(earth,vec3(.420,.215,.135),smoothstep(.62,.82,blocks.a+.3*(fines.a-.5))*.75);
+    vec3 pale=mix(vec3(.585,.545,.470),vec3(.430,.450,.455),smoothstep(.55,.80,blocks.r+.3*(broad.a-.5)));
+    vec3 mineral=mix(earth,pale,max(flats*.85,apron*smoothstep(.35,.65,blocks.g+.3*(fines.r-.5))));
+    float sulfur=halo*smoothstep(.35,.68,blocks.r+.35*(fines.a-.5));
+    mineral=mix(mineral,vec3(.700,.600,.235),sulfur*.85);
+    float slag=smoothstep(.70,.84,fines.g+.4*(blocks.g-.5))*(1.-flats);
+    mineral=mix(mineral,vec3(.215,.150,.115),slag*.65*detail);
+    float grains=.84+.32*mix(.5,fines.a,detail);
+    color=mix(color,mineral*grains,cover.w*.96);
+    response.rg=mix(response.rg,vec2(.5),cover.w*.8);
+    response.b=mix(response.b,.85,cover.w);
+    response.a=mix(response.a,.93,cover.w*.7);
+    relief+=detail*cover.w*(1.-flats*.8)*(.045*fines.g+.03*blocks.g+.04*slag);
   }
 }
 void volcanicLow(inout vec3 color,vec2 point,float height,vec3 normal,float dist,int id,float bare,vec4 broad){
