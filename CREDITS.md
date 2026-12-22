@@ -5,7 +5,7 @@
 ## 自己的项目
 
 - `src/foliage/`：听雨园（tingyuyuan）的树木生成、叶簇图集、叶片/树皮材质和风，经 `games/rain-foliage` 移植。改动：风支持实例化。
-- `src/core/`：驾驶内核（drive-core）0.14.0 的拷贝：车辆物理、驾驶层、碰撞、引擎和轮胎声、手柄、镜头、震动。
+- `src/core/`：驾驶内核（drive-core）0.14.1 的拷贝：车辆物理、驾驶层、碰撞、引擎和轮胎声、手柄、镜头、震动。
 - `src/audio/`：半岛环线的声音底子，加上本作的电机声、环境声和近旁声源。
 - `src/gt/skid.js`、`src/gt/rain.js`，以及 `src/modern.js` 里的水洼涟漪和车漆闪点：取自半岛环线 `app/src/render/` 的 `skid.js`、`rain.js`、`materials.js`、`paint.js`。
 

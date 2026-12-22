@@ -31,7 +31,7 @@ const KEEP = 6; // sets of loops kept
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const DEFAULTS = { cylinders: 4, idle: 900, redline: 7000 };
-const keyOf = (e) => [e.cylinders, e.layout || '', e.idle, e.redline].join('/');
+const keyOf = (e) => (e.electric ? 'electric' : [e.cylinders, e.layout || '', e.idle, e.redline].join('/'));
 
 /** @param {{ engine?: object, context?: AudioContext | (() => AudioContext | null), output?: AudioNode | (() => AudioNode | null), volume?: number, voices?: number, reach?: number }} [options] voices: other cars heard at once; reach: m beyond which a car is not heard (it would be 30 dB down) */
 export function createEngineAudio(options = {}) {
@@ -53,7 +53,8 @@ export function createEngineAudio(options = {}) {
       set = { key, engine, layout: engineLayout(engine), ready: [], pending: [], pops: null, popRaw: null, used: clock };
       sets.set(key, set);
       const list = [];
-      bandsFor(engine).forEach((rpm, i) => {
+      // electric: no loops, the game makes that sound itself (tyres, wind and the cars around still play)
+      (engine.electric ? [] : bandsFor(engine)).forEach((rpm, i) => {
         const band = { rpm, set };
         for (const on of [true, false]) {
           let g = null;
@@ -74,7 +75,7 @@ export function createEngineAudio(options = {}) {
       const left = jobs.filter((j) => set.jobs.indexOf(j) >= 0);
       jobs = left.concat(jobs.filter((j) => set.jobs.indexOf(j) < 0));
     }
-    if (first && !set.pops && !set.popRaw) {
+    if (first && !engine.electric && !set.pops && !set.popRaw) {
       const job = () => { set.popRaw = { big: [1, 2, 3, 4].map((s) => renderPop(FX_SR, 30 + s, true, set.layout)), small: [1, 2, 3, 4, 5].map((s) => renderPop(FX_SR, 40 + s, false, set.layout)) }; return true; };
       set.jobs.push(job);
       jobs.splice(set.jobs.filter((j) => jobs.indexOf(j) >= 0).length, 0, job);
@@ -249,6 +250,12 @@ export function createEngineAudio(options = {}) {
   // ---------- the car being driven ----------
   function drive(dt, car, t) {
     const set = (p, v, tc) => p.setTargetAtTime(v, t, tc || 0.04);
+    if (mine.engine.electric) {
+      if (heard) { dropAll(player.nodes, 0.05); heard = null; }
+      driven = null; popT = 0;
+      set(n.intake.gain, 0); set(n.whine.gain, 0);
+      return;
+    }
     if (heard !== mine && mine.ready.length) { if (heard) dropAll(player.nodes, 0.05); heard = mine; }
     if (!heard) return;
     const tel = car.tel, E = heard.engine, R = E.redline, idle = E.idle;

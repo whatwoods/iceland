@@ -22,7 +22,6 @@ const noise = (ctx, sec, brown) => {
   return s;
 };
 const NONE = [];
-const SILENT = { spec: { engine: { cylinders: 4, idle: 850, redline: 6800 } }, tel: {}, body: {} };
 // 下标是 src/drive/surfaces.js 的台面：柏油 砂石 黑沙 苔藓 熔岩 雪 冰。黑沙是火山砾，比海滩沙粗。
 const SURFACES = [
   SURFACE_SOUND[0], SURFACE_SOUND[2], { ...SURFACE_SOUND[5], grit: 0.6, gritHz: 1050 }, SURFACE_SOUND[4],
@@ -59,9 +58,8 @@ export function createAudio(target) {
     frame(dt, f) {
       const on = f.mode === 'drive', electric = !!f.car.spec.engine.electric;
       f.near = on ? near.update(dt, f.x, f.y, f.race, f.traffic || NONE) : NONE;
-      // 内核没有电机声：开电车时引擎声整个静音（附近车的引擎也跟着没了），电机由 motor.js 出。
-      if (electric) engines.update(dt, SILENT, false);
-      else engines.update(dt, f.car, on, f.near);
+      // 内核认 engine.electric：自己的车不出引擎声，附近的车照常；电机由 motor.js 出。
+      engines.update(dt, f.car, on, f.near);
       if (!ctx || ctx.state !== 'running') return;
       chassis.update(dt, f.car, on);
       if (on && f.splashes > splashes) splash(ctx, n.drive, MIX.splash * Math.min(1, Math.abs(f.car.tel.speed) / 14));
