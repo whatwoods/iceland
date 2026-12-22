@@ -14,9 +14,11 @@ for (const p of extra.farms) {
   farms.get(k).push(p);
 }
 function add(x, y, w, d, angle, use) {
-  const k = key(x, y);
+  const row = [x, y, w, d, angle, w * d, x + y, use, 0, 0];
+  if (network && !offRoad(row, [...network.segments(x, y, Math.max(w, d) + 8)])) return;
+  const k = key(row[0], row[1]);
   if (!cells.has(k)) cells.set(k, []);
-  cells.get(k).push([x, y, w, d, angle, w * d, x + y, use, 0, 0]);
+  cells.get(k).push(row);
 }
 function* rings(x, y, r) {
   const a = Math.floor(x / 256),
