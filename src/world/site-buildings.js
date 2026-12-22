@@ -277,17 +277,16 @@ function* harbour(m, s, geo) {
     return [dx * s.cs + dy * s.sn, dx * s.sn - dy * s.cs];
   };
   const noise = (i, k) => Math.abs(Math.sin(i * 91.7 + k * 37.3) * 4375.85) % 1;
-  const stones = [0x45443f, 0x55534c, 0x3a3b38, 0x625e54];
+  const stones = [0x76756e, 0x8b8a81, 0x63635d, 0x9a988e, 0x57564f, 0x827d70];
   let rocks = 0;
-  // 带棱角的毛石：每块的几个角半径和高低都不一样。
   function rock(e, n, y, r) {
-    const i = rocks++, [x, z] = local([e + noise(i, 1) - .5, n + noise(i, 2) - .5]);
-    const turn = noise(i, 3) * 6.3, tall = r * (.55 + .8 * noise(i, 4));
-    m.grid(5, 2, (u, v) => {
-      const k = Math.round(u * 5) % 5, a = turn + u * Math.PI * 2;
-      const reach = r * (.65 + .65 * noise(i + k, 5)) * (v < .25 ? 1 : v < .75 ? .8 : .05);
-      return [x + Math.cos(a) * reach, y + v * tall * (.7 + .6 * noise(i + k, 6)), z + Math.sin(a) * reach];
-    }, stones[i % 4]);
+    const i = rocks++, [x, z] = local([e + (noise(i, 1) - .5) * 2.6, n + (noise(i, 2) - .5) * 2.6]);
+    const turn = noise(i, 3) * 6.3, size = r * (.45 + 1.1 * noise(i, 7) ** 2), tall = size * (.55 + .6 * noise(i, 4));
+    m.grid(6, 3, (u, v) => {
+      const k = Math.round(u * 6) % 6, row = Math.round(v * 3), a = turn + (k / 6) * Math.PI * 2 + row * .35;
+      const reach = size * [.8, 1.05, .72, .05][row] * (.7 + .6 * noise(i + k + row * 7, 5));
+      return [x + Math.cos(a) * reach, y + (row / 3) * tall * (.75 + .5 * noise(i + k, 6)), z + Math.sin(a) * reach];
+    }, stones[Math.floor(noise(i, 8) * stones.length)]);
   }
   // 抛石护坡沿真实岸线铺。
   const [ce, cn, reach] = h.calm, step = 2.4, sea = (e, n) => geo.type(h.x + e, h.y + n) === 0;
@@ -296,8 +295,20 @@ function* harbour(m, s, geo) {
     for (let e = ce - R; e < ce + R; e += step) {
       if (sea(e, n) || Math.hypot(e - ce, n - cn) > R) continue;
       if (sea(e + step, n) || sea(e - step, n) || sea(e, n + step) || sea(e, n - step)) {
-        rock(e, n, -.8, 1.7);
-        rock(e + 1.1, n - .8, -.5, 1.15);
+        rock(e, n, -.8, 1.6);
+        rock(e + 1.1, n - .8, -.55, 1.2);
+        // 码头上的系缆桩、鱼箱和集装箱，往岸里退几米。
+        const ie = sea(e + step, n) ? -1 : sea(e - step, n) ? 1 : 0, inn = sea(e, n + step) ? -1 : sea(e, n - step) ? 1 : 0;
+        const pick = noise(Math.round(e * 3), Math.round(n * 3) % 97);
+        const put = (back, w, hh, d, color) => {
+          const at = [e + ie * back, n + inn * back];
+          if (sea(...at)) return;
+          const [x, z] = local(at);
+          m.box(x, geo.base(h.x + at[0], h.y + at[1]) - .35, z, w, hh, d, color);
+        };
+        if (pick < .1) put(2.5, .35, .55, .35, 0x26282a);
+        else if (pick < .13) put(7 + pick * 60, 5.8, 2.5, 2.4, [0x2d5f8f, 0x8f3b2c, 0xd8d6cc, 0x3c6b4a][Math.floor(pick * 977) % 4]);
+        else if (pick < .17) for (let k = 0; k < 3; k++) put(5 + k * 1.3, 1.1, .7 + .6 * (k % 2), 1.1, k % 2 ? 0x2f66a8 : 0xd9601f);
       }
     }
     yield;
@@ -327,42 +338,6 @@ function* harbour(m, s, geo) {
         return [x, y - thick * v, z];
       }, color);
   };
-  function boat(e, n, ue, un, k) {
-    const L = 8 + (k % 4) * 1.2, B = 2.7 + (k % 3) * .25;
-    const hull = [0xe9e8e0, 0xe9e8e0, 0x2b5584, 0xe9e8e0, 0xb3372c, 0xe9e8e0, 0xd9a127][k % 7];
-    const trim = [0xbc3a2c, 0x24507e, 0x2d3032, 0xd86a22, 0x2f6b4f][(k * 3) % 5];
-    const at = (u, v, y) => {
-      const [x, z] = local([e + ue * u - un * v, n + un * u + ue * v]);
-      return [x, y, z];
-    };
-    const beam = (t) => (B / 2) * (t > .55 ? Math.max(0, 1 - ((t - .55) / .45) ** 2) : 1);
-    for (const side of [-1, 1])
-      for (const [y0, y1, color] of [[-.45, .6, hull], [.6, .86, trim]])
-        m.grid(8, 1, (t, v) => at((t - .5) * L, side * beam(t) * (y0 < 0 && !v ? .65 : 1), y0 + v * (y1 - y0) + t * t * .34), color);
-    m.grid(8, 1, (t, v) => at((t - .5) * L, (v * 2 - 1) * beam(t), .8 + t * t * .34), 0xa9aaa2);
-    const block = (u, y, long, tall, wide, color, surface) => {
-      for (const side of [-.5, .5]) {
-        m.grid(1, 1, (a, v) => at(u + (a - .5) * long, side * wide, y + v * tall), color, surface);
-        m.grid(1, 1, (a, v) => at(u + side * long, (a - .5) * wide, y + v * tall), color, surface);
-      }
-      m.grid(1, 1, (a, v) => at(u + (a - .5) * long, (v - .5) * wide, y + tall), color, surface);
-    };
-    block(L * .06, .8, L * .26, .75, B * .64, 0xe9e8e0);
-    block(L * .06, 1.55, L * .262, .5, B * .65, window, f.glass);
-    block(L * .06, 2.05, L * .26, .14, B * .64, 0xe9e8e0);
-    block(L * .03, 2.19, L * .31, .1, B * .72, trim);
-    block(-L * .34, .85, .8, .5, .9, k % 2 ? 0xd8641f : 0x2f5f9a);
-    block(L * .03, 2.29, .09, 2.2 + (k % 3) * .8, .09, 0x8a8e8c);
-  }
-  let k = 0;
-  const moor = (from, to, offset) =>
-    along(from, to, 11.5, (e, n, ue, un, i, t) => {
-      for (const side of [-1, 1]) {
-        k++;
-        if (t < .1 || t > .97 || k % 7 === 3) continue;
-        boat(e - un * side * offset, n + ue * side * offset, ue * (k % 3 ? 1 : -1), un * (k % 3 ? 1 : -1), k);
-      }
-    });
   for (const [from, to] of h.piers) {
     bar(...from, ...to, 3.2, 1.05, .35, 0x8a7a66);
     along(from, to, 3.6, (e, n, ue, un) => {
@@ -372,11 +347,6 @@ function* harbour(m, s, geo) {
         m.box(x, -1.6, z, .34, 3.3, .34, 0x4a4035);
       }
     });
-    moor(from, to, 3.4);
-    yield;
-  }
-  for (const [from, to] of h.berths) {
-    moor(from, to, 8);
     yield;
   }
   if (h.schooner) {

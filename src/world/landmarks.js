@@ -14,6 +14,7 @@ import { waterfall, pools, gorge, breakers } from './site-nature.js';
 import { basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { fallsGLSL, mistVertex, mistFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
+import { fleetAt } from './harbour-boats.js';
 import { heroSurface } from './hero-material.js';
 import { airGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -111,6 +112,13 @@ function siteMaterial(env) {
     ${seaTrainGLSL}
     void main(){st=surface;c=color;vec3 q=position;
       vec3 shadingNormal=normal;breakWave=vec2(0.);
+      // 港里的船按实例摆（harbour-boats.js）：品红顶点色换成实例色。
+      #ifdef USE_INSTANCING_COLOR
+      if(color.r>.99&&color.g<.01&&color.b>.99)c=instanceColor;
+      #endif
+      #ifdef USE_INSTANCING
+      q=(instanceMatrix*vec4(q,1.)).xyz;shadingNormal=mat3(instanceMatrix)*shadingNormal;
+      #endif
       if(st.z==44.){
         vec3 world=(modelMatrix*vec4(q,1.)).xyz;
         vec3 train=seaTrain(siteOrigin+vec2(world.x,-world.z),4.-136.*st.y,seconds);
@@ -134,7 +142,7 @@ function siteMaterial(env) {
         q.z+=11.*(.5-t);q.y=.13+sin(v*3.14159)*(.65+.9*sin(t*3.14159))*(.8+.24*sin(q.x*.057+seconds*.34));
       }else if(st.z>10.5&&st.z<11.5){float phase=mod(seconds+41.,421.);float strength=smoothstep(0.,1.4,phase)*(1.-smoothstep(3.,7.,phase));
         q.y*=strength;q.x+=strength*sin(q.y*.3+seconds*4.)*q.y*.025;}
-      axisX=modelMatrix[0].xyz;objectNormal=normal;local=q;p=(modelMatrix*vec4(q,1.)).xyz;n=mat3(modelMatrix)*shadingNormal;
+      axisX=modelMatrix[0].xyz;objectNormal=shadingNormal;local=q;p=(modelMatrix*vec4(q,1.)).xyz;n=mat3(modelMatrix)*shadingNormal;
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
     fragmentShader:
       airGLSL + localSunlightGLSL +
@@ -661,6 +669,7 @@ export function landmarks(scene, geo, env, jobs) {
         if (!changed) return;
       }
       last = key;
+      for (const slot of pool.values()) slot.fleet?.update(x, y);
       const wanted = new Set();
       for (const s of decorated) {
         const dist = Math.hypot(s.x - x, s.y - y),
@@ -748,6 +757,11 @@ export function landmarks(scene, geo, env, jobs) {
                 slot.mesh.layers.enable(3);
                 if (['church', 'building', 'lighthouse'].includes(s.type)) slot.mesh.layers.enable(1);
                 root.add(slot.mesh);
+                if (s.id.endsWith('harbour')) {
+                  slot.fleet = fleetAt(s.id, material);
+                  slot.fleet.update(x, y);
+                  root.add(slot.fleet.group);
+                }
               } else {
                 slot.mesh.geometry.dispose();
                 slot.mesh.geometry = asset.geometry;
@@ -767,6 +781,10 @@ export function landmarks(scene, geo, env, jobs) {
           if (slot.mesh) {
             root.remove(slot.mesh);
             slot.mesh.geometry.dispose();
+          }
+          if (slot.fleet) {
+            root.remove(slot.fleet.group);
+            slot.fleet.dispose();
           }
           if (slot.model && !slot.loading && s.type !== 'relic') releaseHero(s.kind === 'hotspring' ? 'spring-basin' : s.id);
           if (slot.paint) {
