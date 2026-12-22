@@ -391,7 +391,7 @@ void main(){
    gusts=mix(gusts,vec3(.10,.95,1.25),river);
    gusts*=(.52+.85*wind)*(.70+.60*macro.r)*mix(1.,.34+.80*coastal.y,localSea);
    // 冰河湖被冰山和岸围着，水面平静，倒影清楚。
-   float glacial=1.-smoothstep(900.,1500.,length(xy-vec2(627500.,393200.)));
+   float glacial=max(1.-smoothstep(900.,1500.,length(xy-vec2(627500.,393200.))),1.-smoothstep(1700.,2600.,length(xy-vec2(603200.,393300.))));
    gusts*=1.-.66*inland*max(lagoonShore,glacial);
    Waves waves=waterWaves(uvLocal,origin-vec2(500000.,400000.),flow,river,gusts,seconds);
    vec2 slopeXY=waves.tilt;
@@ -417,7 +417,7 @@ void main(){
    vec3 deep=mix(mix(vec3(.034,.104,.126),vec3(.055,.142,.150),1.-open),vec3(.070,.165,.160),river);
    deep=mix(deep,vec3(.43,.445,.415),turbidity);
    float cosine=max(.02,mix(V.y,dot(V,wn),.72));
-   float reflectance=waterFresnel(cosine,waves.rough);
+   float reflectance=waterFresnel(cosine,waves.rough)*(1.-.5*inland*glacial);
    deep=mix(deep,vec3(.177,.283,.292),inland*lagoonShore*.90);
    // 费亚德尔冰湖的水是灰褐色的冰川乳。
    deep=mix(deep,vec3(.41,.39,.335),inland*glacial);
