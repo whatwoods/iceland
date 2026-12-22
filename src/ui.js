@@ -1,3 +1,4 @@
+import { reliefMap } from './ui/relief-map.js';
 import { nextBend } from './world/advice.js';
 import { decodeLine } from './world/line-codec.js';
 import { snapRoad } from './world/navigation.js';
@@ -86,7 +87,6 @@ export function drivingUI({
     signRequest = 0;
   const car = () => getCar(),
     chart = $('#chart'),
-    bg = new Image(),
     path = new Path2D(),
     times = new Map();
   const signDistances = townSigns(roads),
@@ -143,8 +143,18 @@ export function drivingUI({
     refresh = true;
   }
   jobs.add(mapPaths(), -2, 'map');
-  bg.onload = () => (refresh = true);
-  bg.src = './data/map.png';
+  // 底图第一次打开地图时画。
+  let bg = null;
+  function drawRelief() {
+    if (bg !== null) return;
+    bg = false;
+    const draw = () => jobs.add(reliefMap(geo, (canvas) => {
+      bg = canvas;
+      refresh = true;
+    }), 4, 'map');
+    if (geo.base800) draw();
+    geo.complete().then(draw).catch(console.error);
+  }
   const arrow = (ctx, x, y, angle) => {
     ctx.save();
     ctx.translate(x, y);
@@ -187,7 +197,7 @@ export function drivingUI({
     ctx.translate(w / 2, h / 2);
     ctx.scale(k, k);
     ctx.translate(-cx, cy);
-    if (bg.naturalWidth) ctx.drawImage(bg, geo.x, -geo.y - geo.h * 200, geo.w * 200, geo.h * 200);
+    if (bg) ctx.drawImage(bg, geo.x, -geo.y - geo.h * 200, geo.w * 200, geo.h * 200);
     ctx.strokeStyle = zoom < 3 ? '#4b595a' : '#697679';
     ctx.lineWidth = (zoom < 3 ? 0.65 : 1.3) / k;
     ctx.stroke(path);
@@ -293,6 +303,7 @@ export function drivingUI({
     for (const key of ['drive', 'map', 'pause', 'settings'])
       $(key === 'drive' ? '#hud' : '#' + key).hidden = key !== name;
     if (name === 'map') {
+      drawRelief();
       cx = geo.x + geo.w * 100;
       cy = geo.y + geo.h * 100;
       zoom = 1;

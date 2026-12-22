@@ -19,5 +19,9 @@
 - Astra 的沙箱里 Chrome 起不了 Metal，M3 实测由我跑。Astra 改代码时开发页会不停刷新，测试改用 `vite build --mode m3 --outDir <scratch>` 加静态服务器。
 - Astra 曾把外壳和音乐从发行包排除，验收时检查。外壳要静态 import（动态 import 在 iife 输出下会出 EMPTY_IMPORT_META）。
 - 执行方的「数量清单」会交齐但质感不够：任务书要写清每个英雄地标的画面标准，并要求近景人眼截图。
+- `src/core/` 是驾驶内核的拷贝，不在这里改；版本见 `src/core/VERSION`。接法在 `src/drive/`：`motion.js` 包一层，`specs.js` 是 14 辆车，`surfaces.js` 是路面，`solids.js` 是碰撞体。手感和音量数字只由用户真机定。
+- 物理换代时把 `src/game/progress.js` 的 `PHYS` 加一：旧用时不再当个人最佳，旧幽灵不加载，奖牌留着。
+- 建筑占地会按路面往后收（`settlement-data.js` 的 `offRoad`），画面和碰撞读同一份；新加房屋走 `houses()`，别另存一份。
+- B 站云存档只在离开、暂停、结算时写（平台按整个作品共享调用额度）。
 - 首页在 `src/shell/home.js`，公路之旅在 `src/game/trips.js`。启动带 `?auto/event/at/drive/debug` 跳过首页；`__g.trip()` 取当前公路之旅（改 `route.index` 和车位可快速测终点结算）。
 - 等用户的事列在 GDD 末节（真机预览、上传、排行榜、赞赏、封面简介）。

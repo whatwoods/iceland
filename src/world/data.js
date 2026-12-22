@@ -76,6 +76,8 @@ export class Geography {
     this.failed = new Map();
     this.loaded = new Set();
     this.version = 0;
+    this.heightBias = heightBias;
+    this.heightScale = heightScale;
     this.verified = 0;
     this.base800 = new Float32Array((this.w * this.h) / 16);
     this.fallback = 0;
@@ -259,19 +261,24 @@ export class Geography {
       this.version++;
     };
   }
-  stream(x, y) {
-    this.focusX = x;
-    this.focusY = y;
-    // 62 km 的视锥外再留 23 km。离开出生点 10 km 时，提前分帧补全其余地区。
-    if (this.distant && Math.hypot(x - this.startFocus[0], y - this.startFocus[1]) > 10000) {
+  /** 开局只读了附近，把全岛其余的补上。 */
+  complete() {
+    if (this.distant) {
       const load = this.distant;
       this.distant = null;
       this.pending.add('distant');
-      load().catch(error => {
+      this.whole = load().catch(error => {
         this.failed.set('distant', error.message);
         console.error(error);
       }).finally(() => this.pending.delete('distant'));
     }
+    return this.whole || Promise.resolve();
+  }
+  stream(x, y) {
+    this.focusX = x;
+    this.focusY = y;
+    // 62 km 的视锥外再留 23 km。离开出生点 10 km 时，提前分帧补全其余地区。
+    if (this.distant && Math.hypot(x - this.startFocus[0], y - this.startFocus[1]) > 10000) this.complete();
     this.relief.stream(x, y);
     const tx = Math.floor(x / span),
       ty = Math.floor(y / span);

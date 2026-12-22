@@ -120,16 +120,6 @@ await core('surface', cw, height, (x, y, b, k) => {
 await core('coast', cw, ch, (x, y, b, k) => {
   b[k] = dist[y * cw + x] - 1;
 });
-const map = Buffer.alloc(bw * bh * 3);
-for (let j = 0; j < bh; j++)
-  for (let i = 0; i < bw; i++) {
-    const k = ((bh - 1 - j) * bw + i) * 3,
-      v = base[j * bw + i];
-    const shade = Math.max(-25, Math.min(42, (baseHeight(i + 1, j) - baseHeight(i, j + 1)) * 0.22));
-    for (let c = 0; c < 3; c++)
-      map[k + c] = v ? Math.round([47, 56, 58][c] + shade + baseHeight(i, j) * 0.016) : [11, 18, 23][c];
-  }
-await writeFile(path.join(staging, 'map.png'), png(map, bw, bh, 'rgb').bytes);
 const sampleCoarse = (i, j) => coarse[j * cw + i];
 const coarseStep = 200;
 const cells = 128,

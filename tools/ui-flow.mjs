@@ -79,6 +79,13 @@ const groups = {
     await t.get(() => { __g.ui('pause'); document.querySelector('.pause-photo').click(); }); await t.wait(2500); await t.shot('photo');
     await t.get(() => [...document.querySelectorAll('.photo-lens button')].find((b) => b.textContent === '85').click()); await t.wait(1500); await t.shot('photo85');
   }),
+  map: () => group('map', 'at=63.4195,-19.0060,180', async (t) => {
+    await t.get(() => __g.ui('map')); await t.wait(1500); await t.shot('first');
+    const from = Date.now();
+    t.ok('底图画好', await t.page.waitForFunction(() => { const c = document.querySelector('#chart'), p = c.getContext('2d').getImageData(c.width / 2 | 0, c.height * .55 | 0, 1, 1).data; return p[0] + p[1] + p[2] > 90; }, null, { timeout: 60000 }).then(() => true, () => false), Date.now() - from + ' ms');
+    await t.page.waitForFunction(() => !__g.stats().pendingTiles && !__g.geo?.base800, null, { timeout: 60000 }).catch(() => {});
+    await t.wait(30000); await t.shot('all');
+  }),
   race: () => group('race', 'event=' + process.env.EVENT, async (t) => {
     await t.wait(1500); await t.shot('count');
     await t.pad({ 7: 1 }); await t.wait(7000); await t.shot('run');
