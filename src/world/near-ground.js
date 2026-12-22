@@ -3,9 +3,11 @@ import { profiledRoad } from './road-section.js';
 import { reliefSegments } from './local-relief.js';
 import { cellStep, gridHeight } from './terrain-grid.js';
 import { inParking } from './reynis-parking.js';
-import { cutHay, meadowPatch } from './meadow-ground.js';
-import { habitatCorners } from './woodland.js';
-import { hash, meadow, plantSpan, plantDeformation, plantPigment } from './meadow-plants.js';
+import { cutHay, meadowPatch, toneUniforms, turfToneGLSL } from './meadow-ground.js';
+import { birchScrub, habitatCorners } from './woodland.js';
+import { hash } from './meadow-plants.js';
+import { cardFragment, cardGeometry, cardSpan, cardVertex, meadowAtlas, plant } from './meadow-cards.js';
+import { rockGround, solidRocks, solidStones, stoneFragment, stoneShape } from './rocks.js';
 import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
 import { loadHero } from './hero-assets.js';
 import outcrop from '../generated/outcrop.js';
@@ -42,21 +44,404 @@ function plantingHeight(ground, x, y, centerX, centerY, ringHalf, normal) {
   if (normal) normal.set(-dx,step,dy).normalize();
   return corner+(u-Number(upper))*dx+(v-Number(upper))*dy;
 }
-// 细海岸补丁与远处的 200 米岸距格使用同一条岸线。低潮带留给湿沙和退水纹。
-function sandGravel(geo, x, y, bed, patch, random) {
-  const u = (x - geo.x) / 200, v = (y - geo.y) / 200;
-  const i = Math.max(0, Math.min(geo.w - 2, Math.floor(u)));
-  const j = Math.max(0, Math.min(geo.h - 2, Math.floor(v)));
-  const k = i + j * geo.w, fx = u - Math.floor(u), fy = v - Math.floor(v);
-  const near = geo.coast[k] + fx * (geo.coast[k + 1] - geo.coast[k]);
-  const far = geo.coast[k+geo.w] + fx * (geo.coast[k+geo.w+1] - geo.coast[k+geo.w]);
-  let coast = (near + (far - near) * fy - 127) * 3;
-  if (geo.relief.coastal.value) coast = geo.relief.sample(x,y,coast,1);
-  if (coast < 16 && bed < 5) return 0;
-  const strand = Math.max(0, 1 - Math.abs(coast - 29 - patch * 11) / 12);
-  const chance = .055 + .14 * patch * patch + .24 * strand;
-  return random < chance ? .023 + .075 * patch + .064 * strand : 0;
+const airportApron = project(63.9955, -22.6236);
+const churchSquare = project(64.1417, -21.9266);
+const clearings = sites.filter(s=>s.kind==='relic' || s.kind==='hotspring').map(s=>[
+  ...project(s.lat,s.lon),s.kind==='relic' ? 4.2 : Math.max(2,s.size.width_m*.5)*1.65
+]);
+// 遗迹、温泉、停机坪、教堂广场和斯科加瀑布前的河滩不长草也不放石头。
+function cleared(x, y, r = 0) {
+  if (Math.abs(x - airportApron[0]) < 177 + r && Math.abs(y - airportApron[1]) < 141 + r) return true;
+  if (Math.hypot(x - churchSquare[0], y - churchSquare[1]) < 64 + r) return true;
+  const dx = x - 474557.9, dy = y - 336455.6, downstream = -.551 * dx - .834 * dy;
+  if (downstream > 0 && downstream < 286 &&
+      Math.abs(.834 * dx - .551 * dy - downstream * .31 - 8 * Math.sin(downstream * .019)) < 38 + r) return true;
+  return clearings.some(([a,b,c]) => (x-a)**2 + (y-b)**2 < (c+r)**2);
 }
+// 鲁冰花从南岸的公路和村镇往外撒播，按成片的色块长，单株不散落。
+const lupinCenters = [[63.42,-19.0,26],[63.46,-18.6,30],[63.53,-19.5,16],[63.99,-16.9,26],[64.1,-21.85,24],[64.02,-21.2,20],[66.04,-17.35,22],[65.68,-18.05,18],[65.26,-14.4,20],[65.1,-14.8,22],[64.25,-15.2,14]]
+  .map(([lat,lon,km]) => [...project(lat,lon), km*1000]);
+export function lupinField(x, y) {
+  let region = 0;
+  for (const [a,b,r] of lupinCenters) region = Math.max(region, 1 - Math.hypot(x-a, y-b)/r);
+  if (region <= 0) return 0;
+  const wave = .5 + .27*Math.sin(x*.0123 + 2.1*Math.sin(y*.0087)) + .23*Math.sin(y*.0171 - x*.0064 + 1.3);
+  return T.MathUtils.smoothstep(wave + .30*(meadowPatch(x,y)-.5) + .16*Math.min(1,region*2), .73, .83);
+}
+export function nearGround(scene, ground, climate, jobs) {
+  rockGround(ground, cleared);
+  const root = new T.Group();
+  scene.add(root);
+  const map = { value: meadowAtlas() };
+  const patches = [false, true].map((dense) => coverPatch(root, ground, climate, jobs, dense, map));
+  const stones = solidStones(root, climate);
+  const projection = new T.Matrix4(), frustum = new T.Frustum();
+  return {
+    solidRocks,
+    rock: (x, y) => solidRocks(x, y, .9).length > 0,
+    cull(camera) {
+      if (!root.visible) return;
+      camera.updateWorldMatrix(true, false);
+      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(projection);
+      for (const patch of patches) if (patch.root.visible) patch.cull(frustum);
+      stones.cull(frustum);
+    },
+    update(x, y, ox, oy, tier, on) {
+      root.visible = on;
+      for (const patch of patches) patch.update(x, y, ox, oy, tier, on);
+      if (on) stones.update(x, y, ox, oy, tier, ground, jobs,
+        (px, py, cx, cy, normal) => plantingHeight(ground, px, py, cx, cy, tier === 0 ? 12 : 32, normal));
+    },
+  };
+}
+// 一格碎石：一组贴地的小石子，棱角石和圆石各半，尺寸由实例给。
+function pebbles() {
+  const parts = { position: [], normal: [], center: [], round: [] }, v = new T.Vector3(), q = new T.Quaternion();
+  for (let i = 0; i < 12; i++) {
+    const round = i % 2, g = stoneShape(round, i < 3 ? 1 : 0, 11 + i), p = g.attributes.position, n = g.attributes.normal;
+    const size = .035 + .15*hash(i,4,9)**3.2 + (i === 0 ? .09 : 0), cx = (hash(i,2,33)-.5)*2.5, cz = (hash(i,8,35)-.5)*2.5;
+    q.setFromEuler(new T.Euler(hash(i,1,1)*.7, hash(i,1,2)*6.28, hash(i,1,3)*.7));
+    for (let k = 0; k < p.count; k++) {
+      v.fromBufferAttribute(p,k).multiply(at.set(1.15,.72,.92)).applyQuaternion(q).multiplyScalar(size);
+      parts.position.push(cx + v.x, v.y + size*.22, cz + v.z);
+      v.fromBufferAttribute(n,k).applyQuaternion(q);
+      parts.normal.push(v.x, v.y, v.z);
+      parts.center.push(cx, cz, size);
+      parts.round.push(round);
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(parts.position, 3));
+  g.setAttribute('normal', new T.Float32BufferAttribute(parts.normal, 3));
+  g.setAttribute('stoneCenter', new T.Float32BufferAttribute(parts.center, 3));
+  g.setAttribute('stoneRound', new T.Float32BufferAttribute(parts.round, 1));
+  g.boundingSphere = new T.Sphere(new T.Vector3(), 2.2);
+  return g;
+}
+const at = new T.Vector3();
+const stoneVertex = (outcrops) => `attribute vec4 cover,groundLift;uniform vec2 eye,offset;uniform float reach;
+${outcrops ? '' : 'attribute vec3 stoneCenter;attribute float stoneRound;'}
+varying vec3 pos,norm,body,bodyN;varying vec4 trait;varying float above;
+void main(){
+ mat3 m=mat3(instanceMatrix);vec3 ctr=instanceMatrix[3].xyz;float size=length(m[0]);
+ float fade=1.-smoothstep(reach*.72,reach,length(ctr.xz-eye));
+ if(fade<.02){gl_Position=vec4(2.,2.,2.,1.);return;}
+ ${outcrops ? `vec3 p=m*position*fade+ctr;above=(position.y*length(m[1])+.12*size)/(.45*size);
+ trait=vec4(0.,cover.y,cover.z,0.);`
+  : `vec2 uv=stoneCenter.xy/${(2.5*.72).toFixed(3)}+.5;
+ vec3 seat=ctr+m*vec3(stoneCenter.x,0.,stoneCenter.y);
+ seat.y+=mix(mix(groundLift.x,groundLift.y,uv.x),mix(groundLift.z,groundLift.w,uv.x),uv.y);
+ float keep=step(fract(stoneCenter.z*917.+cover.z*13.),cover.w);
+ float s=fade*keep*cover.x;
+ vec3 local=position-vec3(stoneCenter.x,0.,stoneCenter.y);
+ vec3 p=seat+m*local*s/max(.01,size);above=p.y-seat.y;above/=max(.02,stoneCenter.z*s);
+ trait=vec4(mix(stoneRound*.5,1.,cover.y>=1.?1.:0.),cover.y>=1.?cover.y-1.:cover.y,fract(cover.z+stoneCenter.z*37.),0.);`}
+ body=${outcrops ? 'position*size' : 'local*cover.x*2.2'};bodyN=normal;
+ norm=m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
+ p.xz+=offset;pos=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`;
+
+function coverPatch(scene, ground, climate, jobs, dense, map) {
+  const side = dense ? 25 : 45,
+    step = dense ? 2.5 : 7,
+    slots = side * side,
+    root = new T.Group();
+  const u = {
+    ...climate.u,
+    cameraRange, ditherPhase,
+    meadowMap: map,
+    eye: { value: new T.Vector2() },
+    offset: { value: new T.Vector2() },
+    worldOrigin: { value: new T.Vector2() },
+    windPhase: { value: new T.Vector2() },
+    innerBand: { value: new T.Vector2() },
+    reach: { value: 125 },
+    thick: { value: 1 },
+  };
+  const cards = new T.ShaderMaterial({
+    uniforms: u, side: T.DoubleSide,
+    vertexShader: cardVertex(dense, toneUniforms + turfToneGLSL, shadowGLSL + localSunlightGLSL),
+    fragmentShader: airGLSL + cardFragment.replace('#include <cameraFade>', cameraDiscard),
+  });
+  const kinds = [[cardGeometry(dense), cards]];
+  if (dense) {
+    const mossRock = new T.BufferGeometry();
+    mossRock.setAttribute('position', new T.Float32BufferAttribute(outcrop.points, 3));
+    mossRock.setIndex(outcrop.indices);
+    mossRock.computeVertexNormals();
+    mossRock.computeBoundingSphere();
+    for (const [i, g] of [pebbles(), mossRock].entries())
+      kinds.push([g, new T.ShaderMaterial({ uniforms: u, vertexShader: stoneVertex(i > 0), fragmentShader: stoneFragment })]);
+  }
+  const parts = ['matrix', 'cover', 'bed', 'lift'];
+  // 散布记录留在 CPU，每帧只把看得见的写进实例缓冲。
+  const pools = kinds.map(([g, material]) => {
+    for (const name of ['cover', 'bed', 'groundLift'])
+      g.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(slots*4), 4).setUsage(T.DynamicDrawUsage));
+    const mesh = new T.InstancedMesh(g, material, slots);
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    root.add(mesh);
+    return {
+      mesh, count: 0, dirty: false, radius: g.boundingSphere.center.length() + g.boundingSphere.radius,
+      matrix: new Float32Array(slots*16), cover: new Float32Array(slots*4), bed: new Float32Array(slots*4), lift: new Float32Array(slots*4),
+      targets: { matrix: mesh.instanceMatrix, cover: g.attributes.cover, bed: g.attributes.bed, lift: g.attributes.groundLift },
+      visible: new Uint16Array(slots),
+    };
+  });
+  scene.add(root);
+  const radii = new Float32Array(slots), sphere = new T.Sphere();
+  const roadside = {};
+  const habitatWeights = new Float32Array(5), slope = new T.Vector3();
+  const dummy = new T.Object3D(),
+    hit = {};
+  const keys = new Int32Array(slots).fill(-1);
+  const owner = new Int8Array(slots).fill(-1),
+    index = new Uint16Array(slots);
+  const members = kinds.map(() => new Uint16Array(slots));
+  function remove(k) {
+    const kind = owner[k];
+    if (kind < 0) return;
+    const pool = pools[kind],
+      last = --pool.count,
+      to = index[k];
+    if (last !== to) {
+      for (const name of parts) {
+        const n = name === 'matrix' ? 16 : 4;
+        pool[name].copyWithin(to*n, last*n, last*n + n);
+      }
+      members[kind][to] = members[kind][last];
+      index[members[kind][to]] = to;
+    }
+    pool.dirty = true;
+    owner[k] = -1;
+  }
+  let cx,
+    cy,
+    level = -1,
+    version = -1,
+    sequence = 0,
+    baseX = 0,
+    baseY = 0;
+  const cover = [0, 0, 0, 0], bedInfo = [0, 0, 0, 0];
+  function* populate(x, y, tier, id) {
+    const r = dense ? [5, 7, 12][tier] : [7, 14, 22][tier];
+    const ringHalf = tier === 0 ? 12 : 32;
+    const bx = Math.round(x / step),
+      by = Math.round(y / step);
+    for (let row = 0; row <= r * 2; row++) {
+      const j = row % 2 ? -(row+1)/2 : row/2;
+      if (id !== sequence) return;
+      for (let i = -r; i <= r; i++) {
+        const gx = bx + i,
+          gy = by + j,
+          k = (((gx % side) + side) % side) + side * (((gy % side) + side) % side),
+          key = (gx + gy * 131072) | 0;
+        if (keys[k] === key) continue;
+        keys[k] = key;
+        remove(k);
+        const px = (gx + .42 + .16*hash(gx, gy, 1)) * step,
+          py = (gy + .42 + .16*hash(gx, gy, 2)) * step,
+          type = ground.geo.type(px, py);
+        if (type < 3 || type === 8 || type === 9 || cleared(px, py) || inParking(px, py)) continue;
+        const value = hash(gx, gy, 23), pick = hash(gx, gy, 67);
+        const bed = plantingHeight(ground, px, py, x, y, ringHalf, slope);
+        const flat = T.MathUtils.smoothstep(slope.y, .66, .86);
+        let wet = 0, woods = 0;
+        if (type >= 5) {
+          habitatCorners(px, py, habitatWeights);
+          wet = habitatWeights[4]*flat;
+          woods = (1 - habitatWeights[0] - habitatWeights[4])*flat;
+        }
+        const west = px < 372000 && py < 427000;
+        const native = Math.max(wet, woods) > pick;
+        const moss = !native && (type === 5 || (west && (type === 3 || type === 6)));
+        const beach = Math.hypot(px - lagoon[0], py - lagoon[1]) < 3500 && bed < 20;
+        const lupin = bed > 2.5 && bed < 260 && !beach && !(moss && west) ? lupinField(px, py) : 0;
+        const patch = meadowPatch(px, py);
+        const exposed = T.MathUtils.clamp(.67*T.MathUtils.smoothstep(1 - slope.y, .016, .16) + .86*T.MathUtils.smoothstep(bed, 160, 650) - .09, 0, 1);
+        const worked = type === 7 && !native;
+        // 种类：草地按地块在三种草形间换，迎风坡让给石楠，湿地是莎草，林下是矮桦和灰柳。
+        let kind = -1, size = 1;
+        cover[0] = cover[1] = cover[2] = cover[3] = 0;
+        if (lupin > pick && !worked && type !== 5 && (type !== 4 || lupin > .5)) {
+          kind = 0;
+          cover[0] = plant.lupin; cover[1] = type === 4 ? plant.lyme : plant.grass;
+          cover[2] = type === 4 ? .5 : .52 - .34*patch;
+          size = .92 + .30*value;
+          if (type === 4) cover[1] = -1;
+        } else if (moss) {
+          if (dense) { kind = value > .16 ? 2 : 0; size = kind ? .30 + 1.05*value**2 : .7; }
+          else if (value < .30) { kind = 0; size = .8; }
+          cover[0] = plant.heath; cover[1] = plant.tussock; cover[2] = .60;
+          if (kind === 0) cover[0] = -1;
+        } else if (type === 3 && birchScrub(px, py)*flat > .15 + .85*value) {
+          kind = 0; cover[0] = plant.shrub; cover[1] = pick < .5 ? plant.heath : plant.tussock; cover[2] = .48;
+          size = .9 + .5*pick;
+        } else if (type === 3) {
+          // 裸石荒原只在凹处留几丛。
+          if (dense && value > .24) { kind = 1; }
+          else if (patch*flat > .52 && bed < 700) { kind = 0; cover[0] = -1; cover[1] = pick < .5 ? plant.heath : plant.tussock; cover[2] = .22; size = .72; }
+        } else if (type === 4) {
+          const dune = bed > 2.2 && bed < 16 && patch > .60 && !beach;
+          if (dune && value < .7) { kind = 0; cover[0] = -1; cover[1] = plant.lyme; cover[2] = .34*(patch-.5)*2; size = 1; }
+          else if (dense && value > .62 - .4*patch) kind = 1;
+        } else if (!beach) {
+          kind = 0;
+          cover[0] = patch > .60 ? plant.panicle : patch < .34 ? plant.tussock : plant.grass;
+          cover[1] = value < .5 ? plant.grass : plant.tussock;
+          cover[2] = .34;
+          if (wet > pick) { cover[0] = plant.sedge; cover[1] = plant.tussock; cover[2] = .42; }
+          else if (woods > pick) { cover[0] = plant.shrub; cover[1] = value < .55 ? plant.grass : plant.heath; cover[2] = .60; }
+          else if (exposed > .22 && !worked) { cover[1] = value < .82 ? plant.heath : plant.shrub; cover[2] = Math.min(.82, .16 + .78*exposed); }
+          if (worked) { cover[0] = value < .3 ? plant.panicle : plant.grass; cover[1] = plant.grass; cover[3] = .02 + .98*cutHay(px, py); }
+          size = (.86 + .30*value)*(1 - .34*exposed);
+        } else if (dense) kind = 1;
+        if (kind < 0 || !flat && kind === 0) continue;
+        const q = ground.roads.nearest(px, py, 14, hit);
+        let gap = q ? q.d - q.s.half : Infinity;
+        if (q) {
+          if (gap > 0 && gap < 8 && profiledRoad(q.s)) {
+            const side = Math.sign((py-q.y)*q.s.dx - (px-q.x)*q.s.dy);
+            ground.roadSection(q.s, q.t, side, roadside);
+            gap -= roadside.shoulder + roadside.ditchWidth * .48;
+          }
+          if (gap > 0) gap = Math.min(gap, junctionClearance(ground.roads, q.s, px, py));
+        }
+        if (gap < (kind === 0 ? .75 : kind === 1 ? 1.5 : 3.4)) continue;
+        const pool = pools[kind], dst = pool.count++;
+        owner[k] = kind;
+        index[k] = dst;
+        members[kind][dst] = k;
+        dummy.position.set(px - baseX, bed, baseY - py);
+        dummy.rotation.set(0, gap < 6 && kind === 0 ? Math.atan2(q.s.dy, q.s.dx) : kind === 0 ? Math.floor(value*4)*Math.PI/2 + pick*.3 : value * 6.28, 0);
+        dummy.scale.set(1, 1, 1);
+        if (kind === 0) {
+          dummy.scale.y = size;
+          // 路肩边的草簇压扁成一条，不长到路面上。
+          if (gap < 6) dummy.scale.z = Math.min(1, Math.max(.10, (gap - .30)/(cardSpan(dense)*.5 + .25)));
+        } else if (kind === 1) {
+          cover[0] = type === 4 ? .45 + .55*pick : .55 + .95*pick;
+          cover[1] = (type === 4 ? 1 : 0) + (west ? .45 : .08);
+          cover[2] = value;
+          cover[3] = type === 4 ? .25 + .6*patch : .42 + .58*patch;
+        } else {
+          dummy.position.y -= size*.10;
+          dummy.scale.set(size*(1 + .5*value), size*(.50 + .34*patch), size*.9);
+          cover[1] = .78 + .22*pick;
+          cover[2] = value;
+        }
+        dummy.updateMatrix();
+        dummy.matrix.toArray(pool.matrix, dst*16);
+        bedInfo[0] = slope.x; bedInfo[1] = slope.z; bedInfo[2] = exposed; bedInfo[3] = woods > wet ? woods : -wet;
+        const span = (kind === 0 ? cardSpan(dense) : 2.5)*.36, mat = dummy.matrix.elements;
+        let rise = 0;
+        for (let c = 0; c < 4; c++) {
+          const ax = c%2 ? span : -span, az = c >= 2 ? span : -span;
+          const lift = kind === 2 ? 0 : plantingHeight(ground, px + mat[0]*ax + mat[8]*az, py - mat[2]*ax - mat[10]*az, x, y, ringHalf) - bed;
+          pool.lift[dst*4 + c] = lift;
+          rise = Math.max(rise, Math.abs(lift));
+        }
+        for (let c = 0; c < 4; c++) { pool.cover[dst*4 + c] = cover[c]; pool.bed[dst*4 + c] = bedInfo[c]; }
+        radii[k] = pool.radius*Math.max(1, dummy.scale.x) + 2.2*rise;
+        pool.dirty = true;
+      }
+      yield;
+    }
+  }
+  return {
+    root,
+    cull(frustum) {
+      const eye=u.eye.value, offset=u.offset.value, reach2=(u.reach.value+3)**2;
+      const inner2=Math.max(0,u.innerBand.value.x-cardSpan(dense)*.6)**2;
+      for (const [kind, pool] of pools.entries()) {
+        const mesh=pool.mesh, matrix=pool.matrix;
+        let count=0, changed=false;
+        for (let i=0; i<pool.count; i++) {
+          const p=i*16, x=matrix[p+12], z=matrix[p+14];
+          const distance2=(x-eye.x)**2+(z-eye.y)**2;
+          if (distance2>=reach2 || distance2<inner2) continue;
+          sphere.center.set(x+offset.x,matrix[p+13],z+offset.y);
+          sphere.radius=radii[members[kind][i]];
+          if (!frustum.intersectsSphere(sphere)) continue;
+          if (pool.dirty || count>=mesh.count || pool.visible[count]!==i) {
+            for (const name of parts) {
+              const n=name==='matrix'?16:4, to=pool.targets[name].array, from=pool[name];
+              for (let j=0;j<n;j++) to[count*n+j]=from[i*n+j];
+            }
+            pool.visible[count]=i;
+            changed=true;
+          }
+          count++;
+        }
+        mesh.count=count;
+        mesh.visible=count>0;
+        if (changed) for (const name of parts) pool.targets[name].needsUpdate=true;
+        pool.dirty=false;
+      }
+    },
+    update(x, y, ox, oy, tier, on) {
+      const show=on;
+      if (!show) {
+        if(root.visible){sequence++;cx=undefined;level=-1;}
+        root.visible=false;
+        return;
+      }
+      root.visible=true;
+      const x1 = Math.round(x / step),
+        y1 = Math.round(y / step);
+      const jumped = cx === undefined || Math.abs(x1 - cx) >= side || Math.abs(y1 - cy) >= side;
+      if (level !== tier) {
+        const g = kinds[0][0], { tufts, perTuft } = g.userData;
+        g.setDrawRange(0, Math.ceil(tufts*(tier === 2 ? 1 : tier === 1 ? .66 : .5))*perTuft);
+      }
+      if (jumped || level !== tier) {
+        baseX = ox;
+        baseY = oy;
+        owner.fill(-1);
+        for (const pool of pools) {
+          pool.mesh.count = pool.count = 0;
+          pool.dirty = true;
+        }
+      } else if (Math.abs(x - baseX) > 2048 || Math.abs(y - baseY) > 2048) {
+        // 平移现有实例到新的浮动原点，避免行驶中整片石块或草丛消失。
+        for (const pool of pools) {
+          const matrix = pool.matrix;
+          for (let i = 0; i < pool.count; i++) {
+            matrix[i * 16 + 12] += baseX - ox;
+            matrix[i * 16 + 14] += oy - baseY;
+          }
+          pool.dirty = true;
+        }
+        baseX = ox;
+        baseY = oy;
+      }
+      if (jumped || version !== ground.geo.version || level !== tier) {
+        keys.fill(-1);
+        cx = undefined;
+        level = tier;
+        version = ground.geo.version;
+      }
+      u.windPhase.value.set((.092*baseX-.047*baseY)%(Math.PI*2),(-.21*baseX-.16*baseY)%(Math.PI*2));
+      if(dense)u.innerBand.value.set(.15,.5);
+      else if(tier===0)u.innerBand.value.set(5,10);
+      else if(tier===2)u.innerBand.value.set(14,25);
+      else u.innerBand.value.set(7,14);
+      u.thick.value = [.1, .5, 1][tier];
+      u.eye.value.set(x - baseX, baseY - y);
+      u.offset.value.set(baseX - ox, oy - baseY);
+      u.worldOrigin.value.set(ox, oy);
+      u.reach.value = dense ? [12, 17, 28][tier] : tier === 2 ? 150 : tier===1 ? 92 : 46;
+      if (x1 !== cx || y1 !== cy) {
+        cx = x1;
+        cy = y1;
+        jobs.add(populate(x, y, tier, ++sequence), 0, 'groundCover', populate);
+      }
+    },
+  };
+}
+const lagoon = project(64.064, -16.208);
 function gravel() {
   const g = new T.IcosahedronGeometry(1, 1),
     p = g.attributes.position,
@@ -79,407 +464,6 @@ function gravel() {
   }
   return g;
 }
-const airportApron = project(63.9955, -22.6236);
-const churchSquare = project(64.1417, -21.9266);
-export function nearGround(scene, ground, climate, jobs) {
-  const patches = [false, true].map((dense) => coverPatch(scene, ground, climate, jobs, dense));
-  const projection = new T.Matrix4(), frustum = new T.Frustum();
-  return {
-    rock(x,y){return patches[1].rock(x,y);},
-    cull(camera) {
-      if (!patches[0].root.visible) return;
-      camera.updateWorldMatrix(true, false);
-      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(projection);
-      for (const patch of patches) if (patch.root.visible) patch.cull(frustum);
-    },
-    update(...args) {
-      for (const patch of patches) patch.update(...args);
-    },
-  };
-}
-// 流畅档沿用中景植株，在同一根之后截断，保留完整的花序和叶片。
-function lowGrassCount(geometry) {
-  const indices=geometry.index.array, roots=geometry.attributes.grassRoot;
-  let count=Math.min(indices.length,160*3);
-  if(count===indices.length)return count;
-  const cut=indices[count], x=roots.getX(cut),z=roots.getY(cut);
-  while(count && roots.getX(indices[count-1])===x && roots.getY(indices[count-1])===z)count-=3;
-  return count;
-}
-function coverPatch(scene, ground, climate, jobs, dense) {
-  const side = dense ? 25 : 45,
-    step = dense ? 2.5 : 7,
-    slots = side * side,
-    root = new T.Group();
-  const u = {
-    ...climate.u,
-    eye: { value: new T.Vector2() },
-    offset: { value: new T.Vector2() },
-    windPhase: { value: new T.Vector2() },
-    innerBand: { value: new T.Vector2() },
-    reach: { value: 125 },
-  };
-  const mossRock = new T.BufferGeometry();
-  mossRock.setAttribute('position', new T.Float32BufferAttribute(outcrop.points, 3));
-  mossRock.setAttribute('uv', new T.Float32BufferAttribute(outcrop.uv, 2));
-  mossRock.setIndex(outcrop.indices);
-  mossRock.computeVertexNormals();
-  const plantKinds = [1, 2, 3];
-  const objects = [gravel(), meadow('grass',dense), meadow('lupin',dense), meadow('sedge',dense), ...(dense ? [mossRock] : [])].map((g, kind) => {
-    const vegetation = kind > 0 && kind < 4;
-    if (vegetation) g.setAttribute('groundLift', new T.InstancedBufferAttribute(new Float32Array(slots*4), 4).setUsage(T.DynamicDrawUsage));
-    const mat = new T.ShaderMaterial({
-      uniforms: { ...u, cameraRange, ditherPhase },
-      vertexColors: kind === 0,
-      side: T.DoubleSide,
-      vertexShader: `uniform vec2 eye,offset,windPhase,innerBand;uniform float seconds,wind,reach,winter,wetness;
-   ${vegetation ? 'attribute vec3 grassRoot;attribute vec4 groundLift;varying float leafCross;' : ''}
-   varying vec3 tint,norm,pos,obj,objectNormal;varying vec2 surfaceUV;
-   void main(){vec3 ctr=instanceMatrix[3].xyz;if(ctr.y < -9999. || instanceMatrix[3].w<.5){gl_Position=vec4(2.,2.,2.,1.);return;}float d=length(ctr.xz-eye);float fade=(1.-smoothstep(reach*.77,reach,d))*smoothstep(${vegetation ? 'innerBand.x,innerBand.y' : dense ? '.4,1.1' : '16.,29.'},d);
-    ${vegetation ? plantDeformation(dense,kind===3) : 'vec3 p=(instanceMatrix*vec4(position*fade,1.)).xyz;'}
-    p.xz+=offset;pos=p;norm=normalize(mat3(instanceMatrix)*(normal/vec3(dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz),dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz))));
-    obj=position;objectNormal=normal;surfaceUV=uv;tint=instanceColor;
-    ${kind === 0 ? 'vec3 scale=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));obj*=scale;objectNormal/=max(scale,vec3(.001));' : ''}
-    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-      fragmentShader:
-        airGLSL + shadowGLSL + localSunlightGLSL +
-        `uniform highp sampler2DArray photoGround;uniform sampler2D lichenPhoto;
-    ${vegetation ? 'varying float leafCross;' : ''}
-    varying vec3 tint,norm,pos,obj,objectNormal;varying vec2 surfaceUV;
-    uniform float cameraRange,ditherPhase;
-    void main(){
-    ${cameraDiscard}
-    vec3 c;
-    ${
-      kind === 4
-        ? 'vec3 axis=pow(abs(normalize(objectNormal)),vec3(3.));axis/=dot(axis,vec3(1.)); vec3 rock=texture2D(lichenPhoto,obj.zy*.62+surfaceUV*.18).rgb*axis.x+texture2D(lichenPhoto,obj.xz*.62+surfaceUV*.18).rgb*axis.y+texture2D(lichenPhoto,obj.xy*.62+surfaceUV*.18).rgb*axis.z;c=rock*vec3(.87,.94,.89)*(.45+.64*smoothstep(-.11,.46,obj.y));'
-        : kind === 0
-          ? `float layer=tint.r>.5?0.:2.;
-    vec3 axis=pow(abs(normalize(objectNormal)),vec3(3.));
-    axis/=dot(axis,vec3(1.));
-    vec2 grain=tint.gb,dir=normalize(grain-vec2(.5001,.499));
-    mat2 spin=mat2(dir.y,dir.x,-dir.x,dir.y);
-    float scale=.63+.40*grain.y;
-    vec3 stone=texture(photoGround,vec3(spin*obj.zy*scale+grain.yx,layer)).rgb*axis.x+
-      texture(photoGround,vec3(spin*obj.xz*scale+grain,layer)).rgb*axis.y+
-      texture(photoGround,vec3(spin*obj.xy*scale+grain*1.67,layer)).rgb*axis.z;
-    c=stone*(.76+.25*clamp(.49+objectNormal.y*.31,0.,1.))*(.90+.18*grain.x);`
-          : plantPigment(kind===3)
-    }
-    ${vegetation ? '' : 'c=mix(c,c*vec3(1.13,.72,.54),autumn*.68);'}
-    c=mix(c,vec3(.77,.82,.87),winter*${vegetation ? 'smoothstep(.18,.91,abs(norm.y))*(.12+.55*surfaceUV.y)' : 'smoothstep(-.3,.65,norm.y)'});
-    float visibility=castVisibility(pos)*localSunlight(pos);
-    vec3 lampBase=c;moonDiffuse=${vegetation ? '.55' : 'max(0.,dot(normalize(norm),moon.xyz))'};
-    c=illuminate(c,${vegetation ? 'max(.15,.76*sun.y+.24*abs(dot(normalize(norm),sun)))' : 'max(0.,dot(normalize(norm),sun))'},visibility);
-    vec3 E=headLight(pos,normalize(norm),${vegetation ? '.7' : '.05'});
-    c=haze(c,normalize(pos-cameraPosition),length(pos-cameraPosition),pos.y);
-    gl_FragColor=vec4(finishColor(c,toScene(lampBase)*E*airTransmit),1.);
-   }`,
-    });
-    const m = new T.InstancedMesh(g, mat, slots);
-    m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(slots * 3), 3);
-    m.count = 0;
-    m.frustumCulled = false;
-    root.add(m);
-    return m;
-  });
-  scene.add(root);
-  // 草的所有散布记录留在 CPU，仅把可见记录连续写入原有的 GPU 实例缓冲。
-  const pools = objects.map((mesh, kind) => {
-    const plant = kind > 0 && kind < 4;
-    let radius = 0, height = 0;
-    if (plant) {
-      mesh.geometry.computeBoundingSphere();
-      mesh.geometry.computeBoundingBox();
-      const bounds = mesh.geometry.boundingSphere;
-      radius = bounds.center.length() + bounds.radius;
-      height = mesh.geometry.boundingBox.max.y;
-      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-      mesh.instanceColor.setUsage(T.DynamicDrawUsage);
-    }
-    return {
-      mesh, radius, height, count: 0, dirty: false,
-      matrix: plant ? new Float32Array(slots * 16) : mesh.instanceMatrix.array,
-      color: plant ? new Float32Array(slots * 3) : mesh.instanceColor.array,
-      lift: plant ? new Float32Array(slots * 4) : null,
-      visible: plant ? new Uint16Array(slots) : null,
-    };
-  });
-  const radii = new Float32Array(slots), sphere = new T.Sphere();
-  const roadside = {};
-  const habitatWeights = new Float32Array(5), slope = new T.Vector3();
-  const dummy = new T.Object3D(),
-    color = new T.Color(),
-    hit = {};
-  const keys = new Int32Array(slots).fill(-1);
-  const owner = new Int8Array(slots).fill(-1),
-    index = new Uint16Array(slots);
-  const members = objects.map(() => new Uint16Array(slots));
-  function remove(k) {
-    const kind = owner[k];
-    if (kind < 0) return;
-    const pool = pools[kind],
-      last = --pool.count,
-      to = index[k];
-    if (last !== to) {
-      pool.matrix.copyWithin(to * 16, last * 16, last * 16 + 16);
-      pool.color.copyWithin(to * 3, last * 3, last * 3 + 3);
-      if (pool.lift) pool.lift.copyWithin(to*4,last*4,last*4+4);
-      members[kind][to] = members[kind][last];
-      index[members[kind][to]] = to;
-    }
-    pool.dirty = true;
-    owner[k] = -1;
-  }
-  function uploadRocks() {
-    for (const pool of pools) {
-      if (pool.visible || !pool.dirty) continue;
-      pool.mesh.count = pool.count;
-      pool.mesh.instanceMatrix.needsUpdate = pool.mesh.instanceColor.needsUpdate = true;
-      pool.dirty = false;
-    }
-  }
-  let cx,
-    cy,
-    level = -1,
-    version = -1,
-    sequence = 0,
-    baseX = 0,
-    baseY = 0;
-  const clearings = sites.filter(s=>s.kind==='relic' || s.kind==='hotspring').map(s=>[
-    ...project(s.lat,s.lon),s.kind==='relic' ? 4.2 : Math.max(2,s.size.width_m*.5)*1.65
-  ]);
-  function* populate(x, y, tier, id) {
-    const nearby=clearings.filter(([a,b])=>Math.abs(a-x)<300 && Math.abs(b-y)<300);
-    const r = dense ? (tier === 2 ? 12 : 7) : tier === 2 ? 22 : tier === 1 ? 12 : 4;
-    const ringHalf = tier === 0 ? 12 : 32;
-    const bx = Math.round(x / step),
-      by = Math.round(y / step);
-    for (let row = 0; row <= r * 2; row++) {
-      const j = row % 2 ? -(row+1)/2 : row/2;
-      if (id !== sequence) return;
-      for (let i = -r; i <= r; i++) {
-        const gx = bx + i,
-          gy = by + j,
-          k = (((gx % side) + side) % side) + side * (((gy % side) + side) % side),
-          key = (gx + gy * 131072) | 0;
-        if (keys[k] === key) continue;
-        keys[k] = key;
-        remove(k);
-        const px = (gx + hash(gx, gy, 1)) * step,
-          py = (gy + hash(gx, gy, 2)) * step,
-          type = ground.geo.type(px, py);
-        if (type < 3 || type === 8 || type === 9 || (tier===0 && type!==5 && type!==6 && type!==7) || nearby.some(([a,b,r])=>(px-a)**2+(py-b)**2<r*r)) continue;
-        const q = ground.roads.nearest(px, py, 12, hit);
-        let wetland=false,woodland=false,plantedBed;
-        if (type===5 || type===6 || type===7) {
-          habitatCorners(px,py,habitatWeights);
-          let cover=1;
-          if(type===5 && habitatWeights[0]<.999){
-            plantedBed=plantingHeight(ground,px,py,x,y,ringHalf,slope);
-            cover=T.MathUtils.smoothstep(slope.y,.68,.88);
-          }
-          const sample=hash(gx,gy,713);
-          wetland=sample<habitatWeights[4]*cover;
-          woodland=!wetland && sample<(1-habitatWeights[0])*cover;
-        }
-        // 基础地类把灌丛与苔地合并。同地有实测湿地或林地边界时，采用相应的林下植物。
-        const moss = !wetland && !woodland && (type === 5 || (px < 372000 && py < 427000 && (type === 3 || type === 6)));
-        const beach = Math.hypot(px - lagoon[0], py - lagoon[1]) < 3500 && ground.geo.coarseHeight(px, py) < 20;
-        const grass = (type === 6 || type === 7 || (type === 5 && (wetland || woodland))) && !moss && !beach;
-        let gap = q ? q.d - q.s.half : Infinity;
-        if (q) {
-          if (gap > 0 && gap < 8 && profiledRoad(q.s)) {
-            const side = Math.sign((py-q.y)*q.s.dx - (px-q.x)*q.s.dy);
-            ground.roadSection(q.s, q.t, side, roadside);
-            gap -= roadside.shoulder + roadside.ditchWidth * .48;
-          }
-          if (gap > 0) gap = Math.min(gap, junctionClearance(ground.roads, q.s, px, py));
-        }
-        const road = gap < (moss || type===3 ? 3.4 : grass ? .50 : 1.4);
-        const value = hash(gx, gy, 23);
-        const patch = grass ? meadowPatch(px,py) : .5 + .26*Math.sin(px*.097+Math.sin(py*.061)) + .24*Math.sin(py*.041+px*.024);
-        const crop = type === 7 && !wetland && !woodland && gap >= 4.5 ? cutHay(px, py) : 0;
-        const blooms = grass && !woodland && crop < .16 && (py < 409000 || px < 342000) && q && patch > .54 && value > .54;
-        const kind = moss ? (dense ? 4 : 0) : grass && wetland ? 3 :
-          blooms ? 2 : grass && (tier===0 || dense || value > .10) ? 1 : 0;
-        if (tier===0 && kind===0) continue;
-        const paved = inParking(px, py) ||
-          (Math.abs(px - airportApron[0]) < 177 && Math.abs(py - airportApron[1]) < 141) ||
-          Math.hypot(px - churchSquare[0], py - churchSquare[1]) < 64;
-        const dx = px - 474557.9, dy = py - 336455.6;
-        const downstream = -.551 * dx - .834 * dy;
-        const gravel = downstream > 0 && downstream < 286 &&
-          Math.abs(.834 * dx - .551 * dy - downstream * .31 - 8 * Math.sin(downstream * .019)) < 38;
-        const sand = type === 4;
-        const shingle = sand && !road && !paved
-          ? sandGravel(ground.geo, px, py, ground.geo.base(px, py), patch, value) : 0;
-        const valid = !gravel && !road && !paved && !(kind===0 && gap<1.4) && (sand ? shingle > 0 : moss || grass || value > .57);
-        const size = moss
-          ? 0.26 + value ** 1.6 * (dense ? 1.06 : 1.28)
-          : kind === 0
-            ? (sand ? shingle : 0.09 + value ** 4 * 0.73)
-            : (.68 + .45 * patch) * (.85 + .33 * value);
-        if (valid) {
-          const pool = pools[kind], dst = pool.count++;
-          owner[k] = kind;
-          index[k] = dst;
-          members[kind][dst] = k;
-          const plant = kind > 0 && kind < 4;
-          const bed = plant ? plantedBed ?? plantingHeight(ground, px, py, x, y,ringHalf) : ground.height(px, py);
-          dummy.position.set(
-            px - baseX,
-            bed - size * (kind === 0 ? 0.16 : kind === 4 ? 0.17 : 0.012),
-            baseY - py,
-          );
-          dummy.rotation.set(
-            kind === 0 ? (value - 0.5) * 0.33 : 0,
-            plant && gap<6 ? Math.atan2(q.s.dy,q.s.dx) : value * 6.28,
-            kind === 0 ? (value - 0.5) * 0.26 : 0,
-          );
-          dummy.scale.set(
-            size * (1 + 0.71 * value),
-            size * (kind === 0 ? 0.25 + value * 0.3 : kind === 4 ? 0.44 + .26*patch : 1 - .77*crop),
-            size * 0.87,
-          );
-          if (plant) {
-            if (gap<6) dummy.scale.z=Math.min(dummy.scale.z,Math.max(.12,(gap-.24)/(plantSpan(dense)*.50+.27)));
-            dummy.scale.y*=wetland ? .76+.77*patch : woodland ? .47+.28*patch : .68+.71*patch;
-            if(tier===0)dummy.scale.y*=1.16;
-          }
-          dummy.updateMatrix();
-          dummy.matrix.toArray(pool.matrix, dst * 16);
-          if (plant) {
-            const span=plantSpan(dense)*.36,mat=dummy.matrix.elements;
-            let rise=0;
-            for(let c=0;c<4;c++){
-              const ax=(c%2?span:-span),az=c>=2?span:-span;
-              const lift=plantingHeight(ground,px+mat[0]*ax+mat[8]*az,py-mat[2]*ax-mat[10]*az,x,y,ringHalf)-bed;
-              pool.lift[dst*4+c]=lift;
-              rise=Math.max(rise,Math.abs(lift));
-            }
-            const top=pool.height*dummy.scale.y;
-            const gustMargin=.87*top*(.35+top);
-            radii[k] = pool.radius*Math.max(dummy.scale.x,dummy.scale.y,dummy.scale.z) + gustMargin + 2.2*rise;
-          }
-          if (kind === 0) {
-            color.setRGB(Number(moss),hash(gx,gy,91),hash(gx,gy,112));
-          } else if (plant) {
-            color.setRGB(patch, woodland ? .13 : type===7 ? .55 : 1, crop);
-          } else color.setScalar(1);
-          color.toArray(pool.color, dst * 3);
-          pool.dirty = true;
-        }
-      }
-      uploadRocks();
-      yield;
-    }
-  }
-  return {
-    root,
-    cull(frustum) {
-      const eye=u.eye.value, offset=u.offset.value, reach2=u.reach.value**2;
-      const inner2=u.innerBand.value.x**2;
-      for (const kind of plantKinds) {
-        const pool=pools[kind], mesh=pool.mesh, matrix=pool.matrix;
-        const drawMatrix=mesh.instanceMatrix.array, drawColor=mesh.instanceColor.array;
-        const lift=mesh.geometry.attributes.groundLift;
-        let count=0, changed=false;
-        for (let i=0; i<pool.count; i++) {
-          const p=i*16, x=matrix[p+12], z=matrix[p+14];
-          const distance2=(x-eye.x)**2+(z-eye.y)**2;
-          if (distance2>=reach2 || distance2<=inner2) continue;
-          sphere.center.set(x+offset.x,matrix[p+13],z+offset.y);
-          sphere.radius=radii[members[kind][i]];
-          if (!frustum.intersectsSphere(sphere)) continue;
-          if (pool.dirty || count>=mesh.count || pool.visible[count]!==i) {
-            for (let j=0;j<16;j++) drawMatrix[count*16+j]=matrix[p+j];
-            for (let j=0;j<3;j++) drawColor[count*3+j]=pool.color[i*3+j];
-            for (let j=0;j<4;j++) lift.array[count*4+j]=pool.lift[i*4+j];
-            pool.visible[count]=i;
-            changed=true;
-          }
-          count++;
-        }
-        mesh.count=count;
-        if (changed) mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=lift.needsUpdate=true;
-        pool.dirty=false;
-      }
-    },
-    rock(x,y){
-      if(!dense || !root.visible)return false;
-      const gx=Math.floor(x/step),gy=Math.floor(y/step);
-      for(let j=gy-1;j<=gy+1;j++)for(let i=gx-1;i<=gx+1;i++){
-        const k=((i%side+side)%side)+side*((j%side+side)%side);
-        if(owner[k]!==4 || keys[k]!==((i+j*131072)|0))continue;
-        const px=(i+hash(i,j,1))*step,py=(j+hash(i,j,2))*step;
-        if(hash(i,j,23)>.72 && Math.hypot(px-x,py-y)<1.65)return true;
-      }
-      return false;
-    },
-    update(x, y, ox, oy, tier, on) {
-      const show=on && (!dense || tier>0);
-      if (!show) {
-        if(root.visible){sequence++;cx=undefined;level=-1;}
-        root.visible=false;
-        return;
-      }
-      root.visible=true;
-      const x1 = Math.round(x / step),
-        y1 = Math.round(y / step);
-      const jumped = cx === undefined || Math.abs(x1 - cx) >= side || Math.abs(y1 - cy) >= side;
-      if (level !== tier) {
-        objects[0].visible=tier>0;
-        for (const kind of plantKinds) {
-          const geometry = objects[kind].geometry;
-          geometry.setDrawRange(0, tier===2 ? Infinity : tier===1 ? geometry.userData.balancedCount : lowGrassCount(geometry));
-        }
-      }
-      if (jumped || level !== tier) {
-        baseX = ox;
-        baseY = oy;
-        owner.fill(-1);
-        for (const pool of pools) {
-          pool.mesh.count = pool.count = 0;
-          pool.dirty = true;
-        }
-      } else if (Math.abs(x - baseX) > 2048 || Math.abs(y - baseY) > 2048) {
-        // 平移现有实例到新的浮动原点，避免行驶中整片石块或草丛消失。
-        for (const pool of pools) {
-          const matrix = pool.matrix;
-          for (let i = 0; i < pool.count; i++) {
-            matrix[i * 16 + 12] += baseX - ox;
-            matrix[i * 16 + 14] += oy - baseY;
-          }
-          pool.dirty = true;
-        }
-        uploadRocks();
-        baseX = ox;
-        baseY = oy;
-      }
-      if (jumped || version !== ground.geo.version || level !== tier) {
-        keys.fill(-1);
-        cx = undefined;
-        level = tier;
-        version = ground.geo.version;
-      }
-      u.windPhase.value.set((.092*baseX-.047*baseY)%(Math.PI*2),(-.21*baseX-.16*baseY)%(Math.PI*2));
-      if(dense || tier===0)u.innerBand.value.set(.18,.55);
-      else if(tier===2)u.innerBand.value.set(16,27);
-      else u.innerBand.value.set(9,16);
-      u.eye.value.set(x - baseX, baseY - y);
-      u.offset.value.set(baseX - ox, oy - baseY);
-      u.reach.value = dense ? (tier === 2 ? 28 : 17) : tier === 2 ? 150 : tier===1 ? 79 : 20;
-      if (x1 !== cx || y1 !== cy) {
-        cx = x1;
-        cy = y1;
-        jobs.add(populate(x, y, tier, ++sequence), 0, 'groundCover', populate);
-      }
-    },
-  };
-}
-const lagoon = project(64.064, -16.208);
 export function icebergs(scene, ground, climate) {
   const size = 218,
     g = gravel();
