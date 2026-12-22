@@ -103,7 +103,9 @@ export function climate(texture, sun, light, ambient) {
     // 地平线附近直射光已经很弱，色相按一度以上算，免得一片血红。
     if (low[0] < .05) { skyLight(.03, cloudEntry); low.splice(1, 3, ...tone(cloudEntry, 18).slice(1)); }
     u.beamTint.value.set(1.02 * soft(low[1], .45), .985 * soft(low[2], .45), .93 * soft(low[3], .45));
-    u.fillTint.value.set(mix(.47 * soft(fill[1], .42), .68), mix(.47 * soft(fill[2], .42), .715), mix(.47 * soft(fill[3], .42), .765));
+    // 太阳低时相机按天光曝光，背阴处不至于一片黑。
+    const shade = .48 + .13 * late;
+    u.fillTint.value.set(mix(shade * soft(fill[1], .30), .68), mix(shade * soft(fill[2], .30), .715), mix(shade * soft(fill[3], .30), .765));
   }
   function random() {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
@@ -151,7 +153,7 @@ export function climate(texture, sun, light, ambient) {
     if (sun.y <= -.10) light.color.setRGB(.60, .77, 1);
     // 无风的清晨和傍晚，低地贴着一层三四十米厚的薄雾；雨停不下来时谷底也有一点。
     const still = 1 - T.MathUtils.smoothstep(u.wind.value, .24, .50);
-    u.groundMist.value = .00042 * still * day * (1 - T.MathUtils.smoothstep(sun.y, .05, .30)) + .00012 * u.rain.value;
+    u.groundMist.value = .00028 * still * day * (1 - T.MathUtils.smoothstep(sun.y, .05, .30)) + .00012 * u.rain.value;
     const l = .2126 * f.x + .7152 * f.y + .0722 * f.z;
     ambient.color.setRGB(.77 * f.x / l, .77 * f.y / l, .77 * f.z / l);
     ambient.groundColor.setRGB(.22 + .44 * u.winter.value, .20 + .44 * u.winter.value, .151 + .48 * u.winter.value);
@@ -280,7 +282,7 @@ vec4 cloudVeil(vec3 v,float drift,float mu,float push){
  float glow=1./(1.+16.*max(0.,1.-mu));
  // 低太阳时背着太阳的云整面受光，朝着太阳的云只剩边缘透亮。
  float face=mix(1.,.42+.58*smoothstep(.75,-.45,mu),1.-smoothstep(.06,.40,sun.y));
- vec3 lit=mix(skyK[7],vec3(.30,.315,.335)*min(1.,skyK[6].g*2.),broken*.7)*(.42+.95*s)+skyK[6]*((.10+1.05*s*s)*face*(1.-.52*broken)+glow*glow*(1.-.75*a)*2.2);
+ vec3 lit=mix(skyK[7],vec3(.30,.315,.335)*min(1.,skyK[6].g*2.),broken*.7)*(.42+.95*s)+skyK[6]*((.10+1.05*s*s)*face*(1.-.60*broken)+glow*glow*(1.-.75*a)*2.2);
  if(heavy>0.){
   float d=cloudRow(at,2304.,512.);
   float grey=(.30+.52*d)*(.80+.42*h);
@@ -380,6 +382,7 @@ vec3 skyColor(vec3 v,float sunDiscVisibility){
  float disc=smoothstep(.999955,.999972,mu);
  lin+=skyK[6]*sunDiscVisibility*(1.-.96*veil.a)*(disc*9.+.45*exp((mu-1.)*3500.)+.14*exp((mu-1.)*260.));
  vec3 base=skyCurve(lin);
+ if(sand>0.)base=mix(base,vec3(.62,.55,.44)*(.72+.45*dot(base,vec3(.3,.6,.1))),sand*(.45+.40*exp(-4.*h)));
  if(daylight<.999){
    float night=1.-daylight;
    vec3 dark=mix(vec3(.059,.082,.117),vec3(.010,.019,.042),smoothstep(.015,.76,h));
@@ -416,7 +419,7 @@ vec3 haze(vec3 color,vec3 v,float dist,float alt){
  if(transmit.g<.17&&sand<.95)air=mix(air,skyColor(v),(1.-smoothstep(.045,.17,transmit.g))*(1.-sand));
  // 平方近似线性光：薄雾也能把暗的山体抬起来，亮的雪不会先发灰。
  vec3 seen=sqrt(mix(air*air,color*color,transmit));
- if(detailLevel>.5&&headK.x>.002&&(mist>.0004||flakes>.05))seen+=lampShaft(v,dist,min(1.,mist*300.+flakes*.55));
+ if(detailLevel>.5&&headK.x>.002&&(mist>.0004||flakes>.05))seen+=lampShaft(v,dist,min(1.,mist*300.+flakes*.55))*(1.-.86*daylight);
  return seen;
 }
 vec3 illuminate(vec3 col,float diffuse,float visibility){
@@ -439,7 +442,7 @@ float closeVisibility(vec3 pos){
  float b=step(z,texelFetch(shadowDepth,base+ivec2(1,0),0).r);
  float c=step(z,texelFetch(shadowDepth,base+ivec2(0,1),0).r);
  float d=step(z,texelFetch(shadowDepth,base+1,0).r);
- return mix(.10,1.,mix(mix(a,b,sub.x),mix(c,d,sub.x),sub.y));
+ return mix(.13,1.,mix(mix(a,b,sub.x),mix(c,d,sub.x),sub.y));
 }
 float castVisibility(vec3 pos){
  float close=closeVisibility(pos);
@@ -450,6 +453,6 @@ float castVisibility(vec3 pos){
  ivec2 k=ivec2(floor(p));vec2 f=fract(p);float z=uv.z-.00034;
  float near=mix(step(z,texelFetch(townShadow,k,0).r),step(z,texelFetch(townShadow,k+ivec2(1,0),0).r),f.x);
  float far=mix(step(z,texelFetch(townShadow,k+ivec2(0,1),0).r),step(z,texelFetch(townShadow,k+1,0).r),f.x);
- return min(close,mix(.10,1.,mix(near,far,f.y)));
+ return min(close,mix(.13,1.,mix(near,far,f.y)));
 }`;
 

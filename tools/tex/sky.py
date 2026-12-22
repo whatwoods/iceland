@@ -9,7 +9,7 @@ from PIL import Image
 root = Path(__file__).resolve().parents[2]
 cache = Path(sys.argv[1])
 W, POWER = 4096, .62
-WIDE, QUALITY = 3072, 62
+WIDE, QUALITY = 3072, 60
 
 
 def load(name):
@@ -130,5 +130,5 @@ if __name__ == '__main__':
     im = im.resize((WIDE, im.height * WIDE // W), Image.Resampling.LANCZOS)
     out = Path(sys.argv[2]) if len(sys.argv) > 2 else root / 'public/tex'
     im.save(out / 'cloud.webp', quality=QUALITY, method=6)
-    im.resize((384, im.height // 8), Image.Resampling.LANCZOS).save(out / 'cloud-preview.webp', quality=55)
+    im.resize((704, im.height * 704 // WIDE), Image.Resampling.LANCZOS).save(out / 'cloud-preview.webp', quality=50)
     print(im.size, (out / 'cloud.webp').stat().st_size, (out / 'cloud-preview.webp').stat().st_size)

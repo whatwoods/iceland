@@ -42,7 +42,14 @@ void main(){
   vec3 c=tm(s.rgb),a=tm(clean(texture2D(uColor,vUv+x).rgb)*shade),b=tm(clean(texture2D(uColor,vUv-x).rgb)*shade);
   vec3 d=tm(clean(texture2D(uColor,vUv+y).rgb)*shade),e=tm(clean(texture2D(uColor,vUv-y).rgb)*shade);
   vec3 lo=min(c,min(min(a,b),min(d,e))),hi=max(c,max(max(a,b),max(d,e)));
-  vec3 hist=tm(texture2D(uHistory,old).rgb),safe=clamp(hist,lo,hi);
+  // 历史图用五次取样的三次插值，移动时不会一帧比一帧糊。
+  vec2 at=old/uTexel,mid=floor(at-.5)+.5,q=at-mid;
+  vec2 w0=q*(-.5+q*(1.-.5*q)),w1=1.+q*q*(-2.5+1.5*q),w2=q*(.5+q*(2.-1.5*q)),w3=q*q*(-.5+.5*q),w=w1+w2;
+  vec2 p0=(mid-1.)*uTexel,p1=(mid+w2/w)*uTexel,p3=(mid+2.)*uTexel;
+  vec4 h=vec4(texture2D(uHistory,p1).rgb,1.)*w.x*w.y;
+  h+=vec4(texture2D(uHistory,vec2(p1.x,p0.y)).rgb,1.)*w.x*w0.y+vec4(texture2D(uHistory,vec2(p1.x,p3.y)).rgb,1.)*w.x*w3.y;
+  h+=vec4(texture2D(uHistory,vec2(p0.x,p1.y)).rgb,1.)*w0.x*w.y+vec4(texture2D(uHistory,vec2(p3.x,p1.y)).rgb,1.)*w3.x*w.y;
+  vec3 hist=tm(max(h.rgb/h.a,vec3(0.))),safe=clamp(hist,lo,hi);
   vec2 motion=(vUv-old)/uTexel;
   float reject=min(1.,dot(abs(hist-safe),vec3(.7,1.4,.4)));
   float k=uWeight*(1.-.4*reject)*(1.-.28*smoothstep(.2,15.,dot(motion,motion)));
@@ -110,7 +117,8 @@ void main(){
   }
   c+=textureLod(tBloom,vUv,0.).rgb*uK.y;
   vec2 eye=texelFetch(tEye,ivec2(0),0).rg;
-  c*=uK.x*mix(1.,clamp(pow(eye.g/max(eye.r,1e-4),.45),.8,1.3),uEye);
+  // 眼睛的快慢适应，加上白天整体测光：背阴的山谷提亮一点，雪地压一点，夜里不动。
+  c*=uK.x*clamp(pow(eye.g/max(eye.r,1e-4),.45),.8,1.3)*mix(1.,clamp(pow(.10/max(eye.g,1e-3),.32),.97,1.40),uEye);
   vec2 v=vUv-.5;v.x*=min(uAspect,1.6);float q=dot(v,v);
   c*=1.-uK.z*q*q*1.9;
   float g=noise(gl_FragCoord.xy+mod(uTime*61.,64.)*vec2(5.588,3.37))-.5;
@@ -214,7 +222,7 @@ export function createPost(renderer) {
       }
       for (let i = chain.length - 1; i > 0; i--) { up.uniforms.t.value = chain[i].texture; up.uniforms.e.value.set(1 / chain[i].width, 1 / chain[i].height); pass(up, chain[i - 1]); }
       const f = final.uniforms;
-      f.tScene.value = src; f.tBloom.value = chain[0]?.texture || null; f.tEye.value = e0.texture; f.uSharp.value = tier.taa ? .25 : 0; f.uTime.value = still ? 0 : time;
+      f.tScene.value = src; f.tBloom.value = chain[0]?.texture || null; f.tEye.value = e0.texture; f.uSharp.value = tier.taa ? .25 : 0; f.uTime.value = still ? 0 : time; f.uEye.value = T.MathUtils.smoothstep(daylight, .3, .9);
       pass(final, null);
       renderer.autoClear = auto;
     },

@@ -3,7 +3,7 @@ import * as T from 'three';
 import { lampGLSL } from './lamps.js';
 
 export function precipitation(scene, climate) {
-  const count = 850;
+  const count = 1300;
   const g = new T.InstancedBufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute([-1,-1,0, 1,-1,0, 1,1,0, -1,1,0], 3));
   g.setIndex([0,1,2, 0,2,3]);
@@ -25,6 +25,8 @@ export function precipitation(scene, climate) {
   const mesh = new T.Mesh(g, new T.ShaderMaterial({
     uniforms: u,
     transparent: true,
+    // 透明度累加到一以上，时间抗锯齿据此少用历史，雨雪才不会被抹掉。
+    blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.OneFactor, blendDstAlpha: T.OneFactor,
     depthWrite: false,
     side: T.DoubleSide,
     forceSinglePass: true,
@@ -50,14 +52,14 @@ export function precipitation(scene, climate) {
         vec2 delta=(clip.xy/max(.2,clip.w)-prior.xy/max(.2,prior.w))*.5*viewport;
         float travel=length(delta), scale=viewport.y*projectionMatrix[1][1]*.5/depth;
         vec2 axis=travel>.001?delta/travel:vec2(0.,-1.);
-        float width=dust?clamp(scale*.26,1.,20.):snow?clamp(scale*(.012+.011*drop.x),.65,4.):clamp(.46+.0021*scale,.46,1.15);
+        float width=dust?clamp(scale*.26,1.,20.):snow?clamp(scale*(.013+.012*drop.x*drop.x),.85,5.):clamp(.55+.0024*scale,.55,1.3);
         float halfLength=width+clamp(travel*.5,0.,dust?17.:snow?3.:16.);
         vec2 offset=axis*position.y*halfLength+vec2(-axis.y,axis.x)*width*position.x;
         gl_Position=clip;
         gl_Position.xy+=2.*offset/viewport*clip.w;
         uvDrop=position.xy;
         float edge=smoothstep(.5,2.6,depth)*(1.-smoothstep(16.,22.,length(q.xz-eye.xz)));
-        opacity=edge*(.35+.65*daylight)*(dust?sand*.10:snow?flakes*.69:rain*(.19+.21*drop.x));
+        opacity=edge*(.35+.65*daylight)*(dust?sand*.10:snow?flakes*.88:rain*(.27+.26*drop.x));
         vec3 rel=q-headP;float r2=dot(rel,rel);
         float lit=headK.x>.002?beamLobe(rel*inversesqrt(r2+.01))*headAtt(r2)*(snow?620.:260.):0.;
         glint=vec3(1.,.93,.80)*min(1.4,lit);
@@ -91,6 +93,6 @@ export function precipitation(scene, climate) {
     u.anchor.value.copy(camera.position);
     u.worldOrigin.value.set(ox, 0, -oy);
     u.groundH.value = car.h;
-    g.instanceCount = [200, 460, count][tier];
+    g.instanceCount = [260, 640, count][tier];
   };
 }

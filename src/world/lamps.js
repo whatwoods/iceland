@@ -71,5 +71,5 @@ export function updateLamps(u, car, high = false) {
   u.headP.value.set(e[12] + e[4] * h + e[8] * front, e[13] + e[5] * h + e[9] * front, e[14] + e[6] * h + e[10] * front);
   const on = 1 - T.MathUtils.smoothstep(u.daylight.value, .30, .85);
   const fog = Math.max(u.mist.value * 260, u.flakes.value);
-  u.headK.value.set(Math.max(on, Math.min(1, fog) * .5) , high ? on : 0, .62, on * (2.2 + 4.8 * u.winter.value));
+  u.headK.value.set(Math.max(on, Math.min(1, fog) * (.5 - .43 * u.daylight.value)) , high ? on : 0, .62, on * (2.2 + 4.8 * u.winter.value));
 }
