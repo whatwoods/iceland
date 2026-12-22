@@ -4,7 +4,7 @@ import { sites } from './landmarks.js';
 
 const boxes = {
   glaumbaer: [[0, -7.5, 39, 15], [-29, -2, 8.5, 6.5], [31, -9, 8, 13], [31, -1.2, 2.6, 2.6]],
-  stykkisholmskirkja: [[0, -4, 18, 26], [0, 13.2, 9.2, 1]],
+  stykkisholmskirkja: [[0, -1, 22, 28], [0, -21, 20, 12], [0, 19, 22, 12]],
   husavikurkirkja: [[0, -2, 9.8, 21], [0, -3, 17, 8], [0, 9.6, 5, 5]],
   'husavik-harbour': [-2, -1, 0, 1, 2].map((i) => [i * 19 + Math.sin(i * 5.1) * 3, Math.sin(i * 2.8) * 7 - 14, 11 + (i & 1) * 4, 11]),
 };

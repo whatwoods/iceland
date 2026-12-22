@@ -39,6 +39,13 @@ export const harbourGLSL = `float harbourCalm(vec2 p){float c=0.;${Object.values
   .map((h) => `c=max(c,1.-smoothstep(${(h.calm[2] * 0.82).toFixed(1)},${h.calm[2].toFixed(1)},distance(p,vec2(${(h.x + h.calm[0]).toFixed(1)},${(h.y + h.calm[1]).toFixed(1)}))));`)
   .join('')}return c;}`;
 
+/** 港区岸上遮罩（地面材质的入口）：1 = 码头一带，不画潮滩黑沙和湿膜，水边是铺装，往里是草坡。 */
+export const harbourPortGLSL = `float harbourPort(vec2 p){float c=0.;${Object.values(harbours)
+  .map((h) => `c=max(c,1.-smoothstep(${(h.calm[2] * 1.1).toFixed(1)},${(h.calm[2] * 1.35).toFixed(1)},distance(p,vec2(${(h.x + h.calm[0]).toFixed(1)},${(h.y + h.calm[1]).toFixed(1)}))));`)
+  .join('')}return c;}
+vec3 quayPaving(vec2 p,float grain){vec2 g=abs(fract(p/3.)-.5);float joint=smoothstep(.485,.497,max(g.x,g.y));
+return vec3(.30,.29,.272)*(.82+.36*grain)*(1.-.18*joint);}`;
+
 // 百米水域格和两百米海岸场在城里会漫到路上、房前。这些地方按胶囊形抠成干地：[起点, 终点, 半径]，米制 [东, 北] 相对区域中心。
 const dryAreas = [
   // Harpa 南面的 Sæbraut 一带。
