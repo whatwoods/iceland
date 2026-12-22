@@ -119,7 +119,7 @@ void main(){
    Waves w=waterWaves(groundMeters,origin-vec2(500000.,400000.),flow,channel,mix(vec3(.18,.42,.60),vec3(.80,.72,.70),open)*(.55+.85*wind+.35*channel),seconds);
    vec3 wn=waveNormal(w.tilt),R=waveMirror(V,wn,w.rough);
    float cosine=max(.02,mix(V.y,dot(V,wn),.7));
-   vec3 body=mix(mix(vec3(.055,.135,.15),vec3(.030,.098,.120),open),vec3(.40,.418,.392),channel*step(127.5,hydro))*(.14+.86*daylight);
+   vec3 body=mix(mix(vec3(.055,.135,.15),vec3(.030,.098,.120),open),vec3(.29,.31,.295),channel*step(127.5,hydro))*(.14+.86*daylight);
    vec3 water=mix(body,horizonColor(R),waterFresnel(cosine,w.rough));
    water+=glitterTone()*visibility*sunGlitter(V,w.tilt,w.rough);
    float thin=open*exp(-.115*max(0.,-coast));

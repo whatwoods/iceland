@@ -34,7 +34,7 @@ vec3 columnFace(vec3 world,inout vec3 N,vec3 paint,float dist){
 }
 vec3 barrenCap(vec3 world,float dist){
  vec2 q=vec2(world.x,-world.z);
- return surveyColor(texture(photoGround,vec3(q*.17,2.)).rgb,islandColor(q),.4+.5*smoothstep(10.,220.,dist));
+ return vec3(.80,.77,.70)*surveyColor(texture(photoGround,vec3(q*.17,2.)).rgb,islandColor(q),.4+.5*smoothstep(10.,220.,dist));
 }
 // style：0 苔崖，2 夹红土层，3 几乎不长苔的灰崖。
 vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist,float style){
