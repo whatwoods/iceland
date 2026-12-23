@@ -3,10 +3,10 @@ import { coursePoint } from './course.js';
 import { follow } from '../world/navigation.js';
 
 // 碰撞盒取半宽、半长，后视镜不算
-const bounds = {};
+export const bounds = {};
 for (const [id, c] of Object.entries(garage)) bounds[id] = { width: c.width * .46, length: c.length * .5 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const entrants = {
+export const entrants = {
   D: ['C', 'box', 'D', 'open', 'camper', 'pickup'],
   C: ['awd', 'pickup', 'box', 'open', 'C', 'coupe'],
   B: ['awd', 'B', 'coupe', 'awd', 'box', 'C'],
@@ -63,6 +63,12 @@ function overlapsTraffic(driver, pose, traffic, manualCar) {
 
 export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   if (d.finish) return;
+  // 几台车在窄弯或交叉口互相让死了：停过四秒的先不管别的对手，开出去再说。
+  if (d.stopped > 4) d.loose = 3;
+  if (d.loose > 0) {
+    d.loose -= dt;
+    traffic = traffic.filter((v) => v === manualCar);
+  }
   const { course, event } = race;
   const q = coursePoint(course, d.meters, d.q),
     far = coursePoint(course, d.meters + Math.max(15, d.speed * 1.25), d.far);

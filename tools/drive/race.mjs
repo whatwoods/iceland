@@ -1,8 +1,10 @@
 // 自动驾驶用真物理跑完整场赛事，看奖牌和名次。水平：.55 新手，.8 普通，1 熟练。
+// 环境变量 LOCAL=0 或 1 时让当地人上场（1：已经赢过一回，对手会快一点），多报一栏当地人的名次和差几秒。
 // node tools/drive/race.mjs <水平> [i/n 分片] [赛事号,赛事号] [车号] [改装 JSON]：指定车和改装时，对手强度按改装后的车级给。
 import { world, motion, events, Race, buildCourse, coursePoint, STEP } from './island.mjs';
 const [skill = '0.8', part = '0/1', only = '', carId = '', fitted = '{}'] = process.argv.slice(2), setup = JSON.parse(fitted);
 const { gradeOf, rivalStrength } = await import('../../src/drive/parts.js');
+const { lead, seat } = await import('../../src/game/locals.js');
 const [pi, pn] = part.split('/').map(Number), sk = +skill, w = await world(), { ground } = w;
 const wrap = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 const wild = ['cross', 'rally', 'expedition'];
@@ -14,6 +16,7 @@ for (const e of events.events) {
   if (++k % pn !== pi) continue;
   const id = carId || pick(e), course = buildCourse(ground.roads, e), race = new Race(e, course, carId ? gradeOf(id, setup) : e.class), start = coursePoint(course, 0);
   if (carId) race.strength = rivalStrength(id, setup);
+  const local = process.env.LOCAL ? seat(race, { career: { duels: { [e.region]: { w: +process.env.LOCAL, l: 0 } } } }) : null;
   await w.focus(start.x, start.y);
   const m = motion(ground, id);
   m.build(setup);
@@ -49,6 +52,6 @@ for (const e of events.events) {
     t += STEP;
   }
   const T = race.elapsed, medal = race.phase !== 'result' ? '未完' : T <= e.medals[2] ? '金' : T <= e.medals[1] ? '银' : T <= e.medals[0] ? '铜' : '无';
-  console.log([sk, e.type, e.class, id, medal, '名次', race.rank + '/' + race.fieldSize, '÷金', (T / e.medals[2]).toFixed(2), '复位', resets, e.id].join(' '));
+  console.log([sk, e.type, e.class, id, medal, '名次', race.rank + '/' + race.fieldSize, '÷金', (T / e.medals[2]).toFixed(2), '复位', resets, e.id, ...(local ? [local.name, '第' + (race.grid.filter((d) => d !== local && (d === race.auto ? lead(race, local) > 0 : (d.finish || Infinity) < (local.finish || Infinity) || (!local.finish && !d.finish && d.meters > local.meters))).length + 1), '晚', lead(race, local).toFixed(1) + ' 秒'] : [])].join(' '));
 }
 process.exit(0);

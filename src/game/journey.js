@@ -27,6 +27,7 @@ import { ringStep } from './ring.js';
 import { certificateCanvas, sendImage } from '../share.js';
 import { num } from '../shell/kit.js';
 import { bondTag } from '../shell/bond.js';
+import { passing, recall, seat } from './locals.js';
 
 const sites = locations.map((s) => ({
   ...s,
@@ -181,7 +182,7 @@ export function journey(api) {
     };
     combo.banked = screen.bank;
     combo.broken = screen.broke;
-    combo.overtook = () => race && screen.overtake(race);
+    combo.overtook = (i) => race && !race.ai[i]?.name && screen.overtake(race);
     // 只有一次机会的才说一声，撞什么都不断的车不用每下都报。
     combo.kept = (n) => n >= combo.perks.guard && screen.notify('扛住了', '连段还在', 1.4);
     challenges = new Challenges(p, screen.notify);
@@ -234,6 +235,8 @@ export function journey(api) {
     if (!e.special) race.strength = rivalStrength(api.car().id, p.setup[api.car().id]);
     if (e.special !== 'aurora' && !e.leg) race.target = target(course, e.medals, p.finishes[e.id], race.ghost);
     race.plan = plan;
+    seat(race, p, plan);
+    race.recall = recall(p, e);
     if (sky) race.strength *= sky.pace;
     if (again) race.count = 1.5;
     if (show) race.phase = 'grid';
@@ -556,6 +559,13 @@ export function journey(api) {
       raceTime = 0;
       if (phase === 'countdown' && r.phase === 'running') api.chime('start');
       if (r.phase === 'running') {
+        // 当地人：终章路上提一句以前的胜负，互相超过时喊名字。
+        if (r.event.leg && r.recall) {
+          screen.notify(byId[r.event.region].host, r.recall, 4);
+          r.recall = '';
+        }
+        const met = passing(r);
+        if (met) screen.overtake(r, met);
         const last = r.course.length - r.course.lapLength;
         if (r.event.laps > 1 && progress < last && r.course.progress >= last) api.chime('lastLap');
         else if (r.next > next) api.chime('gate');

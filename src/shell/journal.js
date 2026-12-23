@@ -2,6 +2,7 @@
 import { levelOf, levelXP, badges } from '../game/progress.js';
 import { arrivalOf } from '../game/trips.js';
 import { byId, finale, focus, marks, regions, second, secondOpen, seasonNeeds, seasonOpen, stampCount, stamped, winterCap } from '../game/career.js';
+import { score } from '../game/locals.js';
 import { cars } from '../drivetrain.js';
 import { stampArt } from '../ui/stamps.js';
 import { h, svg, num, clock, iconButton, kr } from './kit.js';
@@ -74,6 +75,7 @@ export function journal({ actions, progress, sites, content, percent, back, star
       h('div.pp-count', null, h('strong.num', null, String(count)), h('span', null, '/8 枚章')),
       h('h2', null, r.name),
       h('p.host', null, r.host + '，' + r.job),
+      score(p, r.id) ? h('p.duel.num', null, score(p, r.id)) : null,
       h('p.says', null, on ? r.done : m.ready ? r.open : open ? r.hi : '从十五公里外开进去，或者抄近路到门口'),
       on ? null : h('div.pp-bar', null, h('i', null, h('em', { style: 'width:' + Math.min(100, (m.have / m.need) * 100).toFixed(0) + '%' })), h('b.num', null, m.have + '/' + m.need), h('span', null, '印记')),
       h('ul', null,

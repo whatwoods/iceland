@@ -6,6 +6,7 @@ import { h, num, svg } from '../shell/kit.js';
 import { levelOf, levelXP } from './progress.js';
 import { byId, finale } from './career.js';
 import { stampArt } from '../ui/stamps.js';
+import './locals.css';
 const $ = (id) => document.getElementById(id);
 export const clock = (s) =>
   Math.floor(s / 60) +
@@ -96,7 +97,7 @@ export function gameUI(actions) {
   // ===== 赛前 =====
   function showGrid(r) {
     const e = r.event, [name, kind] = splitName(e.name), canvas = h('canvas.ridge.wide');
-    const rivals = r.ai.map((d) => cars[d.model].name);
+    const order = r.grid.slice().sort((a, b) => b.meters - a.meters), local = r.ai.find((d) => d.name)?.name, front = order[order.indexOf(r.auto) - 1]?.name;
     grid.replaceChildren(
       h('div.slash'),
       h('div.card', null,
@@ -106,8 +107,9 @@ export function gameUI(actions) {
         canvas,
         h('div.acts', null, h('button.quit', { onclick: () => actions.leave() }, '不跑了'), h('button.go', { onclick: () => actions.go() }, '出发')),
       ),
-      h('p.line', null, r.ai.length ? '第' + place[r.rank] + '位发车，追！' : typeName[e.type] + '，和时间赛跑'),
-      rivals.length ? h('ol.rivals', null, r.grid.slice().sort((a, b) => b.meters - a.meters).map((d, i) => h('li' + (d === r.auto ? '.me' : ''), null, h('i.num', null, String(i + 1)), d === r.auto ? '你　' + cars[actions.car().id].name : cars[d.model].name))) : '',
+      r.recall ? h('p.line.recall', null, byId[e.region].host + '：' + r.recall)
+        : h('p.line', null, r.ai.length ? '第' + place[r.rank] + '位发车，' + (front ? front + '在前' : local ? local + '排第' + place[order.findIndex((d) => d.name) + 1] : '追！') : typeName[e.type] + '，和时间赛跑'),
+      r.ai.length ? h('ol.rivals', null, order.map((d, i) => h('li' + (d === r.auto ? '.me' : ''), null, h('i.num', null, String(i + 1)), d === r.auto ? '你　' + cars[actions.car().id].name : d.name ? d.name + '　' + cars[d.model].name : cars[d.model].name))) : '',
     );
     gridLine = canvas;
   }
@@ -131,6 +133,7 @@ export function gameUI(actions) {
     result.replaceChildren(...[
       h('h2.word', null, word),
       h('div.time', null, h('b.num', null, clock(r.elapsed)), notes.length ? h('span', null, notes.join('　')) : null),
+      r.say ? h('p.say', null, r.say) : null,
       r.success ? h('div.gains', null, facts.map(([v, unit]) => fact(v, unit)), h('div.lv', null, h('b.num', null, String(lv)), h('div.xp-track', null, xp), h('span', null, '级'))) : null,
       marks ? h('div.marks', null, h('div', null, marks.name + '印记', h('strong.num', null, marks.gain ? '+' + marks.gain : marks.have + '/' + marks.need)), h('i', null, bar)) : null,
       h('footer', null,
@@ -147,7 +150,7 @@ export function gameUI(actions) {
     const now = performance.now();
     if (now < boardAt) return;
     boardAt = now + 250;
-    const list = [...r.ai.map((d) => [d.finish ? Infinity : d.meters, cars[d.model].name]), [r.course.progress, cars[actions.car().id].name, 1]].sort((a, b) => b[0] - a[0]);
+    const list = [...r.ai.map((d) => [d.finish ? Infinity : d.meters, d.name || cars[d.model].name]), [r.course.progress, cars[actions.car().id].name, 1]].sort((a, b) => b[0] - a[0]);
     const mine = r.course.progress, v = Math.max(8, Math.abs(actions.car().speed));
     while (board.children.length < list.length) board.append(h('li', null, h('i.num'), h('span'), h('b.num')));
     list.forEach(([m, name, me], i) => {
@@ -274,7 +277,8 @@ export function gameUI(actions) {
     gap,
     bank: (points) => fly('+' + Math.ceil(points / 22) + ' 经验', 'banked'),
     broke: (points) => fly('断了　−' + points.toLocaleString(), 'broken'),
-    overtake: (r) => yell('超！', '第' + place[Math.min(7, r.ai.filter((d) => d.finish || d.meters > r.course.progress).length + 1)], 'side'),
+    /** met：和当地人换了前后，喊名字。 */
+    overtake: (r, met) => yell(!met ? '超！' : met.past ? '超过' + met.name : met.name + '过去了', '第' + place[Math.min(7, r.ai.filter((d) => d.finish || d.meters > r.course.progress).length + 1)], !met || met.past ? 'side' : 'side back'),
     clearNotice() {
       clearTimeout(timer);
       msg.hidden = true;

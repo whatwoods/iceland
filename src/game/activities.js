@@ -189,7 +189,7 @@ export class Combo {
         this.passed.set(i, 0);
         if (Math.abs(side) < 9) {
           this.add(tricks.pass, 160);
-          this.overtook?.();
+          this.overtook?.(i);
         }
       }
     });
