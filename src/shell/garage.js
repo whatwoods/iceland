@@ -4,10 +4,10 @@ import { cars, colors, finishes } from '../drivetrain.js';
 import { gradeAt, nextBand, PARTS, SCORE, SETS, SLIDES } from '../drive/parts.js';
 import { activeSet, canTune, figures, priceOf } from '../game/workshop.js';
 import { bond, LAST_NEEDS, LINES, nextNode, nodeState, readyNodes, tree } from '../game/mastery.js';
+import { regions } from '../game/career.js';
 import { relicModels } from '../game/discovery-models.js';
 import { accentOf } from '../ui/theme.js';
 import { onScreen, screen } from '../ui/screen.js';
-import { regionName } from './home.js';
 import { turntable } from './turntable.js';
 import { h, svg, num, grade, iconButton } from './kit.js';
 import locations from '../../docs/data/landmarks.json' with { type: 'json' };
@@ -18,12 +18,13 @@ const short = { D: 'Jimny', camper: 'Hiace', C: 'GTI', box: '卫士', open: 'MX-
 const order = Object.keys(cars).sort((a, b) => SCORE[a] - SCORE[b]);
 // 不花钱的来路：遗车看地标表，章和终章见 docs/career.md。
 const relicOnly = ['box', 'camper', 'coupe', 'classic'];
-const stampOf = { open: 'golden', pickup: 'south', awd: 'eastfjords', ev: 'north', gt: 'snaefellsnes', buggy: 'highlands' };
+const stampOf = Object.fromEntries(regions.map((r) => [r.prize, r.name]));
+const place = Object.fromEntries(regions.map((r) => [r.id, r.name]));
 const relicAt = (id) => locations.find((s) => relicModels.get(s.id) === id)?.region;
 const how = (id) => (id === 'C' ? '第一场赛事拿冠军，它就归你'
-  : relicOnly.includes(id) ? '遗车，丢在' + regionName[relicAt(id)] + '的荒野里，地图上有圈'
+  : relicOnly.includes(id) ? '遗车，丢在' + place[relicAt(id)] + '的荒野里，地图上有圈'
   : id === 'super' ? '买下来，或者跑完环岛终章'
-  : stampOf[id] ? '买下来，或者盖上' + regionName[stampOf[id]] + '的章' : '只能买');
+  : stampOf[id] ? '买下来，或者盖上' + stampOf[id] + '的章' : '只能买');
 
 const clamp = (v) => Math.max(0.03, Math.min(1, v));
 const log = (v, best, worst) => clamp(1 - Math.log(v / best) / Math.log(worst / best));

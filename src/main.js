@@ -66,6 +66,8 @@ import { bigTitle, homeTitle } from './view/title.js';
 import { around, director, gridShots } from './view/director.js';
 import { rewinder } from './game/rewind.js';
 import { opening } from './game/opening.js';
+import { finaleRun } from './game/finale.js';
+import { stamp } from './game/career.js';
 import { flushSave, initStore, trustSave, writeSave, validate, fresh } from './store.js';
 import { buzz, initHost, keepScreen } from './host.js';
 import { createAudio } from './audio/index.js';
@@ -1026,6 +1028,7 @@ async function startGame() {
       if (!game.start(e, direct, false, true)) ui.show('home');
     },
     startTrip,
+    startFinale: finaleShow,
     replayOpening: openingShow,
     runActions,
     others: nearCars,
@@ -1223,21 +1226,28 @@ async function startGame() {
       film.play([around(() => car, { bearing: 128, sweep: -78, near: 6, height: 0.8, look: device.pc ? 0.75 : 0.4, fov: 44, seconds: 9, side: device.pc ? 1.2 : 1.3 })]);
       if (!finale) reveal(race);
     },
+    // 盖章：离开比赛，镜头绕着车，章砸下来的那一下出声。
+    ceremony,
+    passport: () => ui.openShell('journal', 'drive'),
+    finaleLeft: () => last?.quit(),
+    legDone() {
+      last?.next();
+    },
     // 领奖：换上新车，镜头贴着车转。
-    async prize() {
-      curtain.show(cars.C.name);
+    async prize(what = 'C') {
+      curtain.show(cars[what].name);
       curtain.held = true;
       try {
         await new Promise((r) => setTimeout(r, 380));
         title.hide();
         game.leave();
-        await switchCar('C');
-        car.customize(game.progress.setup.C);
+        await switchCar(what);
+        car.customize(game.progress.setup[what]);
         view(settings.camera);
         save();
         film.play([around(() => car, { bearing: 40, sweep: 64, near: 4.9, height: 0.62, look: 0.6, fov: 42, seconds: 11, side: device.pc ? 0.7 : 0 })]);
-        title.show(cars.C.name, { color: '#ffffff', y: 0.42, w: 0.9, h: 0.5 });
-        game.screen.prize(cars.C, () => { title.hide(); endFilm(1.1); });
+        title.show(cars[what].name, { color: '#ffffff', y: 0.42, w: 0.9, h: 0.5 });
+        game.screen.prize(cars[what], () => { title.hide(); endFilm(1.1); });
         audio?.chime('medal', 3);
       } finally {
         curtain.held = false;
@@ -1265,6 +1275,71 @@ async function startGame() {
       view(settings.camera);
     },
   });
+  let last = null;
+  function ceremony(s) {
+    title.hide();
+    if (game.race) game.leave();
+    save();
+    film.play([around(() => car, { bearing: 150, sweep: 60, near: 7.2, height: 1, look: device.pc ? 0.3 : 0.5, fov: 42, seconds: 12, side: device.pc ? -0.9 : -1.2 })]);
+    setTimeout(() => audio?.chime('medal', 3), 1030);
+    game.screen.stamp(s, (drive) => {
+      if (drive) return game.actions.prize(s.car);
+      endFilm(1.1);
+      save();
+    });
+  }
+  /** 终章：八段连跑，跑完盖最后一枚章。 */
+  function finaleShow(from) {
+    if (last || intro) return;
+    if (game.race) game.leave();
+    routeRequest++;
+    setNav(null);
+    title.hide();
+    const back = env.checkpoint(), home = [car.x, car.y, car.heading];
+    const close = () => {
+      last = null;
+      document.body.classList.remove('finale');
+      curtain.held = false;
+      curtain.hide();
+      if (game.race) game.leave();
+      back();
+    };
+    last = finaleRun({
+      roads, events: game.content.events, car: () => car, game: () => game,
+      ready: async () => { while (transferring) await frame(); },
+      climate(season, weather, hour) { setSeason(season); setWeather(weather); setTime(hour); },
+      curtain: (text) => { curtain.show(text); curtain.held = true; },
+      uncover() { curtain.held = false; curtain.hide(); },
+      async done(seconds) {
+        close();
+        const p = game.progress, first = stamp(p, 'finale');
+        p.career.finale = Math.min(p.career.finale || Infinity, seconds);
+        save();
+        // 教堂前出片名，再回到出发的机场盖章、交车。
+        document.body.classList.add('ending');
+        title.show('冰岛环线', { y: device.pc ? 0.4 : 0.36, w: 0.88, h: 0.52 });
+        await new Promise((then) => film.play([around(() => car, { bearing: 166, sweep: 22, near: 6.6, height: 0.9, look: 1.5, fov: 48, seconds: 6.5 })], { hold: false, then }));
+        curtain.show('凯夫拉维克');
+        curtain.held = true;
+        title.hide();
+        await new Promise((r) => setTimeout(r, 380));
+        place(snapRoad(roads, ...project(...airport)));
+        while (transferring) await frame();
+        document.body.classList.remove('ending');
+        curtain.held = false;
+        curtain.hide();
+        ceremony(first ? { ...first, seconds } : { id: 'finale', money: 0, seconds });
+      },
+      quit() {
+        close();
+        const [lat, lon] = unproject(home[0], home[1]);
+        teleport(lat, lon, home[2] / rad + convergence(lon));
+      },
+    });
+    document.body.classList.add('finale');
+    ui.show('drive');
+    last.start(typeof from === 'number' ? from : 0);
+  }
   // 名次摆在车后面，和结算页一起出来。
   function reveal(race) {
     race.shown = true;
@@ -1700,6 +1775,9 @@ async function startGame() {
     opening: () => intro,
     replay: openingShow,
     film,
+    finale: finaleShow,
+    ceremony,
+    shell: (name) => ui.openShell(name, "home"),
     rewind: () => { startRewind(); return rewind; },
     navigate: (lat, lon) => {
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw Error('坐标无效');

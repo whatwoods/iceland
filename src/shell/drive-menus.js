@@ -72,7 +72,7 @@ export function driveMenus({ $, icon, options, settings, changeSetting, show, sh
   sync.tiles = (run) => {
     const list = run.restart
       ? [['drive', '继续'], ['restart', '重来'], ['recover', '回到路上'], ['leave', '退出']]
-      : [['drive', '继续'], ['map', '地图'], ['garage', '车库'], ['book', '手记'], ['album', '相册'], ['recover', '回到路上']];
+      : [['drive', '继续'], ['map', '地图'], ['garage', '车库'], ['book', '护照'], ['album', '相册'], ['recover', '回到路上']];
     $('.tiles').classList.toggle('free', !run.restart);
     $('.tiles').replaceChildren(...list.map(([k, title]) => {
       const b = document.createElement('button');

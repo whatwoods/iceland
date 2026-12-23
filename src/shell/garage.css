@@ -344,6 +344,7 @@
 }
 .gr-meters u {
   font-size: 1.6rem;
+  padding-right: 0.3rem;
   text-align: right;
   text-decoration: none;
 }

@@ -38,4 +38,7 @@
 - 建筑占地会按路面往后收（`settlement-data.js` 的 `offRoad`），画面和碰撞读同一份；新加房屋走 `houses()`，别另存一份。
 - B 站云存档只在离开、暂停、结算时写（平台按整个作品共享调用额度）。
 - 首页在 `src/shell/home.js`，公路之旅在 `src/game/trips.js`。启动带 `?auto/event/at/drive/debug` 跳过首页和开场；`__g.trip()` 取当前公路之旅（改 `route.index` 和车位可快速测终点结算）。
+- 主线是环岛护照（`docs/career.md`）：印记全由存档推算，不另存；改印记数、奖金、赛事后跑 `node tools/career-sim.mjs`。赛事长度用 `node tools/m3-content.mjs --trim` 裁。
+- 玩法事件走 `src/game/bus.js`（`on`/`tell`），新系统听事件，别往赛事代码里插。
+- `replaceChildren` 和 `append` 不过滤空值，会把 null 印在画面上；空位传 `''` 或先过滤。
 - 等用户的事列在 GDD 末节（真机预览、上传、排行榜、赞赏、封面简介）。

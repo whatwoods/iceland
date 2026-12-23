@@ -1,5 +1,6 @@
 import { newProgress } from './game/progress.js';
 import { cars } from './drivetrain.js';
+import { adopt } from './game/career.js';
 import { toy, toyCloud } from './platform/toy.js';
 const cloud = toyCloud('ring');
 /** 离开、暂停、结算时叫一次：B 站云存档只在这些时候写。 */
@@ -73,6 +74,7 @@ export function validate(obj, count) {
     throw Error('存档道路位图无效');
   const settings = goodSettings(obj.settings);
   const progress = Object.assign(newProgress(obj.car), obj.version === 3 ? obj.progress : {});
+  if (!obj.progress?.career) adopt(progress);
   if(obj.version===1)progress.legacyVisited=obj.visited;
   if (typeof progress.coverage !== 'string' || !Array.isArray(progress.owned) || !Number.isFinite(progress.money) || progress.money < 0 || !Number.isFinite(progress.xp) || progress.xp < 0) throw Error('存档成长数据无效');
   return { version: 3, progress, car: obj.car, at: obj.at?.slice() || null, settings, visited: obj.visited };
