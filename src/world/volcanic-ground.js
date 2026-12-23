@@ -1,29 +1,40 @@
+import { lavaZones } from './projection.js';
 const inEllipse = (x, y, cx, cy, rx, ry) => Math.hypot((x - cx) / rx, (y - cy) / ry);
 const fade = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-// 和下面的 mossyLava 同一份范围，改一处必改另一处（projection.js 的 westLava 还有第三份）。
+const { west, fields, towns } = lavaZones;
 export function mossyLavaAt(x, y) {
-  const west = (1 - fade(365000, 390000, x)) * (1 - fade(412000, 438000, y));
-  const thing = 1 - fade(.72, 1.18, inEllipse(x, y, 400500, 419500, 11500, 15000));
-  const laki = 1 - fade(.70, 1.20, inEllipse(x, y, 536000, 359000, 26000, 15000));
-  const town = Math.max(1 - fade(.85, 1.15, inEllipse(x, y, 360000, 404500, 9000, 8000)),
-    1 - fade(.85, 1.15, inEllipse(x, y, 326000, 392500, 4500, 3500)));
-  return Math.max(west * (1 - town), thing, laki);
+  const coast = (1 - fade(...west.x, x)) * (1 - fade(...west.y, y));
+  const town = Math.max(...towns.map(([cx, cy, rx, ry]) => 1 - fade(.85, 1.15, inEllipse(x, y, cx, cy, rx, ry))));
+  return Math.max(coast * (1 - town), ...fields.map(([cx, cy, rx, ry, from, to]) => 1 - fade(from, to, inEllipse(x, y, cx, cy, rx, ry))));
 }
+// 同一份范围写进着色器。
+const num = (v) => Number.isInteger(v) ? v + '.' : String(v);
+const ellipse = (cx, cy, rx, ry) => `length((p-vec2(${num(cx)},${num(cy)}))/vec2(${num(rx)},${num(ry)}))`;
+const mossyGLSL = `float mossyLava(vec2 p){
+  float coast=(1.-smoothstep(${west.x.map(num)},p.x))*(1.-smoothstep(${west.y.map(num)},p.y));
+  float town=max(${towns.map((t) => `1.-smoothstep(.85,1.15,${ellipse(...t)})`).join(',')});
+  float inland=max(${fields.map(([cx, cy, rx, ry, from, to]) => `1.-smoothstep(${num(from)},${num(to)},${ellipse(cx, cy, rx, ry)})`).join(',')});
+  return max(coast*(1.-town),inland);
+}`;
 // 盖层权重依次为苔生熔岩、裸岩与碎石、流纹岩、热液蚀变区。
 export const volcanicGLSL = `
 vec2 volcanicProvinces(vec2 point){
   return 1.-smoothstep(vec2(5000.,430.),vec2(16000.,1800.),
     vec2(length(point-vec2(497063.,387405.)),length(point-vec2(600813.,573100.))));
 }
-// 长满苔藓的熔岩原：雷克雅内斯、辛格维利尔、拉基熔岩。坐标取熔岩流的大致中心和半径。
-float mossyLava(vec2 p){
-  float west=(1.-smoothstep(365000.,390000.,p.x))*(1.-smoothstep(412000.,438000.,p.y));
-  float thing=1.-smoothstep(.72,1.18,length((p-vec2(400500.,419500.))/vec2(11500.,15000.)));
-  float laki=1.-smoothstep(.70,1.20,length((p-vec2(536000.,359000.))/vec2(26000.,15000.)));
-  // 首都圈和凯夫拉维克的街区不是熔岩苔藓地。
-  float town=max(1.-smoothstep(.85,1.15,length((p-vec2(360000.,404500.))/vec2(9000.,8000.))),
-    1.-smoothstep(.85,1.15,length((p-vec2(326000.,392500.))/vec2(4500.,3500.))));
-  return max(west*(1.-town),max(thing,laki));
+// 长满苔藓的熔岩原。
+${mossyGLSL}
+// 热泉和蓝湖周边地是暖的，不积雪。wobble 让雪线犬牙交错。
+float thawed(vec2 p,float wobble){
+  float spring=min(length(p-vec2(437072.,424038.)),length(p-vec2(437133.,424148.))*.8);
+  float warm=1.-smoothstep(24.,46.,spring+wobble*22.);
+  return max(warm,1.-smoothstep(190.,330.,length(p-vec2(330619.,379716.))+wobble*110.));
+}
+// 蓝湖背后的山是黑褐色的火山岩和枯草，不是牧场绿。
+void lagoonHills(inout vec3 color,vec2 point,float bare,float speck){
+  float near=(1.-smoothstep(2600.,4200.,length(point-vec2(330619.,379716.))))*bare;
+  if(near<.002)return;
+  color=mix(color,vec3(.255,.190,.125)*(.45+1.9*dot(color,vec3(.3,.6,.1)))*(.75+.5*speck),near*.8);
 }
 void silicaSinter(inout vec3 color,inout float relief,vec2 point,vec4 blocks,vec4 fines,float bare){
   vec2 toGeysir=point-vec2(437133.,424148.),toStrokkur=point-vec2(437072.,424038.);
@@ -68,7 +79,7 @@ void volcanicSurface(inout vec3 color,inout vec4 response,inout float relief,vec
     float ash=smoothstep(.25,.74,.40*broad.r+.34*flows.a+.26*blocks.r);
     float fibers=clamp(.55+1.35*dot(color,vec3(.27,.60,.13)),.70,1.25);
     // 和 lava.js 的苔同色，团与团之间由低处的苔连起来。
-    vec3 cushions=mix(vec3(.252,.240,.178),vec3(.350,.340,.285),ash)*fibers*(.35+1.05*smoothstep(.15,.75,hump));
+    vec3 cushions=mix(vec3(.325,.305,.195),vec3(.440,.420,.310),ash)*fibers*(.35+1.05*smoothstep(.15,.75,hump));
     float west=(1.-smoothstep(365000.,390000.,point.x))*(1.-smoothstep(412000.,438000.,point.y));
     float rift=1.-smoothstep(600.,1100.,length(point-vec2(397015.,419068.)));
     vec3 lava=mix(basalt*(1.-.27*joint),cushions*(1.-.40*west-.34*rift),clamp(lichen-.3*west,0.,1.));

@@ -28,6 +28,7 @@ import { surfaceField } from './world/surface-field.js';
 import { nearGround } from './world/near-ground.js';
 import { icebergs } from './world/ice.js';
 import { gpuSamples } from './world/gpu-samples.js';
+import { perfPanel } from './ui/perf.js';
 import { townShadow } from './world/town-shadow.js';
 import { carReflection } from './world/car-reflection.js';
 import { carHorizon } from './world/car-horizon.js';
@@ -76,6 +77,7 @@ import { flushSave, initStore, trustSave, writeSave, validate, fresh } from './s
 import { around as spread, fresh as freshSettings, keyOf } from './settings.js';
 import { keyText } from './shell/settings.js';
 import { buzz, initHost, keepScreen } from './host.js';
+import { surroundings, roadContact } from './audio/field.js';
 import { createAudio } from './audio/index.js';
 import { updateLamps } from './world/lamps.js';
 import { nightLights } from './world/night-lights.js';
@@ -939,6 +941,7 @@ async function startGame() {
     resize();
   }
   /** 一项设置怎么生效；读存档时逐项再走一遍。 */
+  let perf = null;
   function applySetting(key) {
     const value = settings[key];
     if (key === 'quality') {
@@ -951,6 +954,7 @@ async function startGame() {
     if (key === 'volume') audio?.setVolume(value);
     if (key === 'music') audio?.setMusicVolume?.(value);
     if (['engine', 'tyres', 'nature', 'effects'].includes(key)) audio?.setLevel(key, value);
+    if (key === 'perf') perf?.level(value);
     if (key === 'tilt') tiltControl();
     if (key in effects) effects[key] = value;
     if (key === 'brightness') canvas.style.filter = value === 0.5 ? '' : 'brightness(' + spread(value, 0.7, 1.4).toFixed(2) + ')';
@@ -1237,7 +1241,6 @@ async function startGame() {
       auto = true;
     });
   }
-  const falls = Array.from(sights.values()).filter(s => s.type === 'waterfall').map(s => project(s.lat, s.lon));
   let ambientAt = -Infinity;
   game = journey({
     chime: (...args) => audio?.chime(...args),
@@ -1515,19 +1518,23 @@ async function startGame() {
     feel.flush(now, pad, driving && !transferring && pad ? settings.rumblePower : settings.vibrate ? 1 : 0);
   }
   // 帧数上限：按固定节拍排下一帧，屏幕是 144 赫兹时平均下来也是 60。
-  let frameDue = 0, fpsAt = 0, fpsCount = 0;
+  let frameDue = 0, submitMs = 0;
+  perf = perfPanel({
+    root: document.getElementById('perf'), gl: renderer.getContext(), gpu,
+    read: () => ({
+      physics: timings.physicsMs || 0, generate: generateMs, submit: submitMs, calls: post.info.calls || 0, triangles: post.info.triangles || 0,
+      width: canvas.width, height: canvas.height, quality: { high: '精致', mid: '均衡', low: '流畅' }[profile],
+      textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs.length,
+    }),
+  });
+  perf.level(settings.perf);
   function tick(now) {
     if (settings.frameCap !== 'max') {
       const beat = 1000 / +settings.frameCap;
       if (now < frameDue - 2) return void requestAnimationFrame(tick);
       frameDue = Math.max(frameDue + beat, now);
     }
-    fpsCount++;
-    if (now - fpsAt > 500) {
-      if (settings.showFps) document.getElementById('fps').textContent = Math.round((fpsCount * 1000) / (now - fpsAt)) + ' 帧';
-      fpsAt = now;
-      fpsCount = 0;
-    }
+    const tickAt = performance.now();
     dtMs = previous ? now - previous : 0;
     previous = now;
     const dt = Math.min(0.09, dtMs / 1000);
@@ -1673,18 +1680,15 @@ async function startGame() {
       const distance = (geo.coast[i + j * geo.w] - 127) * 3;
       const shore = geo.relief.coastal.value ? geo.relief.sample(car.x, car.y, distance, 1) : distance;
       sound.surf = Math.max(0, 1 - Math.abs(shore) / 370) ** 2;
-      let roar = 0;
-      for (const [x, y] of falls) {
-        const d = Math.hypot(car.x - x, car.y - y);
-        roar = Math.max(roar, Math.max(0, 1 - d / 360) ** 2);
-      }
+      surroundings(sound, car, ground, env.season());
       sound.stream = land.riverVolume(car.x, car.y);
-      sound.fall = roar;
     }
+    roadContact(sound, car);
     Object.assign(sound, {
       mode: rewind.on ? 'quiet' : ui.screen !== 'drive' ? (ui.screen === 'pause' || ui.screen === 'map' ? 'quiet' : 'menu') : transferring || postcardSession ? 'quiet' : 'drive',
       car: car.core, x: car.x, y: car.y, race: game.race, traffic: game.race ? life.list() : nearCars(), splashes: car.splashes,
-      cover: car.hit?.s.edge.attr[5] ? 1 : 0, stalled: !!car.stall, hood: mode === 'hood' || mode === 'cockpit',
+      stalled: !!car.stall, cabin: mode === 'cockpit', seconds: env.u.seconds.value,
+      wet: env.u.wetness.value, flakes: env.u.flakes.value, snow: env.u.roadWx.value.y,
       wind: env.u.wind.value, rain: env.u.rain.value, sand: env.u.sand.value,
     });
     audio?.frame(dt, sound);
@@ -1705,6 +1709,7 @@ async function startGame() {
       }
       // 车库等不透明页面盖住世界时，省掉整帧世界渲染
       if (!document.body.classList.contains('opaque')) {
+        const drawAt = performance.now();
         gpu.begin();
         updateSunlight();
         villageShadow(car.body.position, ox, oy, profile === 'high' && effects.shadows && mode !== 'surface');
@@ -1719,6 +1724,7 @@ async function startGame() {
         );
         renderWorld();
         gpu.end();
+        submitMs = performance.now() - drawAt;
       }
       if (
         !transferring &&
@@ -1744,6 +1750,7 @@ async function startGame() {
       jobs.wake();
     }
     car.endView();
+    perf.frame(now, dtMs, performance.now() - tickAt, settings.frameCap === 'max' ? 60 : +settings.frameCap);
     frameCount++;
     if (readyMs === null && !geo.pending.size && !sites.pending && !jobs.queue.length) readyMs = performance.now() - teleportAt;
     if (auto && Math.abs(car.speed) > 1) {

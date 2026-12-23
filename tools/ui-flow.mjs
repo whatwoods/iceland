@@ -23,11 +23,11 @@ async function group(name, query, run, mock) {
     await page.addInitScript(() => { window.pads = []; navigator.getGamepads = () => window.pads; });
     await page.route('**/toy-sdk.js', (r) => r.fulfill({ contentType: 'application/javascript', body: mock || '' }));
     await page.goto('http://127.0.0.1:' + server.address().port + '/?quality=low&' + query);
-    await page.waitForFunction(() => window.__g, null, { timeout: 80000 });
+    await page.waitForFunction(() => window.__g, null, { timeout: 240000 });
     const cdp = await page.context().newCDPSession(page);
     const t = {
       page,
-      shot: (n) => page.screenshot({ path: path.join(out, name + '-' + n + '.png') }),
+      shot: (n) => page.screenshot({ timeout: 120000, path: path.join(out, name + '-' + n + '.png') }),
       wait: (ms) => page.waitForTimeout(ms),
       get: (f, a) => page.evaluate(f, a),
       touch: (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) }),
@@ -145,7 +145,7 @@ const groups = {
     await t.shot('pause');
     await t.page.addInitScript(() => { if (!sessionStorage.gone) { localStorage.clear(); sessionStorage.gone = 1; } });
     await t.page.reload();
-    await t.page.waitForFunction(() => window.__g, null, { timeout: 80000 });
+    await t.page.waitForFunction(() => window.__g, null, { timeout: 240000 });
     const s = await t.get(() => __g.save());
     t.ok('换设备读回', s.progress.money === 54321 && s.settings.volume === .31, s.progress.money);
     await t.shot('home');

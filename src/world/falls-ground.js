@@ -19,7 +19,23 @@ export function inFallsMeadow(x, y) {
     !(u > -48 && u < -28 && v > 10);
 }
 
+// 古佛斯瀑布下游两岸：百米分类格把崖上的地面也记成了河面，高出河床的部分按陆地画。河床海拔约 156 米。
+export const inFallsDry = (x, y, height) => {
+  const dx = x - gold[0], dy = y - gold[1];
+  return dx * dx + dy * dy < 400 * 400 && dx * -.98486 + dy * -.17336 > 0 && height() > 160;
+};
+
 export const fallsDesertGLSL = `
+bool fallsDry(vec2 p,float h){
+ vec2 d=p-vec2(${gold[0]}.,${gold[1]}.);
+ return dot(d,d)<${400 * 400}. && dot(d,vec2(-.98486,-.17336))>0. && h>160.;
+}
+// 冰川河（古佛斯、黛提、众神）的上下游是灰褐的浑水，不是蓝色。
+float fallsSilt(vec2 p){
+ return max(max(1.-smoothstep(1100.,1600.,length(p-vec2(${gold[0]}.,${gold[1]}.))),
+   1.-smoothstep(1100.,1600.,length(p-vec2(${at[0]}.,${at[1]}.)))),
+   1.-smoothstep(700.,1000.,length(p-vec2(566620.,576890.))));
+}
 // 低画质按分类直接画水面，塞里雅兰崖前的草地在这里改回草地。
 bool fallsMeadow(vec2 p){
  vec2 d=p-vec2(${selja.x},${selja.y});

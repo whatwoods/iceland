@@ -3,7 +3,7 @@ import { profiledRoad } from './road-section.js';
 import { reliefSegments } from './local-relief.js';
 import { cellStep, gridHeight } from './terrain-grid.js';
 import { inParking } from './reynis-parking.js';
-import { inFallsAutumn, inFallsDesert, inFallsMeadow } from './falls-ground.js';
+import { inFallsAutumn, inFallsDesert, inFallsDry, inFallsMeadow } from './falls-ground.js';
 import { cutHay, meadowPatch, toneUniforms, turfToneGLSL } from './meadow-ground.js';
 import { birchScrub, habitatCorners } from './woodland.js';
 import { hash } from './meadow-plants.js';
@@ -50,6 +50,7 @@ function plantingHeight(ground, x, y, centerX, centerY, ringHalf, normal) {
   return corner+(u-Number(upper))*dx+(v-Number(upper))*dy;
 }
 const airportApron = project(63.9955, -22.6236);
+const reynisShore = project(63.4028, -19.0435);
 const churchSquare = project(64.1417, -21.9266);
 const clearings = sites.filter(s=>s.kind==='relic' || s.kind==='hotspring').map(s=>[
   ...project(s.lat,s.lon),s.kind==='relic' ? 4.2 : Math.max(2,s.size.width_m*.5)*1.65
@@ -249,7 +250,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         remove(k);
         const px = (gx + .42 + .16*hash(gx, gy, 1)) * step,
           py = (gy + .42 + .16*hash(gx, gy, 2)) * step,
-          type = inFallsMeadow(px, py) ? 6 : ground.geo.type(px, py);
+          type = inFallsMeadow(px, py) || inFallsDry(px, py, () => ground.height(px, py)) ? 6 : ground.geo.type(px, py);
         if (type < 3 || type === 8 || type === 9 || cleared(px, py) || inParking(px, py) || inFallsDesert(px, py)) continue;
         const value = hash(gx, gy, 23), pick = hash(gx, gy, 67);
         const bed = plantingHeight(ground, px, py, x, y, ringHalf, slope);
@@ -267,7 +268,10 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         const beach = Math.hypot(px - lagoon[0], py - lagoon[1]) < 3500 && bed < 20;
         // 镇上是修剪过的草地：不长鲁冰花和高草。
         const lawn = builtUp(px, py);
-        const lupin = !lawn && bed > 2.5 && bed < 260 && !beach && !(moss && west) ? lupinField(px, py) : 0;
+        // 雷尼斯黑沙滩和柱状崖脚下是光砂砾，不长鲁冰花。
+        const reynis = (px - reynisShore[0]) ** 2 + (py - reynisShore[1]) ** 2 < 520 ** 2;
+        if (reynis && bed < 7) continue;
+        const lupin = !lawn && bed > 2.5 && bed < 260 && !beach && !reynis && !(moss && west) ? lupinField(px, py) : 0;
         const patch = meadowPatch(px, py);
         const exposed = T.MathUtils.clamp(.67*T.MathUtils.smoothstep(1 - slope.y, .016, .16) + .86*T.MathUtils.smoothstep(bed, 160, 650) - .09, 0, 1);
         const worked = type === 7 && !native;
@@ -282,7 +286,8 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           if (type === 4) cover[1] = -1;
         } else if (moss || lava) {
           // 蓝湖一带的水面高于地面网格，草丛会浮在水上，不撒。
-          if (value < (lava ? .02 : .30) && Math.hypot(px - 330619, py - 379716) > 900) { kind = 0; size = lava ? .6 : .8; }
+          // 苔藓熔岩里不撒草：稀稀几张草卡像交叉的棍子。
+          if (!lava && value < .30 && Math.hypot(px - 330619, py - 379716) > 900) { kind = 0; size = .8; }
           cover[0] = -1; cover[1] = plant.tussock; cover[2] = .60;
           if (!lava) cover[1] = plant.heath;
         } else if (type === 3 && birchScrub(px, py)*flat > .15 + .85*value) {
@@ -306,6 +311,8 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           else if (exposed > .22 && !worked) { cover[1] = value < .82 ? plant.heath : plant.shrub; cover[2] = Math.min(.82, .16 + .78*exposed); }
           if (worked) { cover[0] = value < .3 ? plant.panicle : plant.grass; cover[1] = plant.grass; cover[3] = .02 + .98*cutHay(px, py); }
           size = (.86 + .30*value)*(1 - .34*exposed);
+          // 瀑布前的草地按牧草的亮黄绿。
+          if (inFallsMeadow(px, py)) cover[3] = .85;
         } else if (dense) kind = 1;
         // 米湖南岸贴水的草簇会从水里冒出成片碎点。
         if (Math.abs(px - 590974) + Math.abs(py - 565134) < 1400 && (ground.geo.type(px + 24, py) < 2 || ground.geo.type(px - 24, py) < 2 || ground.geo.type(px, py + 24) < 2 || ground.geo.type(px, py - 24) < 2)) continue;

@@ -29,18 +29,39 @@ function cell(x, y, z, s) {
   return Math.sqrt(best);
 }
 
-function sphere(detail) {
-  const raw = new T.IcosahedronGeometry(1, detail).attributes.position, seen = new Map(), points = [], index = [];
-  for (let i = 0; i < raw.count; i++) {
-    const x = raw.getX(i), y = raw.getY(i), z = raw.getZ(i);
-    const key = Math.round(x * 2048) + ',' + Math.round(y * 2048) + ',' + Math.round(z * 2048);
-    let id = seen.get(key);
-    if (id === undefined) {
-      id = points.length;
-      seen.set(key, id);
-      points.push([x, y, z]);
+// 二十面体细分成带索引的球。一面一停，细模好分帧算。
+const golden = (1 + Math.sqrt(5)) / 2;
+const corners = [[-1, golden, 0], [1, golden, 0], [-1, -golden, 0], [1, -golden, 0], [0, -1, golden], [0, 1, golden],
+  [0, -1, -golden], [0, 1, -golden], [golden, 0, -1], [golden, 0, 1], [-golden, 0, -1], [-golden, 0, 1]];
+const faces = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+  3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
+function* sphere(detail) {
+  const n = detail + 1, seen = new Map(), points = [], index = [];
+  for (let f = 0; f < 60; f += 3) {
+    const a = corners[faces[f]], b = corners[faces[f + 1]], c = corners[faces[f + 2]];
+    const rows = [];
+    for (let i = 0; i <= n; i++) {
+      const row = [];
+      for (let j = 0; j <= n - i; j++) {
+        const u = i / n, v = j / n, w = 1 - u - v;
+        const x = a[0] * w + b[0] * u + c[0] * v, y = a[1] * w + b[1] * u + c[1] * v, z = a[2] * w + b[2] * u + c[2] * v;
+        const l = Math.hypot(x, y, z);
+        const key = Math.round(x / l * 2048) * 16785409 + Math.round(y / l * 2048) * 4099 + Math.round(z / l * 2048);
+        let id = seen.get(key);
+        if (id === undefined) {
+          id = points.length;
+          seen.set(key, id);
+          points.push([x / l, y / l, z / l]);
+        }
+        row.push(id);
+      }
+      rows.push(row);
     }
-    index.push(id);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) {
+      index.push(rows[i][j], rows[i + 1][j], rows[i][j + 1]);
+      if (j < n - i - 1) index.push(rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]);
+    }
+    yield;
   }
   return { points, index };
 }
@@ -78,31 +99,38 @@ const recipes = [
   // 4 低矮的脏冰板
   [{ planes: [face(.2, 1, -.1, .18), face(-.28, 1, .2, .2), face(0, -1, 0, .2), ...ring(7, .62, 1.05, .9, 59)], rough: .2, pit: .055, flute: 0, notch: .06 },
    { center: [-.2, .06, .1], size: [.42, .55, .36], planes: [face(.5, 1, 0, .5), face(0, -1, 0, .5), ...ring(5, .6, 1, .7, 61)], rough: .26, pit: .07, flute: 0, notch: 0 }],
-  // 5 搁浅碎冰：磨圆的棱面
-  [{ planes: [face(.15, 1, .1, .56), face(.05, -1, -.05, .34), ...ring(7, .64, 1.02, 1.1, 67)], rough: .15, pit: .06, pitScale: 4, flute: 0, notch: 0 }],
-  // 6 搁浅碎冰：扁而带豁口
-  [{ planes: [face(.3, 1, -.2, .44), face(-.5, .8, .2, .48), face(0, -1, 0, .26), ...ring(6, .55, 1.05, 1.0, 71)], rough: .2, pit: .075, pitScale: 3.4, flute: 0, notch: 0 },
-   { center: [.42, .02, .2], size: [.5, .7, .42], planes: [face(.4, 1, 0, .6), face(0, -1, 0, .4), ...ring(5, .6, 1, 1.1, 73)], rough: .18, pit: .07, pitScale: 3.5, flute: 0, notch: 0 }],
+  // 5 搁浅碎冰：断口还利的棱块，一头翘起
+  [{ sharp: true, planes: [face(.42, .9, .12, .5), face(-.55, .8, -.2, .46), face(.05, -1, -.05, .3), ...ring(5, .5, 1.05, 1.5, 67)], rough: .07, pit: .028, pitScale: 4, flute: 0, notch: 0 },
+   { sharp: true, center: [-.38, .06, .22], size: [.5, .9, .34], planes: [face(-.7, .75, .2, .42), face(.6, .6, 0, .5), face(0, -1, 0, .4), ...ring(4, .45, .9, 1.2, 69)], rough: .05, pit: .02, pitScale: 4, flute: 0, notch: 0 }],
+  // 6 搁浅碎冰：厚实的浑圆棱块，侧边带一个鼓包
+  [{ sharp: true, planes: [face(.25, 1, -.15, .56), face(-.65, .7, .3, .54), face(0, -1, 0, .3), ...ring(7, .66, 1.0, 1.1, 71)], rough: .09, pit: .05, pitScale: 3, flute: 0, notch: .05 },
+   { sharp: true, center: [.46, .02, .2], size: [.55, .78, .5], planes: [face(.6, .7, .1, .5), face(-.45, .85, 0, .48), face(0, -1, 0, .35), ...ring(5, .55, .95, 1.1, 73)], rough: .08, pit: .04, pitScale: 3.5, flute: 0, notch: 0 }],
 ];
 
-export function iceShape(kind, detail) {
+// 生成器：每算几十个点让一次，调用方按时间片推进。
+export function* iceShapeSteps(kind, detail) {
   const positions = [], cavity = [], index = [];
   let seed = 101 + kind * 19;
-  for (const part of recipes[kind]) {
-    const { center = [0, 0, 0], size = [1, 1, 1], planes, rough, pit, flute, notch, pitScale = 5.5 } = part;
+  // 最粗一档是碎冰，只取主体那一块。
+  for (const part of detail < 2 ? recipes[kind].slice(0, 1) : recipes[kind]) {
+    const { center = [0, 0, 0], size = [1, 1, 1], planes, rough, pit, flute, notch, pitScale = 5.5, sharp } = part;
     const start = positions.length / 3;
-    const ball = sphere(Math.max(2, Math.round(detail * Math.max(.45, size[0]))));
+    const ball = yield* sphere(Math.max(detail > 2 ? 2 : detail, Math.round(detail * Math.max(.45, size[0]))));
+    let done = 0;
     seed += 7;
     // 低模够不着细坑，只留大起伏，远近外形一致。
     const fine = detail >= 8;
     for (const d of ball.points) {
-      let sum = 0;
+      if ((++done & 63) === 0) yield;
+      let sum = 0, first = 0, second = 0;
       for (const [n, h] of planes) {
         let c = Math.max(0, d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / h;
-        c *= c; c *= c; c *= c;
-        sum += c * c;
+        if (c > first) { second = first; first = c; } else if (c > second) second = c;
+        c *= c; c *= c; c *= c; c *= c;
+        // 磨圆的冰取 16 次，刚断开的取 32 次，棱更利。
+        sum += sharp ? c * c : c;
       }
-      let r = Math.pow(sum + 1e-9, -1 / 16);
+      let r = Math.pow(sum + 1e-9, sharp ? -1 / 32 : -1 / 16);
       const x = d[0] * r, y = d[1] * r, z = d[2] * r;
       const lump = noise(x * 2.1, y * 2.1, z * 2.1, seed) * .7 + noise(x * 4.7, y * 4.7, z * 4.7, seed + 1) * .3;
       let shift = lump * rough, hollow = Math.min(0, lump) * .6;
@@ -122,6 +150,8 @@ export function iceShape(kind, detail) {
         }
       }
       r *= 1 + shift;
+      // 两个切面相交的地方记作棱。
+      if (sharp) hollow += Math.max(0, second / first - .9) * 6;
       let px = d[0] * r, py = d[1] * r, pz = d[2] * r;
       const lick = (py - .045) * 15;
       const cut = notch * Math.exp(-lick * lick);
@@ -136,8 +166,17 @@ export function iceShape(kind, detail) {
   g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
   g.setAttribute('cavity', new T.Float32BufferAttribute(cavity, 1));
   g.setIndex(index);
+  yield;
   g.computeVertexNormals();
   return g;
+}
+
+export function iceShape(kind, detail) {
+  const steps = iceShapeSteps(kind, detail);
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+  }
 }
 
 // 冰面细节：R、G 是细扇贝坑的坡度，B 是坑的高低，A 是另一套更细的气泡颗粒。

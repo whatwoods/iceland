@@ -379,14 +379,55 @@ body.pc .st-credits {
 .off-sign #toast {
   display: none !important;
 }
-#fps {
+#perf {
   position: fixed;
   left: 50%;
-  bottom: 0.4rem;
-  z-index: 6;
-  font-size: 1.3rem;
-  text-shadow: var(--shade);
+  top: 0.4rem;
+  transform: translateX(-50%);
+  z-index: 60;
+  padding: 0.3rem 0.8rem;
+  background: #15130fb8;
+  color: #fff;
+  font: 1.2rem/1.45 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   pointer-events: none;
+}
+/* 手机上详细档放左下，不挡路和踏板；那片只滑动转向，面板不接触摸。 */
+body.phone #perf.detail {
+  left: var(--L, 1.6rem);
+  top: auto;
+  bottom: 0.4rem;
+  transform: none;
+  background: #15130f8c;
+  line-height: 1.25;
+}
+body.phone #perf canvas {
+  height: 2rem;
+  margin: 0.1rem 0;
+}
+body.phone #perf pre {
+  font-size: 0.95rem;
+}
+body.phone.lefty #perf.detail {
+  left: auto;
+  right: var(--R, 1.6rem);
+}
+#perf[hidden],
+#perf.simple canvas,
+#perf.simple pre {
+  display: none;
+}
+#perf canvas {
+  display: block;
+  width: 18rem;
+  height: 3.6rem;
+  margin: 0.3rem 0;
+}
+#perf pre {
+  margin: 0;
+  font: inherit;
+  font-size: 1.05rem;
 }
 
 /* 换挡键 */

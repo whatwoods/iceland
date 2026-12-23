@@ -261,8 +261,8 @@ const stagedIndex = await mkdtemp(path.join(raw, 'index-'));
 for (const [name, data] of Object.entries({ manifest, rivers, roads: graph, places: blocks(buildings, fords) }))
   await writeFile(path.join(stagedIndex, name + '.js'), 'export default ' + JSON.stringify(data) + ';\n');
 
-// 车模、岩块和局部地形由单独的工具生产，也随目录一起原子切换。
-for (const name of ['garage.js', 'traffic.js', 'fine.js', 'outcrop.js', 'surf.json', 'relief.json'])
+// 车模和局部地形由单独的工具生产，也随目录一起原子切换。
+for (const name of ['garage.js', 'traffic.js', 'fine.js', 'surf.json', 'relief.json'])
   await copyFile(path.join(indexDir, name), path.join(stagedIndex, name));
 await cp(path.join(dest, 'fine'), path.join(staging, 'fine'), { recursive: true });
 const patches = JSON.parse(await readFile(path.join(stagedIndex, 'relief.json'), 'utf8'));

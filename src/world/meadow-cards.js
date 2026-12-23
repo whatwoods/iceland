@@ -253,7 +253,14 @@ void main(){
  float near=length(root.xz-eye);
  float fade=(1.-smoothstep(reach*.62,reach,near+4.*(seed-.5)))*smoothstep(innerBand.x,innerBand.y,near);
  // 雪把草簇埋得只剩零星几丛，真叶片留得多一些。
- if(ctr.y<-9999.||fade<.02||kind<-.5||fract(seed*5.31)<(tuft.w>1.5?.45:kind>4.5&&kind<6.5?.6:.97)*winter){gl_Position=vec4(2.,2.,2.,1.);return;}
+ // 冬天露出雪面的草要疏密成团：按世界坐标分片，片里多、片外几乎没有。
+ vec2 world=vec2(root.x+offset.x+worldOrigin.x,worldOrigin.y-root.z-offset.y);
+ float clump=smoothstep(-.35,.65,sin(world.x*.41+2.3*sin(world.y*.19))*sin(world.y*.33-world.x*.13+1.7*sin(world.x*.071)));
+ float buried=tuft.w>1.5?mix(.93,.30,clump):kind>4.5&&kind<6.5?mix(.85,.40,clump):mix(1.,.92,clump);
+ vec4 odd=fract(seed*vec4(13.7,29.3,47.9,71.3)+tuft.z*vec4(3.1,5.3,7.7,9.2));
+ // 冬天交叉的两片只留一片，俯看才不是一个个十字。每簇 47 个顶点，第二片是第 6–11 个。
+ bool second=tuft.w>.5&&tuft.w<1.5&&gl_VertexID%47>=6;
+ if(ctr.y<-9999.||fade<.02||kind<-.5||fract(seed*5.31)<buried*winter||(second&&winter>.5)){gl_Position=vec4(2.,2.,2.,1.);return;}
  int species=int(kind+.5);
  vec2 ford=root.xz+offset-fordCenter;
  if(dot(ford,ford)<2704.){
@@ -268,7 +275,12 @@ void main(){
  float grow=length(instanceMatrix[1].xyz)*(.72+.5*seed)*(species==5?1.:.78+.44*colony);
  float grassy=species<3?1.:0.;
  grow*=mix(1.,.30,cover.w*grassy)*mix(1.,species==5?.8:species==6?.74:.42,winter)*mix(1.,.93,wetness);
+ // 每丛高矮、位置、倒伏方向各不相同。
+ grow*=mix(1.,.3+1.5*odd.x*odd.x,winter);
+ root.xz+=(odd.yz-.5)*.7*winter;
  vec2 size=frond[species]*vec2(grow*(species<3?1.+2.4*cover.w:1.),grow)*(species==1&&cover.w>.3?.7:1.)*fade;
+ // 雪面上露的是细高的枯茎，不是宽扁的草垫。
+ size*=mix(vec2(1.),vec2(1.3,.62),winter);
  vec3 blade;
  if(tuft.w<.5){
    vec2 away=(root.xz-eye)/max(.01,near);
@@ -284,6 +296,8 @@ void main(){
  }
  blade.y-=dot(blade.xz,bed.xy)/max(.4,sqrt(1.-dot(bed.xy,bed.xy)));
  float top=max(0.,position.y*size.x);
+ float twist=(odd.w-.5)*4.*winter;
+ blade.xz=mat2(cos(twist),sin(twist),-sin(twist),cos(twist))*blade.xz+(odd.zy-.5)*top*1.3*winter;
  float gust=sin(dot(root.xz,vec2(.092,.047))+windPhase.x-seconds*(.77+.53*wind));
  float ripple=sin(dot(root.xz,vec2(-.21,.16))+windPhase.y-seconds*(1.71+.61*wind)+seed*2.);
  float stiff=species==5?.25:species==4?.3:species==6?.5:1.;

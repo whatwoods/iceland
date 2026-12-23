@@ -1,5 +1,6 @@
-# 黛提：高程里坝上坝下只差 25 米（实地 44 米），把坝下河床和峡底往下挖 19 米。
-# 只改低于坝下水面十米内的格子，原有峡壁不动。对原始 relief-dettifoss.png 跑一次：python3 tools/heroes/carve_dettifoss.py
+# 黛提：高程里坝上坝下只差 25 米（实地 44 米），下游又被缓成一个坑。按实地切出一条向下游延伸四百米的直壁峡谷：
+# 峡底比原高程深 19 米，两岸台地削平到崖顶高度，外侧再过渡回原地形。峡谷中线和半宽与 src/world/falls.js 的 canyon 一致。
+# 对原始 relief-dettifoss.png 跑一次：git show f74d919^:public/data/relief-dettifoss.png > public/data/relief-dettifoss.png && python3 tools/heroes/carve_dettifoss.py
 import json, math
 from pathlib import Path
 import numpy as np
@@ -35,8 +36,18 @@ def ss(lo, hi, x):
     k = np.clip((x - lo) / (hi - lo), 0, 1)
     return k * k * (3 - 2 * k)
 
+# 中线偏移和半宽：瀑布处最宽，往下游略收并轻轻摆动。
+centre = 22 * np.sin(np.clip(v, 0, None) / 170) * ss(20, 140, v)
+half = 68 - 8 * ss(30, 160, v)
+d = np.abs(u - centre)
+floor, top = base - 19, base - 19 + 39
+canyon = np.where(d < half + 4, np.minimum(h, floor - 3), floor - 3 + (top - floor + 3) * ss(half + 4, half + 15, d))
+canyon = np.where(d > half + 75, top + (h - top) * ss(half + 75, half + 150, d), canyon)
+# 瀑布以上只削两岸，河道保持原样。
+upstream = np.where(d > half + 15, canyon, h)
+new = np.where(v >= -6, canyon, upstream)
 edge = np.minimum(np.minimum(i, h.shape[1] - 1 - i), np.minimum(j, h.shape[0] - 1 - j))
-w = (1 - ss(8, 16, h - base)) * ss(-12, 3, v) * ss(0, 7, edge)
-out = np.round((h - 19 * w) * 10).astype(int)
+w = ss(0, 5, edge) * ss(-90, -40, v)
+out = np.round((h + (new - h) * w) * 10).astype(int)
 img[:, :, 0], img[:, :, 1] = out // 256, out % 256
 Image.fromarray(img).save(file, optimize=True)

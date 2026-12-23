@@ -74,7 +74,7 @@ const tabs = [
     flip('showSign', '路牌', '换路时顶上那块牌子'),
     flip('showChain', '连段分数', '不显示也照样算分'),
     flip('showBoard', '比赛排名表', '右上角那张名单', { when: () => device.pc }),
-    flip('showFps', '显示帧数', ''),
+    seg('perf', '性能面板', [['off', '关'], ['simple', '简单'], ['detail', '详细']], '详细多出耗时、绘制量和设备信息，只显示不上传'),
   ] },
   { id: 'sound', name: '声音', rows: [
     slide('volume', '总音量', pct, '不管音乐'),

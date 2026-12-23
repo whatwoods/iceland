@@ -10,7 +10,7 @@ if (!['all', 'sites', ...stages].includes(stage)) throw Error('未知阶段 ' + 
 const sites = JSON.parse(await readFile('docs/data/landmarks.json', 'utf8')).filter((s) => s.kind === 'sight');
 const selected = process.env.M2B_SIGHTS?.split(',');
 const heroes =
-  'skogafoss seljalandsfoss gullfoss dettifoss svartifoss reynisdrangar dyrholaey hallgrimskirkja kirkjufell jokulsarlon geysir solheimasandur-dc3'.split(
+  'skogafoss seljalandsfoss dettifoss svartifoss reynisdrangar dyrholaey hallgrimskirkja kirkjufell jokulsarlon geysir solheimasandur-dc3'.split(
     ' ',
   );
 const townScenes = [

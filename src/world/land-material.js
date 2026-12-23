@@ -1,3 +1,4 @@
+import { tuffGLSL } from './coast-rocks.js';
 import { carContactGLSL } from './road-cars.js';
 import { parkingGLSL } from './reynis-parking.js';
 import { fallsDesertGLSL } from './falls-ground.js';
@@ -35,6 +36,7 @@ ${mountainLightGLSL}
 ${localSunlightGLSL}
 ${mineralPools}
 ${volcanicGLSL}
+${tuffGLSL}
 ${shoreGroundGLSL}
 uniform vec2 carXY,carDir,origin;${carContactGLSL}
 ${waterSurfaceGLSL}
@@ -72,6 +74,7 @@ ${fallsDesertGLSL}
 void main(){
  int id=int(classAt(xy));
  if(id<3 && fallsMeadow(xy))id=6;
+ if(id==1 && fallsDry(xy,altitude))id=6;
  if(debugMap){pixel=vec4(palette[id],1.);return;}
  vec3 V=normalize(cameraPosition-local),N=normalize(landNormal);
  float d=length(cameraPosition-local);
@@ -86,6 +89,7 @@ void main(){
  vec3 aerialColor=islandColor(xy);
  float snow=snowField(float(id==9)*(1.-freshAsh(xy)*(1.-winter)),smoothstep(950.,1220.,altitude)*(1.-freshAsh(xy)*(1.-winter)),aerialColor,N,frame.x,hill,broad.r,broad.a);
  snow*=mix(1.,snowBare(coast+14.*(broad.a-.5),altitude),winter);
+ snow*=1.-thawed(xy,broad.a-.5);
  bool parking=reynisParking(xy);
  float port=harbourPort(xy);
  int baseLayer=(id==4||coast<16.)&&port<.5||reynisSand(xy)>.5||parking?1:id==3||id==8?2:id==5?0:3;
@@ -101,6 +105,7 @@ void main(){
  ${meadowLowTerrain}
  volcanicLow(dry,xy,altitude,N,d,id,(1.-snow)*(1.-mossHabitat)*float(layer!=1&&layer<7),broad);
  hillsideCover(dry,hill,N,altitude,steepness,(1.-snow)*(1.-sea)*float(id!=2),d,broad,texture(field,groundMeters*.013+fract(origin*.013)));
+ lagoonHills(dry,xy,(1.-snow)*(1.-sea)*float(id!=2),broad.a);
  dry*=mix(vec3(1.),massifTone(altitude,steepness,d),(1.-snow)*(1.-sea)*float(id!=2));
  vec4 lowResponse=vec4(.5,.5,.78,1.);
  float surge=sin(seconds*.85+.45*sin(xy.x*.02));
@@ -126,6 +131,8 @@ void main(){
  // 低档地面也要和高档一样：冰河湖岸是黑灰砂，不是草。
  float lakeShore=(1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.))))*(1.-smoothstep(8.,40.,altitude));
  dry=mix(dry,vec3(.115,.118,.122)*(.75+.55*broad.r),lakeShore*(1.-snow));
+ vec2 dyrLow=dyrRockAt(xy,1.-N.y,altitude);
+ if(dyrLow.x>.001)dry=mix(dry,dyrTuff(vec3(local.x,altitude,local.z),.35),dyrLow.x*(1.-.7*snow));
  frozenLand(dry,N,xy,snow,float(id==2),d,hill);
  dry=mix(fallsAutumn(desertGravel(dry,xy,groundMeters,d,1.-N.y,altitude),xy,1.-N.y,altitude,winter),dry,snow);
  float openSky=ambientMap((xy-gridOrigin)/800.)*(.48+.84*hill.hollow)*(1.-.17*smoothstep(.016,.19,-frame.x));
@@ -148,7 +155,7 @@ void main(){
    Waves w=waterWaves(groundMeters,origin-vec2(500000.,400000.),flow,channel,mix(vec3(.18,.42,.60),vec3(.80,.72,.70),open)*(.55+.85*wind+.35*channel),seconds);
    vec3 wn=waveNormal(w.tilt),R=waveMirror(V,wn,w.rough);
    float cosine=max(.02,mix(V.y,dot(V,wn),.7));
-   vec3 body=mix(mix(vec3(.055,.135,.15),vec3(.030,.098,.120),open),vec3(.29,.31,.295),channel*step(127.5,hydro))*(.14+.86*daylight);
+   vec3 body=mix(mix(vec3(.055,.135,.15),vec3(.030,.098,.120),open),vec3(.29,.31,.295),max(channel*step(127.5,hydro),fallsSilt(xy)))*(.14+.86*daylight);
    vec3 water=mix(body,horizonColor(R),waterFresnel(cosine,w.rough));
    water+=glitterTone()*visibility*sunGlitter(V,w.tilt,w.rough);
    float thin=open*exp(-.115*max(0.,-coast));
@@ -193,6 +200,7 @@ void main(){
  vec2 grid=(xy-gridOrigin)/100.+(middle.ar-.5)*.28;
  vec2 base=gridOrigin+floor(grid)*100.,f=smoothstep(.0,1.,fract(grid));
  ivec4 ids=ivec4(classAt(base),classAt(base+vec2(100,0)),classAt(base+vec2(0,100)),classAt(base+100.));
+ if(fallsDry(xy,altitude)) ids=ivec4(mix(vec4(ids),vec4(6.),vec4(equal(ids,ivec4(1)))));
  vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);
  float coast=(255.*coastGrid((xy-gridOrigin)/200.)-127.)*3.;
  coast=localCoast(xy,coast);
@@ -229,6 +237,7 @@ void main(){
  vec3 aerialColor=islandColor(xy,surveyUV);
  float snowCover=snowField(snow*(1.-freshAsh(xy)*(1.-winter)),crest,aerialColor,n,frame.x,hill,basin.r,middle.a);
  snowCover*=mix(1.,snowBare(coast+14.*(middle.a-.5),altitude)*(1.-.9*hot),winter);
+ snowCover*=1.-thawed(xy,middle.a-.5);
  float steep=cliff*(1.-max(ice,snowCover));
  float urban=weight(ids,w,8);
  float weights[9];
@@ -273,7 +282,11 @@ void main(){
  float bare=1.-max(snowCover,ice);
  float medium=smoothstep(10.,220.,dist);
  float inland=lakeBoundary(xy,base,ids,weight(ids,w,1),surveyUV,aerialColor,dist)*(1.-smoothstep(.002,.048,slope));
+ if(fallsDry(xy,altitude))inland=0.;
  inland*=1.-dryTown;
+ // 冰河湖水面就在海拔零米：百米水域格盖到了滩上，高处的平地会冒出孤立的水洼。
+ inland*=1.-lagoonShore*smoothstep(.8,2.,altitude);
+ // 冰河湖东岸观景处脚下：百米水域格加抖动在滩上留下一块孤立的水洼。
  // 数据里冰舌下段标成了水：冰河湖周围高出湖面的“水面”按冰处理。
  float tongue=smoothstep(10.,28.,altitude)*(1.-smoothstep(9000.,11000.,length(xy-vec2(637702.,397165.))));
  ice=max(ice,inland*tongue);inland*=1.-tongue;
@@ -346,10 +359,16 @@ void main(){
  rockOutcrops(col,n,xy,altitude,frame.x,slope,hillCover*(1.-steep*.55),turf,dist,macro);
  plainRelief(col,n,xy,slope,hillCover*(1.-steep),dist,stones);
  hillsideCover(col,hill,n,altitude,steepness,hillCover+rhyolite*.35*bare,dist,macro,stones);
+ lagoonHills(col,xy,bare*(1.-sea)*(1.-carpark),stones.a);
   col*=mix(vec3(1.),massifTone(altitude,steepness,dist),bare*float(id!=2));
  frozenLand(col,n,xy,snowCover,ice,dist,hill);
  col=mix(col,fallsAutumn(desertGravel(col,xy,uvLocal,dist,slope,altitude),xy,slope,altitude,winter),(1.-max(sea,inland))*(1.-snowCover));
  snowLedges(col,hill,altitude,steepness,snowCover*(1.-ice),dist,macro,stones);
+ // 迪霍拉里：岬角的陡坡和海里的小岛露岩，颜色和石拱网格一致（coast-rocks.js）。
+ vec2 dyr=dyrRockAt(xy,slope+.05*(middle.r-.5),altitude);
+ float dyrIslet=dyr.y;
+ if(dyr.x>.001)
+   col=mix(col,dyrTuff(vec3(local.x,altitude,local.z),dot(texture(photoGround,vec3(uvLocal*.11,2.)).rgb,vec3(.27,.61,.12))),dyr.x*(1.-.7*snowCover));
  float landAO=ambientMap((xy-gridOrigin)/800.);
  float openSky=landAO*(.48+.84*hill.hollow)*(1.-.19*hollow)*(.88+.12*max(0.,n.y));
  vec2 lightUV=sunlightUV(local);
@@ -397,7 +416,7 @@ void main(){
    vec3 stone=texture(photoGround,vec3(xy*.64,skBank>.01?9.:2.)).rgb*vec3(.72,.74,.73);
    // 塞里亚兰崖前是草地，碎石只在水潭和小路边。
    float meadowed=(1.-skBank)*smoothstep(27.,44.,length(xy-vec2(450974.4,346034.6))+16.*(middle.r-.5)+9.*(stones.a-.5));
-   if(meadowed>.01)stone=mix(stone,surveyColor(texture(photoGround,vec3(xy*.29,3.)).rgb,vec3(.285,.335,.175),.34+.53*medium),meadowed);
+   if(meadowed>.01)stone=mix(stone,surveyColor(texture(photoGround,vec3(xy*.29,3.)).rgb,vec3(.375,.455,.185),.34+.53*medium),meadowed);
    col=mix(col,illuminate(stone,diffuse,visibility),apron*(1.-snowCover));
    inland*=1.-apron;
  }
@@ -418,7 +437,7 @@ void main(){
    float dir=(mod(floor(code+.5),128.)-1.)*6.283185/126.-3.14159;
    vec2 flow=code>.5 ? vec2(cos(dir),sin(dir)) : vec2(.914,.406);
    vec2 waterP=uvLocal+(origin-vec2(500000.,400000.));
-   float turbidity=river*step(127.5,code);
+   float turbidity=max(river*step(127.5,code),inland*fallsSilt(xy));
    float dry=turbidity>.01?gravelBars(waterP,clods.a,dist)*turbidity*(1.-smoothstep(60.,130.,altitude)):0.;
    // 港内平静（harbours.js）：去掉涌浪、白浪和拍岸沫，水面只剩细纹，照出船和房子。
    float calm=harbourCalm(xy);
@@ -429,7 +448,7 @@ void main(){
    gusts=mix(gusts,vec3(.10,.95,1.25),river);
    gusts*=(.52+.85*wind)*(.70+.60*macro.r)*mix(1.,.34+.80*coastal.y,localSea);
    // 冰河湖被冰山和岸围着，水面平静，倒影清楚。
-   float glacial=1.-smoothstep(900.,1500.,length(xy-vec2(627500.,393200.)));
+   float glacial=max(1.-smoothstep(900.,1500.,length(xy-vec2(627500.,393200.))),1.-smoothstep(1700.,2600.,length(xy-vec2(603200.,393300.))));
    gusts*=1.-.66*inland*max(lagoonShore,glacial);
    gusts*=1.-.7*calm;
    Waves waves=waterWaves(uvLocal,origin-vec2(500000.,400000.),flow,river,gusts,seconds);
@@ -457,7 +476,7 @@ void main(){
    vec3 deep=mix(mix(vec3(.034,.104,.126),vec3(.055,.142,.150),1.-open),vec3(.070,.165,.160),river);
    deep=mix(deep,vec3(.43,.445,.415),turbidity);
    float cosine=max(.02,mix(V.y,dot(V,wn),.72));
-   float reflectance=waterFresnel(cosine,waves.rough);
+   float reflectance=waterFresnel(cosine,waves.rough)*(1.-.5*inland*glacial);
    deep=mix(deep,vec3(.177,.283,.292),inland*lagoonShore*.90);
    // 费亚德尔冰湖的水是灰褐色的冰川乳。
    deep=mix(deep,vec3(.41,.39,.335),inland*glacial);
@@ -507,6 +526,9 @@ void main(){
    }
    float riffle=river*smoothstep(.55,.95,.5+1.6*(waves.tilt.x+waves.tilt.y)+.10*swell+.42*(bar-.45))*(1.-smoothstep(150.,900.,dist));
    liquid=mix(liquid,vec3(.74,.78,.77)*(.16+.84*daylight),riffle*foamLace(uvLocal,.5,seconds)*.8);
+   // 冰川河灰浆似的浑水盖过天光，和瀑布的水色接上。
+   float silted=inland*fallsSilt(xy);
+   if(silted>.001)liquid=mix(liquid,illuminate(vec3(.47,.455,.39)*(.86+.28*macro.r),diffuse,visibility),.72*silted);
    liquid=frozenWater(liquid,xy,V,flow,inland,channel,dist,visibility);
    float shore=water-dry*.62+(stones.r-.5)*.033+(clods.a-.5)*.010;
    if(dry>.01){
@@ -525,12 +547,29 @@ void main(){
      // 退潮后的湿沙像一层薄镜，越靠水边越亮。
      float sheen=coastal.x*smoothstep(-.4,.6,fringe-reach)*(1.-smoothstep(reach+1.5,reach+9.+6.*clods.a,fringe))*(1.-smoothstep(1.6,4.,altitude))*(1.-snowCover);
      if(sheen>.01)col=mix(col,horizonColor(waveMirror(V,normalize(vec3(0.,1.,0.)+.05*vec3(middle.r-.5,0.,clods.a-.5)),.004)),sheen*(.06+.80*pow(1.-clamp(V.y,0.,1.),3.5)));
-     float foam=surfFoam(train,fringe,reach,coastal.y,uvLocal,.6*middle.r+.4*macro.r,wind,seconds);
+     // 迪霍拉里岬角下是深水：浪带会绕着小岛画同心圆，去掉。
+     float foam=surfFoam(train,fringe,reach,coastal.y,uvLocal,.6*middle.r+.4*macro.r,wind,seconds)*(1.-dyrIslet);
      float breaker=smoothstep(-106.,-64.,coast)*(1.-smoothstep(-8.,3.,coast));
-     float face=breaker*coastal.x*coastal.y*train.y*smoothstep(-.28,.79,cos(train.x-.58))*(1.-foam);
+     float face=(1.-dyrIslet)*breaker*coastal.x*coastal.y*train.y*smoothstep(-.28,.79,cos(train.x-.58))*(1.-foam);
      float faceLight=clamp(1.-facet.y,0.,1.)*(.65+.35*dot(-V.xz,sun.xz));
      col=mix(col,mix(vec3(.040,.125,.140),vec3(.13,.36,.31),faceLight)*(.24+.76*daylight),face*.77);
      col=mix(col,illuminate(vec3(.91,.94,.92),max(.2,sun.y),visibility),foam*coastal.x*(1.-calm)*(1.-smoothstep(2.,6.,altitude)));
+   }
+   // 钻石沙滩的退浪：沿着向海的坡面拉出一绺绺白沫，越靠浪头越密，带着细碎的泡点流回海里。
+   // 用局部坐标，大坐标的浮点步长会让细纹成马赛克。
+   vec2 diamond=uvLocal+(origin-vec2(637822.,396389.));
+   float backZone=1.-smoothstep(320.,520.,length(diamond));
+   if(backZone>.001 && altitude<3.5){
+     vec2 seaward=vec2(-.292,-.956);
+     float al=dot(diamond,vec2(-seaward.y,seaward.x)),ac=dot(diamond,seaward)-seconds*1.5;
+     float sway=coastNoise(vec2(al*.21,ac*.11));
+     float streak=.55*coastNoise(vec2(al*1.9+3.2*sway,ac*.12))+.45*coastNoise(vec2(al*5.3+6.*sway,ac*.34+9.));
+     float lace=coastNoise(vec2(al*4.1,ac*2.3))*.6+.4*coastNoise(vec2(al*11.,ac*7.));
+     float surge=fringe+5.*(coastNoise(vec2(al*.09,seconds*.11))-.5)-4.*sin(seconds*.62+al*.045);
+     float run=smoothstep(-7.,0.,surge)*(1.-smoothstep(9.,23.,surge));
+     float lip=exp(-abs(surge-13.)*.55)*smoothstep(.25,.7,sway+.4*clods.a-.2);
+     float white=run*(smoothstep(.45,.85,streak)*(.25+.8*lace)+.45*smoothstep(.66,.88,lace))+lip*(.2+.8*smoothstep(.3,.72,lace));
+     col=mix(col,illuminate(vec3(.88,.91,.91),max(.35,sun.y),visibility),clamp(white*1.35,0.,.9)*backZone*(1.-snowCover));
    }
    if(coastal.x<1. && fringe>-190. && fringe<80. && altitude<4.1){
      float aa=min(16.,fwidth(coast));
