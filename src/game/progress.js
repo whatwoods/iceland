@@ -66,6 +66,9 @@ export function newProgress(car = 'D') {
     week: null,
     spins: 0,
     prizes: {},
+    // 成就（feats.js）、路遇（roam.js）
+    feats: {},
+    roam: {},
   };
 }
 export function reward(p, money, xp) {

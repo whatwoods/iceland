@@ -11,6 +11,8 @@
 // photo     { p, car, x, y }                   拍照模式按下快门
 // daily     { p, date, streak, fresh }         今天的小事做完（fresh：不是拨钟回来补的）
 // week      { p, name, points, money }         本周活动做成一件（week.js 发，驾驶画面提示用）
+// roam      { p, kind, id, region, success, best, car, data } 路遇结束（roam.js 发；没理会的不发）
+// feat      { p, id, tier, item }              成就达成一档（feats.js 发）
 const heard = new Map();
 export function on(kind, fn) {
   if (!heard.has(kind)) heard.set(kind, new Set());
