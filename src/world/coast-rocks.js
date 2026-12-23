@@ -59,6 +59,14 @@ float coastNoise(vec2 p){
  vec4 h=fract(sin(vec4(dot(i,vec2(12.99,78.23)),dot(i+vec2(1,0),vec2(12.99,78.23)),dot(i+vec2(0,1),vec2(12.99,78.23)),dot(i+vec2(1,1),vec2(12.99,78.23))))*437.585);
  return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
 }
+// 岬角一带地形露岩的范围。u 指向外海；x 是岩色比例，y 是外海小岛区（整座露岩，也不画浪带）。
+vec2 dyrRockAt(vec2 xy,float slope,float altitude){
+ vec2 d=xy-vec2(493671.,321496.);
+ vec2 l=vec2(dot(d,vec2(-.766,-.643)),dot(d,vec2(-.643,.766)));
+ float zone=(1.-smoothstep(430.,520.,abs(l.y)))*smoothstep(-520.,-420.,l.x)*(1.-smoothstep(300.,380.,l.x));
+ float islet=zone*smoothstep(-135.,-115.,l.x);
+ return vec2(max(zone*smoothstep(.09,.2,slope)*smoothstep(3.,9.,altitude),islet*smoothstep(-.5,.2,altitude)),islet);
+}
 vec3 dyrTuff(vec3 world,float grit){
  float along=dot(world.xz,vec2(-.766,.643));
  float warp=coastNoise(vec2(along*.022,world.y*.03)+3.);

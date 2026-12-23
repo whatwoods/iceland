@@ -130,6 +130,8 @@ void main(){
  // 低档地面也要和高档一样：冰河湖岸是黑灰砂，不是草。
  float lakeShore=(1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.))))*(1.-smoothstep(8.,40.,altitude));
  dry=mix(dry,vec3(.115,.118,.122)*(.75+.55*broad.r),lakeShore*(1.-snow));
+ vec2 dyrLow=dyrRockAt(xy,1.-N.y,altitude);
+ if(dyrLow.x>.001)dry=mix(dry,dyrTuff(vec3(local.x,altitude,local.z),.35),dyrLow.x*(1.-.7*snow));
  frozenLand(dry,N,xy,snow,float(id==2),d,hill);
  dry=mix(fallsAutumn(desertGravel(dry,xy,groundMeters,d,1.-N.y,altitude),xy,1.-N.y,altitude,winter),dry,snow);
  float openSky=ambientMap((xy-gridOrigin)/800.)*(.48+.84*hill.hollow)*(1.-.17*smoothstep(.016,.19,-frame.x));
@@ -359,15 +361,11 @@ void main(){
  frozenLand(col,n,xy,snowCover,ice,dist,hill);
  col=mix(col,fallsAutumn(desertGravel(col,xy,uvLocal,dist,slope,altitude),xy,slope,altitude,winter),(1.-max(sea,inland))*(1.-snowCover));
  snowLedges(col,hill,altitude,steepness,snowCover*(1.-ice),dist,macro,stones);
- // 迪霍拉里：岬角的陡坡和海里的小岛露岩，颜色和石拱网格一致（coast-rocks.js）。u 指向外海。
- vec2 dyr=xy-vec2(493671.,321496.);
- vec2 dyrL=vec2(dot(dyr,vec2(-.766,-.643)),dot(dyr,vec2(-.643,.766)));
- float dyrZone=(1.-smoothstep(430.,520.,abs(dyrL.y)))*smoothstep(-520.,-420.,dyrL.x)*(1.-smoothstep(300.,380.,dyrL.x));
- float dyrIslet=dyrZone*smoothstep(-135.,-115.,dyrL.x);
- if(dyrZone>.001){
-   float dyrRock=max(dyrZone*smoothstep(.09,.2,slope+.05*(middle.r-.5))*smoothstep(3.,9.,altitude),dyrIslet*smoothstep(.4,1.5,altitude));
-   col=mix(col,dyrTuff(vec3(xy.x-origin.x,altitude,origin.y-xy.y),dot(texture(photoGround,vec3(uvLocal*.11,2.)).rgb,vec3(.27,.61,.12))),dyrRock*(1.-.7*snowCover));
- }
+ // 迪霍拉里：岬角的陡坡和海里的小岛露岩，颜色和石拱网格一致（coast-rocks.js）。
+ vec2 dyr=dyrRockAt(xy,slope+.05*(middle.r-.5),altitude);
+ float dyrIslet=dyr.y;
+ if(dyr.x>.001)
+   col=mix(col,dyrTuff(vec3(local.x,altitude,local.z),dot(texture(photoGround,vec3(uvLocal*.11,2.)).rgb,vec3(.27,.61,.12))),dyr.x*(1.-.7*snowCover));
  float landAO=ambientMap((xy-gridOrigin)/800.);
  float openSky=landAO*(.48+.84*hill.hollow)*(1.-.19*hollow)*(.88+.12*max(0.,n.y));
  vec2 lightUV=sunlightUV(local);
