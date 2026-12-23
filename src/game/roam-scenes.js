@@ -145,7 +145,7 @@ export function help(w, way) {
   pose(a, way);
   pose(b, way);
   const s = { phase: 'wait', t: 0, still: 0, whole: 1, limit: 0, hurt: 0 };
-  let vx = 0, vy = 0, load = 0;
+  let vx = 0, vy = 0, gx = 0, gy = 0;
   const box = T.cargo[cargo];
   const scene = {
     kind: 'help', way, s, actors: [a, b], who: w.who, cargo,
@@ -180,8 +180,11 @@ export function help(w, way) {
         s.togo = Math.max(0, goal.m - me.m);
         if (box) {
           // 刹车、转弯、磕碰都算在后座的东西身上。
-          const ax = (car.vx - vx) / dt, ay = (car.vy - vy) / dt, g = Math.hypot(ax, ay);
-          load += (Math.min(g, 25) - load) * Math.min(1, dt / 0.14);
+          const ax = (car.vx - vx) / dt, ay = (car.vy - vy) / dt, soft = Math.min(1, dt / 0.14);
+          // 先平滑方向再取大小：停着时速度来回微颤不算晃。
+          gx += (clamp(ax, -25, 25) - gx) * soft;
+          gy += (clamp(ay, -25, 25) - gy) * soft;
+          const load = v < 0.8 ? 0 : Math.hypot(gx, gy);
           s.sore = Math.max(0, (s.sore || 0) - dt);
           s.hurt = Math.max(0, s.hurt - dt);
           if (load > box.limit) {
@@ -527,7 +530,8 @@ export function follow(w, way, rare) {
         } else if ((!s.talk && k > 0.12) || (s.talk === 1 && k > 0.7)) s.talk += +chat('talk');
         s.far = gap > t.lost && !s.stopped ? s.far + dt : 0;
         if (s.far > 0) {
-          want = 7;
+          // 离得越远等得越实在，免得玩家被车流挡住就跟丢。
+          want = gap > t.lost + 60 ? 2.5 : 6;
           lead.hazard = 1;
           if (s.far > 2) chat('lost', 22);
         } else lead.hazard = 0;

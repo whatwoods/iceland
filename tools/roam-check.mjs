@@ -219,6 +219,20 @@ for (const [kind, set] of [['dash'], ['help'], ['herd', { season: 'autumn' }], [
   assert(last?.success && last.data.whole < 0.6, '乱开应该坏 ' + last?.data.whole);
   console.log('蛋糕鸡蛋汤：乱开剩 ' + Math.round(last.data.whole * 100) + '%，' + t.notes.at(-1).slice(0, 2).join('｜'));
 }
+{ // 停着时车身微颤不能伤东西。
+  clear();
+  let t;
+  do { t = rig(); await raise(t, 'help'); } while (t.g.scene.cargo === 'word');
+  const e = t.g.scene;
+  for (let i = 0; i < 30 * 200 && e.s.phase === 'wait'; i++) t.go(good.help(e, t));
+  for (let i = 0; i < 60; i++) t.go(0);
+  const was = e.s.whole;
+  for (let i = 0; i < 600; i++) {
+    t.go(0);
+    t.car.vx += i % 2 ? 0.12 : -0.12;
+  }
+  assert(e.s.phase === 'go' && e.s.whole === was, '停着也掉 ' + was + ' → ' + e.s.whole);
+}
 // ===== 半路出事 =====
 for (const [name, act] of [['传送', (t) => t.put(...project(65.6, -18.1))], ['换车', (t) => { t.car = Object.assign({}, t.car, { id: 'D' }); }], ['开赛', (t) => (t.race = true)], ['公路之旅或放镜头', (t) => (t.staged = true)], ['换存档', (t) => { t.p = newProgress(); t.p.intro = 5; }]]) {
   for (const kind of ['dash', 'help', 'follow', 'front']) {
