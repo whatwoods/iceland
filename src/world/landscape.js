@@ -4,8 +4,9 @@ import { ringExtent, terrainGridGLSL } from './terrain-grid.js';
 import { detailInner, detailOuter, baseHeightGLSL } from './grid.js';
 import { landMaterial } from './land-material.js';
 import { fineGLSL, fineLayer } from './fine-relief.js';
-import { coastalWavesGLSL } from './shore-ground.js';
+import { coastalWavesGLSL, surfGLSL } from './shore-ground.js';
 import { airGLSL } from './climate.js';
+import { harbourGLSL } from './harbours.js';
 import rivers from '../generated/rivers.js';
 import { fillHabitats, habitatVertexGLSL } from './woodland.js';
 import { fillTownGround } from './meadow-ground.js';
@@ -107,6 +108,119 @@ float terrain(vec2 p){
   }
   return h;
 }`;
+
+export const terrainVertex = `
+      ${sampling}
+      ${habitatVertexGLSL}
+      uniform vec2 origin;uniform float ringHalf;
+      ${terrainGridGLSL}
+      out vec3 local;out vec3 landNormal;out vec2 xy,coastal;out float altitude,ridgeLight,terrainBend;uniform vec3 sun;uniform float seconds,detailLevel,wind;uniform sampler2D field;
+      ${surfGLSL}
+      ${harbourGLSL}
+      float shoreAt(vec2 p){return localCoast(p,(255.*coastGrid((p-gridOrigin)/200.)-127.)*3.);}
+      // 海面的抬升：近岸一道道的浪，加外海的长涌。返回 (水平前探, 高度)；浪峰至少占住一格半，粗格上矮一点、宽一点。
+      vec3 seaLift(vec2 p,float shore,float fetch,float cell,float t){
+        vec3 rise=vec3(0.);
+        if(cell<20.&&shore>-190.){
+          Surf w=surfAt(p,shore,fetch,t);
+          rise.z=surfLift(w,1.4*cell)*(1.-smoothstep(8.,20.,cell));
+          // 浪尖往岸边探，前坡就立起来了。
+          rise.xy=swellDirection(p)*rise.z*(.35+.5*w.brokenNext)*(1.-smoothstep(3.,8.,cell));
+        }
+        rise.z+=fetch*smoothstep(40.,160.,-shore)*openSwell(p,t).x*(1.-smoothstep(20.,64.,cell));
+        return rise;
+      }
+      void main(){
+        if(patchPass){
+          xy=reliefRegion.xy+(position.xy+.5)*(reliefRegion.z-1.)*reliefRegion.w;
+          vec2 uv=(xy-reliefRegion.xy)/reliefRegion.w;
+          float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
+          altitude=terrain(xy);
+          if(edge<4.){
+            float s=cellStep(xy);
+            vec2 cell=floor(xy/s)*s,t=(xy-cell)/s;
+            bool upper=t.x+t.y>=1.;
+            float h=0.;
+            for(int i=0;i<3;i++){
+              vec2 corner=i==0?vec2(upper?1.:0.):i==1?vec2(1.,0.):vec2(0.,1.);
+              float weight=i==0?abs(1.-t.x-t.y):i==1?(upper?1.-t.y:t.x):(upper?1.-t.x:t.y);
+              h+=weight*gridHeight(cell+corner*s,s);
+            }
+            altitude=mix(h,altitude,smoothstep(0.,4.,edge));
+          }
+        }else{
+          xy=gridVertex(position.xy,position.z);
+          altitude=gridHeight(xy,position.z);
+        }
+        vegetationCover=landHabitat(xy);
+        float d=clamp(patchPass?0.:1.6*gridRadius(xy-center)/ringHalf,reliefRegion.z>0.?5.:20.,300.);
+        vec2 gradient=vec2(0.);
+        float curvature=0.;
+        for(int i=0;i<4;i++){
+          vec2 ray=i==0?vec2(1.,0.):i==1?vec2(-1.,0.):i==2?vec2(0.,1.):vec2(0.,-1.);
+          float other=elevation(xy+ray*d);
+          gradient+=ray*other;
+          curvature+=altitude-other;
+        }
+        landNormal=normalize(vec3(-gradient.x,2.*d,gradient.y));
+        terrainBend=clamp(curvature/(d*2.),-.45,.45);
+        ridgeLight=1.;
+        if(detailLevel>.5 && max(abs(xy.x-center.x),abs(xy.y-center.y))>2400.){
+          vec2 ray=normalize(vec2(sun.x,-sun.z));
+          // 和同一张 200 米网格比，沟里的细高程才不会被整片判成背阴。
+          float own=max(altitude,baseHeight((xy-gridOrigin)/200.));
+          for(int i=1;i<=5;i++){
+            float d=120.*float(i*i*i);
+            float ridge=baseHeight((xy+ray*d-gridOrigin)/200.);
+            ridgeLight=min(ridgeLight,1.-.76*smoothstep(-3.,38.,ridge-own-d*sun.y/max(.1,length(sun.xz))));
+          }
+        }
+        float surfaceHeight=altitude;
+        coastal=vec2(coastRegion(xy),0.);
+        vec2 heave=vec2(0.);
+        if(altitude<26. && !(coastal.x==0. && altitude>9.)){
+          float shore=shoreAt(xy);
+          if(shore<90.){
+            coastal.y=coastalFetch(xy);
+            // 背着来浪的岸和一百来米宽的小岛留不住浪：浪绕过去了，不会围着它成圈。
+            if(shore<60. && shore>-200.){
+              vec2 d=swellDirection(xy),e=vec2(40.,0.);
+              float ahead=shoreAt(xy+d*(170.-min(0.,shore)));
+              vec2 up=vec2(shoreAt(xy+e),shoreAt(xy+e.yx))-shore;
+              float facing=smoothstep(-.4,.3,dot(up/max(1.,length(up)),d))*smoothstep(-20.,60.,ahead);
+              coastal.y*=mix(1.,mix(.12,1.,facing),1.-smoothstep(140.,200.,-shore));
+            }
+            // 峡湾的岸距与百米高程格并不重合，水中的高程残差不能把海面抬成岸坡。
+            float seaSide=1.-smoothstep(-18.,0.,shore);
+            float seaCell=float((xy.x<600000. && coastal.x>0.) || classAt(xy)==0.);
+            altitude*=1.-seaCell*float(xy.x>600000.)*coastal.x*seaSide*(1.-smoothstep(12.,25.,altitude));
+            float near=seaCell*(1.-harbourCalm(xy))*(1.-smoothstep(2.,7.,altitude));
+            if(near>0.){
+              // 网格圈的外沿要落在外圈那条边上：奇数顶点取两邻的平均，和地形高程同一个办法，接缝处才不漏天。
+              float cell=position.z,merge=0.;vec2 step_=vec2(0.);
+              if(patchPass){
+                vec2 uv=(xy-reliefRegion.xy)/reliefRegion.w;
+                float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
+                cell=mix(cellStep(xy),position.z*(reliefRegion.z-1.)*reliefRegion.w,smoothstep(0.,4.,edge));
+              }else{
+                float extent=ringExtent(cell);
+                merge=smoothstep(extent-min(5.,extent*.25),extent-1.,gridRadius(xy-center)/cell);
+                step_=mod(xy,2.*cell)*vec2(1.,-1.);cell*=1.+merge;
+                if(all(equal(step_,vec2(0.))))merge=0.;
+              }
+              vec3 rise=vec3(0.);
+              if(cell<64.){
+                if(merge<1.)rise=(1.-merge)*seaLift(xy,shore,coastal.y,cell,seconds);
+                if(merge>0.)rise+=.5*merge*(seaLift(xy+step_,shoreAt(xy+step_),coastal.y,cell,seconds)+seaLift(xy-step_,shoreAt(xy-step_),coastal.y,cell,seconds));
+              }
+              heave=near*rise.xy;surfaceHeight=altitude+near*rise.z;
+            }
+          }
+        }
+        local=vec3(xy.x-origin.x+heave.x,surfaceHeight,origin.y-xy.y-heave.y);
+        gl_Position=projectionMatrix*viewMatrix*vec4(local,1);
+      }`;
+export const terrainFragment = sampling + landMaterial;
 
 export function* clipmapGeometry(n = 32) {
   const levels = n === 12 ? 13 : 12;
@@ -219,85 +333,8 @@ export function landscape(scene, geo, ground, climate, geometry) {
     new T.ShaderMaterial({
       glslVersion: T.GLSL3,
       uniforms,
-      vertexShader: `
-      ${sampling}
-      ${habitatVertexGLSL}
-      uniform vec2 origin;uniform float ringHalf;
-      ${terrainGridGLSL}
-      out vec3 local;out vec3 landNormal;out vec2 xy,coastal;out float altitude,ridgeLight,terrainBend;uniform vec3 sun;uniform float seconds,detailLevel,wind;
-      void main(){
-        if(patchPass){
-          xy=reliefRegion.xy+(position.xy+.5)*(reliefRegion.z-1.)*reliefRegion.w;
-          vec2 uv=(xy-reliefRegion.xy)/reliefRegion.w;
-          float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
-          altitude=terrain(xy);
-          if(edge<4.){
-            float s=cellStep(xy);
-            vec2 cell=floor(xy/s)*s,t=(xy-cell)/s;
-            bool upper=t.x+t.y>=1.;
-            float h=0.;
-            for(int i=0;i<3;i++){
-              vec2 corner=i==0?vec2(upper?1.:0.):i==1?vec2(1.,0.):vec2(0.,1.);
-              float weight=i==0?abs(1.-t.x-t.y):i==1?(upper?1.-t.y:t.x):(upper?1.-t.x:t.y);
-              h+=weight*gridHeight(cell+corner*s,s);
-            }
-            altitude=mix(h,altitude,smoothstep(0.,4.,edge));
-          }
-        }else{
-          xy=gridVertex(position.xy,position.z);
-          altitude=gridHeight(xy,position.z);
-        }
-        vegetationCover=landHabitat(xy);
-        float d=clamp(patchPass?0.:1.6*gridRadius(xy-center)/ringHalf,reliefRegion.z>0.?5.:20.,300.);
-        vec2 gradient=vec2(0.);
-        float curvature=0.;
-        for(int i=0;i<4;i++){
-          vec2 ray=i==0?vec2(1.,0.):i==1?vec2(-1.,0.):i==2?vec2(0.,1.):vec2(0.,-1.);
-          float other=elevation(xy+ray*d);
-          gradient+=ray*other;
-          curvature+=altitude-other;
-        }
-        landNormal=normalize(vec3(-gradient.x,2.*d,gradient.y));
-        terrainBend=clamp(curvature/(d*2.),-.45,.45);
-        ridgeLight=1.;
-        if(detailLevel>.5 && max(abs(xy.x-center.x),abs(xy.y-center.y))>2400.){
-          vec2 ray=normalize(vec2(sun.x,-sun.z));
-          // 和同一张 200 米网格比，沟里的细高程才不会被整片判成背阴。
-          float own=max(altitude,baseHeight((xy-gridOrigin)/200.));
-          for(int i=1;i<=5;i++){
-            float d=120.*float(i*i*i);
-            float ridge=baseHeight((xy+ray*d-gridOrigin)/200.);
-            ridgeLight=min(ridgeLight,1.-.76*smoothstep(-3.,38.,ridge-own-d*sun.y/max(.1,length(sun.xz))));
-          }
-        }
-        float surfaceHeight=altitude;
-        coastal=vec2(coastRegion(xy),0.);
-        if(coastal.x>0. && altitude<26.){
-          float shore=localCoast(xy,(255.*coastGrid((xy-gridOrigin)/200.)-127.)*3.);
-          if(shore<90.){
-            coastal.y=coastalFetch(xy);
-            // 峡湾的岸距与百米高程格并不重合，水中的高程残差不能把海面抬成岸坡。
-            float seaSide=1.-smoothstep(-18.,0.,shore);
-            float seaCell=float(xy.x<600000. || classAt(xy)==0.);
-            altitude*=1.-seaCell*float(xy.x>600000.)*coastal.x*seaSide*(1.-smoothstep(12.,25.,altitude));
-            vec3 train=seaTrain(xy,shore,seconds);
-            float shoal=smoothstep(-25.-100.*coastal.y,-8.-48.*coastal.y,shore)*(1.-smoothstep(-6.,4.,shore));
-            float crest=.5+.5*cos(train.x+.42*sin(train.x+.7));
-            float swell=.49*sin(dot(xy,swellDirection(xy))*.061-seconds*.62)+.23*sin(train.x*.63);
-            float height=(.22+2.45*coastal.y)*(.36+.91*train.y)*(.78+.35*wind);
-            float resolved=patchPass?1.:1.-smoothstep(7.,32.,position.z);
-            surfaceHeight=altitude+coastal.x*resolved*seaCell*(1.-smoothstep(-5.,0.,shore))*(1.-smoothstep(2.,7.,altitude))*
-                (seaSide*swell*coastal.y*(1.-shoal)+shoal*height*crest*crest);
-          }
-        }else if(classAt(xy)==0. && position.z<32.){
-          float group=sin(dot(xy,vec2(.041,-.029))+seconds*.11);
-          surfaceHeight+=.39*sin(dot(xy,vec2(.121,.049))-seconds*.93+1.48*group)
-            +.17*sin(dot(xy,vec2(-.092,.157))-seconds*1.23-.73*group);
-        }
-        local=vec3(xy.x-origin.x,surfaceHeight,origin.y-xy.y);
-        gl_Position=projectionMatrix*viewMatrix*vec4(local,1);
-      }`,
-      fragmentShader: sampling + landMaterial,
+      vertexShader: terrainVertex,
+      fragmentShader: terrainFragment,
     }),
   );
   const patchMaterial = new T.ShaderMaterial({
@@ -315,6 +352,7 @@ export function landscape(scene, geo, ground, climate, geometry) {
         const i = y * (n + 1) + x;
         pos[i * 3] = x / n - 0.5;
         pos[i * 3 + 1] = y / n - 0.5;
+        pos[i * 3 + 2] = 1 / n;
         if (x && y) {
           idx.set([i - n - 2, i - n - 1, i - 1, i - n - 1, i, i - 1], k);
           k += 6;

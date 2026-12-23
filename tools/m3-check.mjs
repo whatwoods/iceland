@@ -312,6 +312,7 @@ assert.equal(result.showcases.length, 6);
 assert.equal(result.challenges.length, 150);
 assert.equal(data.camps.length, 8);
 assert.equal(data.collections.length, 120);
+fs.mkdirSync('data-raw', { recursive: true });
 fs.writeFileSync('data-raw/m3-check.json', JSON.stringify(result, null, 2));
 console.log({
   races: result.races.length,

@@ -105,9 +105,9 @@ void main(){
  vec3 V=normalize(cameraPosition-pos);
  vec4 broad=texture(field,at*.011),mid=texture(field,at*.06+broad.ra*.4);
  vec2 ripple=texture(field,at*.11+vec2(seconds*.014,-seconds*.009)).ra-texture(field,at*.17-vec2(seconds*.011,seconds*.008)).ra;
- vec3 N=normalize(vec3(ripple.x*.07,1.,ripple.y*.07));
+ vec3 N=normalize(vec3(ripple.x*.11,1.,ripple.y*.11));
  // 硅泥在水里成团，浅处发白。
- vec3 milk=mix(vec3(.47,.68,.74),vec3(.62,.79,.81),smoothstep(.3,.75,broad.r+.3*(mid.a-.5)));
+ vec3 milk=mix(vec3(.39,.69,.82),vec3(.55,.81,.89),smoothstep(.3,.75,broad.r+.3*(mid.a-.5)));
  milk=mix(milk,vec3(.76,.83,.80),smoothstep(.90,1.,edge)*.8);
  vec3 c=milk*(.16+.84*daylight)*mix(.85,1.,castVisibility(pos));
  vec3 ray=reflect(-V,N);ray.y=max(.02,ray.y);

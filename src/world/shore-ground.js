@@ -1,21 +1,70 @@
 const fjords = [693000, 445000, 766000, 567000];
 export const onFjordCoast = (x,y) => x>fjords[0] && y>fjords[1] && x<fjords[2] && y<fjords[3];
 
-export const seaTrainGLSL = `
-vec2 swellDirection(vec2 p){return p.x>600000.?vec2(-.866,.5):vec2(-.19,.982);}
-vec3 seaTrain(vec2 xy,float shore,float t){
- vec2 d=swellDirection(xy),p=xy-vec2(500000.,400000.);
- float along=dot(p,d),side=dot(p,vec2(-d.y,d.x));
- float bend=1.18*sin(side*.013+t*.045)+.62*sin(side*.033-along*.011-t*.078);
- float origin=along*.060+bend-t*.81;
- float phase=origin+shore*.093;
- float packet=.50+.29*sin(side*.021+shore*.069+along*.014-t*.19)+.21*sin(side*.008+along*.022-shore*.035+t*.24);
- return vec3(phase,packet,origin);
+// 近岸浪。每道浪有自己的序号 n：什么时候到、有多高、在哪里破，都是岸距、时间和 n 的函数，没有逐帧状态。
+//   到达时刻：浅水波速 sqrt(g·h) 沿 1:17 的滩面积分，越近岸越慢，浪距自然收窄。
+//   破碎：浪高超过水深的 0.78 倍（McCowan）。高的那段先破，白浪从那里往两边铺开，所以不成整条线。
+//   冲刷：水舌按抛物线上冲再退回，用时比浪的周期长，前后两道会叠在一起。
+// 顶点和片元共用，要求前面已声明 field、wind。
+export const surfGLSL = `
+const float swellT=9.2;
+struct Surf{float age,height,last,next,ahead,broken,brokenLast,brokenNext,offshore,reach,wetEdge,ebb;};
+float surfHeight(vec2 q,float n){
+ vec4 a=textureLod(field,q*.0021+vec2(n*.3819,n*.2361),2.);
+ return clamp(.55+1.9*(a.r-.5)+.7*(a.a-.5),.10,1.2);
+}
+Surf surfAt(vec2 xy,float coast,float fetch,float t){
+ Surf w;vec2 q=xy-vec2(500000.,400000.);
+ float s=max(0.,-coast);w.offshore=s;
+ float travel=s<300.?3.333*(sqrt(.6*s+1.)-1.):41.5+(s-300.)/13.4;
+ vec4 bend=textureLod(field,q*.0009+.37,2.);
+ float F=(t+travel)/swellT+1.5*(bend.a-.5)+.5*(bend.r-.5),n=floor(F),f=F-n;
+ w.age=f*swellT;w.ahead=(1.-f)*swellT;
+ float top=(.06+3.*fetch*sqrt(fetch))*(.80+.34*wind),depth=s*.058;
+ w.height=surfHeight(q,n);w.last=surfHeight(q,n-1.);w.next=surfHeight(q,n+1.);
+ vec3 H=vec3(w.height,w.last,w.next)*top,b=1.-smoothstep(vec3(.95),vec3(1.5),depth/max(H,.05));
+ w.broken=b.x;w.brokenLast=b.y;w.brokenNext=b.z;
+ w.height=H.x;w.last=H.y;w.next=H.z;
+ // 水舌：前后两道的抛物线取高的。lobe 让前缘是一段段弧。
+ float lobe=.62+.76*textureLod(field,q*.017+vec2(n*.31,n*.17),0.).a,lobeLast=.62+.76*textureLod(field,q*.017+vec2(n-1.,n-1.)*vec2(.31,.17),0.).a;
+ float up=(1.2+3.2*H.x)*lobe,upLast=(1.2+3.2*H.y)*lobeLast;
+ float v=w.age/(1.35*swellT),vLast=(w.age+swellT)/(1.35*swellT);
+ float now=up*4.*v*(1.-v),before=upLast*4.*vLast*max(0.,1.-vLast);
+ w.reach=max(now,before)-1.2;w.ebb=now>before?smoothstep(.42,.62,v):1.;
+ w.wetEdge=max(v>.5?up:now,upLast*(1.-.10*vLast))-1.2;
+ return w;
+}
+// 一道浪在横截面上的样子：前坡陡、后坡缓；破了以后是矮一截、拖着长尾巴的水墙。x 是离浪峰的米数，朝岸为负。
+float surfCrest(float x,float height,float broken,float s,float grain){
+ float H=min(height,.72*(.058*s)+.22)*(1.-.30*broken);
+ float w=x<0.?mix(6.5,1.7,smoothstep(120.,20.,s)):mix(13.,9.,broken);
+ H*=w/max(w,grain);x/=max(w,grain);return H*exp(-x*x);
+}
+float surfLift(Surf w,float grain){
+ float c=sqrt(.6*w.offshore+1.),edge=smoothstep(0.,7.,w.offshore)*(1.-smoothstep(110.,190.,w.offshore));
+ return edge*(surfCrest(w.age*c,w.height,w.broken,w.offshore,grain)+surfCrest(-w.ahead*c,w.next,w.brokenNext,w.offshore,grain));
+}
+// 泡沫的覆盖率：浪前沿翻滚的白，浪过去以后按秒消散；上一道留下的残沫还在。
+float surfFoam(Surf w){
+ float c=sqrt(.6*w.offshore+1.);
+ float front=w.brokenNext*exp(-pow(w.ahead*c/1.5,2.));
+ float trail=w.broken*(.62*exp(-w.age/1.5)+.56*exp(-w.age/5.5))+w.brokenLast*.56*exp(-(w.age+swellT)/5.5);
+ // 半米以下的小浪只拍岸，不翻白。
+ float big=smoothstep(.12,.70,w.brokenNext>w.broken?w.next:w.height);
+ return min(1.,max(front,trail))*big*smoothstep(0.,1.5,w.offshore)*(1.-smoothstep(120.,190.,w.offshore));
+}
+// 外海涌浪：两列斜交的长浪，返回 (高度, 坡度)。
+vec3 openSwell(vec2 xy,float t){
+ vec2 q=xy-vec2(500000.,400000.),k1=vec2(-.0113,.0587),k2=vec2(.0402,.0934);
+ vec4 m=textureLod(field,q*.00043,2.);
+ float a=dot(q,k1)-t*.766+4.*m.r,b=dot(q,k2)-t*.999+5.*m.a,A=.30+.75*wind,B=.12+.40*wind;
+ return vec3(A*sin(a)+B*sin(b),A*cos(a)*k1+B*cos(b)*k2);
 }
 `;
 // 格网取的是有符号岸距。沿外海来浪反查海面，岬角后的水即使同样贴岸也有较短的风区。
 export const coastalWavesGLSL = `
-${seaTrainGLSL}
+// 涌浪朝岸：以岛心为准，处处连续，四面海岸都有来浪方向。
+vec2 swellDirection(vec2 p){return normalize(vec2(515000.,455000.)-p);}
 float coastRegion(vec2 p){
  vec4 box=p.x>600000.?vec4(${fjords.map(n=>n+'.').join(',')}):vec4(464000.,303000.,528000.,334000.);
  vec2 margin=min(p-box.xy,box.zw-p);
@@ -27,10 +76,6 @@ float coastalFetch(vec2 p){
  float near=openWater(p-480.*d),mid=openWater(p-1670.*d);
  float outer=.5*(openWater(p-4300.*d+1050.*side)+openWater(p-4300.*d-1050.*side));
  return .09+.91*near*(.28+.72*mid*(.23+.77*outer));
-}
-float swashReach(float phase,float packet,float fetch){
- float pulse=.5+.5*cos(phase+1.35-.55*sin(phase+1.35));
- return -1.5+(3.3+8.*fetch)*(.46+.67*packet)*pulse;
 }
 `;
 
@@ -59,21 +104,6 @@ float beachMoisture(float coast,float altitude,float runup,float grain){
  float saturated=1.-smoothstep(runup-1.,runup+5.5,coast);
  float damp=(1.-smoothstep(runup+2.,runup+25.+8.*grain,coast))*.64;
  return max(saturated,damp)*(1.-smoothstep(2.2,8.5,altitude));
-}
-// 峰顶破碎、背面残沫及上冲薄边分开随浪组移动；远处用像素足迹平均细泡。
-float coastalFoam(vec3 train,float coast,float reach,float fetch,float lace,float fleck,float wind){
- float crest=.5+.5*cos(train.x+.42*sin(train.x+.7));
- float packet=smoothstep(.38,.82,train.y+.25*(fleck-.5));
- float zone=smoothstep(-18.-84.*fetch,-10.-47.*fetch,coast)*(1.-smoothstep(-4.,5.,coast));
- float aa=min(.22,.14*fwidth(train.x));
- float lip=smoothstep(.72-aa,.97+aa,crest+.24*(lace-.48));
- float cap=lip*packet*(.37+.76*lace);
- float tail=smoothstep(.41,.78,lace+.19*sin(train.x))*(1.-lip)*(.5+.5*sin(train.x))*(.18+.82*packet);
- float distance=coast-reach;
- float backwash=exp(-abs(distance+1.)/(1.4+.72*fleck))*smoothstep(.24,.74,lace+.16*packet);
- float laceEdge=1.-smoothstep(.035,.13,abs(lace+.17*fleck-.59));
- float remnants=exp(-abs(distance+3.5)*.17)*laceEdge*smoothstep(.25,.65,fleck)*(.22+.78*packet);
- return clamp(zone*(cap+.35*tail)*(.17+.83*fetch)*(.72+.27*wind)+(backwash+.65*remnants)*(.20+.50*fetch),0.,.95);
 }
 float volcanicSand(inout vec3 albedo,inout vec4 response,vec2 metric,vec2 origin,
  float coast,float altitude,float damp,float amount,float dist,vec4 broad,vec4 clods){
@@ -110,29 +140,5 @@ float volcanicSand(inout vec3 albedo,inout vec4 response,vec2 metric,vec2 origin
  response.b=mix(response.b,mix(.87,.28,damp)+.055*chips,amount);
  response.rg=mix(response.rg,vec2(.5),amount*damp*.58);
  return amount*(.015*ripple+.003*chips);
-}
-float filteredWave(float phase){
- return cos(phase)*(1.-smoothstep(.82,3.1,fwidth(phase)));
-}
-// 各波段的法线斜率随风向或河流方向变化，远处按像素足迹压低细波，避免地平线闪烁。
-vec2 waterSlope(vec2 p,vec2 flow,float river,float sea,float t,vec4 broad,vec2 random,float dist){
- vec2 crossFlow=vec2(-flow.y,flow.x);
- float along=dot(p,flow),side=dot(p,crossFlow);
- float bend=sin(along*.082-side*.129+broad.r*6.-t*.12)
-           +.68*sin(side*.151+along*.027+broad.a*4.+t*.083);
- float gust=smoothstep(.19,.80,broad.r+.25*random.x);
- float longWave=filteredWave(along*mix(.31,.73,river)+side*.12-t*.97+1.65*bend+broad.a*5.);
- float crossing=filteredWave(side*.73+along*.43+t*.59+.94*bend+3.8*random.y);
- float fetch=(.57+.59*wind)*(.58+.65*gust);
- vec2 tilt=flow*(.022*longWave+.088*random.x)+crossFlow*(.021*crossing+.095*random.y);
-#if LOW_TERRAIN != 1
- if(dist<320.){
-   vec2 coord=vec2(along,side)*vec2(.082,.047)+.16*vec2(bend,random.x)-t*vec2(.024,.007);
-   vec2 fine=texture(field,coord).ar-.5;
-   float chop=filteredWave(along*2.25-side*.97-t*2.36+3.5*fine.x+3.1*bend);
-   tilt+=(flow*(.091*fine.x+.016*chop)+crossFlow*.115*fine.y)*(1.-smoothstep(80.,320.,dist));
- }
-#endif
- return tilt*fetch*(1.+.46*sea+.29*river)*(1.-.79*smoothstep(110.,2300.,dist));
 }
 `;
