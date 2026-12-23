@@ -154,6 +154,7 @@ export function gameUI(actions) {
     const list = [...r.ai.map((d) => [d.finish ? Infinity : d.meters, d.name || cars[d.model].name]), [r.course.progress, cars[actions.car().id].name, 1]].sort((a, b) => b[0] - a[0]);
     const mine = r.course.progress, v = Math.max(8, Math.abs(actions.car().speed));
     while (board.children.length < list.length) board.append(h('li', null, h('i.num'), h('span'), h('b.num')));
+    while (board.children.length > list.length) board.lastChild.remove();
     list.forEach(([m, name, me], i) => {
       const [n, who, d] = board.children[i].children;
       board.children[i].classList.toggle('me', !!me);
