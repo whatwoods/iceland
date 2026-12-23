@@ -17,7 +17,7 @@ import { fill, hosts, kinds, lines, people } from './roam-text.js';
 
 // ===== 数字都在这里 =====
 /** 秒：开营后头一回、两次之间最短最长、比赛传送之后先清静多久。 */
-export const EVERY = { first: 150, min: 330, max: 570, rest: 60 };
+export const EVERY = { first: 150, min: 330, max: 570, rest: 60, after: 25 };
 /** 约二十次一回罕见的；连着三十次没有就一定给。 */
 export const RARE = { p: 1 / 20, sure: 30, pay: 2 };
 /** 奖励按“份”算（一份是一场 D 级金牌，约三分钟）。车级高的多给，比赛事涨得慢。 */
@@ -64,7 +64,7 @@ export function roamLog(p) {
  */
 export function roam(api) {
   const { roads, ground, env } = api, rnd = api.rnd || Math.random, chip = api.chip;
-  let scene = null, rest = EVERY.rest, retry = 0, last = null, carId = '', mine = null, tape = [], clock = 0, tapeAt = 0, skip = [], book = null;
+  let scene = null, rest = EVERY.rest, retry = 0, last = null, carId = '', mine = null, tape = [], clock = 0, tapeAt = 0, crowded = false, skip = [], book = null;
   const touch = { nearest: {} };
   const land = {
     roads,
@@ -103,7 +103,8 @@ export function roam(api) {
       power,
       top: (SPECS[c.id][1] / 3.6) * (power / rivalStrength(c.id, {})) * (ease[api.settings().difficulty] || ease.normal),
       car: api.car, list: api.traffic, chime: api.chime,
-      say: (k, key, data, seconds = 3) => api.say(w.who, line(w, k, key, data)[0], seconds),
+      // 主线的提示在排队时，闲聊就不说了。
+      say: (k, key, data, seconds = 3) => (crowded && ['talk', 'fast', 'slow'].includes(key)) || api.say(w.who, line(w, k, key, data)[0], seconds),
       note(title, k, key, seconds = 4.5) {
         const [text, own] = line(w, k, key);
         api.say(title, own ? byId[area].host + '：' + text : text, seconds);
@@ -233,6 +234,7 @@ export function roam(api) {
   /** 每一步。away 是正在比赛这类时候，路上不来事；busy 是正忙着别的，先不来新的。 */
   function step(dt, away, busy = false) {
     const c = api.car(), p = api.progress();
+    crowded = busy;
     if (p !== book) init(p);
     if (away || api.staged()) {
       if (scene) clear();
@@ -268,7 +270,8 @@ export function roam(api) {
     }
     if (p.intro < 5) return;
     const r = openRoam(p), v = Math.abs(c.speed);
-    rest = Math.max(0, rest - dt);
+    // 主线刚说完话、刚过完挑战：先让开一会儿。
+    rest = busy ? Math.max(rest, EVERY.after) : Math.max(0, rest - dt);
     if (v < 3) return;
     r.wait = Math.max(0, r.wait - dt);
     if (scene || r.wait || rest || (retry -= dt) > 0) return;

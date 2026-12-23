@@ -233,6 +233,22 @@ for (const [kind, set] of [['dash'], ['help'], ['herd', { season: 'autumn' }], [
   }
   assert(e.s.phase === 'go' && e.s.whole === was, '停着也掉 ' + was + ' → ' + e.s.whole);
 }
+{ // 不和主线抢：有提示在排队就不来，说完再让开一会儿。
+  clear();
+  const t = rig();
+  t.put(...project(65.6006, -17.19874));
+  await w.focus(t.car.x, t.car.y);
+  t.g.clear();
+  t.p.roam.wait = 0;
+  t.car.speed = 20;
+  t.car.hit = roads.nearest(t.car.x, t.car.y, 30);
+  for (let i = 0; i < 30 * 200; i++) t.g.step(1 / 30, false, true);
+  assert(!t.g.scene, '主线有话时不该来');
+  let wait = 0;
+  while (!t.g.scene && wait < 60) t.g.step(1 / 30, false, false), (wait += 1 / 30);
+  assert(t.g.scene && wait > 24.9, '说完就来了 ' + wait);
+  console.log('主线有提示在排队：两百秒不来，说完隔 ' + wait.toFixed(0) + ' 秒才来');
+}
 // ===== 半路出事 =====
 for (const [name, act] of [['传送', (t) => t.put(...project(65.6, -18.1))], ['换车', (t) => { t.car = Object.assign({}, t.car, { id: 'D' }); }], ['开赛', (t) => (t.race = true)], ['公路之旅或放镜头', (t) => (t.staged = true)], ['换存档', (t) => { t.p = newProgress(); t.p.intro = 5; }]]) {
   for (const kind of ['dash', 'help', 'follow', 'front']) {

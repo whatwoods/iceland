@@ -224,6 +224,8 @@ function wallMesh(env) {
         // 迎着太阳的边透亮，背着的那面发暗。
         float glowing=pow(max(0.,dot(V,sun)),6.)*.35*(1.-body*.6);
         vec3 light=daylight*(fillTint*.85+beamTint*(.42+glowing)*(1.-.45*smoothstep(.4,.9,cloud)))+vec3(.05,.065,.09)*(1.-daylight);
+        // 雪墙是冷的：冬天太阳低，照着沙的那份橙色收掉大半，免得像沙。
+        float grey=dot(light,vec3(.30,.55,.15));light=mix(light,grey*vec3(.93,1.,1.08),snowy*.8);
         vec3 col=base*light*lit;
         vec3 air=mix(horizonColor(V),base*light*.95,.55);
         col=mix(col,air,1.-exp(-near*(.00016+mist*.9)));
