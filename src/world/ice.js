@@ -392,6 +392,21 @@ export function icebergs(scene, ground, climate) {
       r.matrix.scale(new T.Vector3(1, [1.55, 1.3, 1.15, 1.2, 1.1][kind], 1));
       list.push(r);
     });
+    // 近处三座平顶大冰山：十几米宽，顶上压着黑灰，水线一圈透蓝。向湖心找到水面够开阔的位置再放。
+    [[308, 62, 15], [341, 84, 12], [289, 82, 18]].forEach(([bearing, ahead, size], i) => {
+      const b = bearing * Math.PI / 180;
+      let dist = ahead, x, y;
+      for (; dist < ahead + 160; dist += 4) {
+        x = eastBank[0] + Math.sin(b) * dist;
+        y = eastBank[1] + Math.cos(b) * dist;
+        if (ground.geo.type(x, y) === 1 && ground.geo.base(x, y) < 3) break;
+      }
+      let j = 8000 + i * 89, r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), size, j);
+      while (r.kind !== 0) r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), size, ++j);
+      r.matrix.scale(new T.Vector3(1, 1.05, 1));
+      r.look = [.62 - .08 * i, .52, .5, r.look[3]];
+      list.push(r);
+    });
     // 碎冰：成团成带地铺开，岸边最密，冰山之间的水面几乎连成片。
     const brash = (x, y, s, j) => {
       if (ground.geo.type(x, y) !== 1) return;
