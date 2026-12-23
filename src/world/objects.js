@@ -29,6 +29,19 @@ for (const p of places.fords) {
   if (!fordGrid.has(k)) fordGrid.set(k, []);
   fordGrid.get(k).push(p);
 }
+// 围栏桩和铁丝的顶上按同一个冬天量积一点雪。
+function snowCapped(climate) {
+  const material = new T.MeshLambertMaterial();
+  material.onBeforeCompile = (s) => {
+    s.uniforms.winter = climate.u.winter;
+    s.vertexShader = 'varying float vCap;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCap=position.y;');
+    s.fragmentShader = 'uniform float winter;varying float vCap;\n' + s.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\n diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.84,.88),winter*smoothstep(.40,.46,vCap));');
+  };
+  material.customProgramCacheKey = () => 'snowCapped';
+  return material;
+}
+
 export function* localFords(x, y, r) {
   for (let j = Math.floor((y - r) / 256); j <= Math.floor((y + r) / 256); j++)
     for (let i = Math.floor((x - r) / 256); i <= Math.floor((x + r) / 256); i++)
@@ -216,7 +229,7 @@ export function objects(scene, ground, jobs, climate) {
     ...Object.entries({ utility: 1800, mono: 1200, barrel: 420, glass: 600, tank: 320, spire: 80 })
       .map(([kind, limit]) => [kind, roofGeometry(kind), roofPaint, limit]),
     ['box', box, fittingMaterial(climate), 6000],
-    ['fence', box, new T.MeshLambertMaterial(), 3600],
+    ['fence', box, snowCapped(climate), 3600],
     ['tunnelLamp', box, new T.MeshBasicMaterial({color:0xffedc9}), 320],
     ['board', board, mat, 256],
     ['warn', plateBoard, plateMat, 96],
