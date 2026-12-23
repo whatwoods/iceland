@@ -14,7 +14,7 @@ export const list = [
     at: [[65.99, -19.30, '76'], [66.14, -18.96, '76']], cut: [28200, 40400], pace: 54, bend: 1.02 },
   { id: 'elite-06', type: 'expedition', name: '寒谷砂石混战', region: 'highlands', class: 'A', season: 'summer', weather: 'clear', hour: 14.5,
     at: [[64.35, -21.02, '550'], [64.62, -20.86, '550']], cut: [10000, 17900], pace: 37, bend: 0.93 },
-  { id: 'elite-07', type: 'circuit', name: '雨夜首都淘汰赛', region: 'capital', class: 'S', season: 'autumn', weather: 'rain', hour: 21, rule: 'out', laps: 2,
+  { id: 'elite-07', type: 'circuit', name: '雨夜首都淘汰赛', region: 'capital', class: 'S', season: 'autumn', weather: 'rain', hour: 18.7, rule: 'out', laps: 2,
     at: [[64.1473, -21.9230, 'Sæbraut', 129], [64.1471, -21.9004, 'Sæbraut', 88], [64.1446, -21.8925, 'Kringlumýrarbraut', 183], [64.1391, -21.8935, 'Kringlumýrarbraut', 194], [64.1340, -21.9038, 'Miklabraut', 291], [64.1359, -21.9159, 'Miklabraut', 287], [64.1359, -21.9298, 'Hringbraut', 278], [64.1410, -21.9388, 'Sóleyjargata', 343], [64.1471, -21.9364, 'Lækjargata', 38], [64.1473, -21.9230, 'Sæbraut', 129]], pace: 51, bend: 0.98 },
   { id: 'elite-08', type: 'road', name: '南岸直线极速赛', region: 'south', class: 'S', season: 'summer', weather: 'wind', hour: 4.2,
     at: [[63.43, -18.95, '1'], [63.53, -18.45, '1']], cut: [3800, 19400], pace: 60, bend: 1.08 },

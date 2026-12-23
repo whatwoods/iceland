@@ -43,7 +43,7 @@ export function gameUI(actions) {
   const tip = h('div#caption', { hidden: true }), skip = h('button#skip', null, '跳过'), tape = h('div#tape', null, h('b', null, '倒带'), h('span.num'), h('i', null, h('em')));
   const freeze = h('figure#freeze', { hidden: true }, h('img'), h('figcaption'));
   layer.append(chain, msg, entry, bar, board, count, check, shout, aim, grid, result, seal, prize, tip, skip, tape, freeze);
-  let shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null, dropped;
+  let shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null, cuts;
 
   const queue = notices((title, detail) => {
     msg.firstChild.textContent = title;
@@ -205,9 +205,10 @@ export function gameUI(actions) {
       const [pos, run] = bar.children, [track, times, line] = run.children;
       label(pos.children[0], r.rank);
       label(pos.children[1], '/' + (r.cuts ? alive(r).length + 1 : r.fieldSize));
-      if (r.dropped !== dropped) {
-        dropped = r.dropped;
-        if (dropped) yell(dropped.name + '出局', '还剩 ' + (alive(r).length + 1) + ' 台', 'low');
+      // 倒带会把线数退回去，只在往前过线时喊。
+      if (r.cut !== cuts) {
+        if (r.cut === cuts + 1) yell(r.dropped.name + '出局', '还剩 ' + (alive(r).length + 1) + ' 台', 'low');
+        cuts = r.cut;
       }
       bar.classList.toggle('el-last', lastOne(r));
       if (rank !== r.rank) {
