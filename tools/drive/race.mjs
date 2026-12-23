@@ -61,7 +61,7 @@ for (const e of events.events) {
     fast = Math.max(fast, m.speed);
     for (const d of race.ai) if (d.meters < course.progress) seen.add(d);
   }
-  const T = race.elapsed, medal = race.phase !== 'result' ? '未完' : T <= e.medals[2] ? '金' : T <= e.medals[1] ? '银' : T <= e.medals[0] ? '铜' : '无';
+  const T = race.elapsed, medal = race.phase !== 'result' ? '未完' : race.dropout ? '出局' : T <= e.medals[2] ? '金' : T <= e.medals[1] ? '银' : T <= e.medals[0] ? '铜' : '无';
   console.log([sk, e.type, e.class, id, medal, '名次', race.rank + '/' + race.fieldSize, '÷金', (T / e.medals[2]).toFixed(2), '复位', resets, ...(e.elite ? ['用时', T.toFixed(1), '线', e.medals.join('/'), '最高', (fast * 3.6).toFixed(0), race.dropout ? '出局' : '', '超车', seen.size] : []), e.id, ...(local ? [local.name, '第' + (race.grid.filter((d) => d !== local && (d === race.auto ? lead(race, local) > 0 : (d.finish || Infinity) < (local.finish || Infinity) || (!local.finish && !d.finish && d.meters > local.meters))).length + 1), '晚', lead(race, local).toFixed(1) + ' 秒'] : [])].join(' '));
 }
 process.exit(0);
