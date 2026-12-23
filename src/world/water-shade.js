@@ -92,12 +92,13 @@ vec3 squared(vec3 c){return c*c;}
 // 取几点当作竖向的抹开：浪坡越乱抹得越长，横向几乎不动。
 vec3 shoreMirror(vec3 env,vec3 V,vec2 tilt,float rough,float dist,float level){
  if(mirrorValid<.5||level<.05||abs(local.y-mirrorHeight)>8.||dist>4200.)return env;
+ // 远处的水面几乎和视线平行，取得太近会落在倒影图里挖掉的湖面上，映成一条亮线：越远打得越远、越高。
  vec3 seen=vec3(0.);float share=0.,spread=sqrt(rough);
  vec2 toward=normalize(vec2(V.x,-V.z)+1e-4);
  float jitter=.3*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
  for(int i=0;i<3;i++){
-   vec3 Q=reflect(-V,waveNormal(tilt*.8+(float(i)-1.+.7*jitter)*.62*spread*toward));Q.y=max(.004,Q.y);
-   vec4 uv=mirrorMatrix*vec4(vec3(local.x,mirrorHeight,local.z)+Q*min(240.,40.+dist),1.);
+   vec3 Q=reflect(-V,waveNormal(tilt*.8+(float(i)-1.+.7*jitter)*.62*spread*toward));Q.y=max(.004+.018*smoothstep(700.,2600.,dist),Q.y);
+   vec4 uv=mirrorMatrix*vec4(vec3(local.x,mirrorHeight,local.z)+Q*max(min(240.,40.+dist),dist*.5),1.);
    vec2 st=uv.xy/max(uv.w,.01)*.5+.5;
    vec2 border=smoothstep(vec2(-.10,0.),vec2(0.,.05),st)*(1.-smoothstep(vec2(1.,.95),vec2(1.10,1.),st));
    vec4 m=textureLod(lakeMirror,clamp(st,.002,.998),0.);if(linearOutput>.5)m.rgb=toDisplay(m.rgb);
@@ -194,9 +195,9 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  vec3 env;float lost=1.;
  float level=max(w.inland,max(w.calm,w.sea*(1.-smoothstep(.25,.55,w.fetch))));
  // 西角那片湾和潮滩连着，同样映着山。
- level=max(level,1.-smoothstep(3900.,4800.,length(xy-vec2(695263.,423172.))));
+ float bay=1.-smoothstep(3900.,4800.,length(xy-vec2(695263.,423172.)));level=max(level,bay);
 #if LOW_TERRAIN == 1
- env=horizonColor(R);
+ env=horizonColor(R)*(1.-.55*bay*(1.-smoothstep(.01,.05,V.y)));
 #else
  // 外海的一个像素里有朝各个方向的浪面，映的是一大片天的平均；再远就只剩天边的颜色。
  env=horizonColor(R);
