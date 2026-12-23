@@ -171,7 +171,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  float depth=open>.5||w.sea>.5?max(0.,-w.fringe)*.058:river>.5?mix(.05,.9,smoothstep(.1,1.,w.shallow))+.40*w.silt:max(0.,w.shallow)*3.4+pow(max(0.,w.shallow),3.)*7.;
  float up=max(0.,dot(V,wn));
  vec3 through=exp(-k*depth*(1.15+1./sqrt(1.-.56*(1.-V.y*V.y))));
- float light=.30+.62*max(0.,sun.y);
+ float light=.30+.62*max(0.,sun.y)+.22*turbid;
  moonDiffuse=max(0.,moon.y);
  vec3 body=illuminate(sqrt(deep),light,visibility);
  float bedSeen=max(through.r,max(through.g,through.b));
@@ -191,7 +191,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
 
  // 反射：天空按粗糙度抹匀，岸上的东西来自平面倒影。
- vec3 env;
+ vec3 env;float lost=1.;
  float level=max(w.inland,max(w.calm,w.sea*(1.-smoothstep(.25,.55,w.fetch))));
  // 西角那片湾和潮滩连着，同样映着山。
  level=max(level,1.-smoothstep(2100.,2800.,length(xy-vec2(695263.,423172.))));
@@ -203,12 +203,14 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  float far=max(.62*open,smoothstep(9.,16.,px));
  if(far<1.){skyBlur=min(5.6,log2(1.+sqrt(rough)*.32*float(textureSize(cloudPhoto,0).x)));env=mix(skyColor(R,visibility),env,far);skyBlur=0.;}
  env=shoreMirror(env,V,tilt,rough,dist,level);
+ // 有倒影图时，图里空着的地方多半真是低岸上面的天，只压一点。
+ if(mirrorValid>.5)lost=mix(.35,1.,smoothstep(1500.,2600.,dist));
 #endif
  // 湖和内湾的远端映的是对岸，不是天边：没有倒影图的地方按掠视的角度压暗，免得远处横着一条亮青色。
- env*=1.-vec3(.55,.48,.50)*level*(1.-reflectedShare)*(1.-smoothstep(.015,.075,V.y));
+ env*=1.-vec3(.55,.48,.50)*lost*level*(1.-reflectedShare)*(1.-smoothstep(.015,.075,V.y));
  float cosine=max(.02,mix(V.y,dot(V,wn),.72)),F=waterFresnel(cosine,rough);
  // 浑水流急，水面碎，朝着人的小坡面多，映天的少。
- F*=1.-.35*w.silt-.25*turbid;
+ F*=1.-.35*w.silt-.45*turbid;env=mix(env,dot(env,vec3(.27,.61,.12))*vec3(1.03,1.,.92),.8*turbid);
  vec3 c=sqrt(mix(squared(body),squared(env),F));
  // 太阳低的时候，太阳周围那团亮天也映在水上，铺成比日光本身宽得多的一片暖色。
  float path=sunGlitter(V,sun,tilt,rough);
