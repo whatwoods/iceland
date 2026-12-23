@@ -81,8 +81,8 @@ function treeMaterials(map, climate) {
           float crown=clamp(.27+.67*treePart.y+.12*treePart.z,0.,1.);
           diffuseColor.rgb*=mix(vec3(1.),treePart.z<.3?vec3(1.95,.62,.28):mix(vec3(1.62,.80,.30),vec3(2.02,1.06,.34),treePart.z),decid*autumn);
           diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.90,.96,.86),vec3(1.16,1.13,1.04),treePart.z),needle);
-          float frost=needle*winter*smoothstep(.30,.95,crown)*.48;
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.58,.65,.66),frost);
+          float frost=winter*smoothstep(.30,.95,crown)*mix(.30,.58,needle);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.72,.76),frost);
         `,
           )
           .replace(

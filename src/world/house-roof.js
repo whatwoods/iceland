@@ -1,3 +1,4 @@
+import { snowLightGLSL } from './frozen-ground.js';
 import * as T from 'three';
 import { skyPhotoGLSL } from './climate.js';
 import { buildingShadow } from './building-material.js';
@@ -139,6 +140,7 @@ export function roofMaterial(climate) {
       skyK: climate.u.skyK,
       cloudPhoto: climate.u.cloudPhoto,
       daylight: climate.u.daylight,
+      beamTint: climate.u.beamTint,
     });
     const vary = 'varying vec3 roofCoord;varying float part,finishPhase,roofRise,gableHalf;flat varying float roofLook;\n';
     shader.vertexShader =
@@ -159,7 +161,8 @@ roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
       );
     shader.fragmentShader =
       vary +
-      'uniform float winter,wetness,daylight,cloud;uniform vec3 sun;uniform sampler2D field,cloudPhoto;\n' +
+      'uniform float winter,wetness,daylight,cloud;uniform vec3 sun,beamTint;uniform sampler2D field,cloudPhoto;\n' +
+      snowLightGLSL +
       skyPhotoGLSL + claddingGLSL +
       shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',buildingShadow)
         .replace(
@@ -291,6 +294,14 @@ roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
             float glint=pow(max(0.,dot(ray,sun)),31.+41.*wetness)*(.17+.25*wetness)*(1.-snow);
             outgoingLight+=vec3(.76,.73,.64)*directionalLights[0].color*(.29*vLocalSunlight*glint);
           #endif
+        }
+        // 屋顶的雪和地上的雪同一套受光，不然白地上立着灰顶。
+        if(snow>.01){
+          float roofSun=0.;
+          #if NUM_DIR_LIGHTS > 0
+            roofSun=vLocalSunlight;
+          #endif
+          outgoingLight=mix(outgoingLight,snowLight(vec3(.80,.84,.87),outgoingLight,inverseTransformDirection(normal,viewMatrix),roofSun,1.),smoothstep(.1,.8,snow));
         }
         #include <opaque_fragment>`,
         );

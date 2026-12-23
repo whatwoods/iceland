@@ -9,6 +9,9 @@ import { junctionClearance } from './road-junction.js';
 import { inParking } from './reynis-parking.js';
 import { houses } from './settlement-data.js';
 import content from '../generated/events.js';
+import { lavaSolids } from './lava.js';
+import { inRift, riftSolids } from './rift.js';
+import { inLagoon } from './lagoon.js';
 
 // 野外赛的赛道两侧各留十米，不放石头。
 const lanes = new Map(), LANE = 64;
@@ -63,9 +66,11 @@ function survey(i, j) {
     if (rise > 15) { chance = Math.max(chance, .20 + .30*patch*Math.min(1, (rise-15)/16)); big = 1.25; moss = Math.max(moss, type === 3 ? .3 : .55); }
     else if (water && type !== 5) { chance = Math.max(chance, .10 + .5*patch); big = .5; round = 1; moss *= .4; }
   }
-  if (lava) { chance *= .25; moss = .95; }
+  // 苔藓熔岩里露头全由苔垫表现；硬棱大石立在苔原上不像。
+  if (lava) return null;
   // 地热光地上没有散石，石锥由 hverir.js 摆。
   if (Math.hypot(x - 600700, y - 573300) < 700) return null;
+  if (inRift(x, y, 0) || inLagoon(x, y, 1) || geo.type(x, y) === 1) return null;
   if (u > chance) return null;
   const f = u/chance, r = .30 + big*(.22*f + 1.05*f**6);
   const q = ground.roads.nearest(x, y, 14, {});
@@ -93,6 +98,9 @@ export function solidRocks(x, y, radius = 2) {
       const rock = rockAt(i, j);
       if (rock && Math.hypot(rock[0] - x, rock[1] - y) < radius + rock[2]) rocks.push(rock);
     }
+  // 裂谷岩墙只挡车，画面在 rift.js。
+  rocks.push(...riftSolids(x, y, radius));
+  rocks.push(...lavaSolids(scene.ground, scene.clear, x, y, radius));
   return rocks;
 }
 

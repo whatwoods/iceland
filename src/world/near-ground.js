@@ -12,6 +12,7 @@ import { rockGround, solidRocks, solidStones, stoneFragment, stoneShape } from '
 import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
 import { lagoon } from './ice.js';
 import { lavaField } from './lava.js';
+import { hummocks } from './meadow-hummocks.js';
 import { mossyLavaAt } from './volcanic-ground.js';
 import * as T from 'three';
 import { project, westLava } from './projection.js';
@@ -84,6 +85,7 @@ export function nearGround(scene, ground, climate, jobs) {
   const patches = [false, true].map((dense) => coverPatch(root, ground, climate, jobs, dense, map));
   const stones = solidStones(root, climate);
   const lavaRocks = lavaField(root, ground, climate, jobs, cleared);
+  const dunes = hummocks(root, ground, climate);
   const projection = new T.Matrix4(), frustum = new T.Frustum();
   return {
     solidRocks,
@@ -102,6 +104,7 @@ export function nearGround(scene, ground, climate, jobs) {
       for (const patch of patches) patch.update(x, y, ox, oy, tier, on);
       const height = (px, py, cx, cy, normal) => plantingHeight(ground, px, py, cx, cy, tier === 0 ? 12 : 32, normal);
       lavaRocks.update(x, y, ox, oy, tier, on, height);
+      dunes(x, y, ox, oy, tier, on);
       if (on) stones.update(x, y, ox, oy, tier, ground, jobs, height);
     },
   };
@@ -274,12 +277,12 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         if (lupin > pick && !worked && type !== 5 && (type !== 4 || lupin > .5)) {
           kind = 0;
           cover[0] = plant.lupin; cover[1] = type === 4 ? plant.lyme : plant.grass;
-          cover[2] = type === 4 ? .5 : .52 - .34*patch;
+          cover[2] = type === 4 ? .55 : .58 - .28*patch;
           size = .92 + .30*value;
           if (type === 4) cover[1] = -1;
         } else if (moss || lava) {
           // 蓝湖一带的水面高于地面网格，草丛会浮在水上，不撒。
-          if (value < (lava ? .09 : .30) && Math.hypot(px - 330619, py - 379716) > 900) { kind = 0; size = lava ? .9 : .8; }
+          if (value < (lava ? .02 : .30) && Math.hypot(px - 330619, py - 379716) > 900) { kind = 0; size = lava ? .6 : .8; }
           cover[0] = -1; cover[1] = plant.tussock; cover[2] = .60;
           if (!lava) cover[1] = plant.heath;
         } else if (type === 3 && birchScrub(px, py)*flat > .15 + .85*value) {
@@ -304,6 +307,8 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           if (worked) { cover[0] = value < .3 ? plant.panicle : plant.grass; cover[1] = plant.grass; cover[3] = .02 + .98*cutHay(px, py); }
           size = (.86 + .30*value)*(1 - .34*exposed);
         } else if (dense) kind = 1;
+        // 米湖南岸贴水的草簇会从水里冒出成片碎点。
+        if (Math.abs(px - 590974) + Math.abs(py - 565134) < 1400 && (ground.geo.type(px + 24, py) < 2 || ground.geo.type(px - 24, py) < 2 || ground.geo.type(px, py + 24) < 2 || ground.geo.type(px, py - 24) < 2)) continue;
         if (Math.hypot(px - 600700, py - 573300) < 700 && (kind === 0 || value < .9)) continue;
         if (kind < 0 || !flat && kind === 0) continue;
         if (lawn) {
