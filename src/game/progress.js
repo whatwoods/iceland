@@ -1,3 +1,4 @@
+import { tell } from './bus.js';
 export const levelXP = (level) => Math.round(75 * (level - 1) ** 1.93);
 export function levelOf(xp) {
   let level = 1;
@@ -57,12 +58,21 @@ export function newProgress(car = 'D') {
     lastDay: '',
     ring: null,
     certificate: null,
+    // 护照（career.js）、车辆熟练（mastery.js）、每周和转盘（week.js）
+    stamps: [],
+    career: {},
+    mastery: {},
+    week: null,
+    spins: 0,
+    prizes: {},
   };
 }
 export function reward(p, money, xp) {
   p.money += Math.round(money);
   p.earned += Math.round(money);
+  const was = levelOf(p.xp);
   p.xp += Math.round(xp);
+  for (let level = was + 1; level <= levelOf(p.xp); level++) tell('level', { p, level });
 }
 export function award(p, kind, multiplier = 1) {
   const [money, xp] = payouts[kind];

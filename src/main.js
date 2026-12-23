@@ -1114,7 +1114,7 @@ async function startGame() {
     tripRun = null;
     tripBar.hidden = true;
     document.body.classList.remove('touring');
-    const r = settleTrip(game.progress, run.t, run.route.length, run.time);
+    const r = settleTrip(game.progress, run.t, run.route.length, run.time, car.id);
     audio?.chime('finish');
     if (r.medal) audio?.chime('medal', r.medal, 0.54);
     game.screen.notify(run.t.name + '  ' + clock(run.time), (r.pb ? 'PB  ' : '') + ['', '铜牌', '银牌', '金牌'][r.medal] + '  +' + r.money + ' kr', 4);

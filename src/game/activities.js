@@ -1,4 +1,5 @@
 import { award, reward } from './progress.js';
+import { tell } from './bus.js';
 export const challengeNames = { speed: '测速点', zone: '区间测速', drift: '漂移段', jump: '飞跃点' };
 export class Challenges {
   constructor(progress, notify) {
@@ -8,6 +9,7 @@ export class Challenges {
     this.last = null;
   }
   step(dt, car, items) {
+    this.car = car.id;
     const speed = Math.abs(car.speed),
       active = this.active;
     if (active) {
@@ -46,6 +48,7 @@ export class Challenges {
     const score = Math.round(value * 10) / 10;
     if (!old || score > old.score) this.p.best[c.id] = { score, stars };
     if (stars > (old?.stars || 0)) award(this.p, c.type, (stars - (old?.stars || 0)) / 3);
+    tell('challenge', { p: this.p, item: c, stars, old: old?.stars || 0, value: score, car: this.car });
     this.notify(
       challengeNames[c.type],
       '★'.repeat(stars) + '☆'.repeat(3 - stars) + '　PB ' + this.p.best[c.id].score,
@@ -70,6 +73,7 @@ export class Combo {
   }
   reset() {
     this.points = 0;
+    this.kinds = {};
     this.multiplier = 0;
     this.timer = 0;
     this.kind = '';
@@ -90,6 +94,7 @@ export class Combo {
   }
   add(kind, base) {
     this.kind = kind;
+    this.kinds[kind] = (this.kinds[kind] || 0) + 1;
     this.multiplier = Math.min(TOP, this.multiplier ? this.multiplier + 0.25 : 1);
     this.points += Math.round(base * this.multiplier);
     this.timer = HOLD;
@@ -116,6 +121,7 @@ export class Combo {
       p.topChain = Math.max(p.topChain, this.points);
       this.best = Math.max(this.best || 0, this.points);
       this.banked?.(this.points);
+      tell('chain', { p, points: this.points, car: car.id, kinds: this.kinds });
       this.epoch++;
       this.reset();
     }

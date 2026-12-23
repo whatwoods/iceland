@@ -11,6 +11,7 @@ import { Challenges, Combo } from './activities.js';
 import { nextBend, target } from '../world/advice.js';
 import { SPECS } from '../drive/specs.js';
 import { award, dailyBook, checkBadges, levelOf, settleRace, dateKey, PHYS } from './progress.js';
+import { tell } from './bus.js';
 import { RoadSurvey } from './road-survey.js';
 import { gameUI } from './drive-ui.js';
 import { storePostcard } from './album.js';
@@ -97,6 +98,7 @@ export function journey(api) {
     survey = new RoadSurvey(roads, content.collections, p);
     survey.onComplete = (r) => {
       award(p, 'roadBook');
+      tell('road', { p, item: r });
       screen.notify('道路收集', r.name);
     };
     combo.banked = screen.bank;
@@ -268,6 +270,7 @@ export function journey(api) {
     } else if (s.kind !== 'sight')
       screen.notify(s.kind === 'hotspring' ? '野温泉' : '道路调查', s.name_zh || s.name);
     award(p, s.kind || 'roadBook');
+    tell('find', { p, item: s, kind: s.kind || 'survey' });
     api.save();
   }
   async function discover(s) {
@@ -306,6 +309,7 @@ export function journey(api) {
           p.camps.push(o.id);
           if (p.intro === 4) p.intro = 5;
           award(p, 'camp');
+          tell('camp', { p, id: o.id });
           screen.notify('营地开张', o.name);
           api.save();
         }
@@ -412,10 +416,12 @@ export function journey(api) {
         if (combo.points) {
           combo.best = Math.max(combo.best || 0, combo.points);
           combo.timer = 0;
-          combo.step(0, { speed: 0, slip: 0, impact: 0, hit: true, km: car.km }, p);
+          combo.step(0, { id: car.id, speed: 0, slip: 0, impact: 0, hit: true, km: car.km }, p);
         }
         r.combo = combo.best || 0;
+        const first = !p.finishes[r.event.id];
         r.reward = settleRace(p, r.event, r.elapsed, r.rank, r.medal, r.success, r.rewound);
+        tell('race', { p, race: r, reward: r.reward, car: car.id, first });
         r.stop = nextStop();
         api.raceDone(r);
         if (r.event.type === 'rally' && r.reward.pb) p.ghosts[r.event.id] = r.trace;

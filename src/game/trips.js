@@ -1,4 +1,5 @@
 // 公路之旅：沿真实名路从一个地标开到另一个地标，计时、按均速给奖牌
+import { tell } from './bus.js';
 import locations from '../../docs/data/landmarks.json' with { type: 'json' };
 import { project } from '../world/projection.js';
 import { snapRoad, trip } from '../world/navigation.js';
@@ -41,7 +42,7 @@ export function tripMedals(t, meters) {
   return t.pace.map((v) => (meters / 1000 / v) * 3600);
 }
 // 结算：返回奖牌（0 没有、1 铜、2 银、3 金）和奖励
-export function settleTrip(p, t, meters, seconds) {
+export function settleTrip(p, t, meters, seconds, car) {
   const lines = tripMedals(t, meters),
     medal = seconds <= lines[0] ? 3 : seconds <= lines[1] ? 2 : seconds <= lines[2] ? 1 : 0,
     km = meters / 1000;
@@ -53,5 +54,6 @@ export function settleTrip(p, t, meters, seconds) {
     xp = Math.round(km * 14 * k);
   reward(p, money, xp);
   p.trips[t.id] = { seconds: Math.min(time, seconds), phys: PHYS, medal: Math.max(best?.medal || 0, medal) };
+  tell('trip', { p, trip: t, seconds, medal, car });
   return { medal, money, xp, pb };
 }
