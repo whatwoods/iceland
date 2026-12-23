@@ -1,4 +1,5 @@
 // 驾驶时盖在画面上的一切：比赛条、连段、倒数、赛前页、结算、领车、倒带。
+import { notices } from './notices.js';
 import { cars } from '../drivetrain.js';
 import { drawRidge } from '../ui/ridge.js';
 import { screen as device } from '../ui/screen.js';
@@ -39,15 +40,15 @@ export function gameUI(actions) {
   const tip = h('div#caption', { hidden: true }), skip = h('button#skip', null, '跳过'), tape = h('div#tape', null, h('b', null, '倒带'), h('span.num'), h('i', null, h('em')));
   const freeze = h('figure#freeze', { hidden: true }, h('img'), h('figcaption'));
   layer.append(chain, msg, entry, bar, board, count, check, shout, aim, grid, result, seal, prize, tip, skip, tape, freeze);
-  let timer, shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null;
+  let shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null;
 
-  function notify(title, detail = '', seconds = 2) {
+  const queue = notices((title, detail) => {
     msg.firstChild.textContent = title;
     msg.lastChild.textContent = detail;
+    msg.hidden = true;
+    void msg.offsetWidth;
     msg.hidden = false;
-    clearTimeout(timer);
-    timer = setTimeout(() => (msg.hidden = true), seconds * 1000);
-  }
+  }, () => (msg.hidden = true));
   /** 屏幕中间拍一下的大字。 */
   function yell(text, detail = '', kind = '') {
     shout.children[0].textContent = text;
@@ -134,8 +135,8 @@ export function gameUI(actions) {
       r.success ? h('div.gains', null, facts.map(([v, unit]) => fact(v, unit)), h('div.lv', null, h('b.num', null, String(lv)), h('div.xp-track', null, xp), h('span', null, '级'))) : null,
       marks ? h('div.marks', null, h('div', null, marks.name + '印记', h('strong.num', null, marks.gain ? '+' + marks.gain : marks.have + '/' + marks.need)), h('i', null, bar)) : null,
       h('footer', null,
-        r.stamp ? null : r.success && (gain.unlock || r.stop) ? h('button', { onclick: () => actions.leave() }, '接着开') : r.success ? null : h('button', { onclick: () => actions.leave() }, '不跑了'),
-        r.success && !r.stamp ? h('button', { onclick: () => actions.start(r.event, true, true) }, '再来') : null,
+        r.stamp || gain.unlock ? null : r.success && r.stop ? h('button', { onclick: () => actions.leave() }, '接着开') : r.success ? null : h('button', { onclick: () => actions.leave() }, '不跑了'),
+        r.success && !r.stamp && !gain.unlock ? h('button', { onclick: () => actions.start(r.event, true, true) }, '再来') : null,
         next),
     ].filter(Boolean));
     requestAnimationFrame(() => requestAnimationFrame(() => (xp.style.width = Math.min(100, ((p.xp - start) / span) * 100) + '%')));
@@ -275,11 +276,10 @@ export function gameUI(actions) {
     bank: (points) => fly('+' + Math.ceil(points / 22) + ' 经验', 'banked'),
     broke: (points) => fly('断了　−' + points.toLocaleString(), 'broken'),
     overtake: (r) => yell('超！', '第' + place[Math.min(7, r.ai.filter((d) => d.finish || d.meters > r.course.progress).length + 1)], 'side'),
-    clearNotice() {
-      clearTimeout(timer);
-      msg.hidden = true;
-    },
-    notify,
+    clearNotice: queue.clear,
+    notify: queue.say,
+    tip: queue.tip,
+    notices: queue,
     tick,
     showEntry,
     caption(text) {

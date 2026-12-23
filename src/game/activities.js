@@ -52,7 +52,7 @@ export class Challenges {
     tell('challenge', { p: this.p, item: c, stars, old: old?.stars || 0, value: score, car: this.car });
     this.notify(
       challengeNames[c.type],
-      '★'.repeat(stars) + '☆'.repeat(3 - stars) + '　PB ' + this.p.best[c.id].score,
+      '★'.repeat(stars) + '☆'.repeat(3 - stars) + '　最佳 ' + this.p.best[c.id].score,
       2,
     );
   }

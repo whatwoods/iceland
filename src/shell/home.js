@@ -10,6 +10,7 @@ import { points as ringPoints } from '../game/ring.js';
 import { cars } from '../drivetrain.js';
 import { levelOf } from '../game/progress.js';
 import { stampCount, tripMarks } from '../game/career.js';
+import { fresh, opened, visited } from '../game/guide.js';
 import { h, svg, clock, grade, medal, num, iconButton } from './kit.js';
 
 export const regionName = {
@@ -41,9 +42,10 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
     const [value, unit, line] = notes[key] || [];
     info.replaceChildren(h('b.num', null, value || ''), h('span', null, unit || ''), h('p', null, line || ''));
   };
+  const rows = {};
   const row = (key, icon, name, fn, cls = '') => {
     counts[key] = h('span.n.num');
-    return h('button.hm-row' + cls, { onclick: fn, onpointerenter: () => say(key), onfocus: () => say(key) }, h('i', { html: svg(icon) }), h('b', null, name), counts[key]);
+    return rows[key] = h('button.hm-row' + cls, { onclick: () => { visited(p(), key); fn(); }, onpointerenter: () => say(key), onfocus: () => say(key) }, h('i', { html: svg(icon) }), h('b', null, name), counts[key]);
   };
   const menu = h(
     'nav.home-menu',
@@ -82,6 +84,10 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
     });
     for (const k of ['events', 'trips', 'week', 'garage']) counts[k].textContent = notes[k][0];
     counts.ring.textContent = q.certificate ? '完成' : notes.ring[0];
+    for (const [k, el] of Object.entries(rows)) {
+      el.hidden = !opened(q, k);
+      el.classList.toggle('new', fresh(q, k));
+    }
     counts.go.innerHTML = '';
     say('go');
     menu.firstChild.focus({ preventScroll: true });

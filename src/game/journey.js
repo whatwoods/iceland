@@ -12,13 +12,14 @@ import { nextBend, target } from '../world/advice.js';
 import { SPECS } from '../drive/specs.js';
 import { entryGrade, PARTS, rivalStrength } from '../drive/parts.js';
 import { fitPart, resetTune, slide, useSet } from './workshop.js';
-import { light, listen, perks, raceBonus } from './mastery.js';
+import { light, listen, readyNodes, perks, raceBonus } from './mastery.js';
 import { award, dailyBook, checkBadges, settleRace, dateKey, PHYS } from './progress.js';
 import { on, tell } from './bus.js';
 import { byId, capitalOf, chart, lockOf, marks, nextGoal, pace, seasonOpen, silver, stamp, stamped, won } from './career.js';
 import { spaced } from './prizes.js';
 import { arrivalOf } from './trips.js';
-import { roamSeason, thisWeek, weekTick } from './week.js';
+import { guide, opened } from './guide.js';
+import { roamSeason, score, thisWeek, weekTick } from './week.js';
 import { RoadSurvey } from './road-survey.js';
 import { gameUI } from './drive-ui.js';
 import { storePostcard } from './album.js';
@@ -154,7 +155,7 @@ export function journey(api) {
   };
   const screen = gameUI(actions);
   // 比赛里做成的写在结算页上，不再弹。
-  on('week', (e) => race || screen.notify('本周 +' + e.points + ' 分', e.name + (e.money ? '　+' + spaced(e.money) + ' 克朗' : ''), 3));
+  on('week', (e) => race || !opened(p, 'week') || screen.notify('本周 +' + e.points + ' 分', e.name + (e.money ? '　+' + spaced(e.money) + ' 克朗' : ''), 3));
   // 印记到了半程、攒满，说一声并发小奖。比赛里的留到结算后再说。
   let steps = [];
   const check = (region) => {
@@ -166,6 +167,7 @@ export function journey(api) {
   on('challenge', (d) => check(d.item.region));
   on('find', (d) => check(d.item.region));
   on('trip', (d) => check(d.trip.region));
+  const learn = { talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
   function saySteps() {
     if (race || api.quiet() || !steps.length) return;
     const s = steps.shift(), r = byId[s.region || s.id];
@@ -311,11 +313,14 @@ export function journey(api) {
     return { kind: 'free', name: '', text: '' };
   }
   /** 赶时间去没到过的下一区：放到离营地三公里的路上。想看风景走进区路。 */
-  function hop(id) {
+  function hop(id, away = 3000) {
     const camp = content.camps.find((c) => c.id === id);
-    if (!camp || race || p.intro < 5) return false;
+    if (!camp || race || p.intro < (id === 'capital' ? 4 : 5)) return false;
     if (p.camps.includes(id)) return actions.travel(id);
-    const c = api.car(), way = trip(roads, [snapRoad(roads, c.x, c.y), snapRoad(roads, ...camp.start)]), q = coursePoint(way, Math.max(0, way.length - 3000));
+    const c = api.car(), way = trip(roads, [snapRoad(roads, c.x, c.y), snapRoad(roads, ...camp.start)]);
+    // 路会绕回来，光按路程退可能还在营地门口：再往回退到直线也够远。
+    let back = Math.max(0, way.length - away), q = coursePoint(way, back);
+    while (back > 0 && Math.hypot(q.x - camp.start[0], q.y - camp.start[1]) < away * 0.75) q = coursePoint(way, (back = Math.max(0, back - 200)));
     p.ring = null;
     api.setNav(null);
     api.place([q.x, q.y], Math.atan2(q.ux, q.uy));
@@ -517,6 +522,7 @@ export function journey(api) {
   function step(dt, auto) {
     const car = api.car();
     seconds += dt;
+    screen.notices.step(dt, api.quiet() || (race && race.phase !== 'running') || document.body.classList.contains('film'), !!race);
     const km = Math.max(0, car.km - previousKm);
     previousKm = car.km;
     p.km += km;
@@ -591,7 +597,7 @@ export function journey(api) {
         const cap = capitalOf(r.event);
         if (cap && won(r)) r.stamp = stamp(p, cap.id);
         else if (r.event.winter && won(r)) r.stamp = silver(p, area);
-        r.marks = stamped(p, area) || !r.success ? null : { gain: marks(p, area).have - was, ...marks(p, area), name: byId[area].name };
+        r.marks = stamped(p, area) || !r.success || !p.camps.includes(area) ? null : { gain: marks(p, area).have - was, ...marks(p, area), name: byId[area].name };
         tell('race', { p, race: r, reward: r.reward, car: car.id, first });
         r.stop = r.follow || nextStop();
         api.raceDone(r);
@@ -622,6 +628,7 @@ export function journey(api) {
       weekTick(p, car);
       checkBadges(p, sites);
       saySteps();
+      if (!race && !api.quiet() && !screen.notices.waiting) guide(p, learn, screen.tip);
       screen.goal(goal());
     }
   }

@@ -10,6 +10,8 @@ export function bondTag() {
   let timer = 0, payTimer = 0;
   return {
     gain(p, id, n, ready) {
+      // 没开营地、正在比赛时，不催人去点天赋。
+      ready &&= p.intro >= 5 && !document.body.classList.contains('racing');
       const next = nextNode(p, id);
       who.textContent = ready ? '能点天赋了，回营地' : cars[id].name;
       gain.textContent = '+' + n;

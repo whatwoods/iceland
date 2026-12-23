@@ -1264,7 +1264,12 @@ async function startGame() {
         save();
         film.play([around(() => car, { bearing: 40, sweep: 64, near: 4.9, height: 0.62, look: 0.6, fov: 42, seconds: 11, side: device.pc ? 0.7 : 0 })]);
         title.show(cars[what].name, { color: '#ffffff', y: 0.42, w: 0.9, h: 0.5 });
-        game.screen.prize(cars[what], () => { title.hide(); endFilm(1.1); });
+        game.screen.prize(cars[what], () => {
+          title.hide();
+          endFilm(1.1);
+          // 头一台车领到手，直接放到第一个营地附近，别空开四分多钟。
+          if (game.progress.intro === 4) game.actions.hop('capital', 2000);
+        });
         audio?.chime('medal', 3);
       } finally {
         curtain.held = false;
