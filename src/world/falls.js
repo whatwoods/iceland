@@ -479,6 +479,25 @@ function column(m, x, z, r, y0, y1, nx, nz, turn, shade, under) {
 }
 
 // 斯瓦蒂瀑布：半圆的柱状玄武岩崖，上段的柱子断了脚悬在外面，水从正中的缺口落下。
+// 崩落的断柱：长轴任意倒向的六棱柱，端面不齐。
+function chunk(m, x, y, z, r, len, yaw, pitch, turn, shade) {
+  const d = [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)];
+  const a = [-Math.sin(yaw), 0, Math.cos(yaw)];
+  const b = [a[1] * d[2] - a[2] * d[1], a[2] * d[0] - a[0] * d[2], a[0] * d[1] - a[1] * d[0]];
+  const at = (k, end) => {
+    const c = Math.cos(turn + k * Math.PI / 3) * r, q = Math.sin(turn + k * Math.PI / 3) * r;
+    const along = len * end * (.5 + .14 * Math.sin((k % 6) * 2.4 + turn * 7 + end));
+    return [x + d[0] * along + a[0] * c + b[0] * q, y + d[1] * along + a[1] * c + b[1] * q, z + d[2] * along + a[2] * c + b[2] * q];
+  };
+  const lerp = (p, q, t) => p.map((v, i) => mix(v, q[i], t));
+  for (let k = 0; k < 6; k++) {
+    m.grid(1, 1, (u, v) => lerp(lerp(at(k + 1, -1), at(k, -1), u), lerp(at(k + 1, 1), at(k, 1), u), v), () => shade, 85);
+  }
+  for (const end of [-1, 1]) {
+    m.grid(6, 1, (u, v) => lerp([x + d[0] * len * .5 * end, y + d[1] * len * .5 * end, z + d[2] * len * .5 * end],
+      at((end > 0 ? u : 1 - u) * 6, end), v), () => shade.map((c) => c * 1.14), 85);
+  }
+}
 export function svartifoss(m, s, fine, groundAt) {
   const h = s.size.height_m;
   const path = curve([[-30, 44], [-27, 20], [-22, 3], [-13, -7], [0, -10.5], [13, -7], [21, 2], [26, 18], [31, 42]]);
@@ -505,7 +524,7 @@ export function svartifoss(m, s, fine, groundAt) {
     };
     const r = pitch * .6, bundle = Math.floor(i / 3);
     // 下段退在里面，上段挑出两排。
-    column(m, x - nx * 2.1, z - nz * 2.1, r, foot, Math.min(top, hang(u) + 1.5), nx, nz, turn, tone(0).map((c) => c * .5), false);
+    column(m, x - nx * 2.1, z - nz * 2.1, r, foot, Math.min(top, hang(u) + 1.5), nx, nz, turn, tone(0).map((c) => c * 1.05), false);
     const out = jut(u) + .8 * noise(i, 34);
     const low = hang(u) + 4.5 * (noise(bundle, 35) - .5) + 3.4 * (noise(i, 48) - .5) ** 3 * 4 + 1.6 * (noise(i, 49) - .5);
     const mid = mix(low, top, .42 + .2 * noise(i, 36));
@@ -515,6 +534,12 @@ export function svartifoss(m, s, fine, groundAt) {
       if (i % 2) column(m, x + nx * out * 1.25, z + nz * out * 1.25, r * .9, low + 1.1 + 3 * noise(i, 38), mid - .3 + noise(i, 39), nx, nz, turn, tone(3), true);
     }
   }
+  m.grid(fine ? 150 : 44, 8, (u, v) => {
+    const [x, z, nx, nz] = at(.01 + .98 * u), foot = groundAt(x, z) - 2, low = hang(u) + 1, top = rim(u) - .9;
+    const y = v < .5 ? mix(foot, low, v * 2) : mix(low, top, v * 2 - 1);
+    const off = v < .5 ? -2.3 : -.5;
+    return [x + nx * off, y, z + nz * off];
+  }, (u, v) => [.17, .15, .125], 85);
   // 崖顶：厚草皮从柱头上垂下来一截，往后隆成缓坡再接回山体。
   const turf = (u, v) => {
     const [x, z, nx, nz] = at(u), back = 13 * v * v;
@@ -530,7 +555,7 @@ export function svartifoss(m, s, fine, groundAt) {
   // 两侧和崖顶的桦树灌丛：一丛是几百片朝向随机的小叶。
   const leaf = [0x4c6422, 0x61782a, 0x768a32, 0x8c9a3c];
   const shrub = (cx, cy, cz, rx, ry, seed, tones = leaf) => {
-    const count = fine ? Math.round(150 * rx) : Math.round(36 * rx), size = fine ? .2 : .42;
+    const count = fine ? Math.round(330 * rx) : Math.round(60 * rx), size = fine ? .13 : .32;
     for (let k = 0; k < count; k++) {
       const a = noise(seed + k, 61) * Math.PI * 2, c = noise(seed + k, 62) * 2 - 1, d = .45 + .55 * noise(seed + k, 63) ** .4;
       const q = Math.sqrt(1 - c * c) * d;
@@ -561,12 +586,6 @@ export function svartifoss(m, s, fine, groundAt) {
     const rx = .7 + noise(i, 77);
     shrub(x, y + rx * .4, z, rx, rx * .65, 70000 + i * 977);
   }
-  // 崖脚到溪边是灰色的碎石滩。
-  m.grid(fine ? 26 : 10, fine ? 44 : 18, (u, v) => {
-    const z = -9 + v * 70, half = mix(13, 6, ease(0, 30, z)) * (1 + .3 * fbm(z * .12, u < .5 ? 2 : 7));
-    const x = (u - .5) * 2 * half - z * .14;
-    return [x, groundAt(x, z) + .2 * Math.min(1, 8 * Math.min(u, 1 - u)) - .03, z];
-  }, () => [.85, 0, 0], 89);
   sheet(m, (u) => {
     const x = (u - .5) * 3.4;
     return [x, h - .2 + .15 * fbm(u * 7, 2), -8.6 + .3 * fbm(u * 5, 8), 0, 1];
@@ -577,12 +596,15 @@ export function svartifoss(m, s, fine, groundAt) {
     return [x, groundAt(x, z) + .12, z];
   }, 0x789094, 94);
   creek(m, groundAt, { from: 2, reach: 64, fine, calm: .85, center: (z) => -z * .14 + 2.4 * Math.sin(z * .13), width: (z) => 4.2 + Math.sin(z * .3) });
-  // 崩下来的断柱碎块堆在崖脚和溪里。
-  for (let i = 0; i < (fine ? 340 : 80); i++) {
-    const side = i % 2 ? 1 : -1, z = -6 + noise(i, 41) ** 1.2 * 52;
-    const x = side * (1.8 + noise(i, 42) ** 1.3 * 18) - z * .14;
-    const r = .22 + noise(i, 43) ** 3 * .95, g = Math.round(92 + 70 * noise(i, 44));
-    m.ellipsoid(x, groundAt(x, z) + r * .28, z, r * (.8 + .6 * noise(i, 45)), r * (.5 + .4 * noise(i, 46)), r, g * 65536 + (g - 3) * 256 + g - 8, 34, 5);
+  // 崩下来的断柱碎块堆在崖脚和溪里：大的半埋着横躺，小的填缝。
+  for (let i = 0; i < (fine ? 900 : 170); i++) {
+    const near = i % 5 < 3, side = i % 2 ? 1 : -1, z = -6 + noise(i, 41) ** 1.2 * 52;
+    const creekX = -z * .14 + 2.4 * Math.sin(z * .13);
+    const x = near ? creekX + side * (1.7 + noise(i, 42) ** 1.5 * 8) : -z * .14 + side * (3 + noise(i, 42) * 16);
+    const r = .12 + noise(i, 43) ** 3 * (near ? .5 : .4), len = r * (1.6 + 2.6 * noise(i, 45));
+    const g = .17 + .15 * noise(i, 44), warm = noise(i, 46) ** 2;
+    chunk(m, x, groundAt(x, z) + r * (.35 + .5 * noise(i, 47)), z, r, len, noise(i, 48) * 6.283, (noise(i, 49) - .5) * .9,
+      noise(i, 50) * 6.283, [g * (1 + .16 * warm), g * (1 + .07 * warm), g * .96]);
   }
 }
 
