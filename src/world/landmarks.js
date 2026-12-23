@@ -198,17 +198,18 @@ function siteMaterial(env) {
           vec2 away=local.xz-vec2(0.,-14.);
           seen.rgb=creekWater(world,view,normalize(away),2.6,.5*exp(-length(away)*.085),0.,sunshine,range);
           // 冰川融水混着腐殖质，灰绿里带土黄；靠岸的浅滩看得见褐色的底。
-          float bank=smoothstep(.0,.16,min(st.x,1.-st.x)+.07*(texture2D(field,local.xz*.08).r-.5));
-          vec3 silt=mix(vec3(.43,.36,.23),vec3(.52,.505,.37),bank);
-          seen.rgb=mix(seen.rgb,illuminate(silt*(.9+.2*texture2D(field,local.xz*.021).a),.6,sunshine),.74);
-          // 水帘下翻起白水，沿流向拖成几缕，越往下游越稀。
-          float run=local.z+19.;
-          vec2 warp=texture2D(field,local.xz*.031-vec2(0.,seconds*.02)).ra-.5;
-          vec2 streak=vec2(local.x*.085+warp.x*.5+local.x*run*.0004,run*.016+warp.y*.25-seconds*.055);
-          float lace=.55*texture2D(field,streak).r+.45*texture2D(field,streak*vec2(3.1,2.3)+.4).a;
-          float churn=exp(-max(0.,run)/13.)*(1.-smoothstep(20.,32.,abs(local.x)));
-          float foam=clamp(smoothstep(.56,.74,lace+.62*churn)+smoothstep(.68,.84,lace)*.35*exp(-max(0.,run)/34.),0.,1.);
-          seen.rgb=mix(seen.rgb,illuminate(vec3(.90,.885,.83),.62,sunshine),foam*.9);
+          float shore=smoothstep(.05,.95,c.b+.5*(texture2D(field,local.xz*.08).r-.5));
+          vec3 silt=mix(vec3(.50,.42,.27),vec3(.60,.58,.43),shore);
+          // 两层错开走的细波给浑水一点明暗。
+          vec2 q=local.xz;
+          float ripple=texture2D(field,q*vec2(.13,.09)-vec2(.01,.11)*seconds*.6).r-texture2D(field,q*vec2(.21,.16)+vec2(.37,-seconds*.09)).r;
+          seen.rgb=mix(seen.rgb,illuminate(silt*(.96+.2*ripple),.66,sunshine),.78);
+          // 白水只在水帘脚下翻，向外碎成斑点淡掉。
+          vec2 warp=texture2D(field,q*.047-vec2(0.,seconds*.04)).ra-.5;
+          float lace=.55*texture2D(field,q*.11+warp*.45-vec2(0.,seconds*.085)).r+.45*texture2D(field,q*.33+warp.yx*.8-vec2(seconds*.03,seconds*.21)).a;
+          float churn=c.g;
+          float foam=clamp(smoothstep(.78,1.06,lace*.85+churn*.95),0.,1.)*smoothstep(.04,.22,churn)+smoothstep(.55,.95,churn);
+          seen.rgb=mix(seen.rgb,illuminate(vec3(.90,.885,.83)*(.9+.2*lace),.62,sunshine),min(1.,foam)*.92);
           seen.a=1.-smoothstep(.82,1.,st.y);
         }else{
           vec2 away=local.xz-vec2(0.,5.);float far=length(away);

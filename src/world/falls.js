@@ -448,6 +448,7 @@ export function godafoss(m, s, fine, groundAt) {
     }
     return best;
   };
+  const feet = [];
   const chute = (a, b, volume, layers, throwOut) => {
     const u0 = along(...a), u1 = along(...b);
     const lip = (t) => {
@@ -456,6 +457,10 @@ export function godafoss(m, s, fine, groundAt) {
       return [c.x + c.nx * out, c.top - .5 + .35 * fbm(t * 9 + u0 * 40, 2), c.z + c.nz * out, c.nx, c.nz];
     };
     sheet(m, lip, { drop: h - .7, fine, layers, throwOut, spread: .1, volume });
+    for (let i = 0; i <= 8; i++) {
+      const [fx, , fz, fnx, fnz] = lip(i / 8);
+      feet.push([fx + fnx * throwOut, fz + fnz * throwOut, Math.min(1, volume)]);
+    }
     const [x, , z, nx, nz] = lip(.5);
     const w = Math.hypot(lip(1)[0] - lip(0)[0], lip(1)[2] - lip(0)[2]);
     boil(m, x + nx * (throwOut + 1), z + nz * (throwOut + 1), w * .62 + 1.5, w * .45 + 2, groundAt(x + nx * 4, z + nz * 4) + .5, fine);
@@ -494,11 +499,21 @@ export function godafoss(m, s, fine, groundAt) {
     const x = (u - .5) * 2 * half, lip = face(along(x * .8, -23), 1)[1];
     return [x, Math.max(mix(Math.min(lip - .25, h - .5), h - .9, ease(0, .15, v)), groundAt(x, z) + .25), z];
   }, () => [.2, .28, .35], 47);
-  // 深潭。
-  m.grid(30, 16, (u, v) => {
-    const x = (u - .5) * mix(58, 78, Math.min(1, v * 1.6)), z = mix(-22, 140, v ** 1.25);
+  // 深潭。两边一直伸进崖脚里，不留直边；顶点色的绿是脚下白水的强弱，蓝是离岸的远近（0 在岸上）。
+  const wall = (z) => z < 3 ? mix(27, 33, ease(-13, 3, z)) : z < 28 ? mix(33, 37, ease(3, 28, z)) : z < 64 ? mix(37, 40, ease(28, 64, z)) : mix(40, 44, ease(64, 110, z));
+  const spot = (u, v) => {
+    const z = mix(-22, 140, v ** 1.25), x = (u - .5) * 2 * (wall(z) + 7);
+    return [x, z];
+  };
+  m.grid(fine ? 64 : 24, fine ? 70 : 24, (u, v) => {
+    const [x, z] = spot(u, v);
     return [x, groundAt(x, z) + .28, z];
-  }, () => [.1, 0, 0], 95);
+  }, (u, v) => {
+    const [x, z] = spot(u, v);
+    let churn = 0;
+    for (const [fx, fz, k] of feet) churn = Math.max(churn, k * Math.exp(-Math.hypot(x - fx, (z - fz) * .75) / 7.5));
+    return [.1, churn, ease(0, 9, wall(z) - Math.abs(x))];
+  }, 95);
 
   for (let i = 0; i < (fine ? 170 : 40); i++) {
     const side = i % 2 ? 1 : -1, z = -4 + noise(i, 21) * 90, x = side * (30 + noise(i, 22) * 8 + z * .06);
