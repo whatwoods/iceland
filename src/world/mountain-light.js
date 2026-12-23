@@ -329,6 +329,15 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
  float dull=smoothstep(.10,.40,steep)*smoothstep(30.,200.,dist)*bare*(1.-winter)*(1.-intrusive(xy));
  float grey=dot(color,vec3(.30,.60,.10)),patch_=texture(field,xy*.0017+vec2(height*.0021,.6)).r;
  color=mix(color,grey*mix(vec3(1.04,1.0,.90),vec3(1.12,.99,.80),smoothstep(.42,.62,patch_)),dull*(.22+.30*smoothstep(.35,.68,patch_+.3*(broad.a-.5))));
+ // 西峡湾：平顶玄武岩山偏紫褐，草少；夏天高处的沟里还挂着细雪条。
+ float west=smoothstep(560000.,590000.,xy.y)*(1.-smoothstep(370000.,400000.,xy.x))*bare*(1.-winter);
+ if(west>.01){
+   float stone=dot(color,vec3(.30,.60,.10));
+   color=mix(color,stone*vec3(1.09,.99,.95),west*smoothstep(.18,.55,steep)*(.45+.25*smoothstep(150.,500.,height)));
+   vec2 grade=vec2(-normal.x,normal.z)/max(.25,normal.y);
+   float line=aspectGully(xy*.8+31.,grade,height*.8)*smoothstep(380.,620.,height+150.*(broad.a-.5))*smoothstep(.25,.5,steep)*(1.-smoothstep(1.1,1.5,steep));
+   color=mix(color,vec3(.72,.76,.80),west*smoothstep(.45,.85,line)*smoothstep(.47,.60,texture(field,xy*.0009+.27).r));
+ }
  float massif=intrusive(xy)*bare;
  if(massif>.01){
    // 辉长岩的尖峰是深灰褐的裸岩，峰下一层层碎石锥灰里带粉，草只爬到坡脚。
