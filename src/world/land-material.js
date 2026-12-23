@@ -77,7 +77,7 @@ void main(){
  float steepness=length(N.xz)/N.y;
  N=hillNormal(N,hill);
  vec3 aerialColor=islandColor(xy);
- float snow=snowField(float(id==9),smoothstep(950.,1220.,altitude),aerialColor,N,frame.x,hill,broad.r,broad.a);
+ float snow=snowField(float(id==9)*(1.-freshAsh(xy)*(1.-winter)),smoothstep(950.,1220.,altitude)*(1.-freshAsh(xy)*(1.-winter)),aerialColor,N,frame.x,hill,broad.r,broad.a);
  bool parking=reynisParking(xy);
  int baseLayer=id==4||coast<16.||reynisSand(xy)>.5||parking?1:id==3||id==8?2:id==5?0:3;
  int layer=id==2?8:id==9||snow>.65?7:baseLayer;
@@ -207,10 +207,11 @@ void main(){
  float lagoonShore=1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.)));
  sandCover=max(sandCover,lagoonShore*(1.-smoothstep(8.,40.,altitude)));
  moss*=1.-sandCover;
- float crest=smoothstep(960.-autumn*350.,1260.-autumn*350.,altitude+macro.r*155.-cliff*165.);
+ // 赫克拉的残雪成条，在 mountain-light 里画，不盖整个雪帽。
+ float crest=smoothstep(960.-autumn*350.,1260.-autumn*350.,altitude+macro.r*155.-cliff*165.)*(1.-freshAsh(xy)*(1.-winter));
  vec2 surveyUV;
  vec3 aerialColor=islandColor(xy,surveyUV);
- float snowCover=snowField(snow,crest,aerialColor,n,frame.x,hill,basin.r,middle.a);
+ float snowCover=snowField(snow*(1.-freshAsh(xy)*(1.-winter)),crest,aerialColor,n,frame.x,hill,basin.r,middle.a);
  float steep=cliff*(1.-max(ice,snowCover));
  float urban=weight(ids,w,8);
  float weights[9];

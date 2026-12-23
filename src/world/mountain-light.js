@@ -356,12 +356,16 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
    cinder=mix(cinder,vec3(.135,.128,.112),smoothstep(.55,.75,broad.a+.3*(grain.r-.5))*.7)*(.8+.6*grain.r);
    color=mix(color,cinder,ash*(.55+.4*smoothstep(150.,450.,height+200.*(broad.r-.5))));
  }
- // 赫克拉夏天山体上部还挂着顺沟的宽残雪条，越往山顶连得越满。
- float hekla=freshAsh(xy)*smoothstep(560.,1050.,height+260.*(broad.r-.5));
+ // 赫克拉夏天的残雪顺着沟从山顶一条条垂下来：按绕山顶的方位取条纹，越高越连成片。
+ float hekla=freshAsh(xy)*smoothstep(520.,760.,height+200.*(broad.r-.5));
  if(hekla>.01&&winter<.5){
-   vec2 grade=vec2(-normal.x,normal.z)/max(.25,normal.y);
-   float run=aspectGully((xy-vec2(467400.,387800.))*.55,grade,height*.55);
-   float streak=smoothstep(.34,.52,.75*run+.8*(broad.a-.35)+.3*(grain.r-.5)+.55*smoothstep(950.,1450.,height));
+   vec2 d=(xy-vec2(467390.,387819.))*mat2(.8,.6,-.6,.8)*vec2(.6,1.);
+   float turn=atan(d.y,d.x)*.15915494+.5,r=length(d);
+   float bend=(grain.r-.5)*.012+(broad.a-.5)*.03;
+   float n=.62*textureLod(field,vec2((turn+bend)*11.,r*.00011),0.).r+.38*textureLod(field,vec2((turn+bend)*27.+.3,r*.0006),0.).a;
+   float cover=smoothstep(560.,1640.,height+140.*(broad.r-.5)+70.*(grain.a-.5));
+   float limit=mix(.69,.40,cover);
+   float streak=smoothstep(limit-.025,limit+.025,(n-.5)*1.5+.5+.12*(grain.r-.5));
    color=mix(color,vec3(.80,.83,.87),hekla*streak);
  }
 }
