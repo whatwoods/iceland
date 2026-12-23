@@ -147,6 +147,7 @@ void main(){
    float foam=surfFoam(train,coast,reach,coastal.y,groundMeters,broad.r,wind,seconds);
    col=mix(col,illuminate(vec3(.89,.92,.91),max(.2,sun.y),visibility),coastal.x*foam*(1.-harbourCalm(xy))*(1.-smoothstep(1.8,5.,altitude)));
  }
+ if(layer==1)col=stokksnesCheap(col,xy,V,visibility,coast-8.,altitude);
  col=fordWater(col,local,V);
  col*=carContact(local);
  vec3 E=headLight(local,N,.12+.22*winter);
