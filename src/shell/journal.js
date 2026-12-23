@@ -131,7 +131,7 @@ export function journal({ actions, progress, sites, content, percent, back, star
     const all = sites(), of = (kind) => all.filter((s) => s.kind === kind), found = (list) => list.filter((s) => p.discoveries.includes(s.id)).length;
     const cells = [
       [num(p.km), '公里'], [String(p.won), '场冠军'],
-      [Object.keys(p.finishes).length, '场赛事', content().events.length],
+      ...[content().events.filter((e) => !e.elite), content().events.filter((e) => e.elite)].map((list, i) => [list.filter((e) => p.finishes[e.id]).length, i ? '场名路' : '场赛事', list.length]),
       [Object.values(p.best).reduce((s, v) => s + (v.stars || 0), 0), '颗星', content().challenges.length * 3],
       [found(of('sight')), '处景点', of('sight').length], [found(of('hotspring')), '处温泉', of('hotspring').length],
       [found(of('relic')), '台遗车', of('relic').length], [p.roads.length, '条路走完', content().collections.length],

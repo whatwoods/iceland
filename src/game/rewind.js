@@ -3,8 +3,8 @@ const EVERY = 0.1, KEEP = 300, RATE = 3.2;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const mix = (a, b, k) => a + (b - a) * k;
 const carKeys = ['x', 'y', 'h', 'pitch', 'roll', 'steer', 'speed', 'vx', 'vy', 'vz'];
-const raceKeys = ['elapsed', 'next', 'missed', 'rank', 'brightness', 'score', 'rival', 'barrier', 'closesAt', 'lavaFill', 'lavaFront', 'stormWidth', 'stormDensity', 'sunAltitude', 'lastProgress', 'closing'];
-const rivalKeys = ['meters', 'speed', 'lane', 'targetLane', 'finish', 'stopped', 'maxStopped', 'blocked'];
+const raceKeys = ['elapsed', 'next', 'missed', 'rank', 'brightness', 'score', 'rival', 'barrier', 'closesAt', 'lavaFill', 'lavaFront', 'stormWidth', 'stormDensity', 'sunAltitude', 'lastProgress', 'closing', 'cut'];
+const rivalKeys = ['meters', 'speed', 'lane', 'targetLane', 'finish', 'stopped', 'maxStopped', 'blocked', 'out'];
 const pick = (from, keys) => { const o = {}; for (const k of keys) o[k] = from[k]; return o; };
 export function rewinder() {
   let tape = [], clock = 0, at = 0, head = 0, on = false, least = 0;
@@ -41,6 +41,7 @@ export function rewinder() {
         const p = a.ai[i], q = b.ai[i];
         d.meters = mix(p.meters, q.meters, k);
         d.finish = p.finish;
+        d.out = p.out;
         for (const key of ['x', 'y', 'ux', 'uy']) d.pose[key] = mix(p.pose[key], q.pose[key], k);
       });
     }

@@ -36,6 +36,8 @@ export const liveries = [
   row('s-post', '老邮差', 18, 2, 4),
   row('s-north', '北风', 12, 2, 4),
   row('s-ring', '环线', 17, 0, 1),
+  // 名路十场全拿下的（elite.js）。
+  row('e-tenroads', '十条名路', 16, 1, 3),
 ];
 export const liveryOf = (id) => liveries.find((l) => l.id === id);
 /** 第 i 周挂的那套；season 是 0–3。 */

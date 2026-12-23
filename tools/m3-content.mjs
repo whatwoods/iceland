@@ -37,7 +37,7 @@ function tune(event) {
 }
 if(process.argv.includes('--tune')) {
   const data=(await import('../src/generated/events.js')).default;
-  for(const event of data.events.filter(e=>!e.special)) tune(event);
+  for(const event of data.events.filter(e=>!e.special&&!e.elite)) tune(event);
   fs.writeFileSync('src/generated/events.js','export default '+JSON.stringify(data)+';\n');
   process.exit(0);
 }
@@ -246,7 +246,7 @@ function sliceEdges(edges, start, end) {
 const cut = { expedition: 480 }, most = 300;
 function trim(e) {
   const goal = cut[e.type] || most;
-  if (e.special || e.intro || e.medals[2] <= goal) return false;
+  if (e.special || e.intro || e.elite || e.medals[2] <= goal) return false;
   if (e.laps > 2) e.laps = 2;
   else {
     const keep = (goal * 0.97) / e.medals[2];
@@ -260,6 +260,43 @@ function trim(e) {
 if(process.argv.includes('--trim')) {
   const data=(await import('../src/generated/events.js')).default;
   for(const e of data.events) { const was=[e.length,e.medals[2]]; if(trim(e)) console.log(e.id,was.join(' '),'→',e.length,e.medals.join('/')); }
+  fs.writeFileSync('src/generated/events.js','export default '+JSON.stringify(data)+';\n');
+  process.exit(0);
+}
+// 名路十场（A、S 级）：--elite 只重做带 elite 标记的，别的一场不动。路线在 elite-list.mjs，阵容在 src/game/elite.js。
+if(process.argv.includes('--elite')) {
+  const { list } = await import('./elite-list.mjs'), { crewOf, MEET } = await import('../src/game/elite.js');
+  const data=(await import('../src/generated/events.js')).default, old=new Map(data.events.map(e=>[e.id,e])), only=process.argv[process.argv.indexOf('--elite')+1];
+  // 双向分开的街要按朝向挑哪一侧。
+  const street = ([lat, lon, name, heading]) => {
+    if (heading === undefined) return waypoint(roads, [lat, lon, name]);
+    const [x, y] = project(lat, lon);
+    let best = null;
+    for (const e of roads.edges) if (e.attr[1] === name) for (const s of e.segs) {
+      const dir = roadDirection(e.id) || 1, q = foot(s, x, y);
+      if (Math.cos(Math.atan2(dir * s.dx, dir * s.dy) - heading * Math.PI / 180) > .5 && (!best || q.d < best.d)) best = q;
+    }
+    return best;
+  };
+  data.events=data.events.filter(e=>!e.elite);
+  for (const { at, cut, ...spec } of list) {
+    if (only && !only.startsWith('--') && !only.split(',').includes(spec.id) && old.has(spec.id)) { data.events.push(old.get(spec.id)); continue; }
+    const way = routeBetween(at.map(street)), e = { ...spec, level: 99, elite: 1, edges: referenceEdges(cut ? sliceEdges(way, ...cut) : way), rivals: crewOf(spec).map((c) => c.model) };
+    const course = buildCourse(roads, e), first = coursePoint(course, 0), plain = { ...e, rule: undefined };
+    e.start = [Math.round(first.x), Math.round(first.y)];
+    e.length = Math.round(course.length);
+    // 定标时先不管规则：淘汰会让慢的那次跑不到终点。
+    plain.medals = [900, 800, 700];
+    tune(plain);
+    e.medals = plain.medals;
+    if (e.rule === 'catch') {
+      const race = new Race(plain, buildCourse(roads, plain), e.class), aim = e.medals[2], own = [];
+      for (const d of race.ai) { d.meters = 9; d.speed = 0; for (race.elapsed = 0; !d.finish; race.elapsed += 1/30) advanceDriver(d, race, 1/30, null, []); own.push(d.finish); }
+      e.heads = own.map((t, i) => Math.round(MEET[own.length][i] * (t - aim) * 10) / 10);
+    }
+    console.log(e.id, e.name, e.length, e.medals.join('/'), e.heads ? '先走 ' + e.heads.join('/') : '');
+    data.events.push(e);
+  }
   fs.writeFileSync('src/generated/events.js','export default '+JSON.stringify(data)+';\n');
   process.exit(0);
 }

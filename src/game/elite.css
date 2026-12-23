@@ -1,0 +1,756 @@
+/* 名路十场：赛前页、比赛条、结算、收尾、首页一栏。类名都带 el-。 */
+.el-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.4rem;
+  height: 2.8rem;
+  font: 860 2rem/1 "Gale Num", Gale, sans-serif;
+  background: var(--y);
+  color: var(--k);
+  clip-path: var(--cut-s);
+}
+.el-letter.s {
+  background: #fff;
+}
+.el-pips {
+  display: flex;
+  gap: 0.3rem;
+}
+.el-pips i {
+  width: 1.5rem;
+  height: 0.9rem;
+  background: rgba(255, 255, 255, 0.22);
+  clip-path: polygon(30% 0, 100% 0, 70% 100%, 0 100%);
+}
+.el-pips i.s {
+  height: 1.3rem;
+  margin-top: -0.4rem;
+}
+.el-pips i.on {
+  background: var(--y);
+}
+.el-pips i.fresh {
+  animation: el-hit 0.5s 1.3s both;
+}
+@keyframes el-hit {
+  from { transform: scale(4); opacity: 0; }
+}
+
+/* ===== 赛前 ===== */
+#grid.elite {
+  background: linear-gradient(180deg, rgba(10, 10, 12, 0.3), transparent 40%, rgba(10, 10, 12, 0.35));
+}
+.el-open {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0 var(--R) calc(var(--B) + 1rem) var(--L);
+}
+.el-open::before {
+  content: "";
+  position: absolute;
+  left: -4rem;
+  right: 34%;
+  bottom: 0;
+  height: 19.4rem;
+  background: var(--y);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 9rem) 100%, 0 100%);
+  animation: el-in 0.55s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+.el-open > * {
+  position: relative;
+}
+.el-open p {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 1.9rem;
+  color: var(--k);
+  animation: rise 0.4s 0.3s both;
+}
+.el-open .el-letter {
+  background: var(--k);
+  color: var(--y);
+}
+#grid.elite .el-open h2 {
+  font-size: 11.6rem;
+  line-height: 1;
+  color: var(--k);
+  animation: rise 0.4s 0.15s both;
+}
+#grid.elite.long .el-open h2 {
+  font-size: 10rem;
+}
+#grid.elite .el-open h3 {
+  position: absolute;
+  right: var(--R);
+  bottom: calc(var(--B) + 0.6rem);
+  font-size: 5rem;
+  text-shadow: var(--shade);
+  animation: rise 0.4s 0.5s both;
+}
+@keyframes el-in {
+  from { transform: translateX(-100%); }
+}
+#grid.elite.ready .el-open {
+  display: none;
+}
+#grid.elite:not(.ready) > *:not(.el-open) {
+  display: none;
+}
+.el-slab {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--L) + 45rem);
+  background: rgba(21, 19, 15, 0.94);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10rem) 100%, 0 100%);
+  animation: el-in 0.45s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+.el-slab::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--y);
+  clip-path: polygon(calc(100% - 1rem) 0, 100% 0, calc(100% - 10rem) 100%, calc(100% - 11rem) 100%);
+}
+#grid.elite .el-card {
+  position: absolute;
+  left: var(--L);
+  top: var(--T);
+  bottom: var(--B);
+  width: 34rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  animation: rise 0.4s 0.2s both;
+}
+.el-tag {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 1.5rem;
+  color: var(--soft);
+  white-space: nowrap;
+}
+#grid.elite .el-card h2 {
+  font-size: 6.6rem;
+  color: #fff;
+}
+#grid.elite .el-card h2 small {
+  margin-left: 1.2rem;
+  font-size: 2.6rem;
+  color: var(--y);
+}
+#grid.elite.long .el-card h2 {
+  font-size: 5.6rem;
+}
+.el-line {
+  font-size: 1.6rem;
+  line-height: 1.4;
+}
+#grid.elite .el-line {
+  max-width: 33rem;
+}
+#grid.elite .el-card .facts {
+  margin-top: auto;
+}
+#grid.elite .ridge {
+  width: 31rem;
+  height: 4.4rem;
+  margin: 0.6rem 0;
+  filter: none;
+  opacity: 1;
+}
+.el-rule {
+  font-size: 1.5rem;
+  color: var(--y);
+}
+#grid.elite .el-rule {
+  max-width: 30rem;
+}
+.el-crew {
+  position: absolute;
+  right: var(--R);
+  top: var(--T);
+  width: 31.5rem;
+  list-style: none;
+}
+.el-crew li {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  height: 3.4rem;
+  margin-bottom: 0.35rem;
+  padding: 0 1.6rem;
+  background: var(--ink);
+  clip-path: var(--cut-s);
+  white-space: nowrap;
+  animation: el-row 0.35s calc(0.3s + var(--n) * 0.06s) both;
+}
+@keyframes el-row {
+  from { transform: translateX(6rem); opacity: 0; }
+}
+.el-crew i {
+  width: 1.4rem;
+  font-size: 1.5rem;
+  color: var(--soft);
+}
+.el-crew b {
+  font-size: 1.9rem;
+}
+.el-crew span {
+  font-size: 1.3rem;
+  color: var(--soft);
+}
+.el-crew em {
+  margin-left: auto;
+  font-size: 1.3rem;
+  font-style: normal;
+}
+.el-crew .me {
+  background: var(--y);
+  color: var(--k);
+}
+.el-crew .me * {
+  color: inherit;
+}
+.el-alone {
+  position: absolute;
+  right: var(--R);
+  top: calc(var(--T) + 1rem);
+}
+.el-alone p {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1.4rem;
+  font-size: 4.6rem;
+  line-height: 1.25;
+  text-shadow: var(--shade);
+}
+#grid.elite > .el-pips {
+  position: absolute;
+  right: var(--R);
+  bottom: calc(var(--B) + 6.6rem);
+}
+#grid.elite .quit {
+  background: var(--ink);
+  color: #fff;
+}
+#grid.elite .go {
+  background: var(--y);
+  color: var(--k);
+}
+
+/* ===== 比赛条 ===== */
+#racebar.el-last .rank strong,
+#racebar.el-last .times > span {
+  color: #ff6a4d;
+}
+#racebar.el-last .rank strong {
+  animation: el-beat 0.8s infinite;
+}
+@keyframes el-beat {
+  50% { transform: scale(1.15); }
+}
+
+/* ===== 结算 ===== */
+.el-band {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 4.4rem;
+  padding: 0 4.4rem 0 var(--L);
+  font-size: 1.9rem;
+  background: rgba(21, 19, 15, 0.94);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 2.6rem) 100%, 0 100%);
+  animation: el-in 0.4s both;
+}
+.el-band b {
+  font-size: 2.4rem;
+}
+.el-band span {
+  color: var(--soft);
+}
+#race-result.elite .word {
+  top: calc(var(--T) + 2.6rem);
+}
+#race-result.elite.got .word {
+  color: var(--y);
+  animation: el-slam 0.45s 0.15s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+@keyframes el-slam {
+  from { transform: scale(2.6); opacity: 0; }
+}
+.el-table {
+  position: absolute;
+  right: var(--R);
+  top: calc(var(--T) + 9.4rem);
+  width: 27rem;
+  list-style: none;
+}
+.el-table li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  height: 2.2rem;
+  margin-bottom: 0.2rem;
+  padding: 0 1.4rem;
+  font-size: 1.4rem;
+  white-space: nowrap;
+  background: var(--ink);
+  clip-path: var(--cut-s);
+  animation: el-row 0.3s calc(0.7s + var(--n) * 0.06s) both;
+}
+.el-table i {
+  width: 1rem;
+}
+.el-table span {
+  font-size: 1.2rem;
+  color: var(--soft);
+}
+.el-table em {
+  margin-left: auto;
+  font-style: normal;
+}
+.el-table .me {
+  background: var(--y);
+  color: var(--k);
+}
+.el-table .me span {
+  color: inherit;
+}
+.el-count {
+  position: absolute;
+  left: var(--L);
+  bottom: var(--B);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 5.4rem;
+  animation: rise 0.35s 0.9s both;
+}
+.el-count span {
+  font-size: 1.8rem;
+}
+.el-count b {
+  font-size: 2.6rem;
+  color: var(--y);
+}
+
+/* ===== 收尾 ===== */
+.elite-finish .el-head {
+  position: absolute;
+  left: var(--L);
+  top: var(--T);
+}
+.elite-finish .el-head h2 {
+  font-size: 8.4rem;
+  line-height: 1.05;
+  color: var(--y);
+  text-shadow: var(--shade);
+  animation: el-slam 0.5s 0.2s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+.elite-finish .el-head p {
+  font-size: 1.8rem;
+  text-shadow: var(--shade);
+  animation: rise 0.4s 0.6s both;
+}
+.el-roll {
+  position: absolute;
+  right: var(--R);
+  top: var(--T);
+  width: 29rem;
+  list-style: none;
+}
+.el-roll li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 2.6rem;
+  margin-bottom: 0.25rem;
+  padding: 0 1.4rem 0 0;
+  font-size: 1.6rem;
+  background: var(--ink);
+  clip-path: var(--cut-s);
+  animation: el-row 0.3s calc(0.8s + var(--n) * 0.12s) both;
+}
+.el-roll .el-letter {
+  height: 100%;
+  font-size: 1.6rem;
+  clip-path: polygon(0.8rem 0, 100% 0, calc(100% - 0.6rem) 100%, 0 100%);
+}
+.el-roll .num {
+  margin-left: auto;
+}
+.el-award {
+  position: absolute;
+  left: var(--L);
+  bottom: var(--B);
+  animation: rise 0.4s 1.6s both;
+}
+.el-award b {
+  font-size: 5.4rem;
+  line-height: 1;
+  text-shadow: var(--shade);
+}
+.el-award span {
+  margin-left: 0.8rem;
+  font-size: 1.8rem;
+}
+.el-award em {
+  display: block;
+  margin-top: 0.6rem;
+  font-size: 2rem;
+  font-style: normal;
+  color: var(--y);
+}
+
+/* ===== 首页一栏 ===== */
+.hp-tabs .el-chip:not(.on) {
+  color: var(--y);
+}
+.el-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6rem;
+}
+.el-gh {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.8rem;
+}
+.el-gh b {
+  font-size: 2rem;
+}
+.el-gh span {
+  font-size: 1.5rem;
+  color: var(--soft);
+}
+.el-group.shut .el-gh span {
+  color: var(--y);
+}
+.el-posters {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.8rem;
+}
+.el-group.s .el-posters {
+  grid-template-columns: repeat(4, 1fr);
+}
+.el-poster {
+  position: relative;
+  min-height: 11.4rem;
+  padding: 1rem 1.4rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  background: #26231c;
+  border-top: 2px solid var(--line) !important;
+}
+.el-gh em {
+  margin-left: auto;
+  font-size: 1.3rem;
+  font-style: normal;
+  color: var(--soft);
+}
+.el-poster p {
+  display: none;
+}
+.el-poster b {
+  font-size: 2.5rem;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.el-poster > span {
+  font-size: 1.4rem;
+  color: var(--soft);
+}
+.el-poster .ridge {
+  width: 100%;
+  height: 3rem;
+  margin: auto 0 0.4rem;
+}
+.el-poster em {
+  font-size: 1.4rem;
+  font-style: normal;
+}
+.el-poster.on {
+  border-top-color: var(--y) !important;
+}
+.el-poster.on em {
+  color: var(--y);
+}
+.el-group.shut .el-poster {
+  opacity: 0.75;
+}
+.el-lock {
+  position: absolute;
+  right: 1.2rem;
+  top: 1.2rem;
+}
+.el-lock .ico {
+  width: 1.8rem;
+  height: 1.8rem;
+}
+.el-hd .el-letter {
+  width: 4.8rem;
+  height: 4rem;
+  font-size: 2.8rem;
+}
+.map-card .el-line {
+  margin: 0 0 1rem;
+  font-size: 1.4rem;
+  color: var(--soft);
+}
+.map-card .el-rule {
+  margin: 0 0 0.8rem;
+  font-size: 1.4rem;
+}
+.el-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.4rem;
+  margin: 0 0 1.2rem;
+  font-size: 1.2rem;
+  color: var(--soft);
+}
+.el-names b {
+  margin-right: 0.5rem;
+  font-size: 1.4rem;
+  color: #fff;
+}
+
+/* ===== 电脑 ===== */
+body.pc .el-letter {
+  width: 5.4rem;
+  height: 4.4rem;
+  font-size: 3.2rem;
+}
+body.pc .el-pips i {
+  width: 3.2rem;
+  height: 1.4rem;
+}
+body.pc .el-pips i.s {
+  height: 2rem;
+  margin-top: -0.6rem;
+}
+body.pc .el-open::before {
+  height: 42rem;
+  right: 22%;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 20rem) 100%, 0 100%);
+}
+body.pc .el-open p {
+  font-size: 3.4rem;
+}
+body.pc #grid.elite .el-open h2 {
+  font-size: 26rem;
+}
+body.pc #grid.elite.long .el-open h2 {
+  font-size: 20rem;
+}
+body.pc #grid.elite .el-open h3 {
+  font-size: 9rem;
+}
+body.pc .el-slab {
+  width: calc(var(--L) + 76rem);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 23rem) 100%, 0 100%);
+}
+body.pc .el-slab::after {
+  clip-path: polygon(calc(100% - 1.6rem) 0, 100% 0, calc(100% - 23rem) 100%, calc(100% - 24.6rem) 100%);
+}
+body.pc #grid.elite .el-card {
+  width: 54rem;
+}
+body.pc .el-tag {
+  font-size: 2.2rem;
+}
+body.pc #grid.elite .el-card h2 {
+  margin-top: 1.6rem;
+  font-size: 12rem;
+}
+body.pc #grid.elite.long .el-card h2 {
+  font-size: 10rem;
+}
+body.pc #grid.elite .el-card h2 small {
+  display: block;
+  margin: 0;
+  font-size: 5rem;
+}
+body.pc #grid.elite .el-line {
+  max-width: 50rem;
+  margin-top: 2.4rem;
+  font-size: 2.4rem;
+}
+body.pc #grid.elite .ridge {
+  width: 46rem;
+  height: 11rem;
+  margin: 2rem 0;
+}
+body.pc #grid.elite .el-rule {
+  max-width: 44rem;
+  font-size: 2.2rem;
+}
+body.pc .el-crew {
+  width: 52rem;
+}
+body.pc .el-crew li {
+  height: 6.4rem;
+  margin-bottom: 0.7rem;
+  padding: 0 2.6rem;
+  gap: 1.6rem;
+}
+body.pc .el-crew i {
+  width: 2.4rem;
+  font-size: 2.4rem;
+}
+body.pc .el-crew b {
+  font-size: 3.2rem;
+}
+body.pc .el-crew span {
+  font-size: 1.9rem;
+}
+body.pc .el-crew em {
+  font-size: 1.9rem;
+}
+body.pc #grid.elite .quit {
+  font-size: 2.6rem;
+}
+body.pc .el-alone p {
+  font-size: 9rem;
+}
+body.pc #grid.elite > .el-pips {
+  bottom: calc(var(--B) + 10rem);
+}
+body.pc .el-band {
+  height: 8rem;
+  font-size: 2.8rem;
+}
+body.pc .el-band b {
+  font-size: 4rem;
+}
+body.pc #race-result.elite .word {
+  top: calc(var(--T) + 6rem);
+}
+body.pc #race-result.elite .time {
+  top: 32rem;
+}
+body.pc .el-table {
+  top: calc(var(--T) + 4rem);
+  width: 46rem;
+}
+body.pc .el-table li {
+  height: 4.6rem;
+  margin-bottom: 0.5rem;
+  padding: 0 2.2rem;
+  gap: 1.4rem;
+  font-size: 2.4rem;
+}
+body.pc .el-table i {
+  width: 2rem;
+}
+body.pc .el-table span {
+  font-size: 1.8rem;
+}
+body.pc .el-count {
+  height: 7rem;
+  gap: 1.8rem;
+}
+body.pc .el-count span {
+  font-size: 2.8rem;
+}
+body.pc .el-count b {
+  font-size: 4.4rem;
+}
+body.pc .elite-finish .el-head h2 {
+  font-size: 17rem;
+}
+body.pc .elite-finish .el-head p {
+  font-size: 3rem;
+}
+body.pc .el-roll {
+  width: 48rem;
+}
+body.pc .el-roll li {
+  height: 5rem;
+  margin-bottom: 0.6rem;
+  font-size: 2.6rem;
+}
+body.pc .el-roll .el-letter {
+  font-size: 2.8rem;
+}
+body.pc .el-award b {
+  font-size: 11rem;
+}
+body.pc .el-award span,
+body.pc .el-award em {
+  font-size: 3.2rem;
+}
+body.pc .el-posters {
+  grid-template-columns: repeat(6, 1fr);
+  gap: 1.2rem;
+}
+body.pc .el-poster {
+  min-height: 29rem;
+  padding: 1.6rem 1.8rem;
+}
+body.pc .el-poster b {
+  font-size: 3.2rem;
+}
+body.pc .el-poster > span,
+body.pc .el-poster em {
+  font-size: 1.9rem;
+}
+body.pc .el-poster .ridge {
+  height: 6.4rem;
+}
+body.pc .el-poster:hover,
+body.pc .el-poster:focus {
+  background: var(--y);
+  color: var(--k);
+}
+body.pc .el-poster:hover > *,
+body.pc .el-poster:focus > * {
+  color: inherit;
+}
+body.pc .el-poster:hover .ridge,
+body.pc .el-poster:focus .ridge {
+  filter: brightness(0);
+}
+body.pc .el-gh b {
+  font-size: 3.2rem;
+}
+body.pc .el-gh span {
+  font-size: 2.2rem;
+}
+body.pc .el-gh em {
+  font-size: 1.9rem;
+}
+body.pc .el-poster p {
+  display: block;
+  margin-top: 1.2rem;
+  font-size: 1.6rem;
+  line-height: 1.45;
+  color: var(--soft);
+}
+body.pc .el-page {
+  gap: 2.8rem;
+}
+body.pc .map-card .el-line,
+body.pc .map-card .el-rule {
+  font-size: 1.8rem;
+}
+body.pc .el-names {
+  font-size: 1.6rem;
+}
+body.pc .el-names b {
+  font-size: 1.9rem;
+}

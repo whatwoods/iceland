@@ -59,6 +59,7 @@ import { pilot } from './world/pilot.js';
 import { drivingUI, loadingScreen } from './ui.js';
 import { tripMedals, tripRoute, settleTrip } from './game/trips.js';
 import { target } from './world/advice.js';
+import { cloudMist } from './game/elite.js';
 import { clock } from './shell/kit.js';
 import { paintAccent, theme } from './ui/theme.js';
 import { onScreen, screen as device, watchScreen } from './ui/screen.js';
@@ -1593,6 +1594,7 @@ async function startGame() {
       env.update(Math.max(0, dtMs / 1000), car.x, car.y);
     const race = game.race;
     if (race?.event.special === 'aurora') env.u.curtain.value = race.brightness;
+    if (race?.event.cloud) env.u.mist.value = cloudMist(race.event.cloud, car.h);
     if (race?.event.special === 'storm') {
       env.u.mist.value = .00040 + race.stormDensity ** 1.5 * .021;
       env.u.sand.value = .16 + race.stormDensity * .84;

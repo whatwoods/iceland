@@ -235,7 +235,7 @@ function doWeek(p, { rank = 1, days = 5 } = {}) {
   // 每周的十六套十六周发完，转盘的不和它混。
   const weekly = new Set(Array.from({ length: 16 }, (_, i) => weekLivery(first + i).id));
   assert.equal(weekly.size, 16);
-  assert(wheelLiveries.every((l) => !weekly.has(l.id)) && weekly.size + wheelLiveries.length === liveries.length);
+  assert(wheelLiveries.every((l) => !weekly.has(l.id)) && weekly.size + wheelLiveries.length === liveries.filter((l) => /^[ws]-/.test(l.id)).length);
   say('涂装', `${liveries.length} 套都不一样，每周 16 套、转盘 14 套`);
 }
 // ===== 经济 =====

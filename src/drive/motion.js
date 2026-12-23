@@ -149,7 +149,9 @@ export class Motion {
     // 从水中存档恢复时可能没有上一处干地，取最近可通行的道路重新起步。
     if (ground.geo.waterDepth(bank[0], bank[1]) > this.spec.wade) {
       const dry = snapRoad(ground.roads, bank[0], bank[1]);
-      this.reset(dry.x, dry.y, Math.atan2(dry.s.dx, dry.s.dy));
+      // 路段的方向和行驶方向无关，掉头的话放回去就是逆行。
+      const way = Math.sin(bank[2]) * dry.s.dx + Math.cos(bank[2]) * dry.s.dy < 0 ? -1 : 1;
+      this.reset(dry.x, dry.y, Math.atan2(way * dry.s.dx, way * dry.s.dy));
     } else this.reset(...bank);
     Object.assign(this, { recoveries: recoveries + 1, depthMax, splashes });
     return true;

@@ -11,6 +11,8 @@ import { cars } from '../drivetrain.js';
 import { levelOf } from '../game/progress.js';
 import { stampCount, tripMarks } from '../game/career.js';
 import { fresh, opened, visited } from '../game/guide.js';
+import { count, isElite } from '../game/elite.js';
+import { eliteCard, elitePage } from '../game/elite-ui.js';
 import { h, svg, clock, grade, medal, num, iconButton } from './kit.js';
 
 export const regionName = {
@@ -70,7 +72,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
   root.append(front);
 
   function refresh() {
-    const q = p(), { events } = g().content, c = getCar(), aim = g().goal(), w = thisWeek(q), n = (o, list) => list.filter((e) => o[e.id]).length;
+    const q = p(), events = g().content.events.filter((e) => !isElite(e)), c = getCar(), aim = g().goal(), w = thisWeek(q), n = (o, list) => list.filter((e) => o[e.id]).length;
     id.replaceChildren(h('b.lv', null, h('span.num', null, String(levelOf(q.xp))), '级'), h('span.money.num', null, num(q.money)), h('small', null, '克朗'), q.intro > 4 ? h('button.home-goal', { onclick: () => openShell('journal') }, h('b.num', null, stampCount(q) + '/8'), h('span', null, h('em', null, aim.text), h('i', null, aim.name))) : '');
     const hit = roads.nearest(c.x, c.y, 60), road = hit?.s.edge.attr;
     const won = n(q.finishes, events), gone = n(q.trips, trips), ring = ringCount(q);
@@ -153,25 +155,26 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
   function eventsPage() {
     const q = p(),
       { events } = g().content;
-    const keys = [...Object.keys(regionName), 'special'];
+    const keys = ['elite', ...Object.keys(regionName), 'special'], within = (k) => events.filter((e) => (k === 'elite' ? isElite(e) : !isElite(e) && (k === 'special' ? e.special : e.region === k && !e.special)));
     if (!tab || !keys.includes(tab)) tab = nearestRegion();
     const chips = h(
       'div.hp-tabs',
       null,
       keys.map((k) => {
-        const list = events.filter((e) => (k === 'special' ? e.special : e.region === k && !e.special));
-        const done = list.filter((e) => q.finishes[e.id]).length;
+        const list = within(k);
+        const done = k === 'elite' ? count(q, events) : list.filter((e) => q.finishes[e.id]).length;
         return h(
-          'button.chip' + (k === tab ? '.on' : ''),
+          'button.chip' + (k === tab ? '.on' : '') + (k === 'elite' ? '.el-chip' : ''),
           { onclick: () => ((tab = k), eventsPage()) },
           k === 'special' ? h('span', { html: svg('star') }) : null,
-          k === 'special' ? '奇景' : regionName[k],
+          k === 'elite' ? '名路' : k === 'special' ? '奇景' : regionName[k],
           h('small.num', null, done + '/' + list.length),
         );
       }),
     );
-    const list = events.filter((e) => (tab === 'special' ? e.special : e.region === tab && !e.special));
-    body.replaceChildren(
+    const list = within(tab);
+    if (tab === 'elite') body.replaceChildren(chips, elitePage(q, events, roads, geo, eventCard));
+    else body.replaceChildren(
       chips,
       h(
         'div.hp-list',
@@ -211,7 +214,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
       f = q.finishes[e.id],
       lock = g().eligible(e);
     const buttons = [];
-    if (lock && !q.camps.includes(e.region) && !e.intro) {
+    if (lock && !isElite(e) && !q.camps.includes(e.region) && !e.intro) {
       const camp = g().content.camps.find((c) => c.id === e.region);
       buttons.push(h('button.btn.nav', { onclick: () => navTo(camp.start) }, h('span', { html: svg('camp') }), '营地'));
     } else buttons.push(h('button.btn.nav', { onclick: () => navTo(e.start) }, h('span', { html: svg('nav') }), '导航'));
@@ -223,6 +226,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
         lock || '去跑',
       ),
     );
+    if (isElite(e)) return card(eliteCard(q, e, roads, geo, buttons));
     card([
       h(
         'div.hd',

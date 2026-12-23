@@ -41,6 +41,7 @@ ok('没有两句一样', new Set(all).size === all.length);
 // ===== 上场 =====
 const rank = (g) => 'DCBA'.indexOf(g), out = {};
 for (const e of events.events) {
+  if (e.elite) { ok('名路没有当地人 ' + e.id, !seat(make(e), newProgress())); continue; }
   const plain = make(e), r = make(e), again = make(e), p = newProgress(), id = e.region, host = regions.find((x) => x.id === id).host;
   const d = seat(r, p);
   p.career.duels = { [id]: { w: 1, l: 0, run: 1, said: {} } };

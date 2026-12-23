@@ -1,6 +1,6 @@
 // 新手的头三十分钟：东西按进度一样一样露面，每样头一回出现时用一句话说清，只说一次。
 // 老玩家做过的事够多，全都直接开着，也不再讲。
-import { byId, marks } from './career.js';
+import { byId, classNeeds, marks, stampCount } from './career.js';
 import { levelOf } from './progress.js';
 
 /** 做过多少事：一场赛事算两件，挑战、发现、公路之旅各算一件。 */
@@ -16,7 +16,7 @@ const gates = {
 };
 export const opened = (p, key) => !gates[key] || gates[key](p);
 
-/** 讲解。when 成立就排上，say 返回 [标题, 一句话]。 */
+/** 讲解。late 的是后来才有的东西，老玩家也讲一次。when 成立就排上，say 返回 [标题, 一句话]。 */
 const tips = [
   { id: 'marks', when: (p) => p.intro >= 5, say: (p) => ['攒满 ' + marks(p, 'capital').need + ' 个印记', '比赛、挑战、景点都算，去哪儿看护照里的下一步'] },
   { id: 'challenge', when: (p) => Object.keys(p.best).length > 0, say: () => ['路边的牌子', '开过去就算，三颗星抵一个印记'] },
@@ -26,9 +26,11 @@ const tips = [
   { id: 'week', when: (p) => opened(p, 'week'), say: (p, x) => ['本周活动开了', '已经有 ' + x.score() + ' 分，满 50 有礼物，首页进'] },
   { id: 'trips', when: (p) => opened(p, 'trips'), say: () => ['公路之旅开了', '长路慢慢开，跑完一条 5 个印记，首页进'] },
   { id: 'stamp', when: (p) => p.stamps.length > 0, say: (p, x) => ['往' + byId[x.next()].name + '去', '护照里点开进去，从十五公里外出发'] },
+  { id: 'elite', late: true, when: (p) => stampCount(p) >= classNeeds.A, say: () => ['名路开了', 'A 级车的六场专属赛事，首页赛事里第一栏'] },
+  { id: 'eliteS', late: true, when: (p) => stampCount(p) >= classNeeds.S, say: () => ['S 级名路开了', '最后四场，留给最快的车'] },
 ];
 const seenOf = (p) => {
-  if (!p.career.seen) p.career.seen = p.intro >= 5 && (deeds(p) >= 14 || p.stamps.length > 0 || levelOf(p.xp) >= 15) ? [...tips.map((t) => t.id), 'new:garage', 'new:events', 'new:week', 'new:trips', 'new:ring'] : [];
+  if (!p.career.seen) p.career.seen = p.intro >= 5 && (deeds(p) >= 14 || p.stamps.length > 0 || levelOf(p.xp) >= 15) ? [...tips.filter((t) => !t.late).map((t) => t.id), 'new:garage', 'new:events', 'new:week', 'new:trips', 'new:ring'] : [];
   return p.career.seen;
 };
 /** 每秒看一次：该讲的交给 tell，讲过的记下。 */

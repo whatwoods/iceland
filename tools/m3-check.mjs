@@ -294,7 +294,7 @@ for (let minute = 1; minute <= 1200; minute++) {
     result.economy.push({ minute, money: player.money, xp: player.xp, level: levelOf(player.xp) });
 }
 result.firstA = firstA;
-assert.equal(result.races.length, 48);
+assert.equal(result.races.length, 48 + data.events.filter((e) => e.elite).length);
 assert.equal(result.showcases.length, 6);
 assert.equal(result.challenges.length, 150);
 assert.equal(data.camps.length, 8);
