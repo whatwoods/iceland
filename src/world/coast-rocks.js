@@ -1,6 +1,6 @@
 // 南岸的岩石地标：雷尼斯的柱状玄武岩崖和海里的三组石柱。全部现算，不占包体。
 // 表面编号沿用地标材质：85 柱状节理，81 草坡。
-const column = 85, turf = 81;
+const column = 85;
 
 function hash(i, k = 0) {
   const n = Math.sin(i * 91.17 + k * 47.63) * 41758.317;
@@ -47,16 +47,90 @@ function prism(m, o) {
   m.grid(6, 1, (u, v) => {
     const k = u * 6, [px, pz] = corner(Math.round(k));
     return [x + sx + px * v, high + (1 - v) * r * .22 * (hash(seed, 31) - .2), z + sz + pz * v];
-  }, () => cap || tint.map((c) => c * 1.16), cap ? turf : column);
+  }, () => cap || tint.map((c) => c * 1.16), cap ? 81 : column);
 }
 
-// 雷尼斯山脚：前面是高低不齐的断柱台阶，后面是二三十米的整齐柱墙，再上是斜插的乱柱和枯草顶。
+// 雷尼斯山脚的柱状节理：柱宽不到一米、成百上千根。崖脚断柱成阶，中段笔直，上层歪斜错乱，顶上盖一层枯黄草。
+export const coastGLSL = `
+float coastNoise(vec2 p){
+ vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ vec4 h=fract(sin(vec4(dot(i,vec2(12.99,78.23)),dot(i+vec2(1,0),vec2(12.99,78.23)),dot(i+vec2(0,1),vec2(12.99,78.23)),dot(i+vec2(1,1),vec2(12.99,78.23))))*437.585);
+ return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+vec3 coastColumn(vec3 world,inout vec3 N,vec3 paint,float dist){
+ if(fract(st.z)>.1){
+  // 迪霍拉里的崖壁：暖褐色，竖向的水痕和裂隙为主，横向岩层很淡。
+  // 沿崖面走向取横坐标（朝向 230°），崖面进出不会把水痕扭弯。
+  float along=dot(world.xz,vec2(-.766,.643));
+  along+=5.*(coastNoise(vec2(along*.035,world.y*.085)+13.)-.5);
+  // 竖向拉长的值噪声：宽水痕、细裂隙、淡层理、大色斑。
+  float streak=coastNoise(vec2(along*.17,world.y*.013)),fine=coastNoise(vec2(along*.9,world.y*.045)+31.);
+  float bed=coastNoise(vec2(along*.014,world.y*.21)+57.),blot=coastNoise(vec2(along,world.y)*.045);
+  float g=dot(texture(photoGround,vec3(vec2(along,world.y)*.083,2.)).rgb,vec3(.27,.61,.12));
+  N=tilted(N,(1.3*streak+.45*fine+g*.6)*(1.-smoothstep(120.,900.,dist)));
+  vec3 c=mix(vec3(.27,.20,.14),vec3(.48,.37,.255),smoothstep(.2,.8,.5*streak+.5*blot));
+  // 断续的层理缝把竖纹切开。
+  float seam=(1.-smoothstep(.0,.09,abs(fract(world.y*.16+1.7*coastNoise(vec2(along*.04,world.y*.05)+7.))-.5)))*smoothstep(.35,.7,fine+blot-.4);
+  c*=(.82+.36*fine)*(.80+.40*bed)*(.68+.68*g)*(1.-.13*seam);
+  c=mix(c,vec3(.50,.45,.36),smoothstep(.62,.82,coastNoise(vec2(along*.33,world.y*.02)+83.))*.45);
+  return c*paint.r*mix(.5,1.,smoothstep(1.,8.,world.y+4.*(blot-.5)));
+ }
+ // 蓝分量很低的是崖顶枯草。
+ if(paint.b<paint.r*.55){
+  float tuft=texture2D(field,world.xz*.19).a,clump=texture2D(field,world.xz*.047+world.y*.011).r;
+  return paint*(.45+.9*tuft)*(.65+.7*clump);
+ }
+ float face=fract(st.x*3.5)*2.,seed=fract(paint.r*41.3+paint.g*17.1);
+ float aa=fwidth(face)+.04;
+ float near=1.-smoothstep(90.,320.,dist);
+ // 棱缝和横向节理。
+ float joint=(1.-smoothstep(.0,.07+aa,min(face,1.-face)))*near;
+ float run=world.y*(.55+.5*seed)+seed*13.;
+ float cross=(1.-smoothstep(.0,.025+fwidth(run),abs(fract(run*.55)-.5)))*near*step(.55,fract(floor(run*.55)*.37+seed*7.));
+ vec2 q=vec2(world.x*.8+world.z*.6,world.y);
+ vec3 grit=texture(photoGround,vec3(q*vec2(.37,.29),2.)).rgb;
+ float g=dot(grit,vec3(.27,.61,.12));
+ float wear=texture2D(field,q*vec2(.031,.047)).r,stain=texture2D(field,q*vec2(.11,.013)).a;
+ N=tilted(N,g*.7*near);
+ vec3 c=paint*(.88+.40*g)*(.84+.34*wear)*(.90+.20*stain)*(1.-.38*joint)*(1.-.30*cross);
+ c=mix(c,c*vec3(1.10,1.02,.86),smoothstep(.6,.85,wear)*.5);
+ c*=mix(.72,1.,smoothstep(2.6,4.6,world.y+2.*(wear-.5)));
+ return mix(c,vec3(.40,.37,.20)*(.6+.9*g),smoothstep(.6,.92,N.y)*smoothstep(.45,.7,stain)*smoothstep(9.,16.,world.y)*.8);
+}`;
+const basalt = 79, meadow = 81;
+
+// 一根细六棱柱：只做朝海的四个面和断口顶面。
+function column6(m, x, z, r, low, high, lean, tint, seed, segments, cap) {
+  const corners = [3, 2, 1, 0, 5].map((k) => {
+    const a = (k + .5) * Math.PI / 3 + (hash(seed, 3) - .5) * .35;
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  });
+  let a = low, sx = 0, sz = 0;
+  for (let s = 0; s < segments; s++) {
+    const b = s === segments - 1 ? high : low + (high - low) * (s + 1 + .7 * (hash(seed, s + 7) - .5)) / segments;
+    const from = a, ox = sx, oz = sz;
+    m.grid(7, 1, (u, v) => {
+      const i = Math.round(u * 7), c = corners[(i + 1) >> 1], y = from + (b - from) * v;
+      return [x + ox + c[0] + lean[0] * (y - low), y, z + oz + c[1] + lean[1] * (y - low)];
+    }, () => tint, basalt);
+    a = b;
+    sx = (hash(seed, s + 11) - .5) * r * .3;
+    sz = (hash(seed, s + 17) - .5) * r * .3;
+  }
+  m.grid(6, 1, (u, v) => {
+    const k = Math.round(u * 6), c = corners[k % 6 === 5 ? 0 : k % 5];
+    const px = k === 5 ? Math.cos(4.5 * Math.PI / 3) * r : c[0], pz = k === 5 ? Math.sin(4.5 * Math.PI / 3) * r : c[1];
+    return [x + px * v + lean[0] * (high - low), high + (1 - v) * r * .3 * (hash(seed, 31) - .3), z + pz * v + lean[1] * (high - low)];
+  }, () => cap || tint.map((c) => c * 1.3), cap ? meadow : basalt);
+}
+
 export function basaltCliff(m, fine, groundAt) {
-  const pitch = fine ? 1.45 : 2.9, half = 92, cave = -34, span = 11;
+  const pitch = fine ? .8 : 1.7, step = pitch * .84, half = 92, cave = -34, span = 10;
   const foot = [];
   for (let u = -half; u <= half; u += 4) {
     let v = 46;
-    while (v > -40 && groundAt(u, v) < 2.4) v -= 1;
+    // 地标原点在山坡上（海拔约 11 米），滩面在它下面 9 米；柱脚要落到滩上。
+    while (v > -40 && groundAt(u, v) < -6.2) v -= 1;
     foot.push(v);
   }
   const line = (u) => {
@@ -65,66 +139,84 @@ export function basaltCliff(m, fine, groundAt) {
     for (let k = -3; k <= 4; k++) if (foot[i + k] !== undefined) { sum += foot[i + k]; n++; }
     return sum / n + 2.2 * Math.sin(u * .083) + 1.1 * Math.sin(u * .31);
   };
-  // 整面崖的高度沿岸起伏，两端收进山坡。
   const tall = (u) => {
     const end = Math.min(1, Math.max(0, (half - Math.abs(u)) / 34));
-    return (30 + 20 * Math.exp(-(((u - 8) / 40) ** 2)) + 7 * (value(u * .06, 2) - .5)) * fade(end);
+    return (27 + 17 * Math.exp(-(((u - 8) / 40) ** 2)) + 7 * (value(u * .06, 2) - .5)) * fade(end);
   };
-  const rows = fine ? 9 : 5;
-  let id = 0;
+  // 从前往后：台阶（约 6 米深）、直柱墙、上层乱柱。
+  const stairs = Math.round(5.6 / step), wall = stairs + Math.max(2, Math.round(1.8 / step)), rows = wall + Math.max(3, Math.round(2.6 / step));
+  const count = Math.floor(2 * half / pitch);
+  let front = new Float32Array(count).fill(-9), id = 0;
   const crest = [];
   for (let j = 0; j < rows; j++) {
-    const back = j / (rows - 1);
-    for (let u = -half + (j % 2) * pitch * .5; u <= half; u += pitch) {
+    const made = new Float32Array(count).fill(-9);
+    for (let i = 0; i < count; i++) {
       id++;
-      const height = tall(u);
+      const u = -half + (i + .5 * (j % 2)) * pitch, height = tall(u);
       if (height < 1.5) continue;
-      const x = u + (hash(id, 1) - .5) * pitch * .22;
-      const z = line(u) + 6 - j * pitch * .84 + (hash(id, 2) - .5) * pitch * .3;
-      const land = groundAt(x, z);
+      const x = u + (hash(id, 1) - .5) * pitch * .18;
+      const back = j >= wall ? (j - wall) / (rows - wall) : 0;
+      const z = line(u) + 7 - j * step - (j >= wall ? .5 : 0) + (hash(id, 2) - .5) * pitch * .25;
+      const land = groundAt(x, z), one = hash(id, 4);
+      // 台阶从崖脚的实际地面起算，不然会埋进沙里。
+      const sill = groundAt(u, line(u) + 6.5);
       // 成束的柱子一起高一起低。
-      const bunch = value(u * .19 + j * .7, j * .53), one = hash(id, 4);
-      let rise, segments = 2, lean = [.012 * Math.sin(u * .07), -.01];
-      if (back < .34) {
-        rise = 1.2 + back * 21 + bunch * 6.5 + one * 1.4;
-        rise *= Math.min(1, height / 22);
-        segments = 1;
-      } else if (back < .72) {
-        rise = height * (.60 + .12 * bunch + .03 * one) + back * 2;
-        segments = fine ? 3 : 1;
+      const bunch = value(u * .33 + j * .6, j * .47), broad = value(u * .09, j * .11);
+      let rise, segments = 1, lean = [.01 * Math.sin(u * .07), -.008], cap = null;
+      if (j < stairs) {
+        const t = (j + 1) / stairs;
+        rise = sill + .4 + t * t * 7 + bunch * bunch * 6 * (.12 + t) + broad * 4 * t + Math.floor(one * 3) * .4;
+      } else if (j < wall) {
+        rise = sill + height * (.70 + .12 * broad + .06 * bunch) + (j - stairs) * .5 + one * .6;
+        segments = fine ? 2 : 1;
       } else {
-        // 上层：冷却时不齐的乱柱，成组朝不同方向歪。
-        const group = Math.floor((u + half) / 9);
-        rise = height * (.80 + .26 * value(u * .11, j * .9) + .05 * one);
-        lean = [(hash(group, 41) - .5) * .5, -.03 - .1 * hash(group, 43)];
+        const group = Math.floor((u + half + 4 * value(u * .2, 1)) / 7) + Math.floor(back * 2) * 71;
+        rise = sill + height * (.84 + .32 * value(u * .13, j * .5) + .03 * one);
+        lean = [(hash(group, 41) - .5) * .9, -.02 - .12 * hash(group, 43)];
+        segments = fine ? 2 : 1;
+        if (j === rows - 1 || hash(id, 6) < .2) cap = [.50, .41, .17];
       }
-      const top = Math.max(land + .4 + one * .6, rise);
+      rise = sill + (rise - sill) * Math.min(1, height / 24);
+      const top = Math.max(land + .25 + one * .3, rise);
+      made[i] = top;
       const d = Math.abs(u - cave) / span;
-      const arch = d < 1 ? 11 * Math.sqrt(1 - d * d) + one * 1.3 : 0;
-      let low = Math.min(land - 2.5, top - 2), shadow = -99;
-      if (arch > 1.2 && back < .5) {
-        if (top < arch + 2) continue;
+      const arch = d < 1 ? sill + 10 * Math.sqrt(1 - d * d) + one * .8 : 0;
+      // 前排挡住的下半截不做。
+      let low = Math.max(land - 1.5, Math.min(front[i], front[(i + count - 1) % count], front[(i + 1) % count]) - 1.5);
+      low = Math.min(low, top - .6);
+      if (arch > 1 && j < wall) {
+        if (top < arch + 1.5) { made[i] = -9; continue; }
         low = arch;
-      } else if (Math.abs(u - cave) < span && back < .9) shadow = arch;
-      const shade = (.78 + .44 * hash(id, 5)) * (.88 + .24 * value(u * .07, j));
-      const tint = [.325 * shade, .305 * shade, .268 * shade];
-      const grassy = j === rows - 1 || (back >= .72 && hash(id, 6) < .35);
-      prism(m, {
-        x, z, r: pitch * .585, low, high: top, lean: back < .72 ? lean : [lean[0] * .5, lean[1]], tint, segments, seed: id, shadow,
-        cap: grassy ? [.40, .35, .19] : null,
-      });
+      }
+      const inside = d < 1 && j >= wall && top < arch + 6 ? .4 : 1;
+      const shade = (.80 + .36 * hash(id, 5)) * (.86 + .28 * value(u * .11, j * .2)) * inside;
+      column6(m, x, z, pitch * .58, low, top, lean, [.49 * shade, .462 * shade, .405 * shade], id, segments, cap);
       if (j === rows - 1) crest.push([u, z + lean[1] * (top - low), top]);
     }
+    front = made;
   }
-  // 崖顶的草坡接回山体。
+  // 柱缝后面衬一层暗岩，挡住穿出来的山坡草皮；洞里这一面几乎全黑。
+  m.grid(fine ? 72 : 36, 3, (u, v) => {
+    const x = -half + 8 + u * (2 * half - 16), z = line(x) + 7 - (wall - .3) * step, sill = groundAt(x, line(x) + 6.5);
+    const high = tall(x) * .76 * Math.min(1, tall(x) / 24);
+    return [x, sill - 2 + v * (high + 2), z];
+  }, (u) => Math.abs(-half + 8 + u * (2 * half - 16) - cave) < span * .65 ? [.045, .042, .038] : [.36, .34, .30], basalt);
+  // 崖顶枯黄草：从柱头上翻过来，往后接进山坡。
   if (crest.length > 3) {
     const n = crest.length - 1;
-    m.grid(Math.min(n, 110), 5, (u, v) => {
+    m.grid(Math.min(n, fine ? 220 : 90), 9, (u, v) => {
       const [x, z, top] = crest[Math.round(u * n)];
-      const zz = z + 1 - v * 26;
+      const zz = z + 2.4 - v * 30;
       const land = groundAt(x, zz);
-      return [x, (top - .4) * (1 - v) + Math.max(land - .5, top * (1 - v)) * v + 2.4 * Math.sin(v * 3.14) * value(x * .14, v * 4), zz];
-    }, () => [.36, .33, .2], turf);
+      const roll = Math.min(1, v * 5);
+      const lump = (value(x * .6, v * 9) - .5) * 1.8 + (value(x * .17, v * 4) - .5) * 3.2;
+      // 柱头往后先鼓起一道草檐，再贴着后面的山坡铺下去。
+      const drape = (top - 1.6 + 2.4 * roll) * (1 - v) + (land + 2) * v + 5.5 * Math.sin(Math.min(1, v * 1.7) * Math.PI);
+      return [x, Math.max(drape, land + 3 * (1 - v * .5) * roll) + lump * roll, zz];
+    }, (u, v) => {
+      const t = .75 + .5 * value(u * 130, v * 21), green = value(u * 23 + 5, v * 6);
+      return [(.54 - .2 * green) * t, (.43 - .06 * green) * t, .17 * t];
+    }, basalt);
   }
 }
 
@@ -160,31 +252,38 @@ function spire(m, fine, o) {
 }
 
 // 三组石柱：靠岸的是带锯齿双峰的大金字塔，中间一座多齿的岩堡，外面是细长的独柱。
-export function seaStacks(m, fine) {
+// place 把“视线右方、远离海滩”的米数换成地标局部坐标。
+export function seaStacks(m, fine, place) {
   const dark = [.205, .19, .17];
   const stacks = [
-    { x: -58, z: 0, h: 52, rx: 25, rz: 19, taper: .72, tip: .1, seed: 3 },
-    { x: -63, z: 2, h: 66, rx: 12, rz: 10, taper: .62, tip: .12, lean: [-3, 0], seed: 5 },
-    { x: -47, z: -2, h: 57, rx: 9, rz: 8, taper: .5, tip: .14, lean: [3, 0], seed: 8 },
-    { x: -74, z: 6, h: 36, rx: 11, taper: .7, seed: 13 },
-    { x: -34, z: 5, h: 24, rx: 10, taper: .5, tip: .2, seed: 14 },
-    { x: 8, z: 8, h: 34, rx: 15, rz: 10, taper: .42, tip: .2, seed: 21 },
-    { x: 3, z: 8, h: 45, rx: 6.5, taper: .55, tip: .14, seed: 22 },
-    { x: 15, z: 7, h: 39, rx: 5.5, taper: .5, tip: .16, lean: [2, 0], seed: 23 },
-    { x: 66, z: -3, h: 56, rx: 8.5, rz: 6.5, taper: .42, tip: .2, lean: [-4, 0], seed: 31 },
-    { x: 69, z: -2, h: 22, rx: 9, taper: .55, tip: .15, seed: 33 },
+    { x: -62, z: 0, h: 48, rx: 37, rz: 26, taper: .66, tip: .1, seed: 3 },
+    { x: -68, z: 2, h: 66, rx: 17, rz: 14, taper: .58, tip: .13, lean: [-3, 0], seed: 5 },
+    { x: -47, z: -2, h: 58, rx: 13, rz: 11, taper: .5, tip: .15, lean: [3, 0], seed: 8 },
+    { x: -86, z: 6, h: 30, rx: 15, taper: .7, seed: 13 },
+    { x: -30, z: 5, h: 22, rx: 13, taper: .5, tip: .2, seed: 14 },
+    { x: 8, z: 70, h: 34, rx: 17, rz: 11, taper: .42, tip: .2, seed: 21 },
+    { x: 2, z: 70, h: 46, rx: 7.5, taper: .55, tip: .14, seed: 22 },
+    { x: 16, z: 70, h: 40, rx: 6.5, taper: .5, tip: .16, lean: [2, 0], seed: 23 },
+    { x: 74, z: -3, h: 62, rx: 11, rz: 9, taper: .36, tip: .24, lean: [-5, 0], seed: 31 },
+    { x: 78, z: -2, h: 21, rx: 12, taper: .55, tip: .15, seed: 33 },
   ];
-  for (const s of stacks) spire(m, fine, { ...s, tint: dark });
-  for (const [x, z, r] of [[-56, 2, 33], [8, 9, 19], [67, -3, 12]])
-    m.grid(46, 3, (u, v) => {
-      const a = u * Math.PI * 2, radius = r * (.8 + v * .42 + .1 * Math.sin(a * 7));
-      return [x + radius * Math.cos(a), .5 + .9 * Math.sin(v * Math.PI) * (.7 + .3 * Math.sin(a * 5)), z + radius * .78 * Math.sin(a)];
+  for (const s of stacks) {
+    const [x, z] = place(s.x, s.z), lean = s.lean ? place(s.lean[0], 0) : [0, 0], zero = place(0, 0);
+    spire(m, fine, { ...s, x, z, lean: s.lean ? [lean[0] - zero[0], lean[1] - zero[1]] : [0, 0], tint: dark });
+  }
+  for (const [u, w, r] of [[-60, 0, 46], [8, 70, 22], [75, -3, 15]]) {
+    const [x, z] = place(u, w);
+    m.grid(46, 3, (a, v) => {
+      const t = a * Math.PI * 2, radius = r * (.8 + v * .42 + .1 * Math.sin(t * 7));
+      return [x + radius * Math.cos(t), .5 + .9 * Math.sin(v * Math.PI) * (.7 + .3 * Math.sin(t * 5)), z + radius * .78 * Math.sin(t)];
     }, 0xe0e6df, 7);
+  }
 }
 
 // 迪霍拉里：一道伸进海里的高崖，近海端穿一个大拱，崖顶平坦。u 沿岬角指向外海，z 是厚度方向。
 export function headland(m, fine, groundAt) {
-  const start = -172, end = 78, cliff = 85, cap = 84;
+  // 崖面走 coastColumn 里的崖壁分支（79.25），颜色分量是亮度。
+  const start = -172, end = 78, cliff = 79.25, cap = 84;
   // 根部往西北弯，接到地形里的岬角高地上。
   const bend = (u) => 112 * Math.pow(Math.min(1, Math.max(0, (-30 - u) / 135)), 1.3);
   const top = (u) => {
@@ -200,25 +299,24 @@ export function headland(m, fine, groundAt) {
   };
   const half = (u) => {
     const tip = Math.min(1, Math.max(0, (end - u) / 12));
-    return (15 + 7 * (value(u * .03, 2) - .5) + 9 * Math.exp(-(((u - 52) / 22) ** 2)) + 10 * Math.max(0, (-u - 40) / 110)) * (.55 + .45 * Math.sqrt(tip));
+    return (22 + 7 * (value(u * .03, 2) - .5) + 17 * Math.exp(-(((u - 52) / 24) ** 2)) + 26 * Math.max(0, (-u - 30) / 120)) * (.55 + .45 * Math.sqrt(tip));
   };
   const depth = (u, y, side) => {
-    const rib = value(u * .13 + side * 7, y * .022) - .5, block = value(u * .34, y * .17 + side) - .5;
+    // 起伏以竖向的棱和槽为主，横向的鼓包很小，不然受光后成一团团花斑。
+    const rib = value(u * .23 + side * 7, y * .009) - .5, block = value(u * .67, y * .03 + side) - .5;
     // 近水面被浪掏进去，中段鼓出，崖顶收一点。
     const t = y / top(u);
     const profile = 1.12 - .22 * t * t - .17 * Math.exp(-(((y - 3) / 4) ** 2)) + .1 * Math.exp(-(((t - .3) / .2) ** 2));
-    return bend(u) + side * (half(u) * profile + 6.5 * rib + 2.4 * block);
+    return bend(u) + side * (half(u) * profile + 5 * rib + 1.6 * block);
   };
   const cols = fine ? 150 : 56, rows = fine ? 34 : 12;
   const along = (a) => start + (end - start) * a;
-  // 暖灰褐的层岩：横向岩层加顺壁淌下的深浅水痕，朝海的一头发黑。
-  const tone = (u, y, k) => {
-    const streak = .72 + .56 * value(u * .31, y * .02), bed = .84 + .32 * value(y * .27 + 3, u * .012);
-    const dark = 1 - .42 * Math.min(1, Math.max(0, (u - 40) / 14));
-    return [.44 * streak * bed * dark * k, .355 * streak * bed * dark * k, .265 * streak * bed * dark * k];
+  const paint = (a) => {
+    const u = along(a);
+    const k = 1 - .24 * Math.min(1, Math.max(0, (u - 46) / 16));
+    return [k, k, k];
   };
-  const paint = (a, v) => { const u = along(a), low = hole(u); return tone(u, low + (top(u) - low) * v, 1); };
-  const shaded = (a, v) => tone(end, -4 + (top(end) + 4) * v, .85);
+  const shaded = () => [.7, .7, .7];
   for (const side of [-1, 1])
     m.grid(cols, rows, (a, v) => {
       const u = along(side > 0 ? a : 1 - a), low = hole(u), y = low + (top(u) - low) * v;
@@ -237,6 +335,10 @@ export function headland(m, fine, groundAt) {
     const y = -4 + (top(end) + 4) * v, front = depth(end, y, 1), back = depth(end, y, -1);
     return [end + Math.sin(a * Math.PI) * (6 + 3 * value(a * 7, y * .09)), y, front + (back - front) * a];
   }, shaded, cliff);
+  // 岬角两侧地形里的两座小岛，外面裹一层暗色岩壁，不让它们顶着草皮立在海里。
+  // 第四座是西南外海那座绿锥（地形里的小岛），一样裹成礁岩。
+  for (const [x, z, h, rx, rz, seed] of [[62, -53, 41, 24, 19, 51], [34, -47, 33, 23, 17, 53], [54, 46, 29, 24, 16, 57], [118, -4, 13, 24, 15, 61], [-45, -376, 45, 46, 44, 67]])
+    spire(m, fine, { x, z, h, rx, rz, taper: .42, tip: .34, lean: [0, 0], tint: [.30, .245, .185], seed });
 }
 
 // 迪霍拉里灯塔：白色两层方楼，当中起方塔，红色灯笼顶。
