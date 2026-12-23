@@ -10,6 +10,7 @@ import { inParking } from './reynis-parking.js';
 import { houses } from './settlement-data.js';
 import content from '../generated/events.js';
 import { lavaSolids } from './lava.js';
+import { geyserSolids } from './geyser.js';
 import { inRift, riftSolids } from './rift.js';
 import { inLagoon, lagoonSolids, nearLagoon } from './lagoon.js';
 
@@ -100,6 +101,7 @@ export function solidRocks(x, y, radius = 2) {
     }
   // 裂谷岩墙只挡车，画面在 rift.js。
   rocks.push(...riftSolids(x, y, radius));
+  rocks.push(...geyserSolids(scene.ground, x, y, radius));
   rocks.push(...lagoonSolids(scene.ground, x, y, radius));
   rocks.push(...lavaSolids(scene.ground, scene.clear, x, y, radius));
   return rocks;
