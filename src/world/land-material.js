@@ -86,6 +86,7 @@ void main(){
  vec3 aerialColor=islandColor(xy);
  float snow=snowField(float(id==9)*(1.-freshAsh(xy)*(1.-winter)),smoothstep(950.,1220.,altitude)*(1.-freshAsh(xy)*(1.-winter)),aerialColor,N,frame.x,hill,broad.r,broad.a);
  snow*=mix(1.,snowBare(coast+14.*(broad.a-.5),altitude),winter);
+ snow*=1.-thawed(xy,broad.a-.5);
  bool parking=reynisParking(xy);
  float port=harbourPort(xy);
  int baseLayer=(id==4||coast<16.)&&port<.5||reynisSand(xy)>.5||parking?1:id==3||id==8?2:id==5?0:3;
@@ -101,6 +102,7 @@ void main(){
  ${meadowLowTerrain}
  volcanicLow(dry,xy,altitude,N,d,id,(1.-snow)*(1.-mossHabitat)*float(layer!=1&&layer<7),broad);
  hillsideCover(dry,hill,N,altitude,steepness,(1.-snow)*(1.-sea)*float(id!=2),d,broad,texture(field,groundMeters*.013+fract(origin*.013)));
+ lagoonHills(dry,xy,(1.-snow)*(1.-sea)*float(id!=2),broad.a);
  dry*=mix(vec3(1.),massifTone(altitude,steepness,d),(1.-snow)*(1.-sea)*float(id!=2));
  vec4 lowResponse=vec4(.5,.5,.78,1.);
  float surge=sin(seconds*.85+.45*sin(xy.x*.02));
@@ -229,6 +231,7 @@ void main(){
  vec3 aerialColor=islandColor(xy,surveyUV);
  float snowCover=snowField(snow*(1.-freshAsh(xy)*(1.-winter)),crest,aerialColor,n,frame.x,hill,basin.r,middle.a);
  snowCover*=mix(1.,snowBare(coast+14.*(middle.a-.5),altitude)*(1.-.9*hot),winter);
+ snowCover*=1.-thawed(xy,middle.a-.5);
  float steep=cliff*(1.-max(ice,snowCover));
  float urban=weight(ids,w,8);
  float weights[9];
@@ -346,6 +349,7 @@ void main(){
  rockOutcrops(col,n,xy,altitude,frame.x,slope,hillCover*(1.-steep*.55),turf,dist,macro);
  plainRelief(col,n,xy,slope,hillCover*(1.-steep),dist,stones);
  hillsideCover(col,hill,n,altitude,steepness,hillCover+rhyolite*.35*bare,dist,macro,stones);
+ lagoonHills(col,xy,bare*(1.-sea)*(1.-carpark),stones.a);
   col*=mix(vec3(1.),massifTone(altitude,steepness,dist),bare*float(id!=2));
  frozenLand(col,n,xy,snowCover,ice,dist,hill);
  col=mix(col,fallsAutumn(desertGravel(col,xy,uvLocal,dist,slope,altitude),xy,slope,altitude,winter),(1.-max(sea,inland))*(1.-snowCover));

@@ -13,12 +13,14 @@ const CELL = 13, REACH = 170, LIMIT = 420;
 function clump(seed, fine) {
   const position = [], tone = [], index = [];
   const vertex = (x, y, z, t) => { position.push(x, y, z); tone.push(t); return position.length / 3 - 1; };
-  // 沙丘：低缓的不规则圆丘，t<0 表示沙。
-  const turns = 14, rings = 4;
+  // 积沙：草丛下一个低丘，顺风向拖出长尾。t<0 表示沙，-1 是丘心，越靠边越接近 -2。
+  const turns = 22, rings = 6;
   for (let i = 0; i <= rings; i++)
     for (let j = 0; j < turns; j++) {
-      const a = j / turns * 6.283, k = i / rings, r = k * (1 + .28 * Math.sin(a * 3 + seed) + .16 * Math.sin(a * 5 - seed));
-      vertex(Math.cos(a) * r, .42 * Math.pow(Math.max(0, 1 - k * k), 1.3) - (i === rings ? .08 : 0), Math.sin(a) * r, -1);
+      const a = j / turns * 6.283, k = i / rings, lee = Math.max(0, Math.cos(a)) ** 5;
+      const r = k * (.95 + .22 * Math.sin(a * 3 + seed) + .14 * Math.sin(a * 5 - seed) + 2.4 * lee);
+      const high = .36 * Math.pow(Math.max(0, 1 - k * k), 1.6) * (1 - .25 * lee) + .14 * lee * (1 - k) * k * 4;
+      vertex(Math.cos(a) * r, high - (i === rings ? .05 : 0), Math.sin(a) * r * (1 - .25 * lee * k), -1 - k);
       if (i) {
         const p = (i - 1) * turns, n = (j + 1) % turns;
         index.push(p + j, p + turns + n, p + turns + j, p + j, p + n, p + turns + n);
@@ -60,8 +62,13 @@ void main(){
  vec3 N=vec3(0.,1.,0.),c;
  float grain=texture2D(field,pos.xz*.9+pos.y).b;
  if(shade<0.){
+   // 边缘按噪声镂空，和地面咬在一起。
+   float edge=-shade-1.;
+   if(smoothstep(.30,1.,edge)>texture2D(field,pos.xz*.83).b*.55+texture2D(field,pos.xz*.19).a*.45)discard;
    N=normalize(cross(dFdx(pos),dFdy(pos)));if(N.y<0.)N=-N;
-   c=mix(vec3(.13,.115,.098),vec3(.30,.265,.215),grain);
+   N=normalize(mix(N,vec3(0.,1.,0.),.35+.65*edge));
+   float ripple=texture2D(field,vec2(pos.x*.35+pos.z*.1,pos.z*1.7)).a;
+   c=mix(vec3(.095,.088,.076),vec3(.250,.225,.180),grain*.5+ripple*.5)*(1.12-.12*edge);
  }else{
    c=mix(vec3(.17,.17,.07),vec3(.58,.52,.27),smoothstep(0.,1.,shade))*(.8+.35*grain);
    c=mix(c,vec3(.50,.38,.20),autumn*.6);
@@ -71,6 +78,27 @@ void main(){
  vec3 lit=illuminate(c,max(0.,dot(N,sun))*.8+.15,castVisibility(pos)*localSunlight(pos));
  lit=haze(lit,-V,length(cameraPosition-pos),pos.y);
  gl_FragColor=vec4(finishColor(lit,toScene(c)*headLight(pos,N,.1)*airTransmit),1.);
+}`;
+
+// 砾石分层：风水分选出一道道粗砾带和细砾带，大石稀、碎石密。
+const GRAVEL = 6000, STEP = 1.35;
+const gravelVertex = `
+attribute float tone;varying vec3 pos;varying float shade;
+void main(){vec4 w=modelMatrix*(instanceMatrix*vec4(position,1.));pos=w.xyz;shade=instanceMatrix[0].y;
+ shade=fract(instanceMatrix[3].x*7.31+instanceMatrix[3].z*3.17);
+ gl_Position=projectionMatrix*viewMatrix*w;}`;
+const gravelFragment = airGLSL + shadowGLSL + localSunlightGLSL + `
+varying vec3 pos;varying float shade;
+void main(){
+ vec3 N=normalize(cross(dFdx(pos),dFdy(pos)));
+ if(dot(N,cameraPosition-pos)<0.)N=-N;
+ vec4 fine=texture2D(field,pos.xz*1.9+pos.y);
+ vec3 c=mix(vec3(.055,.053,.050),vec3(.215,.198,.172),shade*shade)*(.6+.8*fine.a);
+ c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.45,.85,N.y));
+ vec3 V=normalize(cameraPosition-pos);
+ vec3 lit=illuminate(c,max(0.,dot(N,sun))*.75+.25,castVisibility(pos)*localSunlight(pos));
+ lit=haze(lit,-V,length(cameraPosition-pos),pos.y);
+ gl_FragColor=vec4(finishColor(lit,toScene(c)*headLight(pos,N,.05)*airTransmit),1.);
 }`;
 
 export function hummocks(scene, ground, climate) {
@@ -85,7 +113,12 @@ export function hummocks(scene, ground, climate) {
     return mesh;
   });
   let ax = 1e9, ay = 1e9, version = '';
-  const matrix = new T.Matrix4(), spin = new T.Quaternion(), up = new T.Vector3(0, 1, 0), at = new T.Vector3(), scale = new T.Vector3();
+  const normal = new T.Vector3(), turned = new T.Quaternion(), matrix = new T.Matrix4(), spin = new T.Quaternion(), up = new T.Vector3(0, 1, 0), at = new T.Vector3(), scale = new T.Vector3();
+  // 黑沙，或高地中部的裸地。
+  const barren = (px, py) => {
+    const type = ground.geo.type(px, py);
+    return type === 4 || (type >= 3 && type <= 7 && type !== 5 && Math.hypot(px - highland[0], py - highland[1]) < 45000);
+  };
   function refill(x, y, level) {
     const counts = [0, 0, 0, 0], reach = REACH * [.55, .75, 1][level] || REACH;
     const n = Math.ceil(reach / CELL), ci = Math.floor(x / CELL), cj = Math.floor(y / CELL);
@@ -96,21 +129,59 @@ export function hummocks(scene, ground, climate) {
       // 成片出现：大尺度的斑块里才有。
       const patch = .5 + .3 * Math.sin(px * .021 + 1.7 * Math.sin(py * .013)) + .2 * Math.sin(py * .037 - px * .017);
       if (hash(i, j, 603) > (patch - .40) * 1.5) continue;
-      const type = ground.geo.type(px, py);
-      if (type !== 4 && !(type >= 3 && type <= 7 && type !== 5 && Math.hypot(px - highland[0], py - highland[1]) < 45000)) continue;
+      if (!barren(px, py)) continue;
       const q = ground.roads.nearest(px, py, 14, {});
       if ((q && q.d < q.s.half + 3) || inParking(px, py) || raced(px, py, 1)) continue;
       const h = ground.geo.base(px, py);
       if (h < 2.5 || Math.abs(ground.geo.base(px + 6, py) - h) > 2) continue;
       const size = .45 + 1.1 * hash(i, j, 604) ** 2, kind = (d < 45 ? 0 : 2) + (hash(i, j, 605) < .5 ? 0 : 1);
       if (counts[kind] >= LIMIT) continue;
-      matrix.compose(at.set(px - x, ground.height(px, py) - .03, y - py), spin.setFromAxisAngle(up, hash(i, j, 606) * 6.28),
-        scale.set(size * 1.15, size * (.7 + .4 * hash(i, j, 607)), size));
+      const h0 = ground.height(px, py);
+      normal.set(ground.height(px - 2, py) - ground.height(px + 2, py), 4, ground.height(px, py + 2) - ground.height(px, py - 2)).normalize();
+      // 风向一致（沙尾朝东南），各丛只差一点。
+      spin.setFromUnitVectors(up, normal).multiply(turned.setFromAxisAngle(up, -.6 + .5 * (hash(i, j, 606) - .5)));
+      matrix.compose(at.set(px - x, h0 - .02, y - py), spin, scale.set(size * 1.15, size * (.7 + .4 * hash(i, j, 607)), size));
       meshes[kind].setMatrixAt(counts[kind]++, matrix);
     }
     meshes.forEach((m, k) => { m.count = counts[k]; m.instanceMatrix.needsUpdate = true; });
   }
+  const pebble = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0), new T.ShaderMaterial({ uniforms: climate.u, vertexShader: gravelVertex, fragmentShader: gravelFragment }), GRAVEL);
+  pebble.count = 0;
+  pebble.frustumCulled = false;
+  const stones = new T.Group();
+  stones.add(pebble);
+  scene.add(stones);
+  const euler = new T.Euler();
+  let gx = 1e9, gy = 1e9, gv = '';
+  function strew(x, y, level) {
+    let count = 0;
+    const reach = [22, 34, 42][level] || 34, n = Math.ceil(reach / STEP), ci = Math.floor(x / STEP), cj = Math.floor(y / STEP);
+    for (let j = cj - n; j <= cj + n; j++) for (let i = ci - n; i <= ci + n; i++) {
+      const px = (i + hash(i, j, 621)) * STEP, py = (j + hash(i, j, 622)) * STEP, d = Math.hypot(px - x, py - y);
+      if (d > reach) continue;
+      const band = .5 + .5 * Math.sin(px * .19 + 2.2 * Math.sin(py * .047)) * Math.sin(py * .11 - px * .031 + 1.3 * Math.sin(px * .023));
+      if (hash(i, j, 623) > .25 + .7 * band) continue;
+      if (!barren(px, py)) continue;
+      // 远处只留大些的；圈边渐小，不跳。
+      const r = (.035 + .06 * band + .30 * hash(i, j, 624) ** (9 - 5 * band)) * Math.min(1, (reach - d) / 8);
+      if (r < .03 || (d > reach * .6 && r < .07)) continue;
+      const q = ground.roads.nearest(px, py, 14, {});
+      if ((q && q.d < q.s.half + 1) || inParking(px, py)) continue;
+      euler.set(hash(i, j, 625) * .7, hash(i, j, 626) * 6.28, hash(i, j, 627) * .7);
+      matrix.compose(at.set(px - x, ground.height(px, py) + r * .18, y - py), spin.setFromEuler(euler), scale.set(r, r * .55, r * (.7 + .5 * hash(i, j, 628))));
+      pebble.setMatrixAt(count++, matrix);
+      if (count >= GRAVEL) break;
+    }
+    pebble.count = count;
+    pebble.instanceMatrix.needsUpdate = true;
+  }
   return (x, y, ox, oy, level, on) => {
+    stones.visible = on;
+    if (on) {
+      const v = String(ground.geo.version);
+      if (v !== gv || Math.hypot(x - gx, y - gy) > 6) { gv = v; gx = x; gy = y; strew(x, y, level); }
+      stones.position.set(gx - ox, 0, oy - gy);
+    }
     root.visible = on;
     if (!on) return;
     const next = String(ground.geo.version);
