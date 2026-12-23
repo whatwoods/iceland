@@ -6,7 +6,7 @@ import { localSunlightGLSL } from './sunlight.js';
 import { mountainLightGLSL } from './mountain-light.js';
 import { mineralPools } from './geothermal.js';
 import { meadowGLSL, meadowTerrain, meadowLowTerrain } from './meadow-ground.js';
-import { frozenGroundGLSL } from './frozen-ground.js';
+import { frozenGroundGLSL, snowLightGLSL } from './frozen-ground.js';
 import { stokksnesGLSL } from './stokksnes.js';
 import { shoreGroundGLSL } from './shore-ground.js';
 import { waterSurfaceGLSL } from './water-surface.js';
@@ -40,6 +40,9 @@ uniform vec2 carXY,carDir,origin;${carContactGLSL}
 ${waterSurfaceGLSL}
 ${frozenGroundGLSL}
 ${stokksnesGLSL}
+${snowLightGLSL}
+// 潮水漫得到的滩、地热区不积雪。
+float snowBare(float shore,float height){return 1.-(1.-smoothstep(9.,24.,shore))*(1.-smoothstep(2.2,5.,height));}
 uniform bool debugMap,reflecting;uniform sampler2D lakeMirror;
 uniform vec2 hydroSize,aoSize;
 float mapByte(ivec2 p,vec2 size,int offset){
@@ -82,6 +85,7 @@ void main(){
  N=hillNormal(N,hill);
  vec3 aerialColor=islandColor(xy);
  float snow=snowField(float(id==9),smoothstep(950.,1220.,altitude),aerialColor,N,frame.x,hill,broad.r,broad.a);
+ snow*=mix(1.,snowBare(coast+14.*(broad.a-.5),altitude),winter);
  bool parking=reynisParking(xy);
  float port=harbourPort(xy);
  int baseLayer=(id==4||coast<16.)&&port<.5||reynisSand(xy)>.5||parking?1:id==3||id==8?2:id==5?0:3;
@@ -129,6 +133,7 @@ void main(){
  vec3 lampBase=dry*(.86+.28*grain);
  moonDiffuse=max(0.,dot(N,moon.xyz));
  vec3 col=mountainLight(lampBase,mix(max(0.,dot(N,sun)),max(0.,(dot(N,sun)+.30)/1.30),snow),visibility,openSky);
+ col=mix(col,snowLight(lampBase,col,N,visibility,mix(1.,openSky,.35)),snow);
  if(coast<22. && altitude<7.){
    float film=(1.-smoothstep(wetEdge-2.,wetEdge+5.,coast))*damp;
    col=mix(col,horizonColor(-V)*.72,film*(.05+.52*pow(1.-max(0.,V.y),4.)));
@@ -221,6 +226,7 @@ void main(){
  vec2 surveyUV;
  vec3 aerialColor=islandColor(xy,surveyUV);
  float snowCover=snowField(snow,crest,aerialColor,n,frame.x,hill,basin.r,middle.a);
+ snowCover*=mix(1.,snowBare(coast+14.*(middle.a-.5),altitude)*(1.-.9*hot),winter);
  float steep=cliff*(1.-max(ice,snowCover));
  float urban=weight(ids,w,8);
  float weights[9];
@@ -274,7 +280,7 @@ void main(){
  float grainLight=dot(substrate,vec3(.25,.61,.14));
  col*=1.+bare*medium*clamp((grainLight-.30)*1.1,-.19,.23);
  float snowRelief=.79+.30*dot(aerialColor,vec3(.25,.61,.14));
- col*=mix(1.,snowRelief,max(ice,snowCover));
+ col*=mix(1.,mix(snowRelief,1.,.7*winter),max(ice,snowCover));
  col*=mix(vec3(1.),vec3(1.13,.89,.66),autumn*bare*(mw+float(first==3))*.65);
  ${meadowTerrain}
  if(steep>.001){
@@ -353,6 +359,7 @@ void main(){
  vec3 lampBase=col,lampNormal=n;
  moonDiffuse=max(0.,dot(n,moon.xyz));
  col=mountainLight(col,diffuse,visibility,openSky)*material.response.a;
+ col=mix(col,snowLight(lampBase,col,n,visibility,mix(1.,openSky,.35))*mix(1.,material.response.a,.3),snowCover);
  if(fjordCoast>.001 && fringe<86. && altitude<17.){
    // 湾内滩脊的向海脚部被潮水浸暗，较高的砾石舌依坡面和冲沟间断露出。
    float terrace=fringe-11.*(middle.a-.5)-23.*(macro.r-.5);
