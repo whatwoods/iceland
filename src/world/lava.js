@@ -31,7 +31,7 @@ function dome(detail, seed) {
   g.deleteAttribute('normal');
   g = mergeVertices(g);
   const p = g.attributes.position, v = new T.Vector3();
-  const lump = detail ? [.20, .15, .055] : [.16, .06, 0];
+  const lump = detail ? [.15, .09, .035] : [.12, .04, 0];
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i).normalize();
     const a = v.x * 2.1 + seed * 1.7, b = v.z * 2.3 - seed, c = v.y * 1.9 + seed * .6;
@@ -87,9 +87,9 @@ void main(){
 const mossGLSL = `
 vec3 mossTone(vec4 wear,float patchy,float tone){
  vec3 moss=mix(vec3(.300,.278,.198),vec3(.405,.385,.312),smoothstep(.30,.72,tone+wear.r-.5));
- moss=mix(moss,vec3(.318,.308,.168),smoothstep(.50,.88,wear.g*.35+wear.r*.45+patchy*.15));
+ moss=mix(moss,vec3(.352,.340,.172),smoothstep(.50,.88,wear.g*.35+wear.r*.45+patchy*.15));
  moss=mix(moss,vec3(.500,.482,.412),smoothstep(.62,.88,patchy)*.7);
- return moss*vec3(.95,.97,1.02)*mix(vec3(1.),vec3(1.12,.86,.60),autumn*.6);
+ return moss*vec3(1.0,1.01,.99)*mix(vec3(1.),vec3(1.12,.86,.60),autumn*.6);
 }`;
 const fragmentShader = airGLSL + shadowGLSL + localSunlightGLSL + mossGLSL + `
 uniform sampler2D mossMap,rockMap;uniform float cameraRange,ditherPhase,shell;
@@ -114,13 +114,13 @@ void main(){
  vec3 moss=mossTone(wear,patchy,trait.y);
  vec3 clump=textureGrad(mossMap,st*1.45+wear.ba*.2,dx*1.45,dy*1.45).rgb;
  float knob=textureGrad(field,st*.53+wear.ar*.6+tuft.rg*.05,dx*.53,dy*.53).g;
- moss*=(.55+.34*tuft.r+.26*tuft.g+.36*clump.b)*(.88+.28*smoothstep(.2,.8,knob))*1.18;
+ moss*=(.55+.34*tuft.r+.26*tuft.g+.36*clump.b)*(.88+.28*smoothstep(.2,.8,knob))*1.48;
  // 雷克雅内斯的苔薄而发灰暗。
  moss*=mix(vec3(1.),vec3(.60,.61,.62),trait.w);
  // 团顶受天光发亮，团脚稍深。
  moss*=mix(.78,1.12,smoothstep(.0,.9,above+(wear.g-.5)*.4));
  // 低处的红褐色矮草。
- float rust=smoothstep(.58,.72,wear.b*.55+wear.a*.45+.20*patchy)*(1.-smoothstep(.25,.75,above))*step(.40,trait.z);
+ float rust=smoothstep(.54,.68,wear.b*.55+wear.a*.45+.20*patchy)*(1.-smoothstep(.25,.75,above))*step(.40,trait.z);
  moss=mix(moss,vec3(.30,.125,.075)*(.45+1.2*clump.g),rust);
  vec3 rock=textureGrad(rockMap,st*.36,dx*.36,dy*.36).rgb;
  rock=mix(vec3(dot(rock,vec3(.3,.6,.1))),rock,.40)*vec3(1.55,1.48,1.38)*(1.-.45*trait.w)+.035*(1.-trait.w);
@@ -196,7 +196,7 @@ function lumpAt(ground, clear, index, i, j) {
   // 远处的露岩只剩轮廓，像一块块硬棱大石，不要。
   const rocky = index < 2 && hash(i, j, salt + 3) < (lagoon ? .8 : (west ? .55 : .13) * (1.5 - swell)) ? 1 : 0;
   let r = spacing * (.40 + .85 * hash(i, j, salt + 4) ** 2.4) * (.82 + .36 * swell);
-  let tall = r * (.20 + .46 * hash(i, j, salt + 5) ** 1.7) * (.55 + .9 * swell) * (rocky ? 1.6 : 1);
+  let tall = r * (.34 + .48 * hash(i, j, salt + 5) ** 1.5) * (.55 + .9 * swell) * (rocky ? 1.6 : 1);
   if (rocky) r *= .78;
   if (index === 2) { tall *= .42; r = Math.min(r, spacing * .85); }
   // 中圈格子大、细节少，高出一截的团像硬棱大石，压平。
@@ -276,7 +276,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
       new T.Quaternion().setFromUnitVectors(up, normal).multiply(new T.Quaternion().setFromAxisAngle(up, hash(i, j, salt + 6) * 6.28)),
       new T.Vector3(r * (.85 + .4 * hash(i, j, salt + 7)), tall, r * (.75 + .35 * hash(i, j, salt + 8))));
     const tone = hash(i >> 2, j >> 2, salt + 9) * .6 + hash(i, j, salt + 10) * .4;
-    return [matrix, [rocky ? .55 + .4 * hash(i, j, salt + 11) : (west ? .46 : 0), tone, hash(i, j, salt + 12), west ? 1 : Math.hypot(px - 397015, py - 419068) < 900 ? .85 : 0],
+    return [matrix, [rocky ? .42 + .34 * hash(i, j, salt + 11) : (west ? .46 : 0), tone, hash(i, j, salt + 12), west ? 1 : Math.hypot(px - 397015, py - 419068) < 900 ? .85 : 0],
       Math.floor(hash(i, j, salt + 13) * variants), r, px, py];
   }
 
