@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import data from '../src/generated/events.js';
 import { newProgress } from '../src/game/progress.js';
 import { chart } from '../src/game/career.js';
-import { deeds, fresh, guide, opened, visited } from '../src/game/guide.js';
+import { deeds, firstTime, fresh, guide, opened, visited } from '../src/game/guide.js';
 import { notices } from '../src/game/notices.js';
 
 const sites = JSON.parse(fs.readFileSync(new URL('../docs/data/landmarks.json', import.meta.url)));
@@ -23,7 +23,8 @@ assert.equal(shown(p), 'garage');
 assert.deepEqual(told(p), [], '没开营地不讲');
 p.intro = 5; p.camps.push('capital');
 assert.equal(shown(p), 'garage,events');
-assert.equal(told(p).length, 1, '开营地只讲印记');
+assert.deepEqual(told(p), ['攒满 10 个印记'], '开营地只讲印记');
+assert(firstTime(p, 'roam') && !firstTime(p, 'roam'), '路遇怎么答应只讲一次');
 p.money = 9000; race(p, 2);
 assert.deepEqual(told(p), ['车可以改了']);
 race(p, 3);
@@ -42,7 +43,7 @@ walker.discoveries.push(...sites.slice(0, 6).map((s) => s.id));
 assert.equal(shown(walker), 'garage,events,week,trips');
 // 老玩家：什么都开着，一句都不讲。
 const old = newProgress(); old.intro = 5; race(old, 12);
-assert(deeds(old) >= 14); assert.equal(shown(old), keys.join()); assert.deepEqual(told(old), []); assert(keys.every((k) => !fresh(old, k)));
+assert(deeds(old) >= 14); assert.equal(shown(old), keys.join()); assert.deepEqual(told(old), []); assert(!firstTime(old, 'roam')); assert(keys.every((k) => !fresh(old, k)));
 
 // 队列。
 let now = null, log = [], t = 0;
@@ -51,7 +52,8 @@ const run = (s, quiet = false, racing = false) => { for (let i = 0; i < s * 10; 
 q.tip('讲一', ''); q.tip('讲二', ''); q.say('甲', '', 3); q.say('乙', '', 3); q.say('乙', '新', 3);
 run(4, false, true);
 assert.deepEqual(log.map((v) => v[0]), ['甲', '乙'], '比赛时不讲解，同名合并');
-run(10); assert.equal(log[2][0], '讲一');
+run(10); assert.equal(log.length, 2, '一分钟最多两条');
+run(60); assert.equal(log[2][0], '讲一');
 q.say('丙'); run(1, true); run(200);
 const at = (n) => log.filter((v) => v[0] === n).map((v) => v[1]);
 assert(at('讲二')[0] - at('讲一').at(-1) >= 60, '两条讲解隔开');

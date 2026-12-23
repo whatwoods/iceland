@@ -19,8 +19,8 @@ import { fill, hosts, kinds, lines, people } from './roam-text.js';
 // ===== 数字都在这里 =====
 /** 秒：开营后头一回、两次之间最短最长、比赛传送之后先清静多久。 */
 export const EVERY = { first: 150, min: 330, max: 570, rest: 60, after: 25 };
-/** 进区路十来分钟没有别的事，来得勤：上路多久来第一件、一件收场后隔多久、离营地多近就不来了（米）。 */
-export const TOUR = { first: 20, gap: 45, clear: 2000 };
+/** 进区路十来分钟没有别的事，来得勤：上路多久来第一件、一件收场后隔多久、离营地多近就不来了（米）、奖金打几折（一条路三四件，全额会盖过比赛）。 */
+export const TOUR = { first: 20, gap: 20, clear: 1500, pay: 0.4 };
 /** 约二十次一回罕见的；连着三十次没有就一定给。 */
 export const RARE = { p: 1 / 20, sure: 30, pay: 2 };
 /** 奖励按“份”算（一份是一场 D 级金牌，约三分钟）。车级高的多给，比赛事涨得慢。 */
@@ -71,7 +71,7 @@ export function roamLog(p) {
  */
 export function roam(api) {
   const { roads, ground, env } = api, rnd = api.rnd || Math.random, chip = api.chip;
-  let scene = null, rest = EVERY.rest, retry = 0, last = null, carId = '', mine = null, tape = [], clock = 0, tapeAt = 0, crowded = false, skip = [], book = null, touring = false, soon = 0;
+  let scene = null, rest = EVERY.rest, retry = 0, last = null, carId = '', mine = null, tape = [], clock = 0, tapeAt = 0, crowded = false, skip = [], book = null, touring = false, soon = 0, over = false;
   const touch = { nearest: {} };
   const land = {
     roads,
@@ -138,8 +138,8 @@ export function roam(api) {
   };
   function clear() {
     if (scene) dropGuide();
-    if (scene) soon = TOUR.gap;
     scene = null;
+    over = false;
     tape = [];
     chip(null);
   }
@@ -162,7 +162,7 @@ export function roam(api) {
     if (rare === null) rare = !!r.last && (r.dry >= RARE.sure || rnd() < RARE.p);
     if (kind === 'help') rare = false;
     const s = hit.s, dir = Math.sin(c.heading) * s.dx + Math.cos(c.heading) * s.dy >= 0 ? 1 : -1;
-    const way = wayAhead(roads, hit, dir, 6400, api.route()), w = stage(kind), made = way.length > 1500 && scenes[kind](w, way, rare);
+    const way = wayAhead(roads, hit, dir, 6400, api.route(), touring), w = stage(kind), made = way.length > 1500 && scenes[kind](w, way, rare);
     if (!made) {
       skip.push(kind);
       return false;
@@ -194,7 +194,7 @@ export function roam(api) {
     const { s, w, kind, rare } = scene, out = s.result, p = api.progress(), r = openRoam(p), k = r.kinds[kind], c = api.car();
     s.paid = true;
     const best = out.success && out.score > (k.best || 0), hard = kind === 'dash' && api.settings().difficulty === 'hard' ? HARD_PAY : 1;
-    const [money, xp] = payOf(kind, out.pay * hard, c.spec.grade, rare && out.success);
+    const [money, xp] = payOf(kind, out.pay * hard * (touring ? TOUR.pay : 1), c.spec.grade, rare && out.success);
     r.n++;
     if (out.success) k.done++;
     if (best) k.best = out.score;
@@ -288,7 +288,10 @@ export function roam(api) {
         tape.push(snap(scene));
         if (tape.length > 305) tape.shift();
       }
-      if (!scene.s.after) return;
+      const was = over;
+      over = !!scene.s.paid || scene.s.phase === 'ignored';
+      if (over && !was) soon = TOUR.gap;
+      if (!scene.s.after && !(touring && over)) return;
     }
     if (p.intro < 5) return;
     const r = openRoam(p), v = Math.abs(c.speed);
@@ -296,8 +299,10 @@ export function roam(api) {
     rest = busy ? Math.max(rest, tour ? 5 : EVERY.after) : Math.max(0, rest - dt);
     if (v < 3) return;
     r.wait = Math.max(0, r.wait - dt);
-    if (!scene) soon = Math.max(0, soon - dt);
-    if (scene || (tour ? soon : r.wait) || rest || (retry -= dt) > 0) return;
+    if (!scene || over) soon = Math.max(0, soon - dt);
+    // 进区路上不等上一件的车开没影：看不清了就换下一件；动了天色的要等它自己退干净。
+    if (scene && !(tour && over && !scene.sky && scene.actors.every((a) => Math.hypot(a.x - c.x, a.y - c.y) > 430))) return;
+    if ((tour ? soon : r.wait) || rest || (retry -= dt) > 0) return;
     retry = 1.6;
     const s = c.hit?.s, nav = api.route();
     if (!s || v < 7 || s.edge.street || s.edge.attr[5] || busy) return;

@@ -12,7 +12,9 @@ export function notices(show, hide) {
     now = n;
     left = n.seconds;
     shown = 0;
-    said.push(clock);
+    // 被页面打断过、接着说的不另算一条。
+    if (!n.again) said.push(clock);
+    n.again = true;
     if (n.look) n.look(true);
     else show(n.title, n.detail);
   };
@@ -27,7 +29,7 @@ export function notices(show, hide) {
   const next = (racing, held) => {
     let best = -1;
     line.forEach((o, i) => {
-      if ((racing && o.look) || (held && o.rank < 3 && !o.scene) || !room(o.rank)) return;
+      if ((racing && o.look) || (held && o.rank < 3 && !o.scene) || (!o.again && !room(o.rank))) return;
       if (best < 0 || o.rank > line[best].rank) best = i;
     });
     return best;
@@ -67,7 +69,7 @@ export function notices(show, hide) {
       }
       if (at >= 0) return open(line.splice(at, 1)[0]);
       calm += dt;
-      if (tips.length && !racing && !held && calm > CALM && !rest && room(tips[0].wait > PATIENT ? 2 : 1)) {
+      if (tips.length && !racing && !held && calm > CALM && !rest && (tips[0].again || room(tips[0].wait > PATIENT ? 2 : 1))) {
         rest = TIP_GAP;
         open(tips.shift());
       }
