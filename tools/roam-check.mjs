@@ -144,6 +144,26 @@ for (const [kind, set, rare] of [['dash'], ['dash', {}, true], ['help'], ['help'
   void money;
   ends(t, kind);
 }
+{ // 前面真有景点就带到景点去。
+  clear();
+  let named = '';
+  for (const name of ['众神瀑布', '纳马山地热区']) for (const from of [1, -1]) for (const dir of [1, -1]) {
+    // 从景点沿路退两公里六，再朝两头各试一次。
+    clear();
+    const o = sites.find((v) => v.name_zh === name), back = wayAhead(roads, roads.nearest(o.start[0], o.start[1], 800), from, 2600);
+    if (back.length < 2550) continue;
+    const q = coursePoint(back, back.length - 20), t = rig('B');
+    t.put(q.x, q.y, dir);
+    await w.focus(t.car.x, t.car.y);
+    t.go(15);
+    if (!t.g.raise('follow', false) || !t.g.scene.site) continue;
+    const r = play(t, good.follow);
+    assert(r.out?.success, r.e.site.name_zh);
+    named += r.e.site.name_zh + '（' + Math.round(r.seconds) + ' 秒，' + t.notes.at(-1)[1] + '）';
+  }
+  assert(named, '一处景点都没带到');
+  console.log('跟车到景点：' + named);
+}
 // 不理它：开过去，不罚、不说第二遍、不发事件。
 for (const [kind, set, how] of [['dash', {}, (e, t) => (e.actors[0].meters - here(t) > 60 ? 20 : Math.max(0, e.actors[0].speed - 1))], ['help', {}, () => 24], ['herd', { season: 'autumn' }, null], ['follow', {}, null], ['light', { cloud: 0.85, weather: 'cloudy', sun: 0.35 }, () => 0]]) {
   clear(set);

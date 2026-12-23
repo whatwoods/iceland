@@ -439,14 +439,20 @@ export function follow(w, way, rare) {
   if (first === null || !plain(way, 300, first + t.run[0], rough)) return null;
   const old = ['coupe', 'awd', 'camper', 'open', 'D', 'mini'], model = w.host ? driveOf(w.host, 'C') : pick(w, old), size = sizeOf(model);
   // 先看前面有没有景点，没有就去路边的老车聚会。
+  const lead0 = coursePoint(way, first);
   let site = null, spot = null;
   if (!rare) for (const o of w.sites) {
     if (!o.name_zh || o.name_zh.length > 11 || o.kind === 'relic') continue;
-    for (let m = first + 1700; m < Math.min(way.length - 120, first + 3600) && !spot; m += 70) {
-      const q = coursePoint(way, m);
-      if (Math.hypot(q.x - o.start[0], q.y - o.start[1]) < 260 && (spot = parking(way, m - 90, m + 90, 1, size, w.land))) site = o;
+    if (Math.hypot(o.start[0] - lead0.x, o.start[1] - lead0.y) > 4500) continue;
+    let best = null;
+    for (let m = first + 1100; m < Math.min(way.length - 60, first + 3100); m += 60) {
+      const q = coursePoint(way, m), d = Math.hypot(q.x - o.start[0], q.y - o.start[1]);
+      if (d < (o.kind === 'sight' ? 800 : 350) && (!best || d < best.d)) best = { d, m };
     }
-    if (site) break;
+    if (best && (spot = parking(way, Math.max(first + 1100, best.m - 260), best.m + 40, 1, size, w.land))) {
+      site = o;
+      break;
+    }
   }
   const gap = 8.6;
   if (!site) for (let m = first + t.run[0]; m < Math.min(way.length - 160, first + t.run[1]) && !spot; m += 30) {

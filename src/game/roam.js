@@ -7,7 +7,7 @@ import { rivalStrength } from '../drive/parts.js';
 import { SPECS } from '../drive/specs.js';
 import { tell } from './bus.js';
 import { byId } from './career.js';
-import { classPay, reward, share } from './progress.js';
+import { classPay, HARD_PAY, reward, share } from './progress.js';
 import { coursePoint } from './course.js';
 import { follow as track } from '../world/navigation.js';
 import { spaced } from './prizes.js';
@@ -177,7 +177,8 @@ export function roam(api) {
   function finish() {
     const { s, w, kind, rare } = scene, out = s.result, p = api.progress(), r = openRoam(p), k = r.kinds[kind], c = api.car();
     s.paid = true;
-    const best = out.success && out.score > (k.best || 0), [money, xp] = payOf(kind, out.pay, c.spec.grade, rare && out.success);
+    const best = out.success && out.score > (k.best || 0), hard = kind === 'dash' && api.settings().difficulty === 'hard' ? HARD_PAY : 1;
+    const [money, xp] = payOf(kind, out.pay * hard, c.spec.grade, rare && out.success);
     r.n++;
     if (out.success) k.done++;
     if (best) k.best = out.score;
@@ -317,6 +318,10 @@ export function roam(api) {
       }
       if (done) last = null;
     },
-    draw: () => chip(scene && !api.staged() ? scene.chip() : null),
+    draw() {
+      // 回首页、放镜头：路上的事当场收掉。
+      if (scene && api.staged()) clear();
+      chip(scene ? scene.chip() : null);
+    },
   };
 }
