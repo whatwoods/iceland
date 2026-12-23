@@ -33,6 +33,14 @@ export function convergence(lon) {
   return n * (lon + 19);
 }
 
-// 雷克雅内斯和西南岸的苔藓熔岩；首都圈和凯夫拉维克的街区除外，和 volcanic-ground.js 的 mossyLava 一致。
-export const westLava = (x, y) => x < 372000 && y < 427000
-  && Math.hypot((x - 360000) / 9000, (y - 404500) / 8000) > 1 && Math.hypot((x - 326000) / 4500, (y - 392500) / 3500) > 1;
+// 苔藓熔岩的范围只在这里定：着色器、苔垫、散石和草都从这份来。
+export const lavaZones = {
+  // 雷克雅内斯和西南岸：东缘、北缘的渐变带；core 是按是非判断时的界线。
+  west: { x: [365000, 390000], y: [412000, 438000], core: [372000, 427000] },
+  // [中心东, 中心北, 半径东, 半径北, 渐变起, 渐变止]：辛格维利尔、拉基。
+  fields: [[400500, 419500, 11500, 15000, .72, 1.18], [536000, 359000, 26000, 15000, .70, 1.20]],
+  // 首都圈和凯夫拉维克的街区不是熔岩苔藓地。
+  towns: [[360000, 404500, 9000, 8000], [326000, 392500, 4500, 3500]],
+};
+export const westLava = (x, y) => x < lavaZones.west.core[0] && y < lavaZones.west.core[1]
+  && lavaZones.towns.every(([cx, cy, rx, ry]) => Math.hypot((x - cx) / rx, (y - cy) / ry) > 1);

@@ -1,30 +1,29 @@
+import { lavaZones } from './projection.js';
 const inEllipse = (x, y, cx, cy, rx, ry) => Math.hypot((x - cx) / rx, (y - cy) / ry);
 const fade = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-// 和下面的 mossyLava 同一份范围，改一处必改另一处（projection.js 的 westLava 还有第三份）。
+const { west, fields, towns } = lavaZones;
 export function mossyLavaAt(x, y) {
-  const west = (1 - fade(365000, 390000, x)) * (1 - fade(412000, 438000, y));
-  const thing = 1 - fade(.72, 1.18, inEllipse(x, y, 400500, 419500, 11500, 15000));
-  const laki = 1 - fade(.70, 1.20, inEllipse(x, y, 536000, 359000, 26000, 15000));
-  const town = Math.max(1 - fade(.85, 1.15, inEllipse(x, y, 360000, 404500, 9000, 8000)),
-    1 - fade(.85, 1.15, inEllipse(x, y, 326000, 392500, 4500, 3500)));
-  return Math.max(west * (1 - town), thing, laki);
+  const coast = (1 - fade(...west.x, x)) * (1 - fade(...west.y, y));
+  const town = Math.max(...towns.map(([cx, cy, rx, ry]) => 1 - fade(.85, 1.15, inEllipse(x, y, cx, cy, rx, ry))));
+  return Math.max(coast * (1 - town), ...fields.map(([cx, cy, rx, ry, from, to]) => 1 - fade(from, to, inEllipse(x, y, cx, cy, rx, ry))));
 }
+// 同一份范围写进着色器。
+const num = (v) => Number.isInteger(v) ? v + '.' : String(v);
+const ellipse = (cx, cy, rx, ry) => `length((p-vec2(${num(cx)},${num(cy)}))/vec2(${num(rx)},${num(ry)}))`;
+const mossyGLSL = `float mossyLava(vec2 p){
+  float coast=(1.-smoothstep(${west.x.map(num)},p.x))*(1.-smoothstep(${west.y.map(num)},p.y));
+  float town=max(${towns.map((t) => `1.-smoothstep(.85,1.15,${ellipse(...t)})`).join(',')});
+  float inland=max(${fields.map(([cx, cy, rx, ry, from, to]) => `1.-smoothstep(${num(from)},${num(to)},${ellipse(cx, cy, rx, ry)})`).join(',')});
+  return max(coast*(1.-town),inland);
+}`;
 // 盖层权重依次为苔生熔岩、裸岩与碎石、流纹岩、热液蚀变区。
 export const volcanicGLSL = `
 vec2 volcanicProvinces(vec2 point){
   return 1.-smoothstep(vec2(5000.,430.),vec2(16000.,1800.),
     vec2(length(point-vec2(497063.,387405.)),length(point-vec2(600813.,573100.))));
 }
-// 长满苔藓的熔岩原：雷克雅内斯、辛格维利尔、拉基熔岩。坐标取熔岩流的大致中心和半径。
-float mossyLava(vec2 p){
-  float west=(1.-smoothstep(365000.,390000.,p.x))*(1.-smoothstep(412000.,438000.,p.y));
-  float thing=1.-smoothstep(.72,1.18,length((p-vec2(400500.,419500.))/vec2(11500.,15000.)));
-  float laki=1.-smoothstep(.70,1.20,length((p-vec2(536000.,359000.))/vec2(26000.,15000.)));
-  // 首都圈和凯夫拉维克的街区不是熔岩苔藓地。
-  float town=max(1.-smoothstep(.85,1.15,length((p-vec2(360000.,404500.))/vec2(9000.,8000.))),
-    1.-smoothstep(.85,1.15,length((p-vec2(326000.,392500.))/vec2(4500.,3500.))));
-  return max(west*(1.-town),max(thing,laki));
-}
+// 长满苔藓的熔岩原。
+${mossyGLSL}
 // 蓝湖背后的山是黑褐色的火山岩和枯草，不是牧场绿。
 void lagoonHills(inout vec3 color,vec2 point,float bare,float speck){
   float near=(1.-smoothstep(2600.,4200.,length(point-vec2(330619.,379716.))))*bare;
