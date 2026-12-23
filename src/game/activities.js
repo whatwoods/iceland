@@ -1,5 +1,6 @@
 import { award, reward } from './progress.js';
 import { tell } from './bus.js';
+import { NONE, weigh } from './mastery.js';
 export const challengeNames = { speed: '测速点', zone: '区间测速', drift: '漂移段', jump: '飞跃点' };
 export class Challenges {
   constructor(progress, notify) {
@@ -57,11 +58,15 @@ export class Challenges {
   }
 }
 // 一次拿多少分，都再乘倍率。
-export const tricks = { drift: '漂移', jump: '飞跃', rough: '越野', near: '擦身', pass: '超车', draft: '贴尾', bend: '好弯', fast: '全速' };
+export const tricks = { drift: '漂移', jump: '飞跃', rough: '越野', near: '擦身', pass: '超车', draft: '贴尾', bend: '好弯', fast: '全速', wade: '涉水' };
+const keyOf = Object.fromEntries(Object.entries(tricks).map(([k, name]) => [name, k]));
 const TOP = 5, HOLD = 3.5;
 export class Combo {
   constructor() {
     this.epoch = 0;
+    // 当前这台车的天赋（mastery.js 的 perks），换车时换掉。
+    this.perks = NONE;
+    this.surface = 0;
     this.reset();
     this.offTime = 0;
     this.air = 0;
@@ -80,6 +85,7 @@ export class Combo {
     this.interval = 0;
     this.tail = this.fast = 0;
     this.bend = null;
+    this.saved = this.shield = 0;
   }
   clear() {
     this.reset();
@@ -95,18 +101,27 @@ export class Combo {
   add(kind, base) {
     this.kind = kind;
     this.kinds[kind] = (this.kinds[kind] || 0) + 1;
-    this.multiplier = Math.min(TOP, this.multiplier ? this.multiplier + 0.25 : 1);
-    this.points += Math.round(base * this.multiplier);
-    this.timer = HOLD;
+    const q = this.perks, key = keyOf[kind];
+    this.multiplier = Math.min(TOP + q.top, this.multiplier ? this.multiplier + 0.25 + (key === 'bend' ? q.bendStep : 0) : 1);
+    this.points += Math.round(base * this.multiplier * weigh(q, key, this.surface, this.kinds[kind]));
+    this.timer = HOLD + q.hold;
     this.hits = (this.hits || 0) + 1;
   }
   get life() {
-    return Math.max(0, Math.min(1, this.timer / HOLD));
+    return Math.max(0, Math.min(1, this.timer / (HOLD + this.perks.hold)));
   }
   /** near 是刚擦过的车；others 是附近的车（对手或车流）；bend 是前方要减速的弯。 */
   step(dt, car, p, near, others = null, racing = false, bend = null) {
     const v = Math.abs(car.speed);
-    if (car.impact > 0.48) {
+    this.surface = car.surface || 0;
+    this.shield -= dt;
+    if (car.impact > 0.48 && this.points && this.shield <= 0 && this.saved < this.perks.guard) {
+      // 同一下撞击要过一会儿才散，这段时间里不再算。
+      this.saved++;
+      this.shield = 0.9;
+      this.kept?.(this.saved);
+    }
+    if (car.impact > 0.48 && !(this.shield > 0)) {
       if (this.points) {
         this.broken?.(this.points);
         this.epoch++;
@@ -138,6 +153,10 @@ export class Combo {
       this.add(kind, Math.max(12, v * 1.4));
       this.interval = 1.15;
     }
+    if (this.perks.wade && car.water > 0.04 && v > 2 && this.interval <= 0) {
+      this.add(tricks.wade, 50 + Math.min(1, car.water) * 120);
+      this.interval = 1.15;
+    }
     if (near && near.id !== this.nearId) {
       this.add(tricks.near, 130);
       p.near++;
@@ -148,7 +167,7 @@ export class Combo {
     // 全速：开到极速的八成以上（超级跑车按 180 km/h 算）撑住 4 秒。
     const quick = Math.min(50, (this.top || 50) * 0.8);
     this.fast = v > quick ? this.fast + dt : 0;
-    if (this.fast > 4) {
+    if (this.fast > (this.perks.fastTime || 4)) {
       this.add(tricks.fast, 90);
       this.fast = 0;
     }

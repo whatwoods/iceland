@@ -3,6 +3,7 @@ export { home } from './home.js';
 // 界面外壳：车库、旅人手记、相册三页，以及地图上的地点图标、筛选和卡片
 import { snapRoad } from '../world/navigation.js';
 import { levelOf } from '../game/progress.js';
+import { perks } from '../game/mastery.js';
 import { garage } from './garage.js';
 import { journal } from './journal.js';
 import { album } from './album.js';
@@ -259,7 +260,7 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
           },
         },
         h('span', { html: svg('warp') }),
-        h('span.num', null, '250'),
+        h('span.num', null, perks(p, c.id).travel ? '0' : '250'),
       );
     }
     let icon = 'pin',

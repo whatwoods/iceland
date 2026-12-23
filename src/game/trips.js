@@ -54,6 +54,6 @@ export function settleTrip(p, t, meters, seconds, car) {
     xp = Math.round(km * 14 * k);
   reward(p, money, xp);
   p.trips[t.id] = { seconds: Math.min(time, seconds), phys: PHYS, medal: Math.max(best?.medal || 0, medal) };
-  tell('trip', { p, trip: t, seconds, medal, car });
+  tell('trip', { p, trip: t, seconds, medal, car, money });
   return { medal, money, xp, pb };
 }
