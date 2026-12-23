@@ -38,7 +38,7 @@ def ss(lo, hi, x):
 
 new = h.copy()
 # 缝对面的台地。
-# falls-ground.js 的 fallsDry 盖住这一块。
+# 台地原记作河面，falls-ground.js 的 fallsDry 按陆地画。
 block = ss(-90, -74, u) * (1 - ss(46, 58, u)) * ss(23, 29, v) * (1 - ss(125, 175, v))
 new = np.where(block > 0, h + (np.maximum(h, base + 21) - h) * block, new)
 # 横缝和出水沟。

@@ -68,7 +68,7 @@ ${fallsDesertGLSL}
 void main(){
  int id=int(classAt(xy));
  if(id<3 && fallsMeadow(xy))id=6;
- if(id==1 && fallsDry(xy))id=6;
+ if(id==1 && fallsDry(xy,altitude))id=6;
  if(debugMap){pixel=vec4(palette[id],1.);return;}
  vec3 V=normalize(cameraPosition-local),N=normalize(landNormal);
  float d=length(cameraPosition-local);
@@ -184,6 +184,7 @@ void main(){
  vec2 grid=(xy-gridOrigin)/100.+(middle.ar-.5)*.28;
  vec2 base=gridOrigin+floor(grid)*100.,f=smoothstep(.0,1.,fract(grid));
  ivec4 ids=ivec4(classAt(base),classAt(base+vec2(100,0)),classAt(base+vec2(0,100)),classAt(base+100.));
+ if(fallsDry(xy,altitude)) ids=ivec4(mix(vec4(ids),vec4(6.),vec4(equal(ids,ivec4(1)))));
  vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);
  float coast=(255.*coastGrid((xy-gridOrigin)/200.)-127.)*3.;
  coast=localCoast(xy,coast);
@@ -260,7 +261,7 @@ void main(){
  float bare=1.-max(snowCover,ice);
  float medium=smoothstep(10.,220.,dist);
  float inland=lakeBoundary(xy,base,ids,weight(ids,w,1),surveyUV,aerialColor,dist)*(1.-smoothstep(.002,.048,slope));
- if(fallsDry(xy))inland=0.;
+ if(fallsDry(xy,altitude))inland=0.;
  inland*=1.-dryTown;
  // 数据里冰舌下段标成了水：冰河湖周围高出湖面的“水面”按冰处理。
  float tongue=smoothstep(10.,28.,altitude)*(1.-smoothstep(9000.,11000.,length(xy-vec2(637702.,397165.))));

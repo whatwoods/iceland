@@ -246,7 +246,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         remove(k);
         const px = (gx + .42 + .16*hash(gx, gy, 1)) * step,
           py = (gy + .42 + .16*hash(gx, gy, 2)) * step,
-          type = inFallsMeadow(px, py) || inFallsDry(px, py) ? 6 : ground.geo.type(px, py);
+          type = inFallsMeadow(px, py) || inFallsDry(px, py, () => ground.height(px, py)) ? 6 : ground.geo.type(px, py);
         if (type < 3 || type === 8 || type === 9 || cleared(px, py) || inParking(px, py) || inFallsDesert(px, py)) continue;
         const value = hash(gx, gy, 23), pick = hash(gx, gy, 67);
         const bed = plantingHeight(ground, px, py, x, y, ringHalf, slope);

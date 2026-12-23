@@ -19,19 +19,16 @@ export function inFallsMeadow(x, y) {
     !(u > -48 && u < -28 && v > 10);
 }
 
-// 古佛斯缝对面填起来的台地原来记的是河面，按陆地画。
-const goldAxis = { cos: .17336, sin: -.98486 };
-const dry = (x, y) => {
-  const dx = x - gold[0], dy = y - gold[1], u = dx * goldAxis.cos + dy * goldAxis.sin, v = dx * goldAxis.sin - dy * goldAxis.cos;
-  return u > -90 && u < 56 && v > 22 && v < 180;
+// 古佛斯瀑布下游两岸：百米分类格把崖上的地面也记成了河面，高出河床的部分按陆地画。河床海拔约 156 米。
+export const inFallsDry = (x, y, height) => {
+  const dx = x - gold[0], dy = y - gold[1];
+  return dx * dx + dy * dy < 400 * 400 && dx * -.98486 + dy * -.17336 > 0 && height() > 160;
 };
-export const inFallsDry = dry;
 
 export const fallsDesertGLSL = `
-bool fallsDry(vec2 p){
+bool fallsDry(vec2 p,float h){
  vec2 d=p-vec2(${gold[0]}.,${gold[1]}.);
- float u=dot(d,vec2(${goldAxis.cos},${goldAxis.sin})),v=dot(d,vec2(${goldAxis.sin},${-goldAxis.cos}));
- return u>-90. && u<56. && v>22. && v<180.;
+ return dot(d,d)<${400 * 400}. && dot(d,vec2(-.98486,-.17336))>0. && h>160.;
 }
 // 冰川河（古佛斯、黛提、众神）的上下游是灰褐的浑水，不是蓝色。
 float fallsSilt(vec2 p){
