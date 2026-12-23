@@ -26,14 +26,15 @@ export function createNear() {
   function put(key, family, x, y, ux, uy, speed, thr, dt, race) {
     let e = pool.get(key);
     if (!e) {
-      const engine = ENGINES[family];
-      e = { spec: { engine }, body: { x: 0, z: 0, vx: 0, vz: 0 }, tel: { rpm: engine.idle, throttle: 0 }, state: { gear: 0, rpm: engine.idle }, was: speed };
+      // 电车只有会车风噪。不给 spec，内核便不会占用一条引擎声道。
+      const engine = ENGINES[family], rpm = engine ? engine.idle : 0;
+      e = { spec: engine ? { engine } : null, body: { x: 0, z: 0, vx: 0, vz: 0 }, tel: { rpm, throttle: 0 }, state: { gear: 0, rpm }, was: speed };
       pool.set(key, e);
     }
     e.seen = tick;
     e.body.x = x - OX; e.body.z = OY - y; e.body.vx = ux * speed; e.body.vz = -uy * speed;
     e.tel.throttle += (thr - e.tel.throttle) * Math.min(1, dt * 6);
-    e.tel.rpm = revs(e.state, e.spec.engine, speed, dt, race);
+    if (e.spec) e.tel.rpm = revs(e.state, e.spec.engine, speed, dt, race);
     e.heavy = family === 'truck';
     list.push(e);
   }
@@ -42,14 +43,14 @@ export function createNear() {
       list.length = 0; tick++;
       if (race) for (const d of race.ai) {
         const p = d.pose;
-        if (!p || d.finish || d.model === 'ev' || Math.abs(p.x - x) > 130 || Math.abs(p.y - y) > 130) continue;
+        if (!p || d.finish || Math.abs(p.x - x) > 130 || Math.abs(p.y - y) > 130) continue;
         const a = d.wasSpeed === undefined ? 0 : (d.speed - d.wasSpeed) / Math.max(dt, 1e-3);
         d.wasSpeed = d.speed;
         put(d, FAMILY[d.model], p.x, p.y, p.ux, p.uy, d.speed, a < -1 ? 0 : 0.85, dt, true);
       }
       else for (const v of traffic) {
-        if (v.electric || Math.abs(v.x - x) > 130 || Math.abs(v.y - y) > 130) continue;
-        put(v, v.heavy ? 'truck' : 'i4', v.x, v.y, v.ux, v.uy, v.speed, v.target > v.speed ? 0.5 : 0.15, dt, false);
+        if (Math.abs(v.x - x) > 130 || Math.abs(v.y - y) > 130) continue;
+        put(v, v.electric ? 'ev' : v.heavy ? 'truck' : 'i4', v.x, v.y, v.ux, v.uy, v.speed, v.target > v.speed ? 0.5 : 0.15, dt, false);
       }
       for (const [k, e] of pool) if (e.seen < tick - 120) pool.delete(k);
       return list;

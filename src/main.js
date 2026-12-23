@@ -73,6 +73,7 @@ import { flushSave, initStore, trustSave, writeSave, validate, fresh } from './s
 import { around as spread, fresh as freshSettings, keyOf } from './settings.js';
 import { keyText } from './shell/settings.js';
 import { buzz, initHost, keepScreen } from './host.js';
+import { surroundings, roadContact } from './audio/field.js';
 import { createAudio } from './audio/index.js';
 import { updateLamps } from './world/lamps.js';
 import { nightLights } from './world/night-lights.js';
@@ -1235,7 +1236,6 @@ async function startGame() {
       auto = true;
     });
   }
-  const falls = Array.from(sights.values()).filter(s => s.type === 'waterfall').map(s => project(s.lat, s.lon));
   let ambientAt = -Infinity;
   game = journey({
     chime: (...args) => audio?.chime(...args),
@@ -1655,18 +1655,15 @@ async function startGame() {
       const distance = (geo.coast[i + j * geo.w] - 127) * 3;
       const shore = geo.relief.coastal.value ? geo.relief.sample(car.x, car.y, distance, 1) : distance;
       sound.surf = Math.max(0, 1 - Math.abs(shore) / 370) ** 2;
-      let roar = 0;
-      for (const [x, y] of falls) {
-        const d = Math.hypot(car.x - x, car.y - y);
-        roar = Math.max(roar, Math.max(0, 1 - d / 360) ** 2);
-      }
+      surroundings(sound, car, ground, env.season());
       sound.stream = land.riverVolume(car.x, car.y);
-      sound.fall = roar;
     }
+    roadContact(sound, car);
     Object.assign(sound, {
       mode: rewind.on ? 'quiet' : ui.screen !== 'drive' ? (ui.screen === 'pause' || ui.screen === 'map' ? 'quiet' : 'menu') : transferring || postcardSession ? 'quiet' : 'drive',
       car: car.core, x: car.x, y: car.y, race: game.race, traffic: life.list(), splashes: car.splashes,
-      cover: car.hit?.s.edge.attr[5] ? 1 : 0, stalled: !!car.stall, hood: mode === 'hood' || mode === 'cockpit',
+      stalled: !!car.stall, cabin: mode === 'cockpit', seconds: env.u.seconds.value,
+      wet: env.u.wetness.value, flakes: env.u.flakes.value, snow: env.u.roadWx.value.y,
       wind: env.u.wind.value, rain: env.u.rain.value, sand: env.u.sand.value,
     });
     audio?.frame(dt, sound);
