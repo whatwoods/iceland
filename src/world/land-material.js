@@ -432,7 +432,9 @@ void main(){
    if(inland>.02){vec2 nature=riverNature(xy);w.channel=nature.x;w.silt=inland*max(nature.y,fallsSilt(xy));}
   
    w.steep=length(landNormal.xz)/max(.2,landNormal.y);w.flow=riverFlow(code,vec2(.914,.406));
-   float bars=w.inland>.02?riverBars(w,xy,dist,altitude,wetShare,stones.a):0.;
+   // 石滩的颗粒另取一次：stones 的坐标是揉过的，拿来画石头会拧成大理石纹。
+   vec4 pebbly=inland>.02?textureGrad(field,uvLocal.yx*.057+fract(origin.yx*.057),dFdx(uvLocal.yx)*.057,dFdy(uvLocal.yx)*.057):vec4(.5);
+   float bars=w.inland>.02?riverBars(w,xy,dist,altitude,wetShare,pebbly.a):0.;
    w.shallow=max(0.,inland-.485)*2.;
    if(waterEdge>-31.)w.shallow=min(w.shallow,max(0.,-waterEdge*.09));
    bool rolling=w.sea>.01&&surfZone>0.&&fringe>-190.;
@@ -457,7 +459,7 @@ void main(){
      vec3 shingle=dist<260.?textureGrad(photoGround,vec3(uvLocal*.51+fract(origin*.51),9.),dFdx(uvLocal)*.51,dFdy(uvLocal)*.51).rgb:vec3(.36,.35,.32);
      shingle=mix(shingle,vec3(dot(shingle,vec3(.33))),.4)*(.60+.34*macro.r+.30*middle.a);
      // 水道里的滩：冰川河是深色砾石，清水河的滩上长着草，露出原来的地面。
-     if(bars>.01)shingle=mix(shingle,barGravel(macro.r,vec4(middle.r,0.,0.,stones.a),dot(shingle,vec3(.33)),max(0.,waterEdge)),min(1.,bars*2.)*max(.4,w.silt));
+     if(bars>.01)shingle=mix(shingle,barGravel(macro.r,vec4(middle.r,0.,0.,pebbly.a),dot(shingle,vec3(.33)),max(0.,waterEdge)),min(1.,bars*2.)*max(.4,w.silt));
      // 水边一圈被浸湿的石子：越近水线越黑，和水底接上。
      float soaked=smoothstep(.40,.50,shore)*(1.-bars),edge=smoothstep(.415,.47,shore)*inland*(1.-snowCover)*(1.-winter);
      col=mix(col,illuminate(shingle*mix(vec3(.80,.80,.79),vec3(.52,.51,.47),soaked),diffuse,visibility),max(edge*.86,(.30+.70*w.silt)*smoothstep(.05,.35,bars)*.94*smoothstep(.46,.52,water)*(1.-snowCover)));

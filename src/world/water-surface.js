@@ -92,7 +92,7 @@ export function foamSwatch(size) {
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const u = x / size, v = y / size, i = y * size + x;
     const wx = noise(u * 6, v * 6, 6, 3) + .5 * noise(u * 14, v * 14, 14, 5), wy = noise(u * 6, v * 6, 6, 7) + .5 * noise(u * 14, v * 14, 14, 9);
-    const a = web(u * 11 + 1.5 * wx, v * 11 + 1.5 * wy, 11, 1), b = web(u * 27 + 2.2 * wy, v * 27 + 2.2 * wx, 27, 4), c = web(u * 60 + 2 * wx, v * 60 + 2 * wy, 60, 6);
+    const a = web(u * 11 + .55 * wx, v * 11 + .55 * wy, 11, 1), b = web(u * 27 + .9 * wy, v * 27 + .9 * wx, 27, 4), c = web(u * 60 + 1.2 * wx, v * 60 + 1.2 * wy, 60, 6);
     const soft = clump[i] = .6 * noise(u * 4 + wx, v * 4, 4, 11) + .4 * noise(u * 9, v * 9 + wy, 9, 13);
     big[i] = -(1.0 * a + .62 * b + .30 * c) + .85 * soft;
     small[i] = -(.8 * b + 1. * c) + .45 * noise(u * 30, v * 30, 30, 15);

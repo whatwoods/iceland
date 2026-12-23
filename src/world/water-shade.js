@@ -54,6 +54,8 @@ vec4 riverWaves(vec2 p,vec2 anchor,vec2 dx,vec2 dy,vec2 flow,float t,out float s
 // 露出水面的砾石滩（0 到 1），水道图见 braids.js。冰川河在平原上摊开，用原尺寸；小溪在百米格里也占一格宽，
 // 缩小两倍半，把它收成几股浅水。barRise 是滩离水道多远：越远越高越干。waterEdge 是离水边的米数。
 float barRise=0.,waterEdge=-32.;
+// 高档的调色在阴天把白水压灰，补回来；低档本来就白。
+float foamLift(){return LOW_TERRAIN==1?1.:1.+.38*cloud;}
 float riverBars(Water w,vec2 point,float dist,float height,float cover,float grain){
  float wide=w.silt*(1.-smoothstep(60.,130.,height)),narrow=w.channel*(1.-smoothstep(.80,.93,cover))*(1.-wide);
  if(wide+narrow<.01)return 0.;
@@ -78,7 +80,7 @@ vec3 barGravel(float broad,vec4 grit,float stone,float off){
  // 水退下去的边上留一层浅灰的细泥。
  c=mix(c,vec3(.335,.330,.312)*(.7+.6*grit.a),.40*(1.-smoothstep(1.5,9.,off))*smoothstep(.40,.60,grit.a));
  c=mix(c,vec3(.150,.158,.098)*(.7+.6*grit.a),.28*smoothstep(.55,1.,barRise)*smoothstep(.45,.65,broad));
- return c*mix(.70,1.,smoothstep(0.,2.2,off));
+ return c*mix(.84,1.,smoothstep(0.,2.2,off));
 }
 // 沿岸的方向，归成十六个：逐点变的方向去转几十万米的坐标，图案会被拧成漩涡。
 vec2 shoreRun(vec2 xy){vec2 d=swellDirection(xy);float a=floor(atan(d.y,d.x)*2.5464791+.5)*.39269908;return vec2(-sin(a),cos(a));}
@@ -90,7 +92,7 @@ vec3 shoreMirror(vec3 env,vec3 V,vec2 tilt,float rough,float dist,float level){
  if(mirrorValid<.5||level<.05||abs(local.y-mirrorHeight)>8.||dist>2600.)return env;
  vec3 seen=vec3(0.);float share=0.,spread=sqrt(rough);
  vec2 toward=normalize(vec2(V.x,-V.z)+1e-4);
- float jitter=.6*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
+ float jitter=.3*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
  for(int i=0;i<3;i++){
    vec3 Q=reflect(-V,waveNormal(tilt*.8+(float(i)-1.+.7*jitter)*.62*spread*toward));Q.y=max(.004,Q.y);
    vec4 uv=mirrorMatrix*vec4(vec3(local.x,mirrorHeight,local.z)+Q*min(240.,40.+dist),1.);
@@ -225,7 +227,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
    mat2 F=mat2(run.x*.45,-run.y,run.y*.45,run.x);
    float grain,lace=open>.01||river>.4?foamLace(F*p,F*anchor,F*dx,F*dy,amount,grain):foamLace(p,anchor,dx,dy,amount,grain);
    if(river>.4&&px<2.2)lace=mix(lace,amount,.55);
-   c=mix(c,illuminate(vec3(.90,.925,.92)*(.80+.24*grain),max(.30,.50+.55*sun.y),visibility),min(1.,lace));
+   c=mix(c,illuminate(vec3(.90,.925,.92)*(.80+.24*grain),max(.30,.50+.55*sun.y)*foamLift(),visibility),min(1.,lace));
  }
  return c;
 }
@@ -264,7 +266,7 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
    }
    float cover=clamp(rim*mix(.95,.42,s.ebb)+sheet*mix(.62,.46,s.ebb)*(.45+.55*s.ebb)*(.22+1.3*ribbon),0.,1.)*film*(.10+.90*smoothstep(.10,.55,max(s.height,s.last))),grain;
    float lace=foamLace(q,o,(M*dx)*stretch,(M*dy)*stretch,cover,grain);
-   c=mix(c,illuminate(vec3(.90,.92,.915)*(.80+.24*grain),max(.30,.50+.55*sun.y),visibility),lace*smoothstep(0.,.06,cover));
+   c=mix(c,illuminate(vec3(.90,.92,.915)*(.80+.24*grain),max(.30,.50+.55*sun.y)*foamLift(),visibility),lace*smoothstep(0.,.06,cover));
  }
  return c;
 }
