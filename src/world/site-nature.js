@@ -1,58 +1,6 @@
 import { fbm, trail } from './falls.js';
 import { finish as f, noise } from './site-mesh.js';
 
-export function pools(m, s, fine) {
-  const large = s.id === 'svartsengi-geothermal-lagoon',
-    jet = s.id === 'strokkur';
-  const r = large ? 82 : Math.max(1.7, Math.min(19, s.size.width_m * 0.46));
-  m.rings(
-    0,
-    -0.5,
-    0,
-    [
-      [0, r * 1.36, r * 0.99],
-      [0.72, r * 1.15, r * 0.85],
-      [0.6, r, r * 0.72],
-    ],
-    fine ? 40 : 14,
-    large ? 0x4f5049 : 0xb4a182,
-    large ? f.rock : 0,
-    1,
-  );
-  m.ellipsoid(0, 0.07, 0, r * 1.04, 0.37, r * 0.76, large ? 0x9dc5c5 : 0x5e9e9d, f.pool);
-  if (jet)
-    m.rings(
-      0,
-      0.1,
-      0,
-      [
-        [0, 1.7, 1.6],
-        [8, 1.2, 1.4],
-        [17, 1.4, 1.3],
-        [24, 0.92, 1.1],
-        [26, 0, 0.1],
-      ],
-      18,
-      0xe3eeea,
-      f.jet,
-      1,
-    );
-  for (let i = 0; i < (fine ? 24 : 8); i++) {
-    const a = i * 2.4,
-      r0 = (0.04 + 0.12 * noise(i)) * r;
-    m.ellipsoid(
-      Math.cos(a) * r * 1.19,
-      0.22,
-      Math.sin(a) * r * 0.87,
-      r0,
-      r0 * 0.57,
-      r0 * 0.84,
-      0x777262,
-      f.rock,
-      6,
-    );
-  }
-}
 export function gorge(m, s, groundAt, fine) {
   const rift = s.type === 'rift',
     n = fine ? 80 : 32,
