@@ -38,7 +38,7 @@ export function pickMark(p, region, m, w) {
   const all = w.events.filter((e) => e.region === region && !e.elite && !capitalOf(e) && (p.finishes[e.id]?.medal || 0) < 3 && w.can(e));
   const good = all.filter(w.fits), runs = good.length || m.ran ? good : all;
   const spots = w.challenges.filter((o) => o.region === region && (p.best[o.id]?.stars || 0) < 3);
-  const views = w.sites.filter((s) => s.region === region && s.kind !== 'relic' && !p.discoveries.includes(s.id));
+  const views = w.sites.filter((s) => s.region === region && s.kind !== 'relic' && !s.far && !p.discoveries.includes(s.id));
   const held = aimOf(p);
   if (held?.region === region && held.id) {
     const same = [...runs, ...spots, ...views].find((o) => o.id === held.id);
