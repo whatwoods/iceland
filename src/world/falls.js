@@ -507,7 +507,7 @@ export function godafoss(m, s, fine, groundAt) {
   };
   m.grid(fine ? 64 : 24, fine ? 70 : 24, (u, v) => {
     const [x, z] = spot(u, v);
-    return [x, groundAt(x, z) + .28, z];
+    return [x, groundAt(x, z) + (fine ? .28 : 1.3), z];
   }, (u, v) => {
     const [x, z] = spot(u, v);
     let churn = 0;
