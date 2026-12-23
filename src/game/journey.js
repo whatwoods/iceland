@@ -44,6 +44,8 @@ const sites = locations.map((s) => ({
 const surveyed = content.surveys.length;
 const relics = sites.filter((s) => s.kind === 'relic');
 const distance = (p, c) => Math.hypot(c.x - p.start[0], c.y - p.start[1]);
+/** 米：结算页的下一场比这远，就直接到起跑线。 */
+const FAR = 6000;
 export function journey(api) {
   const { roads, ground, env } = api;
   for (const s of sites) place(roads, s);
@@ -196,7 +198,7 @@ export function journey(api) {
     forest: (x, y) => (habitatCorners(x, y, woods), woods[1] + woods[2] + woods[3] > 0.6),
   });
   const honour = featTag({ progress: () => p, chime: (...args) => api.chime(...args), say: (...args) => screen.notify(...args) });
-  const learn = { talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
+  const learn = { touring: () => api.touring?.(), talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
   function saySteps() {
     if (race || api.quiet() || !steps.length) return;
     const s = steps.shift(), r = byId[s.region || s.id];
@@ -316,7 +318,8 @@ export function journey(api) {
     const c = api.car();
     if (p.intro === 4) return { name: content.camps[0].name, start: content.camps[0].start };
     const g = goal();
-    return g.start && distance(g, c) > 300 ? g : null;
+    // 比完一场不逼人开几十公里：远的赛事直接到起跑线，近的照旧开过去。
+    return g.start && distance(g, c) > 300 ? { ...g, far: !!g.event && distance(g, c) > FAR } : null;
   }
   const eventOf = (id) => content.events.find((e) => e.id === id);
   /** 最近的营地在哪个区，就算在哪个区。 */
@@ -398,6 +401,7 @@ export function journey(api) {
     const stop = nextStop();
     leave();
     if (stop?.arrival) return api.startTrip(stop.arrival);
+    if (stop?.event && stop.far) return start(stop.event, true, false, true);
     if (stop) api.navigate(snapRoad(roads, ...stop.start));
     api.driveUI();
   }

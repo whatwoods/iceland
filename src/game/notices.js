@@ -44,7 +44,8 @@ export function notices(show, hide) {
       const least = Math.min(...line.filter((o) => !o.look).map((o) => o.rank));
       line.splice(line.findIndex((o) => !o.look && o.rank === least), 1);
     },
-    tip: (title, detail, seconds = 6) => tips.push({ title, detail, seconds, tip: true, wait: 0 }),
+    /** still 返回假就不用再讲了。 */
+    tip: (title, detail, seconds = 6, still = null) => tips.push({ title, detail, seconds, tip: true, wait: 0, still }),
     /** 有页面盖着、在演出、在比赛结算：quiet，都先等着。racing 时只说普通的。 */
     step(dt, quiet, racing, held = false) {
       clock += dt;
@@ -58,6 +59,7 @@ export function notices(show, hide) {
         return;
       }
       for (let i = line.length; i--; ) if ((line[i].life -= dt) <= 0) line.splice(i, 1);
+      while (tips.length && tips[0].still && !tips[0].still()) tips.shift();
       if (tips.length) tips[0].wait += dt;
       const at = next(racing, held);
       if (now) {

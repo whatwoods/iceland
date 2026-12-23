@@ -62,6 +62,24 @@ for (const r of regions) for (const car of ['D', 'C', 'open', 'B', 'gt']) {
 assert.equal(worst, 1, '同一场连着指');
 console.log('八个区、五台车、次次输：指了 ' + steps + ' 次，没有一次连着指同一场；跑过又回来的 ' + again + ' 次，都在没跑过的跑完以后');
 
+// 漂移没拿到星，不连着指漂移；同区别的挑战做完了才回来。
+{
+  const p = start(), c = at('capital'), seen = [], mine = data.challenges.filter((o) => o.region === 'capital'), first = mine.find((o) => o.type === 'drift');
+  for (const e of data.events) if (e.region === 'capital') p.finishes[e.id] = { medal: 3, place: 1 };
+  for (const v of sites) if (v.region === 'capital') p.discoveries.push(v.id);
+  p.best[first.id] = { score: 5, stars: 0 };
+  aimAt(p, 'capital');
+  for (let i = 0; i < mine.length; i++) {
+    const t = pickMark(p, 'capital', { ran: 9, race: 9, need: 10 }, world(p, 'C', c));
+    seen.push(t.type);
+    p.best[t.id] = t.type === 'drift' ? { score: 5, stars: 0 } : { score: 900, stars: 3 };
+    aimAt(p, 'capital');
+  }
+  const others = mine.filter((o) => o.type !== 'drift').length;
+  assert(!seen.slice(0, others).includes('drift') && seen.includes('drift'), '漂移没成还连着指：' + seen.join());
+  console.log('漂移没拿到星以后，先指别的 ' + others + ' 个挑战，再回到漂移');
+}
+
 // 没跑完、半路退出也换。
 { const p = start(), c = at('capital'), a = goal(p, 'D', c).target; assert(a.medals); ran(p, a); const b = goal(p, 'D', c).target; assert(!p.finishes[a.id] && b.id !== a.id, '没跑完也换别的'); }
 

@@ -44,11 +44,14 @@ export function pickMark(p, region, m, w) {
     const same = [...runs, ...spots, ...views].find((o) => o.id === held.id);
     if (same) return same;
   }
+  // 一种挑战试过没拿到星，同种的先往后放：车或手法还不对，别连着指。
+  const flunked = new Set(w.challenges.filter((o) => o.region === region && p.best[o.id]?.stars === 0).map((o) => o.type)), easy = spots.filter((o) => !flunked.has(o.type));
   const fresh = runs.filter((e) => !triesOf(p, e)), later = runs.filter((e) => triesOf(p, e));
   const out = (!m.ran && runs.length ? freshest(p, runs, w.c) : null)
     || (m.race < m.need * 0.6 && nearest(fresh, w.c))
-    || nearest([...fresh, ...spots.filter((o) => !p.best[o.id]), ...views], w.c)
+    || nearest([...fresh, ...easy.filter((o) => !p.best[o.id]), ...views], w.c)
     || (later.length && freshest(p, later, w.c))
+    || nearest(easy, w.c)
     || nearest(spots, w.c);
   aimAt(p, region, out?.id || null);
   return out || null;

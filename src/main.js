@@ -1257,6 +1257,7 @@ async function startGame() {
     quiet: () => !!intro,
     roam: (...args) => roadside.step(...args),
     onRoad: () => roadside.onstage,
+    touring: () => !!tripRun?.t.arrive,
     raceStarted(race) {
       rewind.clear();
       finale = 0;

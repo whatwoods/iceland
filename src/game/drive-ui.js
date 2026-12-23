@@ -136,7 +136,7 @@ export function gameUI(actions) {
       : gain.unlock
       ? h('button.go', { onclick: () => actions.prize() }, '领车　' + gain.unlock)
       : r.stop && r.success
-        ? h('button.go', { onclick: () => actions.goNext() }, h('small', null, '下一站'), r.stop.name)
+        ? h('button.go', { onclick: () => actions.goNext() }, h('small', null, r.stop.far ? '直接去' : '下一站'), r.stop.name)
         : h('button.go', { onclick: () => (r.success && !again ? actions.leave() : actions.start(r.event, true, true)) }, r.success && !again ? '接着开' : '再来');
     const facts = [['+' + num(gain.money), r.hard ? '克朗　困难 +25%' : '克朗', gain.money], ['+' + num(gain.xp), '经验', gain.xp], r.combo ? [num(r.combo), '最高连段', r.combo] : null].filter(Boolean);
     result.className = 'modal' + (r.success ? '' : ' lost') + (levelOf(gain.before) < lv ? ' level-up' : '') + (elite ? ' elite' + (elite.got ? ' got' : '') + (r.event.class === 'S' ? ' s' : '') : '');

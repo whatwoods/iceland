@@ -24,7 +24,7 @@ const tips = [
   { id: 'talent', when: (p, x) => p.intro >= 5 && deeds(p) >= 5 && x.talent(), say: () => ['这台车能点天赋了', '开得越多越熟，到营地进车库点一格'] },
   { id: 'week', when: (p) => opened(p, 'week'), say: (p, x) => ['本周活动开了', '已经有 ' + x.score() + ' 分，满 50 有礼物，首页进'] },
   { id: 'trips', when: (p) => opened(p, 'trips'), say: () => ['公路之旅开了', '长路慢慢开，跑完一条 5 个印记，首页进'] },
-  { id: 'stamp', when: (p) => p.stamps.length > 0, say: (p, x) => ['往' + byId[x.next()].name + '去', '护照里点开进去，从十五公里外出发'] },
+  { id: 'stamp', when: (p, x) => p.stamps.length > 0 && !x.touring?.(), say: (p, x) => ['往' + byId[x.next()].name + '去', '护照里点开进去，从十五公里外出发'] },
   { id: 'elite', late: true, when: (p) => stampCount(p) >= classNeeds.A, say: () => ['名路开了', 'A 级车的六场专属赛事，首页赛事里第一栏'] },
   { id: 'eliteS', late: true, when: (p) => stampCount(p) >= classNeeds.S, say: () => ['S 级名路开了', '最后四场，留给最快的车'] },
 ];
@@ -40,7 +40,8 @@ export function guide(p, x, tell) {
   for (const t of tips) {
     if (seen.includes(t.id) || !t.when(p, x)) continue;
     seen.push(t.id);
-    tell(...t.say(p, x));
+    // 排着队的时候事情已经变了（比如人已经出发），就不说了。
+    tell(...t.say(p, x), 6, () => t.when(p, x));
     return;
   }
 }
