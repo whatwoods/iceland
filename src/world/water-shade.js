@@ -91,7 +91,7 @@ vec3 squared(vec3 c){return c*c;}
 // 岸上的山、房子和冰块来自平面倒影，盖在天空 env 上。反射线打到一两百米外的景物上再投进倒影图：掠视时自然竖着拉长。
 // 取几点当作竖向的抹开：浪坡越乱抹得越长，横向几乎不动。
 vec3 shoreMirror(vec3 env,vec3 V,vec2 tilt,float rough,float dist,float level){
- if(mirrorValid<.5||level<.05||abs(local.y-mirrorHeight)>8.||dist>2600.)return env;
+ if(mirrorValid<.5||level<.05||abs(local.y-mirrorHeight)>8.||dist>4200.)return env;
  vec3 seen=vec3(0.);float share=0.,spread=sqrt(rough);
  vec2 toward=normalize(vec2(V.x,-V.z)+1e-4);
  float jitter=.3*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
@@ -171,7 +171,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  float depth=open>.5||w.sea>.5?max(0.,-w.fringe)*.058:river>.5?mix(.05,.9,smoothstep(.1,1.,w.shallow))+.40*w.silt:max(0.,w.shallow)*3.4+pow(max(0.,w.shallow),3.)*7.;
  float up=max(0.,dot(V,wn));
  vec3 through=exp(-k*depth*(1.15+1./sqrt(1.-.56*(1.-V.y*V.y))));
- float light=.30+.62*max(0.,sun.y)+.22*turbid;
+ float light=.30+.62*max(0.,sun.y)+.32*turbid;
  moonDiffuse=max(0.,moon.y);
  vec3 body=illuminate(sqrt(deep),light,visibility);
  float bedSeen=max(through.r,max(through.g,through.b));
@@ -194,7 +194,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  vec3 env;float lost=1.;
  float level=max(w.inland,max(w.calm,w.sea*(1.-smoothstep(.25,.55,w.fetch))));
  // 西角那片湾和潮滩连着，同样映着山。
- level=max(level,1.-smoothstep(2100.,2800.,length(xy-vec2(695263.,423172.))));
+ level=max(level,1.-smoothstep(3900.,4800.,length(xy-vec2(695263.,423172.))));
 #if LOW_TERRAIN == 1
  env=horizonColor(R);
 #else
@@ -204,7 +204,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  if(far<1.){skyBlur=min(5.6,log2(1.+sqrt(rough)*.32*float(textureSize(cloudPhoto,0).x)));env=mix(skyColor(R,visibility),env,far);skyBlur=0.;}
  env=shoreMirror(env,V,tilt,rough,dist,level);
  // 有倒影图时，图里空着的地方多半真是低岸上面的天，只压一点。
- if(mirrorValid>.5)lost=mix(.35,1.,smoothstep(1500.,2600.,dist));
+ if(mirrorValid>.5)lost=mix(.35,1.,smoothstep(3000.,4200.,dist));
 #endif
  // 湖和内湾的远端映的是对岸，不是天边：没有倒影图的地方按掠视的角度压暗，免得远处横着一条亮青色。
  env*=1.-vec3(.55,.48,.50)*lost*level*(1.-reflectedShare)*(1.-smoothstep(.015,.075,V.y));
@@ -226,7 +226,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
 #if LOW_TERRAIN != 1
  if(river>.4){
-   float rapid=max(.55*turbid,smoothstep(.014,.10,w.steep)),rim=.05*(1.-smoothstep(.0,.22,w.shallow));
+   float rapid=smoothstep(.014,.10,w.steep)*(1.-.85*turbid),rim=.05*(1.-smoothstep(.0,.22,w.shallow));
    amount=max(amount,river*clamp(smoothstep(.60-.26*rapid,.98-.22*rapid,.62*streak+.38*waves.crest)*(.10+.95*rapid)+rim*streak,0.,mix(.95,.42,smoothstep(1.,6.,px))));
  }
 #endif
