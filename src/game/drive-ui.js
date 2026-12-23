@@ -319,7 +319,7 @@ export function gameUI(actions) {
           h('p', null, last ? '八段路，' + clock(s.seconds) : s.silver ? '冬天的章　' + s.count + '/8' : '第 ' + s.count + ' 枚章'),
           h('h2', null, last ? finale.name : r.name),
           h('p', null, last ? '一圈跑完，护照合上。' : s.silver ? r.host + '：冬天也拦不住你。' : r.host + '：' + r.done),
-          h('p.gift', null, gift)),
+          h('p.award', null, gift)),
         h('footer', null, h('button.go', { onclick: () => { seal.hidden = true; done(drive); } }, drive ? '领车' : '接着开')),
       );
       seal.hidden = false;

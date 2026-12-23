@@ -201,10 +201,14 @@ export function settle(p, race) {
   const gap = d ? lead(race, d) : null, win = big ? won(race) : gap > 0;
   const all = p.career.duels || (p.career.duels = {}), had = duel(p, id);
   const book = all[id] || (all[id] = { w: 0, l: 0, run: 0, said: {} });
-  book[win ? 'w' : 'l']++;
-  book.run = win ? Math.max(0, book.run) + 1 : Math.min(0, book.run) - 1;
+  const timed = big && race.fieldSize < 2;
+  // 计时的压轴场上没有当地人，没过不算输给谁。
+  if (win || !timed) {
+    book[win ? 'w' : 'l']++;
+    book.run = win ? Math.max(0, book.run) + 1 : Math.min(0, book.run) - 1;
+  }
   if (race.stamp) return '';
-  const say = lines[id], timed = big && race.fieldSize < 2, done = stamped(p, id);
+  const say = lines[id], done = stamped(p, id);
   if (!had && !big && !done) return say.first[win ? 0 : 1];
   const kind = !win ? (timed ? 'miss' : book.run < -1 ? 'streak' : 'lose')
     : race.rewound ? 'rewind'

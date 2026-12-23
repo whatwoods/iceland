@@ -567,7 +567,7 @@ body.pc #goal b {
   margin: 0.4rem 0 0;
   font-size: 2rem;
 }
-#stamp .gift {
+#stamp .award {
   font-size: 2.6rem;
   color: var(--y);
 }
@@ -584,7 +584,7 @@ body.pc #stamp h2 {
 body.pc #stamp p {
   font-size: 3rem;
 }
-body.pc #stamp .gift {
+body.pc #stamp .award {
   font-size: 4rem;
 }
 /* 结算里的印记 */
@@ -746,4 +746,7 @@ body.pc #activity b {
 }
 body.pc #activity span {
   font-size: 2rem;
+}
+body.phone #race-result .marks {
+  margin-top: 1rem;
 }

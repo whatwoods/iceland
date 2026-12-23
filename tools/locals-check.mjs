@@ -116,7 +116,7 @@ for (const reg of regions) {
   ok('盖过章说得到 ' + reg.host, say.stamped.every((s) => seen.has(s)));
   // 压轴：输赢都记；第一次赢下由盖章页说话。
   const q = newProgress(), won1 = race(cap, q, 2), lost1 = race(cap, q, -2, { success: false });
-  ok('压轴输了 ' + reg.host, (say.miss || say.lose).includes(settle(q, lost1)) && q.career.duels[reg.id].l === 1);
+  ok('压轴输了 ' + reg.host, (say.miss || say.lose).includes(settle(q, lost1)) && q.career.duels[reg.id].l === (say.miss ? 0 : 1));
   ok('压轴赢了 ' + reg.host, won(won1) && settle(q, Object.assign(won1, { stamp: {} })) === '' && q.career.duels[reg.id].w === 1);
   // 记得你：没交过手不说，有了就带数。
   const cold = { ...winterCap(cap) }, leg = { ...e, leg: 1 };
