@@ -19,7 +19,7 @@
 
 - Toy：入口 index.html 解压后不到 1 MB，图片单边不到 10000 像素，可以 `fetch` 包内的 `.bin`。提交前先让用户看预览并明确同意。
 - 首屏要快：按地点、按车用到才下载，没到时先显示粗的，到了再换。
-- 换车、加车：`node tools/sync-cars.mjs [车模库目录] [车号]`，车单在脚本开头；尺寸写进 `src/generated/garage.js`，`src/drive/specs.js` 里的 `size` 要跟着改，再跑 `tools/drive/bench.mjs --sheet` 更新车库性能表。座舱和近景车身是 `public/cars/` 里的单独文件，切到车内视角才下载座舱。
+- 换车、加车：`node tools/sync-cars.mjs [车模库目录] [车号]`，车单在脚本开头；尺寸写进 `src/generated/garage.js`，`src/drive/specs.js` 里的 `size` 要跟着改，再跑 `tools/drive/bench.mjs --sheet` 和 `tools/drive/parts-sheet.mjs` 更新车库性能表，用 `tools/p3-check.mjs --print` 换上新的出厂参数哈希。改装数字在 `src/drive/parts.js`，天赋在 `src/game/mastery.js`，改完跑 `tools/p3-check.mjs`。座舱和近景车身是 `public/cars/` 里的单独文件，切到车内视角才下载座舱。
 - 采样器上限每程序 ≤ 14（手机 16）。
 - `photoGround`、`photoResponse` 的层号表在 `photo-textures.js`：地形、路面、水面共用，加层先看那里，别各自往后排。
 - 草簇改颜色后要和裸地对色：同一机位有草、没草各拍一张，框内比值应在 0.94–1.06（`meadow-cards.js` 的 `away`）。

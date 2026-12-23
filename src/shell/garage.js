@@ -134,7 +134,7 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
     };
     if (!owns()) {
       if (id === 'C' || relicOnly.includes(id)) return [line(how(id))];
-      if (!camp()) return [line(how(id) + '。买车要到营地'), go()];
+      if (!camp()) return [line(how(id)), go()];
       const lack = c.price - p.money;
       return [line(lack > 0 ? '还差 ' + num(lack) + ' 克朗' : how(id)), btn([lack > 0 ? '' : '买下', ...price(c.price)], () => (lack > 0 ? refuse('还差 ' + num(lack) + ' 克朗') : buy()), lack > 0 ? '.poor' : '.primary')];
     }
