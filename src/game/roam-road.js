@@ -88,7 +88,7 @@ export function parking(way, lo, hi, sign, size, land, gap = 22) {
   return best;
 }
 
-/** lo–hi 之间挑个说得出名字的地方当终点：景点、桥、有编号的岔口；都没有就说公里数。 */
+/** lo–hi 之间挑个说得出名字的地方当终点：景点、桥、有编号的岔口；都没有就说旗子。 */
 export function landmarkOn(way, lo, hi, sites, roads) {
   const found = [];
   let was = null, bridge = false;
@@ -113,7 +113,7 @@ export function landmarkOn(way, lo, hi, sites, roads) {
     if (best) found.push({ m: best.m, name: s.name_zh, rank: 1 });
   }
   found.sort((a, b) => a.rank - b.rank);
-  return found[0] || { m: (lo + hi) / 2, name: '两公里外', rank: 9 };
+  return found[0] || { m: (lo + hi) / 2, name: '前面的旗子', rank: 9 };
 }
 
 // ===== 开车 =====

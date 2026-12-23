@@ -9,23 +9,16 @@ import { entrants } from './race.js';
 
 // ===== 手感和快慢都在这里 =====
 export const T = {
-  dash: { from: 640, run: [1500, 2300], cruise: 11, hail: 150, near: 38, pair: 1.2, pull: 4.8 },
+  dash: { from: 640, run: [1500, 2300], cruise: 11, hail: 150, near: 38, pair: 1.2, of: 0.72, most: 52, pull: 5.4 },
   help: { at: [700, 1500], leg: [1600, 2800], stop: 17, pace: 14, spare: 35, wait: 150 },
+  // of：对手直路上跑到你这台车极速的几成，most 是封顶（米每秒），pull 是起步的劲。
   // limit 是蛋糕受得了的加速度，bite 是超过以后每秒掉多少。
   cargo: { cake: { limit: 4.0, bite: 0.05, name: '蛋糕' }, eggs: { limit: 4.8, bite: 0.06, name: '鸡蛋' }, soup: { limit: 4.3, bite: 0.045, name: '羊肉汤' } },
   herd: { gate: [950, 1700], back: 170, flock: 5, big: 15, calm: 8.5, time: 210, ring: 6.6 },
-  follow: { from: 620, run: [1500, 2700], pace: 15, fast: 21.5, near: 80, lost: 165 },
+  follow: { from: 620, run: [2000, 3200], cruise: 10, pace: 15, fast: 21.5, near: 80, lost: 165 },
   light: { at: [1900, 3100], pace: 15, spare: 35, zone: 170, stay: 5 },
-  front: { away: 1750, speed: 13, thick: 1000, tall: 1500, soft: 170, gust: 1.15 },
+  front: { away: 1900, speed: 13, thick: 1000, tall: 1500, soft: 170, gust: 1.15 },
 };
-// 对手强度 → 直路上开多快，米每秒：D 级约 80 km/h，S 级约 160 km/h。
-const pace = [[0.6, 19], [0.73, 22], [0.88, 27], [1, 31], [1.12, 38], [1.25, 45]];
-export function topSpeed(power) {
-  let i = 1;
-  while (i < pace.length - 1 && power > pace[i][0]) i++;
-  const [a, v] = pace[i - 1], [b, u] = pace[i];
-  return v + (u - v) * Math.max(0, Math.min(1.2, (power - a) / (b - a)));
-}
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -102,9 +95,9 @@ export function dash(w, way, rare) {
         leaving(w, s, [a], dt);
       }
       if (s.phase === 'go') {
-        const speed = topSpeed(w.power), ease = gap > 130 ? 0.86 : gap > 45 ? 0.94 : gap < -110 ? 1.09 : gap < -40 ? 1.04 : 1;
+        const speed = Math.min(t.most, w.top * t.of), ease = gap > 130 ? 0.86 : gap > 45 ? 0.94 : gap < -110 ? 1.09 : gap < -40 ? 1.04 : 1;
         a.want = speed * ease;
-        a.pull = t.pull * (0.75 + 0.35 * w.power);
+        a.pull = t.pull * w.power ** 1.6 * (1.15 - 0.7 * Math.min(1, a.speed / speed));
         s.gap = -gap;
         s.togo = Math.max(0, s.end - me.m);
         const mine = me.m >= s.end - 1 && me.off < 30, its = a.meters >= s.end;
@@ -443,7 +436,7 @@ export function follow(w, way, rare) {
   let site = null, spot = null;
   if (!rare) for (const o of w.sites) {
     if (!o.name_zh || o.name_zh.length > 11 || o.kind === 'relic') continue;
-    for (let m = first + 1200; m < Math.min(way.length - 120, first + 3300) && !spot; m += 70) {
+    for (let m = first + 1700; m < Math.min(way.length - 120, first + 3600) && !spot; m += 70) {
       const q = coursePoint(way, m);
       if (Math.hypot(q.x - o.start[0], q.y - o.start[1]) < 260 && (spot = parking(way, m - 90, m + 90, 1, size, w.land))) site = o;
     }
@@ -456,14 +449,14 @@ export function follow(w, way, rare) {
   }
   if (!spot || !plain(way, first, spot.m)) return null;
   const actors = [], tints = [0xa8260c, 0x2f6496, 0xe4c178, 0x39736e, 0xe6dacf];
-  const lead = vehicle(model, pick(w, tints), way, first, 1.4, 13);
+  const lead = vehicle(model, pick(w, tints), way, first, 1.4, t.cruise);
   lead.side = null;
   actors.push(lead);
   const rest = old.filter((id) => id !== model);
   const crew = [pick(w, rest)];
   crew.push(pick(w, rest.filter((id) => id !== crew[0])));
   if (!site) crew.forEach((id, i) => {
-    const b = vehicle(id, tints[(tints.indexOf(lead.tint) + 1 + i) % 5], way, rare ? first + (i + 1) * 24 : spot.m + (i + 1) * gap, rare ? 1.4 : spot.off, rare ? 13 : 0);
+    const b = vehicle(id, tints[(tints.indexOf(lead.tint) + 1 + i) % 5], way, rare ? first + (i + 1) * 24 : spot.m + (i + 1) * gap, rare ? 1.4 : spot.off, rare ? t.cruise : 0);
     b.side = rare ? null : spot.off;
     b.parked = !rare;
     actors.push(b);
@@ -486,7 +479,7 @@ export function follow(w, way, rare) {
       // 三台一起走的时候，跟在最后一台后面就行。
       const tail = actors.reduce((a, b) => (!b.parked && b.meters < a.meters ? b : a), lead), gap = tail.meters - me.m;
       s.gap = gap;
-      let want = 13;
+      let want = t.cruise;
       if (s.phase === 'cruise' || s.phase === 'hail') {
         if (s.phase === 'cruise' && gap < 135 && me.off < 25) {
           s.phase = 'hail';
@@ -506,7 +499,7 @@ export function follow(w, way, rare) {
           } else if (gap < -40 || gap > 330 || s.t > 60 || me.off > 45) s.phase = 'ignored';
         }
         // 还没人跟上，快到地方就算了。
-        if (togo < 700 && s.phase !== 'go') s.phase = 'ignored';
+        if (togo < 500 && s.phase !== 'go') s.phase = 'ignored';
       }
       if (s.phase === 'go') {
         const k = (lead.meters - s.from) / Math.max(1, spot.m - s.from);
@@ -716,7 +709,7 @@ export function front(w, way, rare) {
     sky(u, mix) {
       const k = s.dense * s.fade;
       if (k < 0.001) return;
-      mix(snow ? { cloud: 0.94, mist: rare ? 0.0105 : 0.0085, wind: 1, flakes: 1 } : { cloud: 0.74, mist: rare ? 0.0125 : 0.0095, wind: 1, sand: 1, rain: 0 }, k);
+      mix(snow ? { cloud: 0.94, mist: rare ? 0.0105 : 0.0085, wind: 1, flakes: 1 } : { cloud: 0.74, mist: rare ? 0.0145 : 0.0115, wind: 1, sand: 1, rain: 0 }, k);
     },
   };
   return scene;

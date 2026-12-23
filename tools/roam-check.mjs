@@ -237,6 +237,27 @@ console.log('传送、换车、开赛、公路之旅、换存档：当场收干�
   assert.equal(t.p.money, paid, '结算后倒带不重发');
   console.log('倒带：对手和进度一起倒回去，结算后不重发');
 }
+{ // 路上有别的车：对手自己绕、自己让，不从别的车身上穿过去；后面的车不撞进羊群。
+  clear();
+  const { bodyOverlap } = await import('../src/game/race.js');
+  let steps = 0, through = 0;
+  for (let round = 0; round < 6; round++) {
+    const t = rig('B');
+    await raise(t, 'dash');
+    const e = t.g.scene, way = e.way, put = (v) => { const q = coursePoint(way, Math.max(0, Math.min(way.length, v.m))), p = way.parts[q.index], off = v.way * Math.max(0.8, q.half * 0.5); Object.assign(v, { s: p.s, dir: v.way * p.dir, t: p.a + (p.dir * (v.m - p.start)) / p.s.len, x: q.x + q.uy * off, y: q.y - q.ux * off, ux: q.ux * v.way, uy: q.uy * v.way }); };
+    t.traffic = [900, 1500, 2100, 2700].map((m, i) => ({ m: m + round * 60, way: 1, speed: 19, cruise: 19 + i, target: 19, length: 4.4, width: 1.8 })).concat([1800, 2400, 3300, 4200].map((m) => ({ m: m + round * 90, way: -1, speed: 21, cruise: 21, target: 21, length: 4.4, width: 1.8 })));
+    t.traffic.forEach(put);
+    for (let i = 0; i < 30 * 160 && t.g.scene === e && !e.s.result; i++) {
+      for (const v of t.traffic) { v.target = v.cruise; v.speed += (v.target - v.speed) * 0.1; v.m += v.speed * v.way / 30; put(v); }
+      t.go(40);
+      const a = e.actors[0], box = (o, w, l) => ({ x: o.x, y: o.y, ux: o.ux, uy: o.uy, bounds: { width: w, length: l } });
+      steps++;
+      for (const v of t.traffic) through += !!bodyOverlap(box(a, 0.8, 1.9), box(v, 0.8, 2));
+    }
+  }
+  console.log('车流：六段路、八台车，对手和别的车重叠 ' + ((through / steps) * 100).toFixed(2) + '% 的时间');
+  assert(through / steps < 0.0005, '穿车太多');
+}
 { // 旧存档没有这一栏。
   const p = newProgress(); delete p.roam;
   assert.equal(roamLog(p), null); openRoam(p); assert.equal(roamLog(p), null);

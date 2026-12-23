@@ -206,17 +206,20 @@ function wallMesh(env) {
       at=(modelMatrix*vec4(x,-90.+uv.y*(h+90.),z,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);}`,
     fragmentShader: airGLSL + `uniform vec4 shape;uniform float snowy,show;varying vec2 st;varying vec3 at;varying float seed;
       void main(){
-        vec2 p=st*vec2(1.,shape.y)*.001+seed*vec2(.37,.61);float t=seconds;
-        float a=texture2D(field,p*vec2(.31,.42)+vec2(t*.0011,-t*.0016)).r;
-        float b=texture2D(field,p*vec2(1.15,1.5)+vec2(-t*.0022,-t*.0040)+a*.10).a;
-        float c=texture2D(field,p*vec2(3.7,4.4)+vec2(t*.0041,-t*.0074)+b*.05).a;
-        float puff=a*.55+b*.38+c*.20,top=.40+.52*a+.26*b;
-        float body=smoothstep(top,top-.30,st.y+.10*(1.-c));
-        float ends=smoothstep(.5,.34,abs(st.x)/shape.x),near=distance(at,cameraPosition);
-        float k=body*ends*show*smoothstep(26.,210.,near)*(.62+.30*b);
+        // 尘团：两层扭过的噪声，团块有上亮下暗，像往前翻的浪，不是竖着的帘子。
+        vec2 p=vec2(st.x,st.y*shape.y)*.001+seed*vec2(.37,.61);float t=seconds;
+        vec2 w=texture2D(field,p*.21+vec2(t*.0009,-t*.0007)).ra-.5;
+        float a=texture2D(field,p*vec2(.34,.52)+w*.16+vec2(t*.0012,-t*.0021)).r;
+        vec2 q=p*vec2(.92,1.25)+w*.30+vec2(-t*.0018,-t*.0036);
+        float b=texture2D(field,q).r,up=texture2D(field,q+vec2(.012,.045)).r;
+        float c=texture2D(field,p*vec2(2.3,2.8)+w*.45+vec2(t*.003,-t*.006)).r;
+        float puff=a*.5+b*.38+c*.12,top=.30+.95*a+.22*(b-.5);
+        float body=smoothstep(top,top-.34,st.y+.16*(.5-c));
+        float ends=smoothstep(.5,.30,abs(st.x)/shape.x),near=distance(at,cameraPosition);
+        float k=body*ends*show*smoothstep(26.,210.,near)*(.74+.26*b);
         if(k<.004)discard;
-        vec3 V=normalize(at-cameraPosition),base=mix(vec3(.63,.52,.36),vec3(.80,.84,.88),snowy);
-        float lit=.52+.62*puff+.20*st.y-.16*exp(-st.y*7.);
+        vec3 V=normalize(at-cameraPosition),base=mix(vec3(.66,.55,.39),vec3(.82,.86,.90),snowy);
+        float lit=.60+.42*puff+1.5*(b-up)+.16*st.y-.20*exp(-st.y*6.);
         // 迎着太阳的边透亮，背着的那面发暗。
         float glowing=pow(max(0.,dot(V,sun)),6.)*.35*(1.-body*.6);
         vec3 light=daylight*(fillTint*.85+beamTint*(.42+glowing)*(1.-.45*smoothstep(.4,.9,cloud)))+vec3(.05,.065,.09)*(1.-daylight);
@@ -433,10 +436,10 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
       const w = heaven('wall', wallMesh, camera), x = event.ox + event.ux * s.at, y = event.oy + event.uy * s.at;
       w.mesh.position.set(x - ox, ground.geo.base(event.ox, event.oy), oy - y);
       w.mesh.rotation.y = Math.PI - Math.atan2(event.ux, event.uy);
-      w.u.shape.value.set(event.wide, (event.rare ? 620 : 330) * (0.25 + 0.75 * s.rise), 0, 0);
+      w.u.shape.value.set(event.wide, (event.rare ? 700 : 400) * (0.25 + 0.75 * s.rise), 0, 0);
       w.u.thick.value = event.thick;
       w.u.snowy.value = +event.snow;
-      w.u.show.value = s.rise * s.fade;
+      w.u.show.value = s.rise * s.fade * (1 - 0.8 * s.dense);
     }
     for (const s of Object.values(sky)) if (!s.used) s.mesh.visible = false;
     glow.end();

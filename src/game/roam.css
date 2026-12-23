@@ -113,3 +113,13 @@ body.pc .rm-chip .rm-side {
   margin-left: 0.8rem;
   color: var(--y);
 }
+/* 小条在的时候，路牌先不出来，弯道提示往下让。 */
+.roaming #toast {
+  visibility: hidden;
+}
+.roaming #bend {
+  top: calc(var(--T) + 6.2rem);
+}
+body.pc.roaming #bend {
+  top: calc(var(--T) + 7.8rem);
+}

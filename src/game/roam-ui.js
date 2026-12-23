@@ -12,7 +12,10 @@ export function roamChip(layer) {
   };
   return (c) => {
     if (!c) {
-      if (el && !el.hidden) el.hidden = true;
+      if (el && !el.hidden) {
+        el.hidden = true;
+        document.body.classList.remove('roaming');
+      }
       return;
     }
     if (!el) {
@@ -30,6 +33,7 @@ export function roamChip(layer) {
     parts.side.hidden = !parts.side.textContent;
     el.classList.toggle('late', !!c.bad || c.gap < -3 || c.clock === 0);
     parts.bar.style.transform = 'scaleX(' + Math.max(0, Math.min(1, c.k ?? 0)).toFixed(3) + ')';
+    if (el.hidden) document.body.classList.add('roaming');
     el.hidden = false;
   };
 }

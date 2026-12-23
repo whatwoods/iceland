@@ -4,6 +4,7 @@
 // kinds[种类]：{ met 碰上, done 做成, best 最好 }；said[哪种话] 说到第几句；first 头一回讲过没有。
 import { buildingHit, nearBuildings, rail } from '../world/objects.js';
 import { rivalStrength } from '../drive/parts.js';
+import { SPECS } from '../drive/specs.js';
 import { tell } from './bus.js';
 import { byId } from './career.js';
 import { classPay, reward, share } from './progress.js';
@@ -94,11 +95,13 @@ export function roam(api) {
   function stage(kind) {
     const c = api.car(), area = region(c.x, c.y), p = api.progress(), host = hosts[area]?.[kind] && rnd() < 0.42 ? area : null;
     const who = people[Math.floor(rnd() * people.length)], other = people[(people.indexOf(who) + 1 + Math.floor(rnd() * (people.length - 1))) % people.length];
+    const power = rivalStrength(c.id, p.setup[c.id]);
     const w = {
       roads, land, env, rnd, region: area, host, sky: sky(), sites: api.sites,
       who: host && (kind === 'dash' || kind === 'follow') ? byId[area].host : who, other,
       tow: area === 'capital' && kind === 'help' && rnd() < 0.7 ? byId.capital.host : null,
-      power: rivalStrength(c.id, p.setup[c.id]) * (ease[api.settings().difficulty] || ease.normal),
+      power,
+      top: (SPECS[c.id][1] / 3.6) * (power / rivalStrength(c.id, {})) * (ease[api.settings().difficulty] || ease.normal),
       car: api.car, list: api.traffic, chime: api.chime,
       say: (k, key, data, seconds = 3) => api.say(w.who, line(w, k, key, data)[0], seconds),
       note(title, k, key, seconds = 4.5) {
@@ -143,7 +146,7 @@ export function roam(api) {
     if (rare === null) rare = !!r.last && (r.dry >= RARE.sure || rnd() < RARE.p);
     if (kind === 'help') rare = false;
     const s = hit.s, dir = Math.sin(c.heading) * s.dx + Math.cos(c.heading) * s.dy >= 0 ? 1 : -1;
-    const way = wayAhead(roads, hit, dir, 5600, api.route()), w = stage(kind), made = way.length > 1500 && scenes[kind](w, way, rare);
+    const way = wayAhead(roads, hit, dir, 6400, api.route()), w = stage(kind), made = way.length > 1500 && scenes[kind](w, way, rare);
     if (!made) {
       skip.push(kind);
       return false;
