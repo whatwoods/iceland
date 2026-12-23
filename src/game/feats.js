@@ -152,7 +152,7 @@ export const metal = (f, tier) => (f.steps.length === 1 ? 3 : tier);
 export const visible = (p, f) => !f.when || tierOf(p, f) > 0 || f.when(p);
 /** 没拿到的隐藏成就，除了那句暗示什么都不能给界面。 */
 export const secret = (p, f) => !!f.hint && !tierOf(p, f);
-const num = (n) => Math.round(n).toLocaleString('en-US');
+const num = (n) => Math.round(n).toLocaleString('en-US').replace(/,/g, '\u00a0');
 export const howOf = (f, i) => (Array.isArray(f.how) ? f.how[i] : f.how.replace('{n}', num(f.steps[i])));
 /** 下一档走到哪了：{ i 第几档, have, want, k 0–1 }。全拿到时停在最后一档。 */
 export function toward(p, f) {

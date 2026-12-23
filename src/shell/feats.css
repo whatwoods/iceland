@@ -615,3 +615,8 @@ body.pc .gr-colors .ft-away small {
   min-width: 0;
   line-height: 1.1;
 }
+/* 左右手互换：踏板在左下，小牌让到右边、主线提示的位置。 */
+body.phone.lefty #feat.small {
+  left: auto;
+  right: var(--R);
+}
