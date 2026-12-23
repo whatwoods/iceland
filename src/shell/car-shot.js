@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { showCar } from '../car-looks.js';
 import { carGeometry, loadCar } from '../fleet.js';
 import { cars, colors } from '../drivetrain.js';
+import { coatGLSL } from '../coat-art.js';
 
 const W = 1100, H = 560, kept = new Map();
 let queue = Promise.resolve();
@@ -23,7 +24,7 @@ function stripes(material, kind) {
   if (!kind) return;
   material.onBeforeCompile = (s) => {
     s.vertexShader = 'varying vec3 panel;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n panel=position;');
-    s.fragmentShader = 'varying vec3 panel;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n if(panel.y>.55)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72),1.-smoothstep(.045,.065,abs(abs(panel.x+' + (kind > 3 ? '.32' : '0.') + ')-' + ((kind % 3) * 0.15).toFixed(2) + ')));');
+    s.fragmentShader = 'varying vec3 panel;\n' + coatGLSL + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb=coatArt(diffuseColor.rgb,panel,' + kind.toFixed(1) + ');');
   };
 }
 async function shoot(id, look) {

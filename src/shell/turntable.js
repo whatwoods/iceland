@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { showCar } from '../car-looks.js';
 import { carGeometry, loadCar } from '../fleet.js';
 import { cars, colors } from '../drivetrain.js';
+import { coatGLSL } from '../coat-art.js';
 import { liftBy } from '../drive/parts.js';
 
 export function turntable(holder) {
@@ -79,11 +80,8 @@ export function turntable(holder) {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.stripeMode = stripe;
       shader.vertexShader = 'varying vec3 panel;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n panel=position;');
-      shader.fragmentShader = 'varying vec3 panel;uniform float stripeMode;\n' + shader.fragmentShader.replace('#include <alphamap_fragment>', `
-        if(stripeMode>.5 && panel.y>.55){
-          float d=abs(abs(panel.x+(stripeMode>3.?.32:0.))-.15*mod(stripeMode,3.));
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72),1.-smoothstep(.045,.065,d));
-        }
+      shader.fragmentShader = 'varying vec3 panel;uniform float stripeMode;\n' + coatGLSL + shader.fragmentShader.replace('#include <alphamap_fragment>', `
+        diffuseColor.rgb=coatArt(diffuseColor.rgb,panel,stripeMode);
         #include <alphamap_fragment>`);
     };
     material.customProgramCacheKey = () => 'garage-paint';

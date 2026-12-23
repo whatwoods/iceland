@@ -1,19 +1,21 @@
 // 环岛护照：八枚章、每个区还差什么、下一步去哪；第二页是旅途记录。
-import { levelOf, levelXP, badges } from '../game/progress.js';
+import { levelOf, levelXP } from '../game/progress.js';
 import { arrivalOf } from '../game/trips.js';
 import { byId, finale, focus, marks, regions, second, secondOpen, seasonNeeds, seasonOpen, stampCount, stamped, winterCap } from '../game/career.js';
 import { score } from '../game/locals.js';
 import { cars } from '../drivetrain.js';
 import { stampArt } from '../ui/stamps.js';
 import { h, svg, num, clock, iconButton, kr } from './kit.js';
+import { featPage } from './feats.js';
 import './passport.css';
 
 export const prizeName = (r) => (typeof r.prize === 'number' ? num(r.prize) + ' 克朗' : cars[r.prize].name);
 
 export function journal({ actions, progress, sites, content, percent, back, startEvent, navigate, startFinale, startTrip }) {
   const root = h('section.overlay.shell.passport#journal', { hidden: true });
-  const slab = h('aside.pp-slab'), grid = h('div.pp-grid'), log = h('div.pp-log'), tabs = h('nav.pp-tabs');
-  root.append(slab, h('header', null, iconButton('back', '返回', () => close()), tabs), grid, log);
+  const slab = h('aside.pp-slab'), grid = h('div.pp-grid'), log = h('div.pp-log'), wall = h('div.ft-page'), tabs = h('nav.pp-tabs');
+  root.append(slab, h('header', null, iconButton('back', '返回', () => close()), tabs), grid, wall, log);
+  const honours = featPage({ progress, slab, box: wall, save: () => actions.save(), chime: (...args) => actions.chime(...args) });
   document.body.append(root);
   let picked = null, tab = 'stamps';
 
@@ -23,15 +25,18 @@ export function journal({ actions, progress, sites, content, percent, back, star
   }
   function render() {
     const p = progress();
+    if (tab === 'feats') honours.open();
     if (!picked) picked = actions.goal().region || focus(p) || 'finale';
-    tabs.replaceChildren(...[['stamps', '护照'], ['log', '旅途']].map(([k, name]) =>
-      h('button' + (tab === k ? '.on' : ''), { onclick: () => ((tab = k), render()) }, name)));
+    tabs.replaceChildren(...[['stamps', '护照'], ['feats', '成就'], ['log', '旅途']].map(([k, name]) =>
+      h('button' + (tab === k ? '.on' : ''), { onclick: () => ((tab = k), render()) }, name, k === 'feats' && honours.badge() ? h('i.ft-dot') : null)));
+    slab.classList.toggle('ft-slab', tab === 'feats');
     grid.hidden = tab !== 'stamps';
     log.hidden = tab !== 'log';
+    wall.hidden = tab !== 'feats';
     if (tab === 'stamps') {
       grid.replaceChildren(...regions.map((r, i) => cell(p, r, i)));
       detail(p);
-    } else {
+    } else if (tab === 'log') {
       person(p);
       record(p);
     }
@@ -100,7 +105,7 @@ export function journal({ actions, progress, sites, content, percent, back, star
     );
   }
 
-  // ===== 旅途：等级、数字、徽章，在营地还能改时间和季节 =====
+  // ===== 旅途：等级、数字，在营地还能改时间和季节 =====
   function person(p) {
     const lv = levelOf(p.xp), a = levelXP(lv), b = levelXP(Math.min(50, lv + 1)), k = lv >= 50 ? 1 : (p.xp - a) / Math.max(1, b - a);
     const camp = actions.camp();
@@ -139,8 +144,6 @@ export function journal({ actions, progress, sites, content, percent, back, star
     ];
     log.replaceChildren(
       h('div.pp-stats', null, cells.map(([v, name, total]) => h('div', null, h('b.num', null, String(v), total ? h('small', null, '/' + total) : null), h('span', null, name)))),
-      h('h3', null, '徽章　', h('span.num', null, p.badges.length + '/' + badges.length)),
-      h('div.pp-badges', null, badges.map(([name]) => h('span' + (p.badges.includes(name) ? '.on' : ''), null, name))),
     );
     log.scrollTop = 0;
   }
@@ -149,6 +152,7 @@ export function journal({ actions, progress, sites, content, percent, back, star
     root.hidden = false;
     picked = null;
     tab = 'stamps';
+    honours.reset();
     render();
   }
   function close(silent) {
