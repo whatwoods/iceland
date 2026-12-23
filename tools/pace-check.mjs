@@ -52,6 +52,11 @@ async function run(t, v, join) {
       if (e.kind === 'herd') { const gap = Math.min(...e.sheep.filter((a) => !a.home).map((a) => a.m)) - here; want = gap > 60 ? v : gap > 12 ? 4.5 : gap > 8 ? 2.4 : 0; }
       if (e.kind === 'follow') { const a = e.actors.filter((b) => !b.parked).sort((a, b) => a.meters - b.meters)[0] || e.actors[0]; want = e.s.stopped ? stop(e.actors[0].meters - 10) : Math.max(0, Math.min(28, a.speed + (a.meters - 30 - here) * 0.3)); }
     }
+    // 完事的车还在前头、又在同一条车道：跟着，不穿过去（游戏里的代驾就是这样）。
+    if (e && (e.s.result || e.s.phase === 'ignored')) for (const a of e.actors) {
+      const ahead = a.meters - e.way.progress;
+      if (!a.parked && ahead > 0 && ahead < 12 + speed * 1.2 && Math.abs(a.lane - 1.4) < 1.8) want = Math.min(want, a.speed);
+    }
     speed += Math.max(-6 * dt, Math.min(3.5 * dt, want - speed));
     m = Math.min(route.length, m + speed * dt);
     const at = coursePoint(route, m);
@@ -100,8 +105,7 @@ for (const t of arrivals) {
 }
 console.log('一共 ' + all + ' 趟，空档超过三分钟的 ' + over + ' 趟' + (bad.length ? '：' + bad.join('；') : ''));
 console.log('答应的话，一条进区路平均多挣 ' + Math.round(cash / joined) + ' 克朗');
-// 标准是一趟都没有。开进北部最后两公里在城里、路窄，慢慢开时偶尔空三分钟出头：照实报，只拦变得更糟。
-console.log(over ? '没达标：还有 ' + over + ' 趟空档超过三分钟' : '空档都在三分钟以内');
-assert(over / all < 0.03 && !bad.some((s) => !s.startsWith('开进北部')), '空档变多了');
-console.log('进区路检查通过');
+// 标准是一趟都没有。眼下没达标的是开进北部：最后三公里窄路、街道接着来，路上的事摆不下（不搭理、开得慢才碰上）。
+assert.equal(over, 0, '没达标：有空档超过三分钟');
+console.log('进区路检查全部通过');
 process.exit(0);
