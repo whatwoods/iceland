@@ -42,13 +42,17 @@ void main(){
  float sunlight=localSunlight(p),through=max(0.,dot(-V,sun));
  vec4 broad=texture2D(field,(m.xz+m.y*.6)*.031+k.w),streak=texture2D(field,vec2(stripe*.55,(m.x+m.z)*.012)+k.w*3.);
  // 火山灰：随冰层倾斜的细黑线成组出现；脏冰整片发灰黑，只有棱上露白。
- float wob=stripe*3.1+.55*broad.r+.12*broad.a+k.w*5.;
+ // 大冰山上的灰层是又细又密、连得起来的平行线，不是大块斑。
+ float big=drifting*smoothstep(5.,11.,size);
+ float wob=stripe*(3.1+5.5*big)+.55*broad.r+.12*broad.a+k.w*5.;
  float thin=1.-smoothstep(.03,.11+.08*streak.a+fwidth(wob),abs(fract(wob)-.5));
+ float layer=fract(sin(floor(wob)*12.9898+k.w*78.)*437.585);
+ thin*=mix(1.,.08+.92*smoothstep(.42,.92,layer),big);
  float wide=1.-smoothstep(.09,.27+.14*broad.a,abs(fract(wob*.41+.3)-.5));
  float gate=smoothstep(.60-.36*k.y,.78-.36*k.y,streak.r*.7+broad.a*.3);
  // 带子是碎的：一段浓一段断，边上撒着灰粒。
  float broke=smoothstep(.20,.62,streak.a*.55+broad.r*.25+pit*.45+grit*.35);
- float ash=clamp((thin*.95+wide*.8)*gate*(.15+1.05*broke)*smoothstep(.15,.55,k.y),0.,1.);
+ float ash=clamp((thin*(.95-.25*big)+wide*(.8-.62*big))*mix(gate,.35+.5*smoothstep(.35,.7,broad.a),big)*mix(.15+1.05*broke,.45+.5*broke,big)*smoothstep(.15,.55,k.y),0.,1.);
  float grime=smoothstep(.84,1.,k.y)*smoothstep(.30,.62,broad.r+.35*(pit-.4)+.25*(N.y-.3)+.3*(streak.a-.5));
  float facing=clamp(dot(N,V),0.,1.),rim=1.-facing;rim*=rim;rim*=rim;
  vec3 R=reflect(-V,N);R.y=abs(R.y)*.9+.02;
