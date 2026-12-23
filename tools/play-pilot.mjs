@@ -20,7 +20,7 @@ export const install = ({ skill: s0, t }) => {
     return { pilot: true, steer: clamp(Math.atan(5.4 * Math.sin(err) / look) / .53, -1, 1), gas: clamp((top - v) / 1.5, 0, 1), brake: clamp((v - top) / 3, 0, 1) };
   }
   let V = null;
-  const bind = () => { const c = __g.vehicle(); if (c === V || c.__mine) return; V = c; c.__mine = true; c.__was = 1; const step = c.step.bind(c), reset = c.reset.bind(c); c.step = (dt, cmd) => { const r = g.race; return step(dt, r && r.phase === 'running' && !P.hands ? racer(c, r, dt) : P.stop ? { steer: 0, gas: 0, brake: c.speed > .3 ? 1 : 0, hand: 1 } : cmd); }; c.reset = (...a) => { const r = g.race; if (r?.phase === 'running') { P.put++; P.out.push('放回 ' + r.event.id + '@' + Math.round(r.course.progress) + (c.stall ? ' 水里熄火' : '')); } return reset(...a); }; };
+  const bind = () => { const c = __g.vehicle(); if (c === V || c.__mine) return; V = c; c.__mine = true; c.__was = 1; const step = c.step.bind(c), reset = c.reset.bind(c); c.step = (dt, cmd) => { const r = g.race; return step(dt, r && r.phase === 'running' && !P.hands ? racer(c, r, dt) : P.stop ? { steer: 0, gas: 0, brake: c.speed > .3 ? 1 : 0, hand: 1 } : P.still > 12 && cmd.brake ? { ...cmd, gas: .6, brake: 0 } : cmd); }; c.reset = (...a) => { const r = g.race; if (r?.phase === 'running') { P.put++; P.out.push('放回 ' + r.event.id + '@' + Math.round(r.course.progress) + (c.stall ? ' 水里熄火' : '')); } return reset(...a); }; };
   bind();
   // 每一步记时间；提示、大字、讲解换了就记一条。
   const seen = {}, watch = [['#activity', '提示'], ['#shout', '大字'], ['#entry', '起点卡'], ['#caption', '讲解'], ['#freeze', '明信片'], ['.rm-chip', '路遇牌'], ['#feat', '成就牌']];

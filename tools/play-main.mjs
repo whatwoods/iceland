@@ -32,8 +32,8 @@ const shot = async (n) => { try { await page.screenshot({ path: path.join(dir, S
 await page.evaluate(install, { skill: +skill, t: state.t });
 const snap = () => page.evaluate(() => {
   const P = __play, g = __g.game, p = g.progress, r = g.race, box = document.querySelector('#hud .modal:not([hidden])'), go = g.goal(), out = P.out.splice(0);
-  return { out, t: P.t, screen: __g.stats().ui, intro: !!__g.opening(), modal: box && box.id, text: box && box.innerText.replace(/\s+/g, ' ').slice(0, 170), go: box && box.querySelector('.go:not([disabled])')?.innerText.replace(/\s+/g, ' '), race: r && { id: r.event.id, phase: r.phase, t: r.elapsed, rank: r.rank, ok: r.success, medal: r.medal, at: r.course.progress, len: r.course.length }, entry: !document.querySelector('#entry').hidden, rem: __g.stats().routeRemainingKm, still: P.still, put: P.put,
-    trip: __g.trip()?.t.id, site: go.start && !go.event && go.kind === 'marks', goal: { kind: go.kind, name: go.name, text: go.text, id: go.event?.id, region: go.region }, money: p.money, xp: p.xp, stamps: p.stamps.length, owned: p.owned.join(), car: __g.vehicle().id, speed: __g.vehicle().speed * 3.6, km: p.km, finale: !!__g.finale && document.body.classList.contains('finale'), camp: p.camps.length, load: !document.querySelector('#loading').hidden, x: __g.vehicle().x, y: __g.vehicle().y, scene: __g.roam().scene?.kind || '' };
+  return { out, t: P.t, screen: __g.stats().ui, intro: !!__g.opening(), modal: box && box.id, text: box && box.innerText.replace(/\s+/g, ' ').slice(0, 170), go: box && box.querySelector('.go:not([disabled])')?.innerText.replace(/\s+/g, ' '), race: r && { id: r.event.id, phase: r.phase, t: r.elapsed, rank: r.rank, ok: r.success, medal: r.medal, at: r.course.progress, len: r.course.length }, entry: document.querySelector('#entry').hidden ? '' : document.querySelector('#entry h2')?.textContent, rem: __g.stats().routeRemainingKm, still: P.still, put: P.put,
+    trip: __g.trip()?.t.id, site: go.start && !go.event && go.kind === 'marks', goal: { event: !!go.event, kind: go.kind, name: go.name, text: go.text, id: go.event?.id, region: go.region }, money: p.money, xp: p.xp, stamps: p.stamps.length, owned: p.owned.join(), car: __g.vehicle().id, speed: __g.vehicle().speed * 3.6, km: p.km, finale: !!__g.finale && document.body.classList.contains('finale'), camp: p.camps.length, load: !document.querySelector('#loading').hidden, x: __g.vehicle().x, y: __g.vehicle().y, scene: __g.roam().scene?.kind || '' };
 });
 const click = (sel) => page.evaluate((sel) => { const b = [...document.querySelectorAll(sel)].find((b) => !b.disabled && b.offsetParent); b?.click(); return b ? b.innerText.replace(/\s+/g, ' ') : null; }, sel);
 const setRate = (n) => page.evaluate((n) => __g.measureRate(n), n);
@@ -70,7 +70,9 @@ try {
     }
     if (s.race) {
       if (s.race.phase === 'running' || s.race.phase === 'countdown') {
+        if (state.race !== s.race.id + s.race.phase) { state.race = s.race.id + s.race.phase; await page.evaluate(() => { __play.put = 0; }); s.put = 0; }
         await setRate(+rate); await page.evaluate(() => __g.auto(false));
+        if (s.put > 12) { log('连着放回 ' + s.put + ' 次，认输退出：' + s.race.id + '@' + Math.round(s.race.at) + '，车 ' + s.car); await shot('water-' + s.race.id); (state.bad ||= []).push(s.race.id); await page.evaluate(() => { __play.put = 0; __g.game.actions.leave(); }); await wait(500); state.last = ''; order = 9; continue; }
         if (s.still > 90) { log('比赛里九十秒没挪 12 米：' + s.race.id + '@' + Math.round(s.race.at)); await shot('dead-' + s.race.id); await page.evaluate(() => { __play.still = 0; __g.game.actions.leave(); }); }
       }
       continue;
@@ -78,34 +80,35 @@ try {
     if (s.finale) { await setRate(+rate); continue; }
     if (s.screen !== 'drive') { await page.evaluate(() => __g.ui('drive')); await wait(300); continue; }
     // 到了起点门口：停下点进场。
-    if (s.entry) { await setRate(1); await page.evaluate(() => __g.auto(false)); const b = await click('#entry .go'); log('起点卡，点「' + b + '」'); await wait(900); if (b) continue; }
+    if (s.entry && s.goal.event && s.entry === s.goal.name && !(state.bad || []).includes(s.goal.id)) { await setRate(1); await page.evaluate(() => __g.auto(false)); const b = await click('#entry .go'); log('起点卡，点「' + b + '」'); await wait(900); if (b) continue; }
     // 空着：有导航就开，没有就翻开护照点下一步。
     await setRate(+rate);
     if (s.rem !== null && s.rem < .12 && !s.site) { // 快到了：松手停车
       await page.evaluate(() => __g.auto(false)); await setRate(4); await page.evaluate(() => { __play.stop = true; }); if (s.still < 8) continue;
     } else await page.evaluate(() => { __play.stop = false; });
-    if (s.rem !== null && s.still < 25) { state.free = s.t; await page.evaluate(() => __g.auto(true)); continue; }
-    if (s.rem !== null && s.rem > .12 && (state.back = (state.back || 0) + 1) % 4) { log('代驾撞住了，点回到路上，还剩 ' + s.rem.toFixed(1) + ' 公里'); await page.evaluate(() => { __play.still = 0; __g.ui('pause'); }); await wait(500);
-      await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.offsetParent && b.textContent.includes('回到路上'))?.click()); await wait(600); await page.evaluate(() => __g.ui('drive')); continue; }
+    if (s.rem !== null && s.still < 45) { state.free = s.t; await page.evaluate(() => __g.auto(true)); continue; }
+    if (s.rem !== null && s.rem > .12 && (state.back = (state.back || 0) + 1) % 4) { log('代驾撞住了，点回到路上，还剩 ' + s.rem.toFixed(1) + ' 公里'); if (state.back % 4 === 1) await shot('dead'); await page.evaluate(() => { __play.still = 0; __g.ui('pause'); }); await wait(500);
+      await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.offsetParent && b.textContent.includes('回到路上'))?.click()); await wait(600); await page.evaluate(() => { __g.ui('drive'); __g.auto(true); __play.still = 0; }); continue; }
     if (s.rem === null && s.site && state.free !== undefined && s.t - state.free < 40) { await page.evaluate(() => __g.auto(true)); continue; }
     await page.evaluate(() => __g.auto(false));
     if (s.still > (s.goal.kind === 'intro' || s.goal.text === '去开第一个营地' ? 25 : 5)) {
       const what = await page.evaluate(() => { __play.still = 0; __g.game.actions.passport(); return true; });
       await wait(500);
       const footer = await page.evaluate(() => [...document.querySelectorAll('.pp-slab footer button')].map((b) => b.innerText + (b.disabled ? '×' : '')).join('/'));
-      if (state.last === goal) order++; else order = 0;
+      if (state.last === goal || (state.bad || []).some((id) => id === s.goal.id)) order += state.last === goal ? 1 : 9; else order = 0;
       state.last = goal;
       if (order >= 2) {
         log('同一个下一步点了三次还没变：' + goal); await shot('loop'); order = 0;
         const cheat = s.site && await page.evaluate(() => { const g = __g.game, t = g.goal().target; if (!t) return null; if (t.kind === 'sight') { __g.teleport(t.camera.lat, t.camera.lon, t.camera.heading_deg); return '传送到拍照点：' + t.name_zh; } if (t.kind) { g.progress.discoveries.push(t.id); return '直接记成到过：' + t.name_zh; } if (!__play[t.id]) { __play[t.id] = 1; g.actions.approach(t); return '直接去挑战点：' + t.id; } g.progress.best[t.id] = { score: t.stars[2], stars: 3 }; return '直接给满星：' + t.id; });
         if (cheat) { log('【跳过】' + cheat); state.free = s.t; await wait(2500); await page.evaluate(() => { __g.ui('drive'); __g.auto(true); __play.still = 0; }); continue; }
-        const alt = await page.evaluate(() => { const g = __g.game, r = g.goal().region, e = g.content.events.find((e) => e.region === r && !e.elite && !e.special && !e.id.startsWith('duel') && !g.progress.finishes[e.id] && !g.eligible(e)); if (e) { __g.ui('drive'); g.start(e, false, false, true); } return e?.name; });
+        const alt = await page.evaluate((bad) => { const g = __g.game, r = g.goal().region, e = g.content.events.find((e) => e.region === r && !e.elite && !e.special && !e.id.startsWith('duel') && !g.progress.finishes[e.id] && !bad.includes(e.id) && !g.eligible(e)); if (e) { __g.ui('drive'); g.start(e, false, false, true); } return e?.name; }, state.bad || []);
+        if (!alt && (state.bad || []).includes(s.goal.id)) { await page.evaluate((id) => { const e = __g.game.content.events.find((e) => e.id === id); __g.game.progress.finishes[id] = { seconds: e.medals[2], phys: 3, medal: 3, place: 1 }; __g.game.actions.home?.(); __g.ui('drive'); }, s.goal.id); log('【跳过】这场怎么都过不去，直接记金牌：' + s.goal.id); continue; }
         if (alt) { log('改从赛事页挑：' + alt); await wait(900); continue; }
       }
       const b = await click('.pp-slab footer .go') || await click('.pp-slab footer button');
       log('护照［' + footer + '］点「' + b + '」');
       if (!b) { await shot('noway'); await page.evaluate(() => __g.ui('drive')); }
-      await wait(900);
+      await wait(900); if (s.rem === null) await page.evaluate(() => { __play.still = 0; __g.auto(true); });
     }
   }
 } catch (e) { log('中断 ' + e.message.slice(0, 300)); }
