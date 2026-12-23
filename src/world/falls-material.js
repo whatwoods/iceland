@@ -231,10 +231,12 @@ export const mistFragment = `uniform sampler2D field;uniform float daylight,clou
 varying float age,seed,strength,nearFade;varying vec2 sprite;varying vec3 eyeP,eyeSun;
 void main(){vec2 q=sprite;float fall=step(.5,strength);
  float grain=texture2D(field,q*mix(.28,.075,fall)+vec2(seed*3.,age*.16+seed)).r,curl=texture2D(field,q*mix(.67,.13,fall)+vec2(age*.20,seed*5.)).a;
- q+=.22*(vec2(grain,curl)-.5)*2.;
+ float wisp=texture2D(field,sprite*vec2(.19,.11)+vec2(seed*7.,-seconds*.02-age*.3)).r;
+ q+=mix(.22,.34,fall)*(vec2(grain,wisp)-.5)*2.;
+ // 瀑布的水雾是薄纱：中心也不实，向外长长地淡掉，再被细纹撕出丝缕。
  float body=max(0.,1.-dot(q,q));
- float cloudy=mix(smoothstep(.22,.82,grain*.6+curl*.4),.62+.38*grain,fall);
- float a=body*body*mix(1.,body,fall)*cloudy*sin(age*3.14159)*mix(.38,.24*strength,fall)*nearFade;
+ float cloudy=mix(smoothstep(.22,.82,grain*.6+curl*.4),smoothstep(.24,.80,.5*grain+.5*wisp),fall);
+ float a=body*body*mix(1.,body*(1.-.45*body),fall)*cloudy*sin(age*3.14159)*mix(.38,.30*strength,fall)*nearFade;
  if(a<.004)discard;
  // 虹在反日点外 42 度，和观者的位置有关，不贴在水雾上。
  float mu=dot(normalize(-eyeP),normalize(eyeSun)),deg=degrees(acos(clamp(mu,-1.,1.)));

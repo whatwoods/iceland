@@ -598,7 +598,7 @@ const sprays = {
   kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
   svartifoss: { width: 9, depth: 7, out: -8, size: .17, count: 36, strength: .6, rise: .07 },
   hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },
-  dettifoss: { width: 100, depth: 250, out: 6, size: .34, count: 250, strength: .55, rise: .36 },
+  dettifoss: { width: 108, depth: 150, out: 4, size: .42, count: 280, strength: .78, rise: .30 },
   godafoss: { width: 40, depth: 16, out: -18, size: .34, count: 70, strength: .6 },
 };
 const decorated = sites.filter(
@@ -785,9 +785,11 @@ export function landmarks(scene, geo, env, jobs) {
           const z = fall ? spray.out + noise(i, 2) ** 1.6 * spray.depth : noise(i, 2) * Math.max(1, s.size.width_m * .37);
           // 近水面密，越高越稀。
           const low = noise(i, 3) ** 2;
-          mist.pos.setXYZ(k, s.x + s.cs * a + s.sn * z, base + (fall ? low * h * spray.rise * 3 : .5), -s.y - s.sn * a + s.cs * z);
+          const size = fall ? Math.max(2.4, h * (.6 + .8 * noise(i, 7)) * spray.size) : 1.35 + noise(i, 6) * 2.2;
+          // 雾团整个托在水面以上，免得下半截被水面齐齐切掉。
+          mist.pos.setXYZ(k, s.x + s.cs * a + s.sn * z, base + (fall ? low * h * spray.rise * 3 + size * .4 : .5), -s.y - s.sn * a + s.cs * z);
           mist.seeds.setXYZ(k, noise(i, 4),
-            fall ? Math.max(2.4, h * (.6 + .8 * noise(i, 7)) * spray.size) : 1.35 + noise(i, 6) * 2.2,
+            size,
             fall ? .5 + (spray.strength - .5) * (1 - .55 * low) : 0);
         }
       }
