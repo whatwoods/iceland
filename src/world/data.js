@@ -266,6 +266,8 @@ export class Geography {
       await load(far, false);
       this.base800 = null;
       this.heightTex.needsUpdate = true;
+      // 这一次要整张上传：下一帧画出来之前，远山地块不能把它改回只传一层，否则后读的地区没有湖、地面全黑。
+      this.fine.uploaded = false;
       this.mapTexture.clearLayerUpdates();
       this.mapTexture.needsUpdate = true;
       this.version++;
