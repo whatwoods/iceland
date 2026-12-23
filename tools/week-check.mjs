@@ -6,7 +6,7 @@ import { tell } from '../src/game/bus.js';
 import { dailyBook, dateKey, newProgress, reward, share, dayShare, payouts } from '../src/game/progress.js';
 import { EPOCH, claim, clock, count, firstThing, has, levelTickets, listOf, pays, place, points, roamSeason, score, scoreOf, seasonAt, stage, standings, thisWeek, weekAt, weekEnds, weekOf } from '../src/game/week.js';
 import { FULL, PITY, TRADE, addTickets, cash, draw, pick, pool, wallet } from '../src/game/prizes.js';
-import { colorOpen, liveries, wheelLiveries } from '../src/game/liveries.js';
+import { liveries, weekLivery, wheelLiveries } from '../src/game/liveries.js';
 import { validate, fresh } from '../src/store.js';
 
 const DAY = 86400000, WEEK = 7 * DAY, WEEKS = 60;
@@ -232,9 +232,11 @@ function doWeek(p, { rank = 1, days = 5 } = {}) {
   assert.equal(new Set(liveries.map((l) => l.id)).size, liveries.length);
   assert.equal(new Set(liveries.map((l) => [l.color, l.finish, l.stripe].join())).size, liveries.length, '有两套长得一样');
   for (const l of liveries) assert(l.color >= freeColors && l.color < colors.length && l.finish >= 0 && l.finish <= 2 && l.stripe >= 0 && l.stripe <= 6);
-  const p = rich(['D']);
-  assert(colorOpen(p, 0) && !colorOpen(p, freeColors));
-  say('涂装', `${liveries.length} 套都不一样，没拿到前车库里不出现`);
+  // 每周的十六套十六周发完，转盘的不和它混。
+  const weekly = new Set(Array.from({ length: 16 }, (_, i) => weekLivery(first + i).id));
+  assert.equal(weekly.size, 16);
+  assert(wheelLiveries.every((l) => !weekly.has(l.id)) && weekly.size + wheelLiveries.length === liveries.length);
+  say('涂装', `${liveries.length} 套都不一样，每周 16 套、转盘 14 套`);
 }
 // ===== 经济 =====
 {

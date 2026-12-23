@@ -41,6 +41,4 @@ export const liveryOf = (id) => liveries.find((l) => l.id === id);
 /** 第 i 周挂的那套；season 是 0–3。 */
 export const weekLivery = (i) => liveries[(((i % 4) + 4) % 4) * 4 + (((Math.floor(i / 4) % 4) + 4) % 4)];
 export const wheelLiveries = liveries.filter((l) => l.id.startsWith('s-'));
-/** 这个颜色车库里能不能单选：普通色随便用，独有色要先有带它的涂装。 */
-export const colorOpen = (p, i) => i < freeColors || (p.prizes?.liveries || []).some((id) => liveryOf(id)?.color === i);
 export const wearing = (setup, l) => !!setup && setup.color === l.color && (setup.finish || 0) === l.finish && (setup.stripe || 0) === l.stripe;

@@ -1176,3 +1176,39 @@ body.pc .wl-go .btn {
 body.pc .wl-go .primary {
   min-width: 28rem;
 }
+
+/* 车库涂装页里拿到的整套排在普通颜色前面。手机两排横着划，电脑竖着滚。 */
+.gr-colors.kept {
+  overflow: auto;
+  scrollbar-width: none;
+}
+body.phone .gr-colors.kept {
+  grid-template: 4.4rem 4.4rem / none;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+}
+body.phone .gr-colors.kept .sw {
+  width: 5.2rem;
+}
+.gr-colors .set {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 4.4rem;
+  padding: 0 1.4rem 0 1rem;
+  clip-path: var(--cut-s);
+  white-space: nowrap;
+  font-size: 1.6rem;
+}
+.gr-colors .set.on {
+  background: #fff;
+  color: var(--k);
+}
+body.pc .gr-colors.kept {
+  max-height: 39rem;
+}
+body.pc .gr-colors .set {
+  grid-column: span 2;
+  height: 5.4rem;
+  font-size: 2rem;
+}
