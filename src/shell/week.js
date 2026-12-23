@@ -177,7 +177,7 @@ export function weekPage({ geo, journey, roads, getCar, show, startEvent, startT
       h('div.left', null, h('span', null, '还剩'), h('b.num', null, timeLeft(w.i))),
       h('strong', null, seasonName[s]), picture,
       h('div.want', null, swatch(l), h('b', null, l.name), h('span', null, p().prizes.liveries?.includes(l.id) ? (wearing(p().setup[car], l) ? '正喷着' : '已经有了') : '80 分拿走')),
-      p().intro >= 5 ? h('button.follow', { role: 'switch', 'aria-checked': String(following), onclick: () => { g().actions.followWeek(!w.follow); render(); } }, h('i'), '全岛跟着入' + seasonName[s]) : null);
+      p().intro >= 5 ? h('button.follow', { role: 'switch', 'aria-checked': String(following), onclick: () => { g().actions.followWeek(!following); render(); } }, h('i'), '全岛跟着入' + seasonName[s]) : null);
   }
 
   function block(k, w, week, first) {

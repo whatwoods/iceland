@@ -3,13 +3,14 @@
 // 存档在 p.week：
 //   i 第几周；done 做完的位；gifts 领过的礼物位；paid 主赛已发的份数；main 三场成绩；
 //   car 单子认的那台车；count 单子第二件的计数；from 坐进这台车时的里程；
-//   follow 自由驾驶跟不跟本周季节；own 自己选的季节；log 旧周 { 周号: [done, gifts, paid] }；days 每日领过的位。
+//   follow 自由驾驶跟不跟本周季节；own 自己选的季节；snow 章数不够也要下雪的那一周；log 旧周 { 周号: [done, gifts, paid] }；days 每日领过的位。
 import content from '../generated/events.js';
 import locations from '../../docs/data/landmarks.json' with { type: 'json' };
 import { cars } from '../drivetrain.js';
 import { project } from '../world/projection.js';
 import { trips } from './trips.js';
 import { on, tell } from './bus.js';
+import { seasonOpen } from './career.js';
 import { deal, dice, shuffle } from './deal.js';
 import { dayShare, levelOf, reward, share } from './progress.js';
 import { addLivery, addTickets, cash, spaced, wallet } from './prizes.js';
@@ -277,8 +278,10 @@ on('level', ({ p }) => levelTickets(p));
 // ===== 季节 =====
 /** 自由驾驶该用本周的季节就返回它，否则返回空。开场没走完的不跟。 */
 export function roamSeason(p) {
-  const w = thisWeek(p);
-  return w.follow && p.intro >= 5 ? seasonAt(w.i) : null;
+  const w = thisWeek(p), s = seasonAt(w.i);
+  if (!w.follow || p.intro < 5) return null;
+  // 冬天路滑：章数不够的默认不下雪，自己打开才下。
+  return s === 'winter' && !seasonOpen(p, s) && w.snow !== w.i ? null : s;
 }
 
 /** 最值得先做的：主赛（车合适）→ 单子 → 挑战 → 公路 → 今天的小事。 */

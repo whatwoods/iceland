@@ -113,6 +113,7 @@ export function journey(api) {
     followWeek(yes) {
       const w = thisWeek(p);
       w.follow = yes;
+      w.snow = yes ? w.i : null;
       if (!race) env.setSeason(roamSeason(p) || w.own);
       api.save();
     },
@@ -208,7 +209,8 @@ export function journey(api) {
     const s = roamSeason(p), key = thisWeek(p).i + (s || '');
     if (race || key === seenWeek) return;
     seenWeek = key;
-    if (s && env.season() !== s) env.setSeason(s);
+    const want = s || (thisWeek(p).follow && p.intro >= 5 ? thisWeek(p).own : null);
+    if (want && env.season() !== want) env.setSeason(want);
   }
   function eligible(e) {
     if (!e.intro && !p.camps.includes(e.region)) return '营地尚未开张';
