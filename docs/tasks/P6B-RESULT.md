@@ -42,7 +42,7 @@
 
 ## 检查
 
-`elite-check` 240 项、`locals-check` 1241 项、`p3-check` 534 项、`guide-check`、`week-check`、`settings-check` 通过。`career-sim` 输出与改前逐字相同。每周题目比过 191 周，与改前一致。都是合并主线后跑的。
+以下都在合并主线（含成就、路遇、新设置页）之后跑：`elite-check` 240 项、`locals-check` 1241 项、`p3-check` 534 项、`guide-check`、`week-check`、`settings-check`、`feats-check` 4141 项、`roam-check` 通过。`career-sim` 合格，输出与主线自己跑的逐字相同。每周题目比过 191 周，与改前一致。
 
 `m3-check` **不通过**：它要写的 `data-raw/` 不在仓库里，先报 ENOENT；补上目录后有 8 条失败（road-01 四条、road-02、road-11 各一条、circuit-05 两条）。主线原样跑也是同样 8 条，与名路无关，没有修。
 
@@ -52,6 +52,10 @@
 
 - `src/drive/motion.js`：涉水熄火后放回，车头可能朝反方向，改成按原行驶方向。所有赛事都受益，也都受影响。
 - `src/view/director.js`：赛前镜头只拍 120 米内的对手（追车赛的对手在一公里外）。
+
+## 和成就的关系
+
+成就「快车道」（A、S 级赢下若干场）原来没有赛事可算，不显示；现在会出现，三档是 1、5、10 场。
 
 ## 要用户定
 

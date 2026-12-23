@@ -18,6 +18,7 @@ export const opened = (p, key) => !gates[key] || gates[key](p);
 
 /** 讲解。late 的是后来才有的东西，老玩家也讲一次。when 成立就排上，say 返回 [标题, 一句话]。 */
 const tips = [
+  { id: 'roam', when: (p, x) => p.intro >= 5 && !!x.roam?.(), say: () => ['路上碰见的事', '跟上、停下就算答应，不理就过去了'] },
   { id: 'marks', when: (p) => p.intro >= 5, say: (p) => ['攒满 ' + marks(p, 'capital').need + ' 个印记', '比赛、挑战、景点都算，去哪儿看护照里的下一步'] },
   { id: 'challenge', when: (p) => Object.keys(p.best).length > 0, say: () => ['路边的牌子', '开过去就算，三颗星抵一个印记'] },
   { id: 'find', when: (p) => p.discoveries.length > 0, say: () => ['新地方', '开到跟前就记下，一处一个印记'] },

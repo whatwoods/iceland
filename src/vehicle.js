@@ -3,6 +3,7 @@ import * as T from 'three';
 import { carMaterial, tyreMaterial, coatFinish, offroad } from './car-looks.js';
 import { airGLSL } from './world/climate.js';
 import { sunlitMaterial } from './world/sunlit-material.js';
+import { coatGLSL } from './coat-art.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 import { cars, colors } from './drivetrain.js';
@@ -39,7 +40,7 @@ export class Vehicle extends Motion {
               '#include <begin_vertex>\n panel=position;panelBend=normalMatrix*vec3(.16*position.x,0.,.025*position.z);',
             );
           shader.fragmentShader =
-            airGLSL +
+            airGLSL + (paint ? coatGLSL : '') +
             '\nvarying vec3 panel,panelBend;uniform float dirt,wetBody,stripeMode,brakeLamp,glassOpacity,inside;uniform vec2 tunnel;uniform sampler2D carHorizon;uniform samplerCube carReflection;uniform float localReflection;\n' +
             shader.fragmentShader.replace(
               '#include <opaque_fragment>',
@@ -100,10 +101,7 @@ export class Vehicle extends Motion {
             #include <opaque_fragment>`,
             );
           if (paint) shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', `
-            if(stripeMode>.5 && panel.y>.55){
-              float d=abs(abs(panel.x+(stripeMode>3.?.32:0.))-.15*mod(stripeMode,3.));
-              diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72),1.-smoothstep(.045,.065,d));
-            }
+            diffuseColor.rgb=coatArt(diffuseColor.rgb,panel,stripeMode);
             #include <alphamap_fragment>`);
         };
         material.customProgramCacheKey = () => key + '|' + name;
@@ -157,7 +155,7 @@ export class Vehicle extends Motion {
       const part = Object.keys(model.geo).find(name => model.geo[name] === mesh.geometry);
       const panelKind = { value: ({ paint: 1, detail: 2, lens: 3, glass: 4, cabin: 5 })[part] || (mat === metal ? 2 : 0) };
       const lamps = mat.vertexColors && mesh.geometry.attributes.finish && part !== 'cabin';
-      mat.customProgramCacheKey = () => this.lowDetail ? 'touring-low' + (part === 'lens' ? '-lens' : lamps ? '-lamp' : '') : key;
+      mat.customProgramCacheKey = () => this.lowDetail ? 'touring-low' + (part === 'paint' ? '-paint' : part === 'lens' ? '-lens' : lamps ? '-lamp' : '') : key;
       mat.onBeforeCompile = (shader, renderer) => {
         // Three 会复用已编译的程序；画质来回切换时，两套程序都需要当前材质的同一组绑定。
         Object.assign(shader.uniforms, climate.u, this.finish, { stripeMode: this.stripes, panelKind });
@@ -169,16 +167,13 @@ export class Vehicle extends Motion {
           toEye=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;
           #include <project_vertex>
           }`;
-        shader.fragmentShader = `uniform vec3 diffuse,sun,emissive;
+        shader.fragmentShader = (part === 'paint' ? coatGLSL : '') + `uniform vec3 diffuse,sun,emissive;
           uniform float opacity,daylight,cloud,gold,winter,roughness,stripeMode,panelKind,lampNight,glassOpacity;uniform vec2 tunnel;
           varying vec3 n,p,toEye;varying vec4 c;varying float lampy;
           void main(){vec3 normal=normalize(n),base=diffuse*c.rgb,emission=emissive+c.rgb*(smoothstep(.25,.5,lampy)*lampNight*1.6+smoothstep(.75,1.,lampy)*.9);
           bool painted=panelKind==1.;
           float clearcoat=1.-smoothstep(.25,.83,roughness),alpha=opacity*c.a;
-          if(painted && stripeMode>.5 && p.y>.55){
-            float d=abs(abs(p.x+(stripeMode>3.?.32:0.))-.15*mod(stripeMode,3.));
-            base=mix(base,vec3(.72),1.-smoothstep(.045,.065,d));
-          }
+          ${part === 'paint' ? 'base=coatArt(base,p,stripeMode);' : ''}
           float direct=max(0.,dot(normal,sun))*vLocalSunlight,up=.5+.5*normal.y;
           vec3 light=base*(.17+daylight*(.55+.66*direct));
           if(painted || panelKind==4.){

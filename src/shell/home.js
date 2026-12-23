@@ -10,6 +10,7 @@ import { points as ringPoints } from '../game/ring.js';
 import { cars } from '../drivetrain.js';
 import { levelOf } from '../game/progress.js';
 import { stampCount, tripMarks } from '../game/career.js';
+import { titleOf } from '../game/feats.js';
 import { fresh, opened, visited } from '../game/guide.js';
 import { count, isElite } from '../game/elite.js';
 import { eliteCard, elitePage } from '../game/elite-ui.js';
@@ -73,7 +74,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
 
   function refresh() {
     const q = p(), events = g().content.events.filter((e) => !isElite(e)), c = getCar(), aim = g().goal(), w = thisWeek(q), n = (o, list) => list.filter((e) => o[e.id]).length;
-    id.replaceChildren(h('b.lv', null, h('span.num', null, String(levelOf(q.xp))), '级'), h('span.money.num', null, num(q.money)), h('small', null, '克朗'), q.intro > 4 ? h('button.home-goal', { onclick: () => openShell('journal') }, h('b.num', null, stampCount(q) + '/8'), h('span', null, h('em', null, aim.text), h('i', null, aim.name))) : '');
+    id.replaceChildren(h('b.lv', null, h('span.num', null, String(levelOf(q.xp))), '级', titleOf(q) ? h('i.ft-name', null, titleOf(q)) : null), h('span.money.num', null, num(q.money)), h('small', null, '克朗'), q.intro > 4 ? h('button.home-goal', { onclick: () => openShell('journal') }, h('b.num', null, stampCount(q) + '/8'), h('span', null, h('em', null, aim.text), h('i', null, aim.name))) : '');
     const hit = roads.nearest(c.x, c.y, 60), road = hit?.s.edge.attr;
     const won = n(q.finishes, events), gone = n(q.trips, trips), ring = ringCount(q);
     Object.assign(notes, {

@@ -67,6 +67,9 @@ import { bigTitle, homeTitle } from './view/title.js';
 import { around, director, gridShots } from './view/director.js';
 import { rewinder } from './game/rewind.js';
 import { opening } from './game/opening.js';
+import { roam } from './game/roam.js';
+import { roamWorld } from './game/roam-world.js';
+import { roamChip } from './game/roam-ui.js';
 import { finaleRun } from './game/finale.js';
 import { marks, stamp, stamped } from './game/career.js';
 import { flushSave, initStore, trustSave, writeSave, validate, fresh } from './store.js';
@@ -266,7 +269,7 @@ async function startGame() {
     precipitation: true,
     cloudShadows: true,
   };
-  let game;
+  let game, roadside = null, drawRoam = null;
   let drawRace = profile === 'low' ? null : raceWorld(scene, ground, jobs, env);
   let car = new Vehicle(ground, model, id, env);
   car.setLowDetail(profile === 'low');
@@ -560,6 +563,7 @@ async function startGame() {
     cameraRange.value = cinema || ['near','chase'].includes(mode) ? Math.max(3,Math.hypot(camera.position.x-x,camera.position.z-z)-1.5) : mode === 'hood' || mode === 'cockpit' ? 2 : 0;
     if (!drawRace && (game?.race || game?.beacon)) drawRace = raceWorld(scene, ground, jobs, env);
     drawRace?.(game?.race, car, ox, oy, game?.beacon, camera);
+    if (roadside?.scene || drawRoam) (drawRoam ||= roamWorld(scene, ground, jobs, env, renderer))(roadside.scene, car, ox, oy, dt, camera, active);
     weatherParticles(camera, car, tier, active && effects.precipitation, ox, oy, dt, snap);
     snap = false;
   }
@@ -574,7 +578,7 @@ async function startGame() {
   const rivals = [];
   function nearCars() {
     const race = game?.race;
-    if (!race) return life.list();
+    if (!race) return roadside?.scene?.actors.length ? life.list().concat(roadside.scene.actors) : life.list();
     rivals.length = race.ai.length;
     race.ai.forEach((d, i) => {
       const at = (rivals[i] ||= { type: 0, width: 1.8, length: 4.3 }), p = d.pose;
@@ -1248,6 +1252,8 @@ async function startGame() {
     clearTraffic: () => life.clear(),
     others: nearCars,
     quiet: () => !!intro,
+    roam: (...args) => roadside.step(...args),
+    onRoad: () => roadside.fresh,
     raceStarted(race) {
       rewind.clear();
       finale = 0;
@@ -1320,6 +1326,22 @@ async function startGame() {
       await new Promise((resolve) => setTimeout(resolve, 800));
       view(settings.camera);
     },
+  });
+  // 路遇：自由驾驶时路上突发的小事。
+  roadside = roam({
+    roads, ground, env, setNav, save,
+    car: () => car,
+    settings: () => settings,
+    progress: () => game.progress,
+    traffic: () => life.list(),
+    route: () => nav,
+    chime: (...args) => audio?.chime(...args),
+    rock: (x, y) => detail.rock(x, y),
+    staged: () => !!(tripRun || last || intro || drive || film.on || ui.screen === 'home'),
+    say: (...args) => game.screen.notify(...args),
+    chip: roamChip(() => document.querySelector('#hud')),
+    sites: game.sites,
+    camps: game.content.camps,
   });
   let last = null;
   function ceremony(s) {
@@ -1532,6 +1554,7 @@ async function startGame() {
     padFeel(now);
     if (rewind.on && ui.screen === 'drive') {
       const stop = rewind.play(dt, input.rewinding, car, game.race);
+      roadside.scrub(rewind.back, stop);
       car.mark();
       game.screen.rewind(rewind.back, rewind.left);
       if (stop) stopRewind();
@@ -1629,7 +1652,7 @@ async function startGame() {
       photoCam.aim(homeBearing, a.dist, a.height, 24, device.pc ? 1.5 : 0);
     }
     if (!postcardSession && (ui.screen === 'drive' || ui.screen === 'home') && !transferring)
-      env.update(Math.max(0, dtMs / 1000), car.x, car.y);
+      env.update(Math.max(0, dtMs / 1000), car.x, car.y), roadside.sky();
     const race = game.race;
     if (race?.event.special === 'aurora') env.u.curtain.value = race.brightness;
     if (race?.event.cloud) env.u.mist.value = cloudMist(race.event.cloud, car.h);
@@ -1660,14 +1683,14 @@ async function startGame() {
     }
     Object.assign(sound, {
       mode: rewind.on ? 'quiet' : ui.screen !== 'drive' ? (ui.screen === 'pause' || ui.screen === 'map' ? 'quiet' : 'menu') : transferring || postcardSession ? 'quiet' : 'drive',
-      car: car.core, x: car.x, y: car.y, race: game.race, traffic: life.list(), splashes: car.splashes,
+      car: car.core, x: car.x, y: car.y, race: game.race, traffic: game.race ? life.list() : nearCars(), splashes: car.splashes,
       cover: car.hit?.s.edge.attr[5] ? 1 : 0, stalled: !!car.stall, hood: mode === 'hood' || mode === 'cockpit',
       wind: env.u.wind.value, rain: env.u.rain.value, sand: env.u.sand.value,
     });
     audio?.frame(dt, sound);
     car.beginView(Math.min(1, accumulator / STEP));
     updateView(game.race && auto ? dt * playRate : dt, simulatedTime);
-    if (frameCount % 4 === 0 && !postcardSession) game.draw();
+    if (frameCount % 4 === 0 && !postcardSession) game.draw(), roadside.draw();
     if (frameCount % 20 === 0) paintAccent(car.bodyCoat.value.getHex());
     document.body.classList.toggle('film', film.on);
     ui.tick(now, !transferring && ['chase', 'near', 'hood', 'cockpit'].includes(mode));
@@ -1838,6 +1861,7 @@ async function startGame() {
     ui: ui.show,
     route: runRoute,
     trip: () => tripRun,
+    roam: (kind, rare) => (kind ? roadside.raise(kind, !!rare) : 0, roadside),
     opening: () => intro,
     replay: openingShow,
     film,
