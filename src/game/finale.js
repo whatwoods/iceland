@@ -14,7 +14,7 @@ export const legs = [
   { region: 'north', of: 'road-09', from: 1300, run: 1400, speed: 25, climate: ['winter', 'clear', 12.5], rival: 'ev' },
   { region: 'highlands', of: 'expedition-03', from: 1200, run: 1100, speed: 16, climate: ['summer', 'cloudy', 18.5], rival: 'buggy' },
   { region: 'snaefellsnes', of: 'duel-02', from: 1200, run: 1400, speed: 25, climate: ['autumn', 'clear', 18.2], rival: 'gt' },
-  { region: 'capital', points: [[64.1505, -21.93], [64.1465, -21.9335], [64.1424, -21.928]], from: 0, run: 1190, short: 45, speed: 14, climate: ['summer', 'clear', 21.6], rival: 'C' },
+  { region: 'capital', points: [[64.1505, -21.93], [64.1465, -21.9335], [64.1424, -21.928]], from: 0, run: 1130, short: 45, speed: 14, climate: ['summer', 'clear', 21.6], rival: 'C' },
 ];
 const total = (edges) => edges.reduce((s, [, a, b]) => s + Math.abs(b - a), 0);
 function slice(edges, start, end) {
