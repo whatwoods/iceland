@@ -919,18 +919,6 @@ body.opaque #hud {
 .hp-sheet .btns .btn {
   flex: 1;
 }
-/* 环岛、每日：左右两栏 */
-.hp-body:has(.ring-map) {
-  display: flex;
-  gap: 2rem;
-  align-items: flex-start;
-}
-.ring-map {
-  flex: 1;
-  min-width: 0;
-  height: calc(100% - 0.4rem);
-  max-height: 100%;
-}
 .ring-map .coast {
   fill: rgba(255, 255, 255, 0.06);
   stroke: rgba(255, 255, 255, 0.35);
@@ -1073,9 +1061,6 @@ body.opaque #hud {
 .map-top button {
   pointer-events: auto;
 }
-.map-top #discovery {
-  margin-left: auto;
-}
 .map-wallet {
   margin-left: 0.8rem;
 }
@@ -1183,6 +1168,46 @@ body.opaque #hud {
   min-width: 4.6rem;
 }
 
+/* 电脑的赛事、公路之旅：左边一列，右边一直摆着卡片 */
+.hp-row .rt small {
+  margin-right: 0.6rem;
+  font-size: 0.8em;
+}
+body.pc .hp.split .hp-list {
+  grid-template-columns: 1fr;
+  margin-right: 54rem;
+}
+body.pc .hp.split .hp-row.on {
+  background: var(--y);
+  color: var(--k);
+}
+body.pc .hp.split .hp-row.on :is(.rt, .region) {
+  color: inherit;
+}
+body.pc .hp.split .hp-row.on .evico {
+  background: var(--k);
+  color: var(--y);
+}
+body.pc .hp.split .hp-row.on .medal {
+  box-shadow: 0 0 0 1px var(--k);
+}
+body.pc .hp.split .hp-sheet .stats .v {
+  font-size: 3rem;
+}
+body.pc .hp.split .hp-sheet :is(.stats .v small, .tiers, .stops) {
+  font-size: 1.9rem;
+}
+body.pc .hp.split .hp-sheet {
+  top: 19rem;
+  bottom: auto;
+  width: 51rem;
+}
+body.pc .hp.split .hp-sheet .ridge {
+  height: 16rem;
+}
+body.pc .hp.split.trips .hp-sheet {
+  top: 13rem;
+}
 /* ===== 电脑：子页放大一档 ===== */
 body.pc .hp-list {
   grid-template-columns: repeat(auto-fill, minmax(40rem, 1fr));

@@ -43,7 +43,7 @@ export function driveMenus({ $, icon, settings, show, shell, journey }) {
       note.textContent = race.event.name;
     } else {
       const hit = fillSign({ querySelector: (q) => (q === '.shield' ? ref : name) }, car);
-      note.textContent = hit ? '已走遍全岛 ' + (journey()?.percent || 0).toFixed(1) + '%' : '路外';
+      note.textContent = hit ? '' : '路外';
     }
     // 全岛轮廓，点出自己在哪儿。
     if (!shore.getAttribute('d')) shore.setAttribute('d', $('#outline').getAttribute('d'));

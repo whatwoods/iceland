@@ -8,11 +8,12 @@ import { stampArt } from '../ui/stamps.js';
 import { roamRow } from '../game/roam-ui.js';
 import { h, svg, num, clock, iconButton, kr } from './kit.js';
 import { featPage } from './feats.js';
+import { ringBlock } from './ring.js';
 import './passport.css';
 
 export const prizeName = (r) => (typeof r.prize === 'number' ? num(r.prize) + ' 克朗' : cars[r.prize].name);
 
-export function journal({ actions, progress, sites, content, percent, back, startEvent, navigate, startFinale, startTrip }) {
+export function journal({ actions, progress, sites, content, percent, back, startEvent, navigate, startFinale, startTrip, getCar }) {
   const root = h('section.overlay.shell.passport#journal', { hidden: true });
   const slab = h('aside.pp-slab'), grid = h('div.pp-grid'), log = h('div.pp-log'), wall = h('div.ft-page'), tabs = h('nav.pp-tabs');
   root.append(slab, h('header', null, iconButton('back', '返回', () => close()), tabs), grid, wall, log);
@@ -144,7 +145,8 @@ export function journal({ actions, progress, sites, content, percent, back, star
       [percent().toFixed(1) + '%', '全岛的路'], [num(p.topChain), '最高连段'],
     ];
     log.replaceChildren(
-      h('div.pp-stats', null, cells.map(([v, name, total]) => h('div', null, h('b.num', null, String(v), total ? h('small', null, '/' + total) : null), h('span', null, name)))),
+      h('div.pp-stats', null, cells.filter(([v]) => parseFloat(v) > 0).map(([v, name, total]) => h('div', null, h('b.num', null, String(v), total ? h('small', null, '/' + total) : null), h('span', null, name)))),
+      ringBlock(p, getCar(), (xy) => leaveTo(() => navigate(xy))),
       ...roamRow(p),
     );
     log.scrollTop = 0;

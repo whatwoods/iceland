@@ -77,6 +77,7 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
     }),
     journal: journal({
       ...ctx,
+      getCar,
       sites: () => g().sites,
       content: () => g().content,
       percent: () => g().percent,
