@@ -59,9 +59,9 @@ for (const e of events.events) {
   ok('车级合赛事 ' + e.id, rank(cars[d.model].grade) >= Math.min(...field) && rank(cars[d.model].grade) <= Math.max(...field), cars[d.model].grade + ' 进 ' + e.class);
   ok('碰撞盒跟着车换 ' + e.id, r.ai.every((o) => o.pose.bounds === bounds[o.model]));
   ok('同场没有第二台 ' + e.id, r.ai.filter((o) => o.model === d.model).length === 1);
-  const top = Math.max(...plain.ai.map((o) => o.factor)), others = (x, me) => x.ai.every((o, i) => o === me || o.factor === plain.ai[i].factor);
+  const top = plain.ai.at(-1).factor, slot = r.ai.indexOf(d), others = (x, me) => x.ai.every((o, i) => o === me || o.factor === plain.ai[i].factor);
   ok('没赢过时在玩家前一位 ' + e.id, d.meters > r.auto.meters && r.ai.every((o) => o === d || o.meters >= d.meters || o.meters < r.auto.meters));
-  ok('没赢过时和同场最快的一样 ' + e.id, d.factor === top && others(r, d));
+  ok('没赢过时照那一位的配速 ' + e.id, d.factor === plain.ai[slot].factor && others(r, d));
   ok('赢过以后排头位 ' + e.id, again.ai.every((o) => o.meters <= d2.meters));
   ok('赢过以后略高一点 ' + e.id, d2.factor > top && d2.factor <= top * (1 + EDGE) + 1e-9 && others(again, d2));
   const w = make(e);

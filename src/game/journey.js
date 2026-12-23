@@ -13,13 +13,13 @@ import { SPECS } from '../drive/specs.js';
 import { entryGrade, PARTS, rivalStrength } from '../drive/parts.js';
 import { fitPart, resetTune, slide, useSet } from './workshop.js';
 import { light, listen, readyNodes, perks, raceBonus } from './mastery.js';
-import { award, dailyBook, settleRace, dateKey, PHYS } from './progress.js';
+import { award, dailyBook, retire, settleRace, dateKey, PHYS } from './progress.js';
 import { on, tell } from './bus.js';
 import { byId, capitalOf, chart, lockOf, marks, nextGoal, pace, seasonOpen, silver, stamp, stamped, won } from './career.js';
 import { spaced } from './prizes.js';
 import { arrivalOf } from './trips.js';
 import { guide, opened } from './guide.js';
-import { roamSeason, score, thisWeek, weekTick } from './week.js';
+import { roamSeason, score, thisWeek, weekOf, weekTick } from './week.js';
 import { RoadSurvey } from './road-survey.js';
 import { gameUI } from './drive-ui.js';
 import { storePostcard } from './album.js';
@@ -190,6 +190,7 @@ export function journey(api) {
   }
   function init(progress) {
     p = progress;
+    retire(p, content.events);
     survey = new RoadSurvey(roads, content.collections, p);
     survey.onComplete = (r) => {
       award(p, 'roadBook');
@@ -253,9 +254,10 @@ export function journey(api) {
     if (e.special !== 'aurora' && !e.leg) race.target = target(course, e.medals, p.finishes[e.id], race.ghost);
     if (e.rule === 'catch') race.stage();
     race.plan = plan;
+    if (plan?.tag) race.only(weekOf(plan.tag.week).rule.fits);
     seat(race, p, plan);
     race.recall = recall(p, e);
-    if (sky) race.strength *= sky.pace;
+    if (sky) race.calm = sky.pace;
     if (again) race.count = 1.5;
     if (show) race.phase = 'grid';
     api.raceStarted(race);

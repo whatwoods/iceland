@@ -25,12 +25,14 @@ export async function island() {
  * 跑一场。skill：.6 新玩家，.8 普通，1 贴极限。level：easy normal hard。
  * lane：越野赛是否绕障；watch(t, m, race) 每步回调。
  */
-export async function drive(e, { skill = .8, level = 'normal', car = '', setup = {}, dodge = true, watch = null, limit = 2.2, met = null } = {}) {
+export async function drive(e, { skill = .8, level = 'normal', car = '', setup = {}, dodge = true, watch = null, limit = 2.2, met = null, solo = false, lane = null } = {}) {
   const { ground } = await island(), id = car || pick(e), course = buildCourse(ground.roads, e);
   const race = new Race(e, course, gradeOf(id, setup), level, null, id);
   if (!e.special) race.strength = rivalStrength(id, setup);
   if (e.rule === 'catch') race.stage();
   if (met !== null) seat(race, { career: { duels: { [e.region]: { w: met, l: 0 } } } });
+  // 定牌线时一个人跑，不受车流影响。
+  if (solo) race.ai = [], race.grid = [race.auto];
   const pose = race.auto.pose, start = { x: pose.x, y: pose.y };
   await w.focus(start.x, start.y);
   const m = motion(ground, id);
@@ -114,6 +116,7 @@ export async function drive(e, { skill = .8, level = 'normal', car = '', setup =
       if (gap > 3 && gap < 9 && Math.abs(block.lane - off) < 1.9) brake = Math.min(brake, block.speed + 1.5);
     }
     if (e.special === 'lava' && race.closures[race.barrier] - s < 80) want = Math.max(0, here.half - 1.05) * .9;
+    if (lane !== null) want = lane;
     side += clamp(want - side, -STEP * 3, STEP * 3);
     let k = side;
     if (dodge && e.points) {
@@ -156,7 +159,9 @@ export async function drive(e, { skill = .8, level = 'normal', car = '', setup =
   // 终点差：赢了看第二名还差几秒，输了看第一名早几秒。
   const early = cars.filter((d) => d.finish && d.finish < T && !d.out).map((d) => T - d.finish);
   const behind = cars.filter((d) => !d.out && !(d.finish && d.finish < T)).map((d) => (race.course.length - d.meters) / Math.max(5, d.meters / T) + (d.finish ? d.finish - T : 0));
-  return { id: e.id, car: id, skill, level, done, medal: !done ? -1 : race.dropout ? -2 : race.medal, ok: race.success, rank: race.rank, of: race.fieldSize, time: +T.toFixed(1), medals: e.medals, km: +(course.length / 1000).toFixed(1), at: Math.round(course.progress),
+  // 每台对手跑完要多久，没到的按已走的路程推。
+  const own = cars.map((d) => d.finish || T * race.course.length / Math.max(1, d.meters));
+  return { id: e.id, car: id, skill, level, done, medal: !done ? -1 : race.dropout ? -2 : race.medal, ok: race.success, rank: race.rank, of: race.fieldSize, time: +T.toFixed(1), medals: e.medals, cars: own, km: +(course.length / 1000).toFixed(1), at: Math.round(course.progress),
     first: early.length ? f1(-Math.max(...early)) : behind.length ? f1(Math.min(...behind)) : null, next: early.length ? f1(-Math.min(...early)) : null,
     close, near: tail ? +((log.near || 0) / tail).toFixed(2) : 0, put: log.put, stuck: log.stuck, hits: log.hits, back: log.back, top: Math.round(top0 * 3.6), rows: log.rows, score: +(race.score / course.length).toFixed(2), rec: m.recoveries, right: m.righted, race };
 }

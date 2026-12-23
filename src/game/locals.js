@@ -6,7 +6,7 @@ import { on } from './bus.js';
 import { byId, capitalOf, stamped, won } from './career.js';
 
 // ===== 数字都在这里 =====
-/** 当地人没输给过你，就紧挨着你前面发车，和同场最快的一样快；输过一回以后排头位，再快这么多。 */
+/** 当地人没输给过你，就紧挨着你前面发车，照那一位的配速开（和普通玩家差不多）；输过一回以后排头位，比同场最快的再快这么多。 */
 export const EDGE = 0.01;
 /** 差几秒以内算险胜，几秒以上算大胜。拿金牌那样的速度，一场大约能领先三四十秒。 */
 export const CLOSE = 2, FAR = 20;
@@ -152,7 +152,7 @@ export function seat(race, p, plan = null) {
   const twin = race.ai.find((o) => o !== d && o.model === model);
   if (twin) paint(twin, d.model);
   paint(d, model);
-  d.factor = Math.max(...race.ai.map((o) => o.factor)) * (beaten ? 1 + EDGE : 1);
+  if (beaten) d.factor = race.ai.at(-1).factor * (1 + EDGE);
   return d;
 }
 function paint(d, model) {

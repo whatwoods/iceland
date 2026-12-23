@@ -119,6 +119,12 @@ for (const e of data.events) {
   const skilled = simulate(e, 1.18 + 0.035 * 'DCBAS'.indexOf(e.class));
   if (e.special) {
     const slow = simulate(e, e.special === 'aurora' ? 1.2 : 0.46, false);
+    // 极光跑完就算过：不连段是铜牌，连段够亮才有金牌。
+    if (e.special === 'aurora') {
+      result.showcases.push({ id: e.id, time: skilled.time, win: skilled.medal === 3, lose: slow.medal === 1 });
+      verify(skilled.success && skilled.medal === 3 && slow.success && slow.medal === 1, '奇景胜负 ' + e.id);
+      continue;
+    }
     result.showcases.push({ id: e.id, time:skilled.time, win: skilled.success, lose: slow.finished && !slow.success });
     if(e.special==='sunset') verify(skilled.time>=240 && skilled.time<=360,'日落时长');
     verify(skilled.success && slow.finished && !slow.success, '奇景胜负 ' + e.id);

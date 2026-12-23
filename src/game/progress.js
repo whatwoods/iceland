@@ -139,6 +139,16 @@ const again = 0.4;
 export const PHYS = 3;
 /** 困难难度的奖金倍数：只算有对手的赛事，计时赛难度不起作用。 */
 export const HARD_PAY = 1.25;
+/** 赛道挪过的赛事（events.js 里带 rev）：旧用时不再当最佳，旧幽灵丢掉，奖牌和名次留着。 */
+export function retire(p, events) {
+  for (const e of events) {
+    const f = p.finishes[e.id];
+    if (!e.rev || !f || f.rev === e.rev) continue;
+    f.phys = 0;
+    f.rev = e.rev;
+    delete p.ghosts[e.id];
+  }
+}
 export function settleRace(p, event, seconds, place, medal, success, rewound = false, hard = false) {
   // 换过物理：旧的用时不和新的比，奖牌和名次留着。倒过带的用时也不和干净的比。
   const best = p.finishes[event.id],
@@ -154,6 +164,7 @@ export function settleRace(p, event, seconds, place, medal, success, rewound = f
     phys: rewound && time === Infinity ? 0 : PHYS,
     medal: Math.max(best?.medal || 0, medal),
     place: Math.min(best?.place ?? Infinity, place),
+    ...(event.rev && { rev: event.rev }),
   };
   let unlock = '';
   if (event.intro && place === 1 && p.intro < 4) {

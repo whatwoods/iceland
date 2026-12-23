@@ -9,6 +9,7 @@ import { byId, finale } from './career.js';
 import { stampArt } from '../ui/stamps.js';
 import { alive, isElite, last as lastOne } from './elite.js';
 import { barText, fillFinish, fillGrid, lineMarks, resultExtra, verdict } from './elite-ui.js';
+import { glowBar, goldOf } from './aurora-ui.js';
 import './locals.css';
 const $ = (id) => document.getElementById(id);
 export const clock = (s) =>
@@ -42,7 +43,8 @@ export function gameUI(actions) {
   const seal = h('section.modal#stamp', { hidden: true }), aim = h('button#goal', { hidden: true, onclick: () => actions.passport() }, h('i', { html: svg('next') }), h('span', null, h('small'), h('b')));
   const tip = h('div#caption', { hidden: true }), skip = h('button#skip', null, '跳过'), tape = h('div#tape', null, h('b', null, '倒带'), h('span.num'), h('i', null, h('em')));
   const freeze = h('figure#freeze', { hidden: true }, h('img'), h('figcaption'));
-  layer.append(chain, msg, entry, bar, board, count, check, shout, aim, grid, result, seal, prize, tip, skip, tape, freeze);
+  const glow = glowBar();
+  layer.append(glow.root, chain, msg, entry, bar, board, count, check, shout, aim, grid, result, seal, prize, tip, skip, tape, freeze);
   let shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null, cuts;
 
   const queue = notices((title, detail) => {
@@ -73,7 +75,7 @@ export function gameUI(actions) {
     const go = h('button.go', { disabled: !!locked || undefined, onclick: () => actions.start(e, false, false, true) }, locked || '进场');
     entry.replaceChildren(
       h('h2', null, e.name),
-      h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(entrants(e), '辆车'), fact(short(e.medals[2]), '金牌'), best ? fact(short(best.seconds), best.phys ? '最佳' : '上次') : null),
+      h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(entrants(e), '辆车'), fact(goldOf(e) || short(e.medals[2]), '金牌'), best ? fact(short(best.seconds), best.phys ? '最佳' : '上次') : null),
       go,
     );
   }
@@ -108,7 +110,7 @@ export function gameUI(actions) {
       h('div.card', null,
         h('h2', { style: 'font-size:min(' + (device.pc ? 13 : 7.4) + 'rem,' + ((device.pc ? 46 : 28) / name.length).toFixed(2) + 'rem)' }, name),
         h('h3', null, kind || typeName[e.type]),
-        h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(r.fieldSize, '辆车'), fact(short(e.medals[2]), '金牌')),
+        h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(r.fieldSize, '辆车'), fact(goldOf(e) || short(e.medals[2]), '金牌')),
         canvas,
         h('div.acts', null, h('button.quit', { onclick: () => actions.leave() }, '不跑了'), h('button.go', { onclick: () => actions.go() }, '出发')),
       ),
@@ -175,6 +177,7 @@ export function gameUI(actions) {
     const phase = r?.phase, running = phase === 'running';
     bar.hidden = !r || phase === 'result' || phase === 'grid';
     board.hidden = !running || !r.ai.length;
+    glow.tick(r);
     document.body.classList.toggle('racing', !!r);
     document.body.classList.toggle('racing-grid', phase === 'grid');
     // 加载时画布还没有尺寸，露出来那一帧再画。
@@ -229,7 +232,6 @@ export function gameUI(actions) {
       label(times.children[0], clock(r.elapsed));
       let value = r.event.points || r.event.special ? Math.min(r.next + 1, r.checks.length) + '/' + r.checks.length : '';
       if (r.event.laps > 1) value = '第 ' + Math.min(r.event.laps, Math.floor(r.course.progress / r.course.lapLength) + 1) + '/' + r.event.laps + ' 圈';
-      if (r.event.special === 'aurora') value += '　极光 ' + Math.round(r.brightness * 100) + '%';
       if (r.event.special === 'sunset') value += '　太阳 ' + r.sunAltitude.toFixed(1) + '°';
       if (r.event.special === 'horses') {
         const lead = Math.round(r.rival - r.course.progress);
