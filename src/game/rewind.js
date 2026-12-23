@@ -4,7 +4,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const mix = (a, b, k) => a + (b - a) * k;
 const carKeys = ['x', 'y', 'h', 'pitch', 'roll', 'steer', 'speed', 'vx', 'vy', 'vz'];
 const raceKeys = ['elapsed', 'next', 'missed', 'rank', 'brightness', 'score', 'rival', 'barrier', 'closesAt', 'flow', 'lavaFill', 'lavaFront', 'stormWidth', 'stormDensity', 'sunAltitude', 'lastProgress', 'closing', 'cut'];
-const rivalKeys = ['meters', 'speed', 'lane', 'targetLane', 'finish', 'stopped', 'maxStopped', 'blocked', 'out'];
+const rivalKeys = ['meters', 'speed', 'lane', 'targetLane', 'finish', 'stopped', 'loose', 'yield', 'maxStopped', 'blocked', 'out'];
 const pick = (from, keys) => { const o = {}; for (const k of keys) o[k] = from[k]; return o; };
 export function rewinder() {
   let tape = [], clock = 0, at = 0, head = 0, on = false, least = 0;
