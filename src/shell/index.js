@@ -2,7 +2,6 @@ export { driveMenus } from './drive-menus.js';
 export { home } from './home.js';
 // 界面外壳：车库、旅人手记、相册三页，以及地图上的地点图标、筛选和卡片
 import { snapRoad } from '../world/navigation.js';
-import { levelOf } from '../game/progress.js';
 import { tell } from '../game/bus.js';
 import { garage } from './garage.js';
 import { journal } from './journal.js';
@@ -10,6 +9,9 @@ import { album } from './album.js';
 import { photo } from './photo.js';
 import { h, svg, num, clock, grade, medal, levelRing, kr } from './kit.js';
 import { theme } from '../ui/theme.js';
+import { screen as device } from '../ui/screen.js';
+import { marks, regions, stampCount, stamped } from '../game/career.js';
+import { stampArt } from '../ui/stamps.js';
 import './shell.css';
 
 const typeIcon = {
@@ -27,13 +29,13 @@ const typeIcon = {
 };
 const challengeName = { speed: '测速点', zone: '区间测速', drift: '漂移段', jump: '飞跃点' };
 const filterKeys = [
-  ['event', 'flag'],
-  ['challenge', 'star'],
-  ['find', 'pin'],
-  ['camp', 'camp'],
+  ['event', 'flag', '赛事'],
+  ['challenge', 'star', '挑战'],
+  ['find', 'pin', '发现'],
+  ['camp', 'camp', '营地'],
 ];
 
-export function createShell({ journey, getCar, roads, selectNav, travelRoad, show, camera }) {
+export function createShell({ journey, getCar, roads, selectNav, startEvent, startFinale, travelRoad, show, camera }) {
   const g = () => journey();
   const actions = () => g().actions;
   const progress = () => g().progress;
@@ -75,10 +77,20 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
       sites: () => g().sites,
       content: () => g().content,
       percent: () => g().percent,
+      startEvent,
+      startFinale,
+      navigate(xy) {
+        selectNav(snapRoad(roads, ...xy));
+        show('drive');
+      },
     }),
     album: album({
       ...ctx,
       sites: () => g().sites,
+      navigate(xy) {
+        selectNav(snapRoad(roads, ...xy));
+        show('drive');
+      },
     }),
     photo: photo({ camera, back, taken: () => tell('photo', { p: progress(), car: getCar().id, x: getCar().x, y: getCar().y }) }),
   };
@@ -124,7 +136,39 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
     return out;
   }
 
-  function drawMarkers(c, k) {
+  // 区名写在赛事最密的地方。
+  let middle = null;
+  function centers() {
+    if (middle) return middle;
+    const all = g().content.events;
+    middle = new Map(regions.map((r) => {
+      const list = all.filter((e) => e.region === r.id), camp = g().content.camps.find((v) => v.id === r.id).start;
+      const mean = (i) => (list.reduce((s, e) => s + e.start[i], 0) / list.length + camp[i]) / 2;
+      return [r.id, [mean(0), mean(1)]];
+    }));
+    return middle;
+  }
+  function regionNames(c, k, zoom) {
+    if (zoom > 2.6) return;
+    const p = progress(), size = (device.pc ? 26 : 17) * device.unit, aim = g().goal().region;
+    for (const r of regions) {
+      const [x, y] = centers().get(r.id), on = stamped(p, r.id), m = marks(p, r.id), open = p.camps.includes(r.id);
+      // 世界坐标里的字会大到画不出来，先换回屏幕尺寸。
+      c.save();
+      c.translate(x, -y);
+      c.scale(1 / k, 1 / k);
+      c.textAlign = 'center';
+      c.lineWidth = 4;
+      c.lineJoin = 'round';
+      c.strokeStyle = 'rgba(11,18,23,.85)';
+      c.fillStyle = on || r.id === aim ? theme.y : open ? '#fff' : 'rgba(255,255,255,.65)';
+      const write = (text, px, dy) => { c.font = '400 ' + px + 'px Gale'; c.strokeText(text, 0, dy); c.fillText(text, 0, dy); };
+      write(r.name, size, -size * 0.5);
+      if (on || open) write(on ? '已盖章' : m.have + '/' + m.need, size * 0.72, size * 0.35);
+      c.restore();
+    }
+  }
+  function drawMarkers(c, k, zoom = 1) {
     const p = progress();
     for (const it of items()) {
       const { x, o } = it,
@@ -174,6 +218,7 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
         else c.stroke();
       }
     }
+    regionNames(c, k, zoom);
   }
 
   function pick(screenToWorld, k, px, py) {
@@ -189,23 +234,32 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
 
   const sheet = h('div.sheet.panel.lava.map-card', { hidden: true });
   const topbar = h('div.panel.lvl.map-wallet');
-  const chips = h('div.filters');
+  const chips = h('div.filters'), pane = h('aside.map-pane');
   function mountMap(mapEl) {
-    mapEl.append(sheet, chips);
+    mapEl.append(sheet, chips, pane);
     mapEl.querySelector('.map-top').insertBefore(topbar, mapEl.querySelector('#discovery'));
   }
-  function refreshMapChrome(redraw) {
-    const p = progress();
+  function refreshMapChrome(redraw, look) {
+    const p = progress(), aim = g().goal();
+    pane.replaceChildren(
+      h('div.pp-count', null, h('strong.num', null, String(stampCount(p))), h('span', null, '/8 枚章')),
+      h('ol', null, regions.map((r) => {
+        const m = marks(p, r.id), on = stamped(p, r.id);
+        return h('li' + (on ? '.on' : '') + (aim.region === r.id ? '.aim' : ''), null, h('button', { onclick: () => look?.(...centers().get(r.id)) },
+          h('i', { html: stampArt(r.id, on) }), h('b', null, r.name), h('span.num', null, on ? '' : m.have + '/' + m.need)));
+      })),
+      aim.start ? h('button.go', { onclick: () => { selectNav(snapRoad(roads, ...aim.start)); show('drive'); } }, h('small', null, aim.text), aim.name) : '',
+    );
     topbar.replaceChildren(levelRing(p.xp, 36), kr(p.money));
     chips.replaceChildren(
-      ...filterKeys.map(([key, icon]) =>
+      ...filterKeys.map(([key, icon, name]) =>
         h('button.chip' + (filters.has(key) ? '.on' : ''), {
-          'aria-label': key,
-          html: svg(icon),
+          'aria-label': name,
+          html: svg(icon) + '<span>' + name + '</span>',
           onclick: () => {
             if (filters.has(key)) filters.delete(key);
             else filters.add(key);
-            refreshMapChrome(redraw);
+            refreshMapChrome(redraw, look);
             redraw();
           },
         }),
@@ -272,7 +326,8 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
       const f = p.finishes[o.id],
         m = f?.medal || 0;
       sub = [grade(o.class), medal(m >= 3 ? 'g' : 'off'), medal(m >= 2 ? 's' : 'off'), medal(m >= 1 ? 'b' : 'off')];
-      if (levelOf(p.xp) < o.level) sub.push(h('span.lock.num', { html: svg('lock') + 'Lv.' + o.level }));
+      const shut = g().eligible(o);
+      if (shut) sub.push(h('span.lock', null, shut));
       stats = [
         [(o.length / 1000).toFixed(1), '公里', 'road'],
         [dist.toFixed(1), '公里', 'pin'],

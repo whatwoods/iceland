@@ -9,6 +9,7 @@ import { trips, tripRoute, tripMedals, stopName } from '../game/trips.js';
 import { points as ringPoints } from '../game/ring.js';
 import { cars } from '../drivetrain.js';
 import { levelOf } from '../game/progress.js';
+import { stampCount } from '../game/career.js';
 import { h, svg, clock, grade, medal, num, iconButton } from './kit.js';
 
 export const regionName = {
@@ -59,7 +60,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
     'div.home-corner',
     null,
     tool('pin', '地图', () => show('map')),
-    tool('trophy', '手记', () => openShell('journal')),
+    tool('book', '护照', () => openShell('journal')),
     tool('photo', '相册', () => openShell('album')),
     tool('gear', '设置', () => show('settings')),
   );
@@ -67,12 +68,12 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
   root.append(front);
 
   function refresh() {
-    const q = p(), { events } = g().content, c = getCar(), w = thisWeek(q), n = (o, list) => list.filter((e) => o[e.id]).length;
-    id.replaceChildren(h('b.lv', null, h('span.num', null, String(levelOf(q.xp))), '级'), h('span.money.num', null, num(q.money)), h('small', null, '克朗'));
+    const q = p(), { events } = g().content, c = getCar(), aim = g().goal(), w = thisWeek(q), n = (o, list) => list.filter((e) => o[e.id]).length;
+    id.replaceChildren(h('b.lv', null, h('span.num', null, String(levelOf(q.xp))), '级'), h('span.money.num', null, num(q.money)), h('small', null, '克朗'), q.intro > 4 ? h('button.home-goal', { onclick: () => openShell('journal') }, h('b.num', null, stampCount(q) + '/8'), h('span', null, h('em', null, aim.text), h('i', null, aim.name))) : '');
     const hit = roads.nearest(c.x, c.y, 60), road = hit?.s.edge.attr;
     const won = n(q.finishes, events), gone = n(q.trips, trips), ring = ringCount(q);
     Object.assign(notes, {
-      go: [road?.[0] || '', road?.[0] ? '号公路' : '', '从停车的地方接着开'],
+      go: [road?.[0] || '', road?.[0] ? '号公路' : '', aim.name ? aim.text + '：' + aim.name : '从停车的地方接着开'],
       events: [won + '/' + events.length, '场跑过', nearestRace(events, q, c)],
       trips: [gone + '/' + trips.length, '条走完', '沿真实的路，从一个地标开到另一个'],
       ring: [q.certificate ? '1' : ring + '/' + ringPoints.length, q.certificate ? '圈跑完' : '站到过', '一号公路绕岛一圈'],
@@ -226,7 +227,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
       ridge(() => buildCourse(roads, e)),
       stats([
         stat((e.length / 1000).toFixed(1), '公里', 'road'),
-        stat('Lv.' + e.level, '', 'trophy'),
+        stat(e.class, '级', 'trophy'),
         stat(f ? clock(f.seconds) : '—', '', 'ring'),
       ]),
       h('div.tiers', null, [...e.medals].reverse().map((t, i) => h('span.num', null, medal(['g', 's', 'b'][i]), clock(t)))),

@@ -2,8 +2,10 @@
 import { cars } from '../drivetrain.js';
 import { drawRidge } from '../ui/ridge.js';
 import { screen as device } from '../ui/screen.js';
-import { h, num } from '../shell/kit.js';
+import { h, num, svg } from '../shell/kit.js';
 import { levelOf, levelXP } from './progress.js';
+import { byId, finale } from './career.js';
+import { stampArt } from '../ui/stamps.js';
 const $ = (id) => document.getElementById(id);
 export const clock = (s) =>
   Math.floor(s / 60) +
@@ -33,9 +35,10 @@ export function gameUI(actions) {
   const board = h('ol#board', { hidden: true });
   const count = h('b.num#count', { hidden: true }), check = h('div#checkpoint', { hidden: true }), shout = h('div#shout', { hidden: true }, h('b'), h('span'));
   const grid = h('section.modal#grid', { hidden: true }), result = h('section.modal#race-result', { hidden: true }), prize = h('section.modal#prize', { hidden: true });
+  const seal = h('section.modal#stamp', { hidden: true }), aim = h('button#goal', { hidden: true, onclick: () => actions.passport() }, h('i', { html: svg('next') }), h('span', null, h('small'), h('b')));
   const tip = h('div#caption', { hidden: true }), skip = h('button#skip', null, '跳过'), tape = h('div#tape', null, h('b', null, '倒带'), h('span.num'), h('i', null, h('em')));
   const freeze = h('figure#freeze', { hidden: true }, h('img'), h('figcaption'));
-  layer.append(chain, msg, entry, bar, board, count, check, shout, grid, result, prize, tip, skip, tape, freeze);
+  layer.append(chain, msg, entry, bar, board, count, check, shout, aim, grid, result, seal, prize, tip, skip, tape, freeze);
   let timer, shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null;
 
   function notify(title, detail = '', seconds = 2) {
@@ -104,7 +107,7 @@ export function gameUI(actions) {
         h('div.acts', null, h('button.quit', { onclick: () => actions.leave() }, '不跑了'), h('button.go', { onclick: () => actions.go() }, '出发')),
       ),
       h('p.line', null, r.ai.length ? '第' + place[r.rank] + '位发车，追！' : typeName[e.type] + '，和时间赛跑'),
-      rivals.length ? h('ol.rivals', null, r.grid.slice().sort((a, b) => b.meters - a.meters).map((d, i) => h('li' + (d === r.auto ? '.me' : ''), null, h('i.num', null, String(i + 1)), d === r.auto ? '你　' + cars[actions.car().id].name : cars[d.model].name))) : null,
+      rivals.length ? h('ol.rivals', null, r.grid.slice().sort((a, b) => b.meters - a.meters).map((d, i) => h('li' + (d === r.auto ? '.me' : ''), null, h('i.num', null, String(i + 1)), d === r.auto ? '你　' + cars[actions.car().id].name : cars[d.model].name))) : '',
     );
     gridLine = canvas;
   }
@@ -114,24 +117,29 @@ export function gameUI(actions) {
     const p = actions.progress(), gain = r.reward, lv = levelOf(p.xp), start = levelXP(lv), span = Math.max(1, levelXP(lv + 1) - start);
     const word = !r.success ? '没跑完' : r.rank === 1 ? '冠军' : '第' + place[r.rank] + '名';
     const xp = h('i', { style: 'width:' + Math.max(0, ((gain.before - start) / span) * 100) + '%' });
+    const marks = r.marks, part = (v) => 'width:' + Math.min(100, (v / marks.need) * 100).toFixed(0) + '%', bar = marks && h('em', { style: part(marks.have - marks.gain) });
     const notes = [r.medal ? medalName[r.medal] : null, gain.pb ? '个人最佳' : r.rewound && r.success ? '用过倒带，不计最佳' : null, r.note].filter(Boolean);
-    const next = gain.unlock
+    const next = r.stamp
+      ? h('button.go', { onclick: () => actions.ceremony() }, '盖章')
+      : gain.unlock
       ? h('button.go', { onclick: () => actions.prize() }, '领车　' + gain.unlock)
       : r.stop && r.success
         ? h('button.go', { onclick: () => actions.goNext() }, h('small', null, '下一站'), r.stop.name)
         : h('button.go', { onclick: () => (r.success ? actions.leave() : actions.start(r.event, true, true)) }, r.success ? '接着开' : '再来');
     const facts = [['+' + num(gain.money), '克朗', gain.money], ['+' + num(gain.xp), '经验', gain.xp], r.combo ? [num(r.combo), '最高连段', r.combo] : null].filter(Boolean);
     result.className = 'modal' + (r.success ? '' : ' lost') + (levelOf(gain.before) < lv ? ' level-up' : '');
-    result.replaceChildren(
+    result.replaceChildren(...[
       h('h2.word', null, word),
       h('div.time', null, h('b.num', null, clock(r.elapsed)), notes.length ? h('span', null, notes.join('　')) : null),
       r.success ? h('div.gains', null, facts.map(([v, unit]) => fact(v, unit)), h('div.lv', null, h('b.num', null, String(lv)), h('div.xp-track', null, xp), h('span', null, '级'))) : null,
+      marks ? h('div.marks', null, h('div', null, marks.name + '印记', h('strong.num', null, marks.gain ? '+' + marks.gain : marks.have + '/' + marks.need)), h('i', null, bar)) : null,
       h('footer', null,
-        r.success && (gain.unlock || r.stop) ? h('button', { onclick: () => actions.leave() }, '接着开') : r.success ? null : h('button', { onclick: () => actions.leave() }, '不跑了'),
-        r.success ? h('button', { onclick: () => actions.start(r.event, true, true) }, '再来') : null,
+        r.stamp ? null : r.success && (gain.unlock || r.stop) ? h('button', { onclick: () => actions.leave() }, '接着开') : r.success ? null : h('button', { onclick: () => actions.leave() }, '不跑了'),
+        r.success && !r.stamp ? h('button', { onclick: () => actions.start(r.event, true, true) }, '再来') : null,
         next),
-    );
+    ].filter(Boolean));
     requestAnimationFrame(() => requestAnimationFrame(() => (xp.style.width = Math.min(100, ((p.xp - start) / span) * 100) + '%')));
+    if (bar) requestAnimationFrame(() => requestAnimationFrame(() => (bar.style.cssText = part(marks.have))));
     r.shown = true;
   }
 
@@ -173,7 +181,8 @@ export function gameUI(actions) {
         count.hidden = true;
         void count.offsetWidth;
       } else if (running && counted) {
-        yell('出发！');
+        if (r.event.leg) yell(r.event.name, byId[r.event.region].host + '在前面　' + r.event.leg + '/8');
+        else yell('出发！');
         rank = r.rank;
         closing = false;
       }
@@ -246,6 +255,7 @@ export function gameUI(actions) {
     const done = phase === 'result' && r.shown;
     if (!done) {
       result.hidden = true;
+      document.body.classList.remove('settled');
       drawn = null;
       return;
     }
@@ -253,6 +263,7 @@ export function gameUI(actions) {
     drawn = r;
     showResult(r);
     result.hidden = false;
+    document.body.classList.add('settled');
   }
   function fly(text, cls) {
     const el = h('b.' + cls + '.num', null, text);
@@ -279,6 +290,34 @@ export function gameUI(actions) {
     rewind(back, left) {
       label(tape.children[1], '−' + back.toFixed(1) + ' 秒');
       tape.lastChild.firstChild.style.transform = 'scaleX(' + (left / Math.max(0.1, left + back)).toFixed(3) + ')';
+    },
+    /** 一直挂着的下一步。 */
+    goal(g) {
+      aim.hidden = !g.name;
+      const [small, big] = aim.lastChild.children;
+      if (small.textContent === g.text && big.textContent === g.name) return;
+      small.textContent = g.text;
+      big.textContent = g.name;
+      aim.classList.remove('fresh');
+      void aim.offsetWidth;
+      aim.classList.add('fresh');
+    },
+    /** 盖章：章砸下来，再报名字和奖励。 */
+    stamp(s, done) {
+      const r = byId[s.id], last = s.id === 'finale', gift = s.car ? cars[s.car].name + (s.money ? '　折 ' + num(s.money) + ' 克朗' : '') : num(s.money) + ' 克朗';
+      const drive = s.car && !s.money;
+      seal.className = 'modal' + (s.silver ? ' silver' : '');
+      seal.replaceChildren(
+        h('div.splash'),
+        h('div.seal', { html: stampArt(s.id) }),
+        h('div.story', null,
+          h('p', null, last ? '八段路，' + clock(s.seconds) : s.silver ? '冬天的章　' + s.count + '/8' : '第 ' + s.count + ' 枚章'),
+          h('h2', null, last ? finale.name : r.name),
+          h('p', null, last ? '一圈跑完，护照合上。' : s.silver ? r.host + '：冬天也拦不住你。' : r.host + '：' + r.done),
+          h('p.gift', null, gift)),
+        h('footer', null, h('button.go', { onclick: () => { seal.hidden = true; done(drive); } }, drive ? '领车' : '接着开')),
+      );
+      seal.hidden = false;
     },
     /** 新车：名字由车后大字给，这里只放档次和「开走」。 */
     prize(car, done) {
