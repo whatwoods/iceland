@@ -88,7 +88,11 @@ const groups = {
   }),
   cards: () => group('cards', 'home', async (t) => {
     const click = (sel, text) => t.get(([sel, text]) => { const b = [...document.querySelectorAll(sel)].find((b) => b.textContent.includes(text) && b.offsetParent); b?.click(); return !!b; }, [sel, text]);
+    const rows = () => t.get(() => [...document.querySelectorAll('.hm-row')].filter((b) => b.offsetParent).length);
     await t.get(() => __g.ui('home')); await t.wait(1200);
+    t.ok('新存档首页只有继续上路', (await rows()) === 1);
+    await t.get(() => { const p = __g.game.progress; p.intro = 5; p.camps = ['capital']; __g.ui('drive'); __g.ui('home'); }); await t.wait(600);
+    t.ok('开营后多出赛事和车库', (await rows()) === 3);
     t.ok('进赛事', await click('button', '赛事')); await t.wait(800);
     t.ok('开一张赛事卡', await click('.hp-row', '')); await t.wait(1200); await t.shot('event');
     await t.get(() => __g.ui('home')); await t.wait(600);

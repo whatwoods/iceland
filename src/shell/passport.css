@@ -703,3 +703,47 @@ body.phone .home-goal em {
 body.phone #race-result .marks {
   top: calc(var(--T) + 8.6rem);
 }
+/* 刚露面的入口：角上一块强调色，点过就没了 */
+.hm-row {
+  position: relative;
+}
+.hm-row[hidden] {
+  display: none;
+}
+.hm-row.new::after {
+  content: '新';
+  position: absolute;
+  right: 0.6rem;
+  top: 0;
+  padding: 0 0.8rem;
+  font-size: 1.3rem;
+  line-height: 1.8rem;
+  background: var(--y);
+  color: var(--k);
+  clip-path: var(--cut-s);
+}
+body.pc .hm-row.new::after {
+  position: static;
+  margin-left: 1.2rem;
+  font-size: 1.7rem;
+  line-height: 2.6rem;
+}
+body.phone .hm-row.new::after {
+  content: '';
+  right: 1.2rem;
+  top: 0;
+  width: 2.2rem;
+  height: 0.6rem;
+  padding: 0;
+}
+/* 结算页开着时，熟练度的小签让开 */
+.settled #bond,
+.settled #bond-pay {
+  visibility: hidden;
+}
+body.pc #activity b {
+  font-size: 2.8rem;
+}
+body.pc #activity span {
+  font-size: 2rem;
+}
