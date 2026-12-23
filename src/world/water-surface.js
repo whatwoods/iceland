@@ -174,14 +174,15 @@ vec3 deepWater(vec3 a,vec3 b,out vec3 k){
 // 泡沫：门槛随覆盖率走，稀的只剩丝网，密的连成片；缩小以后直接取覆盖率，不留颗粒。grain 是细泡的明暗。
 float foamLace(vec2 p,vec2 anchor,vec2 dx,vec2 dy,float amount,out float grain){
  float px=max(length(dx),length(dy));grain=.5;
- if(px>1.6)return amount*.92;
+ if(px>1.1)return amount*.92;
+ // 只轻轻推歪一点：推得多了网眼会绕成漩涡，像大理石纹。
  vec2 warp=textureGrad(field,p*.031+fract(anchor*.031),dx*.031,dy*.031).ra-.5;
- vec3 a=textureGrad(photoGround,vec3(p/7.9+fract(anchor/7.9)+warp*.28,${foamLayer}.),dx/7.9,dy/7.9).rgb;
- vec3 b=textureGrad(photoGround,vec3(p.yx/2.3+fract(anchor.yx/2.3)-warp*.5,${foamLayer}.),dx.yx/2.3,dy.yx/2.3).rgb;
+ vec3 a=textureGrad(photoGround,vec3(p/7.9+fract(anchor/7.9)+warp*.05,${foamLayer}.),dx/7.9,dy/7.9).rgb;
+ vec3 b=textureGrad(photoGround,vec3(p.yx/2.3+fract(anchor.yx/2.3)-warp*.12,${foamLayer}.),dx.yx/2.3,dy.yx/2.3).rgb;
  grain=b.g;
  float hold=.66*a.r+.24*b.r+.10*b.g,soft=.07+.10*amount,edge=1.02-1.10*amount;
  float cut=smoothstep(edge-soft,edge+soft,hold);
- return mix(cut*(.72+.28*smoothstep(edge,edge+.45,hold)),amount*.92,smoothstep(.25,1.6,px));
+ return mix(cut*(.72+.28*smoothstep(edge,edge+.45,hold)),amount*.92,smoothstep(.14,1.1,px));
 }
 // 雨点打出的涟漪：每格一滴，圆环向外扩散，返回坡度。
 vec2 rainRings(vec2 q,float t){

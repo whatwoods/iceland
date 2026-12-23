@@ -15,6 +15,7 @@ import { lavaField } from './lava.js';
 import { hummocks } from './meadow-hummocks.js';
 import { mossyLavaAt } from './volcanic-ground.js';
 import * as T from 'three';
+import { tideFlat } from './stokksnes.js';
 import { project, westLava } from './projection.js';
 import { onPath } from './streets.js';
 import { builtUp } from './settlement-data.js';
@@ -252,6 +253,8 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           py = (gy + .42 + .16*hash(gx, gy, 2)) * step,
           type = inFallsMeadow(px, py) || inFallsDry(px, py, () => ground.height(px, py)) ? 6 : ground.geo.type(px, py);
         if (type < 3 || type === 8 || type === 9 || cleared(px, py) || inParking(px, py) || inFallsDesert(px, py)) continue;
+        // 水线以下、西角的潮滩上不撒碎石。
+        if (type === 4 && ground.geo.base(px, py) < .45 || tideFlat(px, py) && ground.geo.base(px, py) < 9) continue;
         const value = hash(gx, gy, 23), pick = hash(gx, gy, 67);
         const bed = plantingHeight(ground, px, py, x, y, ringHalf, slope);
         const flat = T.MathUtils.smoothstep(slope.y, .66, .86);
