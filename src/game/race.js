@@ -1,6 +1,7 @@
 import garage from '../generated/garage.js';
 import { coursePoint } from './course.js';
 import { follow } from '../world/navigation.js';
+import { COUNT, crew, cutLine, lead, push, wish } from './elite.js';
 
 // 碰撞盒取半宽、半长，后视镜不算
 export const bounds = {};
@@ -78,6 +79,8 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
     pace[event.type] * race.strength * d.factor,
     Math.sqrt(((16 + d.speed * 0.7) * 5.5) / Math.max(0.055, angle)),
   );
+  // 高级赛的对手照这条路的建议车速开，提前刹车；出局的靠边停下。
+  if (event.elite) target = d.out ? 0 : wish(d, race);
   const sign = d.preference;
   const apex = coursePoint(course, d.meters + Math.max(5, d.speed * 0.34), d.apex);
   const entry = q.uy * far.ux - q.ux * far.uy;
@@ -86,7 +89,7 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   const exit = behind.uy * q.ux - behind.ux * q.uy;
   const curve = clamp(5 * turn - 2.1 * entry - 1.8 * exit, -1, 1);
   const preferred = width * (sign * (0.64 + 0.07 * (d.index % 4)) * (1 - Math.abs(curve)) + curve);
-  const narrowTurn = width < 1.1 || angle > 0.14;
+  const narrowTurn = width < 1.1 || angle > (event.elite ? 0.4 : 0.14);
   let ahead;
   for (const v of traffic) {
     if (v === d || v.finish || v.meters <= d.meters || v.meters - d.meters > 24) continue;
@@ -101,6 +104,7 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
     newLane = -Math.sign(ahead.lane || sign) * width;
   if (d.meters < 75 && !narrowTurn) newLane = d.preference * width * 0.84;
   if (event.special === 'lava' && race.closures[race.barrier] - d.meters < 65) newLane = width * 0.9;
+  if (d.out) newLane = width;
   d.targetLane = newLane;
   for (const other of traffic) {
     if (other !== d && !other.finish && Math.abs(other.meters - d.meters) < 8 && Math.abs(other.lane - newLane) < 2.05) {
@@ -128,7 +132,7 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   }
   const previousLane = d.lane;
   d.lane += clamp(d.targetLane - d.lane, -dt * 3.5, dt * 3.5);
-  d.speed += clamp(target - d.speed, -dt * 9, dt * (5.7 + d.factor));
+  d.speed += clamp(target - d.speed, -dt * 9, dt * (event.elite ? push(d, target) : 5.7 + d.factor));
   let delta = d.speed * dt;
   if (ahead && ahead.meters > d.meters && (narrowTurn || Math.abs(ahead.lane - d.lane) < 2.05)) {
     delta = Math.min(delta, Math.max(0, ahead.meters - d.meters - (narrowTurn ? 10 : 6)));
@@ -165,6 +169,8 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   d.nextPose = d.pose || {};
   d.pose = pose;
   d.stopped = d.speed < 0.3 ? d.stopped + dt : 0;
+  // 停稳就算离场：不再画，也不挡下一圈的路。
+  if (d.out && d.speed < 0.5) d.finish = Infinity;
   d.maxStopped = Math.max(d.maxStopped, d.stopped);
 }
 export class Race {
@@ -176,6 +182,18 @@ export class Race {
   /** 冲线后的慢镜头里对手接着往前开。 */
   coast(dt) {
     for (const d of this.ai) advanceDriver(d, this, dt, null, this.grid, this.auto);
+  }
+  /** 追车：自己排在线上，对手按先后已经走了。改了对手强度要重摆一次。 */
+  stage() {
+    for (const d of this.ai) Object.assign(d, { meters: 9, speed: 0, finish: 0, lane: d.preference * Math.min(1.7, d.pose.half * 0.5) });
+    this.auto.meters = 0;
+    Object.assign(this.auto.pose, coursePoint(this.course, 0));
+    this.rolled = undefined;
+    this.head(-COUNT);
+  }
+  head(to) {
+    lead(this, to, (d, dt) => advanceDriver(d, this, dt, null, []));
+    this.rank = 1 + this.ai.filter((d) => d.meters > this.auto.meters).length;
   }
   rescue(car) {
     const route = this.course, meters = this.next ? this.checks[this.next - 1] : 0, safe = coursePoint(route, meters);
@@ -192,7 +210,7 @@ export class Race {
     ghost = null,
     playerModel = { A: 'gt', S: 'super' }[grade] || grade,
   ) {
-    const size = { road: 6, circuit: 5, cross: 3, duel: 1 }[event.type] || 0;
+    const size = event.elite ? event.rivals.length : { road: 6, circuit: 5, cross: 3, duel: 1 }[event.type] || 0;
     this.event = event;
     this.course = course;
     this.elapsed = 0;
@@ -237,6 +255,8 @@ export class Race {
     this.rank = size ? playerSlot + 1 : this.fieldSize;
     this.auto = place(driver(7, 0, 1.18 + 0.035 * 'DCBAS'.indexOf(grade)), playerSlot, playerModel);
     this.grid = [...this.ai, this.auto];
+    if (event.elite) crew(this);
+    if (event.rule === 'catch') this.stage();
     this.checks = [];
     const spacing = event.points ? 0 : Math.max(320, Math.min(1300, course.length / 10));
     if (event.points)
@@ -267,6 +287,7 @@ export class Race {
     if (this.phase === 'result' || this.phase === 'grid') return;
     if (this.phase === 'countdown') {
       this.count -= dt;
+      if (this.event.rule === 'catch') this.head(-Math.max(0, this.count));
       if (this.count > 0) return;
       this.phase = 'running';
     }
@@ -309,7 +330,7 @@ export class Race {
     const progress = route.progress;
     if (!this.closing && route.length - progress < Math.min(800, route.length * 0.2)) this.closing = true;
     this.rank = 1;
-    for (const d of this.ai) if (d.finish || d.meters > progress + 1) this.rank++;
+    for (const d of this.ai) if ((d.finish && !d.out) || d.meters > progress + 1) this.rank++;
     if (e.type === 'rally' && this.trace.points.length / 2 <= this.elapsed / this.trace.step) {
       if (this.trace.points.length >= 960) {
         this.trace.points = this.trace.points.filter((_, i) => i % 4 < 2);
@@ -412,6 +433,7 @@ export class Race {
     }
     if (e.special === 'sunset') this.sunAltitude = 13 * Math.max(0, 1 - this.elapsed / this.limit);
     const lost =
+      (e.rule === 'out' && cutLine(this, progress)) ||
       (['plane', 'horses'].includes(e.special) &&
         this.rival >= route.length &&
         this.next < this.checks.length) ||
@@ -431,6 +453,7 @@ export class Race {
       }
       if (!lost) this.rank = 1 + this.ai.filter((d) => d.finish && d.finish < this.elapsed).length;
       this.phase = 'result';
+      this.dropout = lost && e.rule === 'out';
       this.success = !lost && (e.special !== 'aurora' || this.score / route.length >= 0.28);
       if (e.intro && this.rank > 1) this.success = false;
       this.medal = this.success ? e.medals.filter((n) => this.elapsed <= n).length : 0;

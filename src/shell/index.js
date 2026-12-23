@@ -13,6 +13,8 @@ import { theme } from '../ui/theme.js';
 import { screen as device } from '../ui/screen.js';
 import { marks, regions, stampCount, stamped } from '../game/career.js';
 import { stampArt } from '../ui/stamps.js';
+import { isElite, pageOf } from '../game/elite.js';
+import { drawElite } from '../game/elite-ui.js';
 import './shell.css';
 
 const typeIcon = {
@@ -142,7 +144,7 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
   let middle = null;
   function centers() {
     if (middle) return middle;
-    const all = g().content.events;
+    const all = g().content.events.filter((e) => !isElite(e));
     middle = new Map(regions.map((r) => {
       const list = all.filter((e) => e.region === r.id), camp = g().content.camps.find((v) => v.id === r.id).start;
       const mean = (i) => (list.reduce((s, e) => s + e.start[i], 0) / list.length + camp[i]) / 2;
@@ -176,7 +178,8 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
       const { x, o } = it,
         y = -it.y;
       c.beginPath();
-      if (it.kind === 'event') {
+      if (isElite(o)) drawElite(c, x, y, k, p, o, theme.y);
+      else if (it.kind === 'event') {
         const r = (o.special ? 5 : 4) / k;
         c.arc(x, y, r, 0, Math.PI * 2);
         c.lineWidth = 2 / k;
@@ -349,7 +352,7 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
     } else if (kind === 'camp') {
       icon = 'camp';
       stats = [
-        [String(g().content.events.filter((e) => e.region === o.id).length), '', 'flag'],
+        [String(g().content.events.filter((e) => e.region === o.id && !isElite(e)).length), '', 'flag'],
         [dist.toFixed(1), '公里', 'pin'],
         [String(g().content.challenges.filter((e) => e.region === o.id).length), '', 'star'],
       ];
@@ -368,6 +371,7 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
         h('div.evico' + (kind === 'event' || kind === 'camp' ? '' : '.blue'), { html: svg(icon) }),
         h('div', null, h('h3', null, title), h('div.sub', null, sub)),
       ),
+      isElite(o) ? h('p.el-line', null, pageOf(o).line) : '',
       h(
         'div.stats',
         { style: 'grid-template-columns:repeat(' + stats.length + ',1fr)' },

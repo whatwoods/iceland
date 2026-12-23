@@ -135,7 +135,7 @@ const hosted = (e) => !!(e.leg || e.winter || capitalOf(e));
 /** 给对手安上名字。普通赛事里换进当地人，本周连赛不来。 */
 export function seat(race, p, plan = null) {
   const e = race.event, id = e.region, host = byId[id], n = race.ai.length;
-  if (!n || !host || plan?.tag) return null;
+  if (!n || !host || plan?.tag || e.elite) return null;
   if (hosted(e)) {
     race.ai[0].name = host.host;
     return race.ai[0];
@@ -197,7 +197,7 @@ export function lead(race, d) {
 /** 记一回合，返回该说的那句；盖章页自己会说话，那时返回空。 */
 export function settle(p, race) {
   const e = race.event, id = e.region, big = hosted(e), d = race.ai.find((o) => o.name);
-  if (e.leg || (!big && !d)) return '';
+  if (e.leg || e.elite || (!big && !d)) return '';
   const gap = d ? lead(race, d) : null, win = big ? won(race) : gap > 0;
   const all = p.career.duels || (p.career.duels = {}), had = duel(p, id);
   const book = all[id] || (all[id] = { w: 0, l: 0, run: 0, said: {} });

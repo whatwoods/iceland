@@ -272,22 +272,6 @@
   margin: 1.8rem 0 0.8rem;
   font-size: 2rem;
 }
-.pp-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem 0.3rem;
-}
-.pp-badges span {
-  padding: 0.6rem 1.6rem;
-  font-size: 1.4rem;
-  color: var(--faint);
-  background: rgba(255, 255, 255, 0.05);
-  clip-path: var(--cut-s);
-}
-.pp-badges .on {
-  background: var(--y);
-  color: var(--k);
-}
 .pp-camp {
   margin-top: 1rem;
 }
@@ -445,13 +429,6 @@ body.pc .pp-stats span {
 body.pc .pp-log h3 {
   margin: 5rem 0 1.6rem;
   font-size: 3rem;
-}
-body.pc .pp-badges {
-  gap: 1rem 0.4rem;
-}
-body.pc .pp-badges span {
-  padding: 1rem 2.2rem;
-  font-size: 1.9rem;
 }
 
 /* ===== 驾驶：下一步 ===== */

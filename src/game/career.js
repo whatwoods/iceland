@@ -34,7 +34,8 @@ let index = null;
 /** 开局时把赛事、挑战、景点按区归好，后面每次算印记都从这里取。 */
 export function chart(events, challenges, sites) {
   index = Object.fromEntries(regions.map((r) => [r.id, { events: [], challenges: [], sites: [] }]));
-  for (const e of events) if (!capOf.has(e.id)) index[e.region].events.push(e);
+  // 名路十场（elite）不给印记，也不挡盖章。
+  for (const e of events) if (!capOf.has(e.id) && !e.elite) index[e.region].events.push(e);
   for (const c of challenges) index[c.region]?.challenges.push(c);
   for (const s of sites) if (find[s.kind]) index[s.region]?.sites.push(s);
   return index;
@@ -79,7 +80,7 @@ export function lockOf(p, event) {
     return '';
   }
   const need = classNeeds[event.class] || 0, have = stampCount(p);
-  return have >= need || (p.career.old || 0) >= event.level ? '' : '再盖 ' + (need - have) + ' 枚章';
+  return have >= need || (!event.elite && (p.career.old || 0) >= event.level) ? '' : '再盖 ' + (need - have) + ' 枚章';
 }
 export const seasonOpen = (p, season) =>
   stampCount(p) >= (seasonNeeds[season] || 0) || (p.career.old || 0) >= ({ autumn: 10, winter: 20 }[season] || 1);

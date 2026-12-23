@@ -13,7 +13,7 @@ import { SPECS } from '../drive/specs.js';
 import { entryGrade, PARTS, rivalStrength } from '../drive/parts.js';
 import { fitPart, resetTune, slide, useSet } from './workshop.js';
 import { light, listen, readyNodes, perks, raceBonus } from './mastery.js';
-import { award, dailyBook, checkBadges, settleRace, dateKey, PHYS } from './progress.js';
+import { award, dailyBook, settleRace, dateKey, PHYS } from './progress.js';
 import { on, tell } from './bus.js';
 import { byId, capitalOf, chart, lockOf, marks, nextGoal, pace, seasonOpen, silver, stamp, stamped, won } from './career.js';
 import { spaced } from './prizes.js';
@@ -29,6 +29,10 @@ import { certificateCanvas, sendImage } from '../share.js';
 import { num } from '../shell/kit.js';
 import { bondTag } from '../shell/bond.js';
 import { passing, recall, seat } from './locals.js';
+import { count as eliteCount, isElite, passed, rows as eliteRows, settle as eliteSettle, taken } from './elite.js';
+import { check as checkFeats, recorder } from './feats.js';
+import { featTag } from '../shell/feats.js';
+import { habitatCorners } from '../world/woodland.js';
 
 const sites = locations.map((s) => ({
   ...s,
@@ -71,6 +75,7 @@ export function journey(api) {
   // 外壳页面（车库、手记、地图卡片）与驾驶界面共用同一组操作
   const actions = {
     geo: ground.geo,
+    events: () => content.events,
     car: api.car,
     progress: () => p,
     camp: () => nearCamp,
@@ -168,7 +173,16 @@ export function journey(api) {
   on('challenge', (d) => check(d.item.region));
   on('find', (d) => check(d.item.region));
   on('trip', (d) => check(d.trip.region));
-  const learn = { talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
+  // 成就：每步记车上的几个数，每秒在自由驾驶时结一次账。
+  const woods = new Float32Array(16);
+  const feats = recorder({
+    car: api.car, season: env.season, hour: env.hour, weather: () => env.read().weather,
+    sun: () => env.u.sun.value.y, curtain: () => env.u.curtain.value, rain: () => env.u.rain.value, sand: () => env.u.sand.value, wind: () => env.u.wind.value, flakes: () => env.u.flakes.value,
+    view: () => api.settings().camera,
+    forest: (x, y) => (habitatCorners(x, y, woods), woods[1] + woods[2] + woods[3] > 0.6),
+  });
+  const honour = featTag({ progress: () => p, chime: (...args) => api.chime(...args), say: (...args) => screen.notify(...args) });
+  const learn = { roam: () => api.onRoad(), talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
   function saySteps() {
     if (race || api.quiet() || !steps.length) return;
     const s = steps.shift(), r = byId[s.region || s.id];
@@ -189,6 +203,7 @@ export function journey(api) {
     combo.kept = (n) => n >= combo.perks.guard && screen.notify('扛住了', '连段还在', 1.4);
     challenges = new Challenges(p, screen.notify);
     dailyBook(p);
+    feats.enter(p);
     previousKm = api.car().km;
     race = null;
     api.raceMix(false);
@@ -216,7 +231,7 @@ export function journey(api) {
     if (want && env.season() !== want) env.setSeason(want);
   }
   function eligible(e) {
-    if (!e.intro && !p.camps.includes(e.region)) return '营地尚未开张';
+    if (!e.intro && !e.elite && !p.camps.includes(e.region)) return '营地尚未开张';
     const shut = lockOf(p, e);
     if (shut) return shut;
     if ('DCBAS'.indexOf(entryGrade(api.car().id, p.setup[api.car().id])) < 'DCBAS'.indexOf(e.class)) return e.class + ' 级以上';
@@ -236,6 +251,7 @@ export function journey(api) {
     race = new Race(e, course, api.car().spec.grade, api.settings().difficulty, p.finishes[e.id]?.phys === PHYS ? p.ghosts[e.id] : null, api.car().id);
     if (!e.special) race.strength = rivalStrength(api.car().id, p.setup[api.car().id]);
     if (e.special !== 'aurora' && !e.leg) race.target = target(course, e.medals, p.finishes[e.id], race.ghost);
+    if (e.rule === 'catch') race.stage();
     race.plan = plan;
     seat(race, p, plan);
     race.recall = recall(p, e);
@@ -245,7 +261,7 @@ export function journey(api) {
     api.raceStarted(race);
     api.raceMix(true);
     // 平常的赛事不受本周季节影响，按玩家自己选的来。
-    const own = roamSeason(p) ? thisWeek(p).own : env.season(), base = sky ? sky.season : own === 'winter' ? 'summer' : own;
+    const own = roamSeason(p) ? thisWeek(p).own : env.season(), base = sky ? sky.season : e.season || (own === 'winter' ? 'summer' : own);
     if (e.special === 'aurora') env.setSeason('winter');
     else if (e.winter) env.setSeason('winter');
     else if (env.season() !== base) env.setSeason(base);
@@ -292,7 +308,7 @@ export function journey(api) {
   // 攒印记：先挑没金牌、现在能跑的赛事，跑完了挑没满星的挑战和没去过的景点，都取最近的。
   function pick(region, m) {
     const c = api.car(), near = (list) => list.reduce((a, o) => (!a || distance(o, c) < distance(a, c) ? o : a), null);
-    const run = near(content.events.filter((e) => e.region === region && !capitalOf(e) && (p.finishes[e.id]?.medal || 0) < 3 && !eligible(e)));
+    const run = near(content.events.filter((e) => e.region === region && !e.elite && !capitalOf(e) && (p.finishes[e.id]?.medal || 0) < 3 && !eligible(e)));
     if (run && (!m.ran || m.race < m.need * 0.6)) return run;
     return near([
       ...(run ? [run] : []),
@@ -313,6 +329,10 @@ export function journey(api) {
         text: left > 0 ? byId[g.region].name + '还差 ' + left + ' 个印记' : '还差一场赛事' };
     }
     if (g.kind === 'finale') return { ...g, text: '八枚章齐了' };
+    // 终章之后：最近一场没拿下的名路，先挑现在这台车能跑的。
+    const c = api.car(), rest = eliteRows(content.events).filter((e) => !taken(p, e)), able = rest.filter((e) => !eligible(e));
+    const e = (able.length ? able : rest).reduce((a, o) => (!a || distance(o, c) < distance(a, c) ? o : a), null);
+    if (e) return { kind: 'elite', event: e, name: e.name, text: '名路 ' + eliteCount(p, content.events) + '/10', start: e.start };
     return { kind: 'free', name: '', text: '' };
   }
   /** 赶时间去没到过的下一区：放到离营地三公里的路上。想看风景走进区路。 */
@@ -533,6 +553,7 @@ export function journey(api) {
     if (!car.hit) p.offKm += km;
     if (car.water > 0.04 && !wet) p.water++;
     wet = car.water > 0.04;
+    feats.step(dt, p, race);
     const speed = Math.abs(car.speed);
     roadTimer += dt;
     if (roadTimer >= 0.16) {
@@ -550,6 +571,7 @@ export function journey(api) {
       if (++looks % 6 === 0) ahead = route && speed > 11 ? nextBend(route, route.progress || 0, 75) : null;
       combo.step(dt, car, p, near, api.others(), !!race, ahead);
     }
+    api.roam(dt, !!race || api.quiet(), busy || !!challenges.active || (!!beacon && p.intro >= 5) || !!screen.notices.waiting);
     if (race) {
       const r = race;
       raceTime += dt;
@@ -570,7 +592,7 @@ export function journey(api) {
           screen.notify(byId[r.event.region].host, r.recall, 4);
           r.recall = '';
         }
-        const met = passing(r);
+        const met = isElite(r.event) ? passed(r) : passing(r);
         if (met) screen.overtake(r, met);
         const last = r.course.length - r.course.lapLength;
         if (r.event.laps > 1 && progress < last && r.course.progress >= last) api.chime('lastLap');
@@ -607,9 +629,15 @@ export function journey(api) {
         const cap = capitalOf(r.event);
         if (cap && won(r)) r.stamp = stamp(p, cap.id);
         else if (r.event.winter && won(r)) r.stamp = silver(p, area);
-        r.marks = stamped(p, area) || !r.success || !p.camps.includes(area) ? null : { gain: marks(p, area).have - was, ...marks(p, area), name: byId[area].name };
+        if (r.event.elite) {
+          const done = eliteSettle(p, content.events);
+          if (done) r.stamp = { elite: done };
+        }
+        r.marks = r.event.elite || stamped(p, area) || !r.success || !p.camps.includes(area) ? null : { gain: marks(p, area).have - was, ...marks(p, area), name: byId[area].name };
         tell('race', { p, race: r, reward: r.reward, car: car.id, first });
         r.stop = r.follow || nextStop();
+        // 没拿下的名路，下一站还是它自己：给“再来”。
+        if (r.stop?.event === r.event) r.stop = null;
         api.raceDone(r);
         if (r.event.type === 'rally' && r.reward.pb) p.ghosts[r.event.id] = r.trace;
         // 今日赛事：只记当天成绩
@@ -636,7 +664,8 @@ export function journey(api) {
       nextAward = seconds + 1;
       dailyBook(p);
       weekTick(p, car);
-      checkBadges(p, sites);
+      checkFeats(p);
+      honour.tell();
       saySteps();
       if (!race && !api.quiet() && !screen.notices.waiting) guide(p, learn, screen.tip);
       screen.goal(goal());
@@ -705,10 +734,10 @@ export function journey(api) {
       for (const o of r < 2000 ? local : all) {
         const [ax, ay] = o.start;
         if (Math.abs(ax - x) > r || Math.abs(ay - y) > r) continue;
-        if (o.medals && (o.intro || p.camps.includes(o.region))) {
+        if (o.elite ? !lockOf(p, o) : o.medals && (o.intro || p.camps.includes(o.region))) {
           ctx.beginPath();
           ctx.arc(ax, -ay, 3.3 / k, 0, 2 * Math.PI);
-          ctx.fillStyle = ctx.strokeStyle = '#eef3f5';
+          ctx.fillStyle = ctx.strokeStyle = o.elite ? theme.y : '#eef3f5';
           if (p.finishes[o.id]) ctx.stroke();
           else ctx.fill();
         } else if (content.camps.includes(o)) {

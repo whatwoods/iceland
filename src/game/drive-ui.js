@@ -7,6 +7,8 @@ import { h, num, svg } from '../shell/kit.js';
 import { levelOf, levelXP } from './progress.js';
 import { byId, finale } from './career.js';
 import { stampArt } from '../ui/stamps.js';
+import { alive, isElite, last as lastOne } from './elite.js';
+import { barText, fillFinish, fillGrid, lineMarks, resultExtra, verdict } from './elite-ui.js';
 import './locals.css';
 const $ = (id) => document.getElementById(id);
 export const clock = (s) =>
@@ -16,7 +18,7 @@ export const clock = (s) =>
   '.' +
   String(Math.floor(s * 10) % 10);
 const short = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
-const entrants = (e) => ({ road: 7, circuit: 6, cross: 4, duel: 2 })[e.type] || (['plane', 'horses'].includes(e.special) ? 2 : 1);
+const entrants = (e) => e.elite ? e.rivals.length + 1 : ({ road: 7, circuit: 6, cross: 4, duel: 2 })[e.type] || (['plane', 'horses'].includes(e.special) ? 2 : 1);
 const medalName = ['', '铜牌', '银牌', '金牌'];
 const typeName = { road: '公路赛', circuit: '环道赛', rally: '拉力', cross: '越野赛', expedition: '远征', duel: '对决', showcase: '奇景' };
 const place = ['', '一', '二', '三', '四', '五', '六', '七'];
@@ -41,7 +43,7 @@ export function gameUI(actions) {
   const tip = h('div#caption', { hidden: true }), skip = h('button#skip', null, '跳过'), tape = h('div#tape', null, h('b', null, '倒带'), h('span.num'), h('i', null, h('em')));
   const freeze = h('figure#freeze', { hidden: true }, h('img'), h('figcaption'));
   layer.append(chain, msg, entry, bar, board, count, check, shout, aim, grid, result, seal, prize, tip, skip, tape, freeze);
-  let shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null;
+  let shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null, cuts;
 
   const queue = notices((title, detail) => {
     msg.firstChild.textContent = title;
@@ -97,6 +99,8 @@ export function gameUI(actions) {
 
   // ===== 赛前 =====
   function showGrid(r) {
+    if (isElite(r.event)) return fillGrid(grid, r, actions);
+    grid.className = 'modal';
     const e = r.event, [name, kind] = splitName(e.name), canvas = h('canvas.ridge.wide');
     const order = r.grid.slice().sort((a, b) => b.meters - a.meters), local = r.ai.find((d) => d.name)?.name, front = order[order.indexOf(r.auto) - 1]?.name;
     grid.replaceChildren(
@@ -118,28 +122,31 @@ export function gameUI(actions) {
   // ===== 结算 =====
   function showResult(r) {
     const p = actions.progress(), gain = r.reward, lv = levelOf(p.xp), start = levelXP(lv), span = Math.max(1, levelXP(lv + 1) - start);
-    const word = !r.success ? '没跑完' : r.rank === 1 ? '冠军' : '第' + place[r.rank] + '名';
+    const elite = isElite(r.event) ? verdict(r) : null;
+    const word = elite ? elite.word : !r.success ? '没跑完' : r.rank === 1 ? '冠军' : '第' + place[r.rank] + '名';
     const xp = h('i', { style: 'width:' + Math.max(0, ((gain.before - start) / span) * 100) + '%' });
     const marks = r.marks, part = (v) => 'width:' + Math.min(100, (v / marks.need) * 100).toFixed(0) + '%', bar = marks && h('em', { style: part(marks.have - marks.gain) });
-    const notes = [r.medal ? medalName[r.medal] : null, gain.pb ? '个人最佳' : r.rewound && r.success ? '用过倒带，不计最佳' : null, r.note].filter(Boolean);
+    const notes = [r.medal ? medalName[r.medal] : null, gain.pb ? '个人最佳' : r.rewound && r.success ? '用过倒带，不计最佳' : null, r.note, elite?.note].filter(Boolean);
+    const again = elite && !elite.got;
     const next = r.stamp
-      ? h('button.go', { onclick: () => actions.ceremony() }, '盖章')
+      ? h('button.go', { onclick: () => actions.ceremony() }, elite ? '收尾' : '盖章')
       : gain.unlock
       ? h('button.go', { onclick: () => actions.prize() }, '领车　' + gain.unlock)
       : r.stop && r.success
         ? h('button.go', { onclick: () => actions.goNext() }, h('small', null, '下一站'), r.stop.name)
-        : h('button.go', { onclick: () => (r.success ? actions.leave() : actions.start(r.event, true, true)) }, r.success ? '接着开' : '再来');
+        : h('button.go', { onclick: () => (r.success && !again ? actions.leave() : actions.start(r.event, true, true)) }, r.success && !again ? '接着开' : '再来');
     const facts = [['+' + num(gain.money), r.hard ? '克朗　困难 +25%' : '克朗', gain.money], ['+' + num(gain.xp), '经验', gain.xp], r.combo ? [num(r.combo), '最高连段', r.combo] : null].filter(Boolean);
-    result.className = 'modal' + (r.success ? '' : ' lost') + (levelOf(gain.before) < lv ? ' level-up' : '');
+    result.className = 'modal' + (r.success ? '' : ' lost') + (levelOf(gain.before) < lv ? ' level-up' : '') + (elite ? ' elite' + (elite.got ? ' got' : '') + (r.event.class === 'S' ? ' s' : '') : '');
     result.replaceChildren(...[
+      ...(elite ? resultExtra(r, actions) : []),
       h('h2.word', null, word),
       h('div.time', null, h('b.num', null, clock(r.elapsed)), notes.length ? h('span', null, notes.join('　')) : null),
       r.say ? h('p.say', null, r.say) : null,
       r.success ? h('div.gains', null, facts.map(([v, unit]) => fact(v, unit)), h('div.lv', null, h('b.num', null, String(lv)), h('div.xp-track', null, xp), h('span', null, '级'))) : null,
       marks ? h('div.marks', null, h('div', null, marks.name + '印记', h('strong.num', null, marks.gain ? '+' + marks.gain : marks.have + '/' + marks.need)), h('i', null, bar)) : null,
       h('footer', null,
-        r.stamp || gain.unlock ? null : r.success && r.stop ? h('button', { onclick: () => actions.leave() }, '接着开') : r.success ? null : h('button', { onclick: () => actions.leave() }, '不跑了'),
-        r.success && !r.stamp && !gain.unlock ? h('button', { onclick: () => actions.start(r.event, true, true) }, '再来') : null,
+        r.stamp || gain.unlock ? null : r.success && (r.stop || again) ? h('button', { onclick: () => actions.leave() }, '接着开') : r.success ? null : h('button', { onclick: () => actions.leave() }, '不跑了'),
+        r.success && !r.stamp && !gain.unlock && (r.stop || !again) ? h('button', { onclick: () => actions.start(r.event, true, true) }, '再来') : null,
         next),
     ].filter(Boolean));
     requestAnimationFrame(() => requestAnimationFrame(() => (xp.style.width = Math.min(100, ((p.xp - start) / span) * 100) + '%')));
@@ -151,7 +158,7 @@ export function gameUI(actions) {
     const now = performance.now();
     if (now < boardAt) return;
     boardAt = now + 250;
-    const list = [...r.ai.map((d) => [d.finish ? Infinity : d.meters, d.name || cars[d.model].name]), [r.course.progress, cars[actions.car().id].name, 1]].sort((a, b) => b[0] - a[0]);
+    const list = [...r.ai.map((d) => [d.out ? -1 : d.finish ? Infinity : d.meters, d.name || cars[d.model].name]), [r.course.progress, cars[actions.car().id].name, 1]].sort((a, b) => b[0] - a[0]);
     const mine = r.course.progress, v = Math.max(8, Math.abs(actions.car().speed));
     while (board.children.length < list.length) board.append(h('li', null, h('i.num'), h('span'), h('b.num')));
     while (board.children.length > list.length) board.lastChild.remove();
@@ -160,7 +167,7 @@ export function gameUI(actions) {
       board.children[i].classList.toggle('me', !!me);
       label(n, i + 1);
       label(who, name);
-      label(d, me ? '' : m === Infinity ? '已冲线' : (m > mine ? '−' : '+') + (Math.abs(m - mine) / v).toFixed(1));
+      label(d, me ? '' : m < 0 ? '出局' : m === Infinity ? '已冲线' : (m > mine ? '−' : '+') + (Math.abs(m - mine) / v).toFixed(1));
     });
   }
 
@@ -187,7 +194,7 @@ export function gameUI(actions) {
         void count.offsetWidth;
       } else if (running && counted) {
         if (r.event.leg) yell(r.event.name, byId[r.event.region].host + '在前面　' + r.event.leg + '/8');
-        else yell('出发！');
+        else yell('出发！', r.event.rule === 'out' ? '最后一名过线就出局' : r.event.rule === 'catch' ? '前面 ' + r.ai.length + ' 台，追！' : '');
         rank = r.rank;
         closing = false;
       }
@@ -197,7 +204,13 @@ export function gameUI(actions) {
     if (r && !bar.hidden) {
       const [pos, run] = bar.children, [track, times, line] = run.children;
       label(pos.children[0], r.rank);
-      label(pos.children[1], '/' + r.fieldSize);
+      label(pos.children[1], '/' + (r.cuts ? alive(r).length + 1 : r.fieldSize));
+      // 倒带会把线数退回去，只在往前过线时喊。
+      if (r.cut !== cuts) {
+        if (r.cut === cuts + 1) yell(r.dropped.name + '出局', '还剩 ' + (alive(r).length + 1) + ' 台', 'low');
+        cuts = r.cut;
+      }
+      bar.classList.toggle('el-last', lastOne(r));
       if (rank !== r.rank) {
         pos.classList.remove('up', 'down');
         void pos.offsetWidth;
@@ -209,7 +222,10 @@ export function gameUI(actions) {
       const dots = track.lastChild;
       while (dots.children.length < r.ai.length) dots.append(h('i'));
       while (dots.children.length > r.ai.length) dots.lastChild.remove();
-      r.ai.forEach((d, i) => (dots.children[i].style.left = Math.min(100, (d.meters / L) * 100).toFixed(1) + '%'));
+      r.ai.forEach((d, i) => {
+        dots.children[i].style.left = Math.min(100, (d.meters / L) * 100).toFixed(1) + '%';
+        dots.children[i].style.opacity = d.out ? 0.25 : '';
+      });
       label(times.children[0], clock(r.elapsed));
       let value = r.event.points || r.event.special ? Math.min(r.next + 1, r.checks.length) + '/' + r.checks.length : '';
       if (r.event.laps > 1) value = '第 ' + Math.min(r.event.laps, Math.floor(r.course.progress / r.course.lapLength) + 1) + '/' + r.event.laps + ' 圈';
@@ -219,6 +235,7 @@ export function gameUI(actions) {
         const lead = Math.round(r.rival - r.course.progress);
         value += '　领头马 ' + (lead >= 0 ? '+' : '−') + Math.abs(lead) + ' 米';
       }
+      if (isElite(r.event)) value = barText(r) || value;
       label(times.children[2], value);
       if (running) gap(times.children[1], r.target, r.elapsed, r.course.progress);
       else times.children[1].hidden = true;
@@ -226,7 +243,7 @@ export function gameUI(actions) {
       const step = Math.floor(r.course.progress / 2);
       if (ridge.race !== r || ridge.step !== step || ridge.wide !== line.clientWidth) {
         ridge = { race: r, step, wide: line.clientWidth };
-        drawRidge(line, r.course, actions.geo, r.course.progress, r.checks.slice(0, -1).filter((_, i) => i % Math.ceil(r.checks.length / 16) === 0));
+        drawRidge(line, r.course, actions.geo, r.course.progress, lineMarks(r) || r.checks.slice(0, -1).filter((_, i) => i % Math.ceil(r.checks.length / 16) === 0));
       }
       if (running && r.closing !== closing) {
         closing = r.closing;
@@ -280,7 +297,7 @@ export function gameUI(actions) {
     bank: (points) => fly('+' + Math.ceil(points / 22) + ' 经验', 'banked'),
     broke: (points) => fly('断了　−' + points.toLocaleString(), 'broken'),
     /** met：和当地人换了前后，喊名字。 */
-    overtake: (r, met) => yell(!met ? '超！' : met.past ? '超过' + met.name : met.name + '过去了', '第' + place[Math.min(7, r.ai.filter((d) => d.finish || d.meters > r.course.progress).length + 1)], !met || met.past ? 'side' : 'side back'),
+    overtake: (r, met) => yell(!met ? '超！' : met.past ? '超过' + met.name : met.name + '过去了', '第' + place[Math.min(7, r.ai.filter((d) => (d.finish && !d.out) || d.meters > r.course.progress).length + 1)], !met || met.past ? 'side' : 'side back'),
     clearNotice: queue.clear,
     notify: queue.say,
     tip: queue.tip,
@@ -309,6 +326,7 @@ export function gameUI(actions) {
     },
     /** 盖章：章砸下来，再报名字和奖励。 */
     stamp(s, done) {
+      if (s.elite) return fillFinish(seal, s.elite, actions, done);
       const r = byId[s.id], last = s.id === 'finale', gift = s.car ? cars[s.car].name + (s.money ? '　折 ' + num(s.money) + ' 克朗' : '') : num(s.money) + ' 克朗';
       const drive = s.car && !s.money;
       seal.className = 'modal' + (s.silver ? ' silver' : '');
