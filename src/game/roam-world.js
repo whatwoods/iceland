@@ -131,9 +131,9 @@ function auroraMesh(env) {
         float low=.05+.05*sin(x*1.3+seconds*.11),h=max(0.,st.y-low);
         float up=smoothstep(0.,.045,h)*(exp(-h*mix(5.2,3.4,ray))+.10*exp(-h*1.5))*smoothstep(1.,.72,st.y);
         vec3 tint=mix(vec3(.13,1.,.46),vec3(.46,.24,.86),smoothstep(.16,.62,h));
-        vec3 blood=mix(mix(vec3(.30,.95,.42),vec3(1.,.24,.34),smoothstep(.03,.20,h)),vec3(.78,.12,.46),smoothstep(.35,.85,h));
+        vec3 blood=mix(mix(vec3(.30,.95,.42),vec3(1.,.17,.24),smoothstep(.01,.09,h)),vec3(.74,.10,.42),smoothstep(.30,.80,h));
         tint=mix(tint,blood,red);
-        float k=glow*edge*ray*up*(.35+1.1*smoothstep(.25,.62,body))*(1.15+.55*bloom+.45*red);
+        float k=glow*edge*ray*up*(.35+1.1*smoothstep(.25,.62,body))*(1.15+.55*bloom+1.1*red);
         gl_FragColor=vec4(emitColor(1.-exp(-tint*k)),0.);
       }`,
   }));
@@ -142,7 +142,8 @@ function auroraMesh(env) {
 function shaftMesh(env) {
   const g = new T.BufferGeometry(), pos = [], uv = [], index = [];
   // 每束：脚下的东西偏移、南北偏移、宽。
-  const beams = [[0, 0, 74], [-70, 40, 46], [62, -30, 38], [130, 70, 88], [-150, -20, 60], [18, 96, 30], [-34, -88, 34]];
+  const beams = [[0, 0, 74], [-70, 40, 46], [62, -30, 38], [130, 70, 88], [-150, -20, 60], [18, 96, 30], [-34, -88, 34],
+    [540, -320, 130], [-620, 260, 96], [260, 780, 110], [-320, -860, 150], [980, 520, 170], [-1050, -260, 140]];
   beams.forEach(([x, z, w], i) => {
     for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
       pos.push(x, w, z);
@@ -180,11 +181,11 @@ function bowMesh(env) {
     vertexShader: `uniform vec3 sun;varying float v,rise;
       void main(){v=uv.y;vec3 k=-normalize(sun),e=normalize(cross(k,vec3(0.,1.,0.))),f=cross(e,k);
       float a=uv.x*6.28318,r=radians(mix(37.,56.,uv.y));vec3 d=k*cos(r)+(e*cos(a)+f*sin(a))*sin(r);rise=d.y;
-      gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+d*1500.,1.);}`,
+      gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+d*640.,1.);}`,
     fragmentShader: airGLSL + `uniform float glow;varying float v,rise;
       vec3 band(float t){return max(vec3(0.),1.-abs(t*vec3(1.)-vec3(.80,.52,.24))*vec3(3.1,3.2,3.4));}
       void main(){float r=mix(37.,56.,v);
-        vec3 c=band((r-40.3)/2.3)*.40+band((53.3-r)/3.1)*.11;
+        vec3 c=band((r-40.3)/2.3)*.29+band((53.3-r)/3.1)*.085;
         c+=vec3(.045)*smoothstep(41.,37.,r); // 虹里面比外面亮
         gl_FragColor=vec4(emitColor(c*glow*smoothstep(-.03,.06,rise)*daylight),0.);}`,
   }));
@@ -206,20 +207,20 @@ function wallMesh(env) {
       at=(modelMatrix*vec4(x,-90.+uv.y*(h+90.),z,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(at,1.);}`,
     fragmentShader: airGLSL + `uniform vec4 shape;uniform float snowy,show;varying vec2 st;varying vec3 at;varying float seed;
       void main(){
-        // 尘团：两层扭过的噪声，团块有上亮下暗，像往前翻的浪，不是竖着的帘子。
+        // 尘团：大团套小团，边上翻卷。取模糊一点的层级，不让细纹拉成布褶。
         vec2 p=vec2(st.x,st.y*shape.y)*.001+seed*vec2(.37,.61);float t=seconds;
-        vec2 w=texture2D(field,p*.21+vec2(t*.0009,-t*.0007)).ra-.5;
-        float a=texture2D(field,p*vec2(.34,.52)+w*.16+vec2(t*.0012,-t*.0021)).r;
-        vec2 q=p*vec2(.92,1.25)+w*.30+vec2(-t*.0018,-t*.0036);
-        float b=texture2D(field,q).r,up=texture2D(field,q+vec2(.012,.045)).r;
-        float c=texture2D(field,p*vec2(2.3,2.8)+w*.45+vec2(t*.003,-t*.006)).r;
-        float puff=a*.5+b*.38+c*.12,top=.30+.95*a+.22*(b-.5);
-        float body=smoothstep(top,top-.34,st.y+.16*(.5-c));
+        float a=textureLod(field,p*vec2(.30,.36)+vec2(t*.0012,-t*.0016),3.).r;
+        vec2 q=p*vec2(.74,.86)+(a-.5)*.05+vec2(-t*.0016,-t*.0030);
+        float b=textureLod(field,q,3.).r,up=textureLod(field,q+vec2(.010,.030),3.).r;
+        vec2 r=p*vec2(1.9,2.1)+(b-.5)*.05+vec2(t*.0022,-t*.0052);
+        float c=1.-abs(2.*textureLod(field,r,2.5).r-1.),rim=c-(1.-abs(2.*textureLod(field,r+vec2(.012,.032),2.5).r-1.));
+        float puff=a*.5+b*.36+c*.14,top=.34+.86*a+.30*(b-.5)+.10*(c-.6);
+        float body=smoothstep(top,top-.26,st.y);
         float ends=smoothstep(.5,.30,abs(st.x)/shape.x),near=distance(at,cameraPosition);
         float k=body*ends*show*smoothstep(26.,210.,near)*(.74+.26*b);
         if(k<.004)discard;
         vec3 V=normalize(at-cameraPosition),base=mix(vec3(.66,.55,.39),vec3(.82,.86,.90),snowy);
-        float lit=.60+.42*puff+1.5*(b-up)+.16*st.y-.20*exp(-st.y*6.);
+        float lit=.66+.34*puff+.75*(b-up)+.35*rim+.16*st.y-.20*exp(-st.y*6.);
         // 迎着太阳的边透亮，背着的那面发暗。
         float glowing=pow(max(0.,dot(V,sun)),6.)*.35*(1.-body*.6);
         vec3 light=daylight*(fillTint*.85+beamTint*(.42+glowing)*(1.-.45*smoothstep(.4,.9,cloud)))+vec3(.05,.065,.09)*(1.-daylight);
@@ -428,7 +429,7 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
       } else {
         const b = heaven('shaft', shaftMesh, camera);
         b.mesh.position.set(p.x - ox, ground.geo.base(p.x, p.y), oy - p.y);
-        b.u.glow.value = s.glow * (1 - 0.45 * s.clear);
+        b.u.glow.value = s.glow * (1 - 0.15 * s.clear);
         if (event.rare) heaven('bow', bowMesh, camera).u.glow.value = s.glow * (0.4 + 0.6 * Math.max(s.clear, s.bloom)) * (env.u.sun.value.y < 0.6 ? 1 : 0);
       }
     }

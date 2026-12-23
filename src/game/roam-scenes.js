@@ -3,7 +3,7 @@
 // 一件路遇：{ kind, way, s（能存能倒带的状态）, actors 车, sheep 羊, step(dt, me), sky(u, mix), chip() }。
 // s.engaged 玩家搭理了；s.result 有结果（{ success, line, who, title, score, data, pay }）；s.gone 可以收走。
 import { coursePoint } from './course.js';
-import { cut, drive, hold, landmarkOn, others, parking, plain, pose, shoulder, sizeOf, vehicle } from './roam-road.js';
+import { cut, drive, giveWay, hold, landmarkOn, others, parking, plain, pose, shoulder, sizeOf, vehicle } from './roam-road.js';
 import { driveOf } from './locals.js';
 import { entrants } from './race.js';
 
@@ -117,6 +117,7 @@ export function dash(w, way, rare) {
         a.pull = 2;
         leaving(w, s, [a], dt);
       }
+      if (s.phase === 'hail' || s.phase === 'go') giveWay(around, me.m, a.meters + 40);
       drive(a, way, dt, around, me, s.phase === 'go' ? 7.5 + 2.5 * w.power : 5);
       hold(around, a.meters, 1, sizeOf(a.model).length, a.speed, a.lane);
       if (a.meters > way.length - 6) s.gone = true;
@@ -325,6 +326,14 @@ export function herd(w, way, rare) {
           gm += Math.sign(dm) * 2.2;
           top = 6;
         }
+        // 夹在当中的别的车：羊往两边让一让，放它过去，免得堵在玩家前面。
+        for (const o of around) {
+          const near = o.v > -0.5 ? a.m - o.m : o.m - a.m;
+          if (near < -4 || near > 42 || (s.phase !== 'wait' && (o.v < -0.5 || o.m < me.m))) continue;
+          const to = (a.o >= 0 ? 1 : -1) * (half + 1.4) - a.o;
+          go = clamp(to * 1.4, -4.5, 4.5);
+          top = Math.max(top, 4.8);
+        }
         for (const b of live) {
           if (a === b) continue;
           const x = a.m - b.m, y = a.o - b.o, r = Math.hypot(x, y);
@@ -381,11 +390,8 @@ export function herd(w, way, rare) {
       });
       s.warn = Math.max(0, s.warn - dt);
       if (live.length && s.phase !== 'after') {
-        const on = live.filter((a) => Math.abs(a.o) < half + 0.5);
-        if (on.length) {
-          hold(around, Math.min(...on.map((a) => a.m)), 1, 1, 0);
-          hold(around, Math.max(...on.map((a) => a.m)), -1, 1, 0);
-        }
+        if (s.seen) giveWay(around, me.m, mid);
+        for (const a of live) for (const dir of [1, -1]) if (Math.abs(a.o) < half + 0.5) hold(around, a.m, dir, 1, 0, a.o);
       }
       if (s.phase === 'go') {
         const all = s.home === n;
@@ -545,11 +551,12 @@ export function follow(w, way, rare) {
         if (s.after > 4) lead.hazard = 0;
         leaving(w, s, actors, dt, 650);
       }
+      if (s.phase === 'hail' || s.phase === 'go') giveWay(around, me.m, tail.meters - 6);
       for (const [i, a] of actors.entries()) {
         if (a.parked) continue;
         const seat = spot.m + (rare ? i * gap : 0), left = seat - a.meters, on = s.phase !== 'ignored';
         a.pull = 2.6;
-        a.want = i && actors[i - 1].meters < a.meters ? want : want;
+        a.want = want;
         if (rare && i) a.want = Math.min(want + 1, want + (actors[0].meters + i * 24 - a.meters) * 0.3);
         if (on && left < 260) a.want = Math.min(a.want, Math.sqrt(Math.max(0, 2 * 1.7 * (left - 0.4))));
         a.side = on && left < 52 ? spot.off : null;
@@ -637,10 +644,10 @@ export function light(w, way, rare) {
     sky(u, mix) {
       if (night) {
         // 天边那道亮起来时头顶先暗一点，停下看的时候整片天一起亮。
-        u.curtain.value = u.curtain.value * (1 - 0.62 * s.glow * (1 - s.bloom)) + s.bloom * (rare ? 0.75 : 0.95);
+        u.curtain.value = rare ? u.curtain.value * (1 - 0.8 * s.glow) : u.curtain.value * (1 - 0.62 * s.glow * (1 - s.bloom)) + s.bloom * 0.95;
         return;
       }
-      if (s.clear > 0.001) mix({ cloud: rare ? 0.5 : 0.3, rain: 0, mist: 0.00005, flakes: 0 }, s.clear);
+      if (s.clear > 0.001) mix({ cloud: rare ? 0.56 : 0.52, rain: 0, mist: 0.00005, flakes: 0 }, s.clear);
     },
   };
   return scene;

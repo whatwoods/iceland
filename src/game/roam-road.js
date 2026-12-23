@@ -62,7 +62,17 @@ export function shoulder(way, m, sign, size, land) {
     const u = clamp(t + d / s.len, 0, 1);
     if (land.rail(s, u, left)) return null;
   }
-  const off = sign * (s.half + size.width + 0.3), x = q.x + q.uy * off, y = q.y - q.ux * off;
+  // 先试离路远的；路基往下斜就往路边靠，左轮压着边线停，车身才不歪。
+  let best = null;
+  for (const out of [0.35, 0.05, -0.25, -0.45]) {
+    const at = stand(way, m, q, s, sign * (s.half + size.width + out), size, land);
+    if (at && (!best || at.rough + (at.tilt > 0.09 ? 1 : 0) < best.rough + (best.tilt > 0.09 ? 1 : 0) - 0.02)) best = at;
+    if (best && best.tilt < 0.07) break;
+  }
+  return best;
+}
+function stand(way, m, q, s, off, size, land) {
+  const x = q.x + q.uy * off, y = q.y - q.ux * off, e = s.edge;
   if (junctionClearance(land.roads, s, x, y) < 9) return null;
   const road = land.height(q.x, q.y), h = [];
   for (const a of [-1, 1]) for (const b of [-1, 1]) {
@@ -70,12 +80,12 @@ export function shoulder(way, m, sign, size, land) {
     if (land.blocked(px, py)) return null;
     h.push(land.height(px, py));
   }
-  const spread = Math.max(...h) - Math.min(...h), mean = (h[0] + h[1] + h[2] + h[3]) / 4;
+  const spread = Math.max(...h) - Math.min(...h), mean = (h[0] + h[1] + h[2] + h[3]) / 4, tilt = Math.abs(h[1] + h[3] - h[0] - h[2]) / (3.4 * size.width);
   // 别的路从旁边过也不行。
   const other = land.roads.nearest(x, y, s.half + size.width * 2 + 6);
   if (other && other.s.edge !== e && other.d < other.s.half + size.width + 1) return null;
-  if (spread > 0.62 || Math.abs(mean - road) > 0.75) return null;
-  return { m, off, rough: spread + Math.abs(mean - road) * 0.5 };
+  if (spread > 0.62 || tilt > 0.17 || Math.abs(mean - road) > 0.75) return null;
+  return { m, off, tilt, rough: spread + Math.abs(mean - road) * 0.5 };
 }
 /** 在 lo–hi 里找一处最平的路边。 */
 export function parking(way, lo, hi, sign, size, land, gap = 22) {
@@ -83,7 +93,7 @@ export function parking(way, lo, hi, sign, size, land, gap = 22) {
   for (let m = lo; m <= Math.min(hi, way.length - 20); m += gap) {
     const at = shoulder(way, m, sign, size, land);
     if (at && (!best || at.rough < best.rough)) best = at;
-    if (best?.rough < 0.12) break;
+    if (best?.rough < 0.2) break;
   }
   return best;
 }
@@ -213,6 +223,14 @@ export function hold(around, meters, dir, length, speed, lane = null) {
     const most = Math.max(0, speed + gap * 0.5);
     o.ref.target = Math.min(o.ref.target ?? most, most);
     if (o.ref.speed > most) o.ref.speed = Math.max(most, o.ref.speed - 0.13);
+  }
+}
+/** 夹在玩家和前面那台中间的同向车：靠边慢下来，让玩家过去。用的是车流自己让路的那一套。 */
+export function giveWay(around, from, to) {
+  for (const o of around) {
+    if (o.v < -0.5 || o.m < from + 3 || o.m > to) continue;
+    o.ref.pullOver = 1.5;
+    o.ref.target = Math.min(o.ref.target ?? 9, 9);
   }
 }
 /** 玩家的车和它碰上：把玩家推开。返回撞上时的相对速度，没碰是 0。 */
