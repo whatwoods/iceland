@@ -283,13 +283,18 @@ function siteMaterial(env) {
       if(daylight<.53 && (glass || kind==62.))
         lit+=buildingLight(kind,face)*(1.-smoothstep(.05,.53,daylight));
       if(kind==48.){
-        float radial=length(st.xy);
+        // 池子是个浅碟：离岸线（tools/heroes/spring.py 的 shore）越远越深，水色只由深度决定，边上薄到看得见白色的硅华和池岸。
+        float around=atan(st.y,st.x),rim=length(st.xy)/(1.+.11*sin(3.*around+.6)+.085*cos(5.*around)+.045*sin(9.*around));
+        float uneven=texture2D(field,local.xz*.23+.4).r-.5,deep=max(0.,1.-rim*rim+.07*uneven)*1.5;
         // 两层错开走的细波：池水只被热气和风轻轻推着，不是一圈圈的同心纹。
         vec2 ripple=texture2D(field,local.xz*.31+vec2(seconds*.021,-seconds*.013)).ra-texture2D(field,local.zx*.47-vec2(seconds*.017,seconds*.024)).ra;
         vec3 reflection=reflect(-view,normalize(vec3(ripple.x*.16,1.,ripple.y*.16)));reflection.y=max(.02,reflection.y);
         vec3 mineral=texture(photoGround,vec3(local.xz*.92,2.)).rgb;
-        vec3 bath=mix(vec3(.09,.40,.39),vec3(.42,.70,.62)+mineral*.23,smoothstep(.30,1.08,radial));
-        lit=mix(bath,skyColor(reflection,sunshine),.13+.3*fres)*(.41+.59*daylight)+.05*ripple.x;
+        vec3 through=exp(-vec3(3.0,.80,.70)*deep);
+        vec3 bed=mix(vec3(.62,.60,.53),vec3(.46,.37,.25),smoothstep(.25,.02,deep)*(.5+uneven))*(.72+.55*mineral);
+        vec3 bath=mix(vec3(.07,.33,.39),bed*(1.+.25*ripple.x),through);
+        lit=mix(bath*(.41+.59*daylight),skyColor(reflection,sunshine),.03+.80*pow(1.-max(0.,view.y),5.));
+        alpha=smoothstep(1.,.90,rim+.07*uneven);
       }
       if(kind==49.)lit=mix(vec3(.19,.14,.10),vec3(.55,.46,.34),texture(photoGround,vec3(local.xz*1.1,2.)).g)*(.8+.4*grain)*(.43+.57*daylight);
       if(kind>4.5&&kind<6.5)lit+=color*.13*(1.-daylight);

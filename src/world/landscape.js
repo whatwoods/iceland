@@ -56,6 +56,8 @@ float localCoast(vec2 p,float coarse){
   ivec2 k=ivec2(floor(uv));vec2 t=fract(uv);
   float coast=mix(mix(texelFetch(reliefMap,k,0).g,texelFetch(reliefMap,k+ivec2(1,0),0).g,t.x),
       mix(texelFetch(reliefMap,k+ivec2(0,1),0).g,texelFetch(reliefMap,k+1,0).g,t.x),t.y);
+  // 补丁里的岸距只存到 127 米，再往外换回粗格，不然补丁圈住的整片外海都被当成近岸。
+  if(coast<-96.)coast=mix(coast,min(coast,coarse),1.-smoothstep(-124.,-96.,coast));
   return mix(coarse,coast,smoothstep(0.,6.,edge));
 }
 ${coastalWavesGLSL}
@@ -188,7 +190,7 @@ export const terrainVertex = `
               float ahead=shoreAt(xy+d*(170.-min(0.,shore)));
               vec2 up=vec2(shoreAt(xy+e),shoreAt(xy+e.yx))-shore;
               float facing=smoothstep(-.4,.3,dot(up/max(1.,length(up)),d))*smoothstep(-20.,60.,ahead);
-              coastal.y*=mix(1.,mix(.12,1.,facing),1.-smoothstep(140.,200.,-shore));
+              coastal.y*=mix(1.,mix(.12,1.,facing),1.-smoothstep(60.,135.,-shore));
             }
             // 峡湾的岸距与百米高程格并不重合，水中的高程残差不能把海面抬成岸坡。
             float seaSide=1.-smoothstep(-18.,0.,shore);
@@ -284,6 +286,16 @@ export function landscape(scene, geo, ground, climate, geometry) {
     k += delta;
     field[k] = bytes.charCodeAt(i++);
   }
+  // 辫状河滩中间漏标的格子补上：四周有三格以上是泥沙河，就跟着邻居流。空着会在河滩里画出一汪清水。
+  const gaps = [], W = rivers.width;
+  for (let k = W + 1; k < field.length - W - 1; k++) {
+    if (field[k] > 127) continue;
+    let silty = 0, code = 0;
+    for (const d of [-1, 1, -W, W, -W - 1, -W + 1, W - 1, W + 1]) if (field[k + d] > 127) { silty++; code = code || field[k + d]; }
+    if (silty > 2) gaps.push(k, code);
+  }
+  for (let i = 0; i < gaps.length; i += 2) field[gaps[i]] = gaps[i + 1];
+  geo.riverCode = Object.assign((i, j) => (i < 0 || j < 0 || i >= rivers.width || j >= rivers.height ? 0 : field[i + j * rivers.width]), { origin: [geo.x, geo.y] });
   const ao = climate.u.terrainAO.value.image;
   const canvas = document.createElement('canvas');
   canvas.width = ao.width;
@@ -422,7 +434,13 @@ export function atmosphere(scene, climate) {
       vertexShader:
         'varying vec3 dir;void main(){dir=position;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=p.xyww;}',
       fragmentShader:
-        airGLSL + `varying vec3 dir;void main(){auroraSteps=detailLevel>1.5?10:detailLevel>.5?7:4;gl_FragColor=vec4(emitColor(skyColor(normalize(dir))),1.);}`,
+        airGLSL + `varying vec3 dir;void main(){
+          auroraSteps=detailLevel>1.5?10:detailLevel>.5?7:4;vec3 v=normalize(dir),c;
+          // 地平线以下只会从地形网格圈的细缝里露出来：给一个地面该有的暗色，不然水面和远岸上全是白点白线。
+          float reach=max(2.,cameraPosition.y)/max(1e-5,-v.y);
+          if(v.y<0.&&reach<30000.)c=mix(haze(horizonColor(v)*vec3(.40,.44,.48),v,reach,0.),horizonColor(v),smoothstep(15000.,30000.,reach));
+          else c=skyColor(v);
+          gl_FragColor=vec4(emitColor(c),1.);}`,
     }),
   );
   mesh.frustumCulled = false;

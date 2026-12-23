@@ -45,6 +45,10 @@ float surfLift(Surf w,float grain){
  return edge*(surfCrest(w.age*c,w.height,w.broken,w.offshore,grain)+surfCrest(-w.ahead*c,w.next,w.brokenNext,w.offshore,grain));
 }
 // 泡沫的覆盖率：浪前沿翻滚的白，浪过去以后按秒消散；上一道留下的残沫还在。
+// 破浪打进水里的气泡；半米以下的小浪不翻白，也没有气泡。
+float surfBubbles(Surf w){
+ return w.broken*exp(-w.age/6.)*smoothstep(.12,.70,w.height)+.7*w.brokenLast*exp(-(w.age+swellT)/6.)*smoothstep(.12,.70,w.last);
+}
 float surfFoam(Surf w){
  float c=sqrt(.6*w.offshore+1.);
  float front=w.brokenNext*exp(-pow(w.ahead*c/1.5,2.));

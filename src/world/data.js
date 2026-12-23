@@ -1,5 +1,7 @@
+import { inFallsDry, inFallsRiver } from './falls-ground.js';
 import { onHarpaQuay } from './harpa-quay.js';
 import { townDry } from './harbours.js';
+import { braidDepth } from './braids.js';
 import { inParking } from './reynis-parking.js';
 import { DataTexture, RedFormat, RedIntegerFormat, FloatType, UnsignedShortType, NearestFilter } from 'three';
 import { LocalRelief } from './local-relief.js';
@@ -68,6 +70,8 @@ export class Geography {
     const layer = this.w * this.h;
     // 前四层是地类、海岸和水文，第五层是按地块换入的 30 米高程。
     this.mapLayers = new Uint8Array(layer * 5);
+    // 流向格在 landscape.js 里填进第三层，解不出来之前当作没有河。
+    this.riverCode = Object.assign(() => 0, { origin: [this.x, this.y] });
     this.classes = this.mapLayers.subarray(0, layer * 2);
     this.coast = this.mapLayers.subarray(layer * 2, layer * 3);
     this.deltas = new Float32Array(atlasSize * atlasSize);
@@ -262,6 +266,8 @@ export class Geography {
       await load(far, false);
       this.base800 = null;
       this.heightTex.needsUpdate = true;
+      // 这一次要整张上传：下一帧画出来之前，远山地块不能把它改回只传一层，否则后读的地区没有湖、地面全黑。
+      this.fine.uploaded = false;
       this.mapTexture.clearLayerUpdates();
       this.mapTexture.needsUpdate = true;
       this.version++;
@@ -402,12 +408,28 @@ export class Geography {
       ((1 - a) * wet(i, j + 1) + a * wet(i + 1, j + 1)) * b;
     if (cover <= 0.48) return 0;
     const deeper = cover > 0.99 && wet(i - 1, j) && wet(i + 2, j) && wet(i, j - 1) && wet(i, j + 2);
-    return (cover - 0.48) * 0.82 + (deeper ? 1.15 : 0);
+    const depth = (cover - 0.48) * 0.82 + (deeper ? 1.15 : 0);
+    if (this.type(x, y) !== 1) return depth;
+    const height = this.base(x, y);
+    // 冰河湖通海，百米水域格盖到滩上的部分按高程还给陆地。
+    if (height > .9 && Math.hypot(x - 637702, y - 397165) < 3200) return 0;
+    if (inFallsDry(x, y, () => height)) return 0;
+    if (inFallsRiver(x, y)) return depth;
+    // 辫状河只有水道里有水，石滩是干的，和画面读同一块水道图。
+    return Math.min(depth, braidDepth(x - this.x, y - this.y, cover, height, this.riverCode));
+  }
+  /** 二百米格的岸距（米），海里为负，和着色器的 coastGrid 同一套插值。 */
+  coastDistance(x, y) {
+    const u = (x - this.x) / 200, v = (y - this.y) / 200, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+    const at = (c, r) => this.coast[Math.min(this.w - 1, Math.max(0, c)) + Math.min(this.h - 1, Math.max(0, r)) * this.w];
+    return (((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b) - 127) * 3;
   }
   type(x, y) {
     if (inParking(x, y) || onHarpaQuay(x, y)) return 8;
     if (this.relief.coastal.value) {
-      const coast = this.relief.sample(x, y, 260, 1);
+      let coast = this.relief.sample(x, y, 260, 1);
+      // 补丁边上六格和外面的岸距衔接。拿 260 去接，海里会凭空多出一圈沙滩，上面还撒着石头。
+      if (coast < 260) coast = this.relief.sample(x, y, this.coastDistance(x, y), 1);
       if (coast < -1) return 0;
       const beach = x > 497280 && x < 498160 && y < 322090 && y < 322088 - .33 * (x - 497730);
       if ((coast < 46 || beach) && this.base(x, y) < 14) return 4;

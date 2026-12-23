@@ -25,6 +25,10 @@ export const inFallsDry = (x, y, height) => {
   return dx * dx + dy * dy < 400 * 400 && dx * -.98486 + dy * -.17336 > 0 && height() > 160;
 };
 
+// 三座冰川河瀑布的上下游水面是满的，不露石滩；和着色器的 fallsSilt 是同一组范围，取中线。
+export const inFallsRiver = (x, y) => Math.hypot(x - gold[0], y - gold[1]) < 1350 ||
+  Math.hypot(x - at[0], y - at[1]) < 1350 || Math.hypot(x - 566620, y - 576890) < 850;
+
 export const fallsDesertGLSL = `
 bool fallsDry(vec2 p,float h){
  vec2 d=p-vec2(${gold[0]}.,${gold[1]}.);

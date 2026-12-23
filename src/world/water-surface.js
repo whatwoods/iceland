@@ -92,7 +92,7 @@ export function foamSwatch(size) {
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const u = x / size, v = y / size, i = y * size + x;
     const wx = noise(u * 6, v * 6, 6, 3) + .5 * noise(u * 14, v * 14, 14, 5), wy = noise(u * 6, v * 6, 6, 7) + .5 * noise(u * 14, v * 14, 14, 9);
-    const a = web(u * 11 + 1.5 * wx, v * 11 + 1.5 * wy, 11, 1), b = web(u * 27 + 2.2 * wy, v * 27 + 2.2 * wx, 27, 4), c = web(u * 60 + 2 * wx, v * 60 + 2 * wy, 60, 6);
+    const a = web(u * 11 + .55 * wx, v * 11 + .55 * wy, 11, 1), b = web(u * 27 + .9 * wy, v * 27 + .9 * wx, 27, 4), c = web(u * 60 + 1.2 * wx, v * 60 + 1.2 * wy, 60, 6);
     const soft = clump[i] = .6 * noise(u * 4 + wx, v * 4, 4, 11) + .4 * noise(u * 9, v * 9 + wy, 9, 13);
     big[i] = -(1.0 * a + .62 * b + .30 * c) + .85 * soft;
     small[i] = -(.8 * b + 1. * c) + .45 * noise(u * 30, v * 30, 30, 15);
@@ -174,14 +174,15 @@ vec3 deepWater(vec3 a,vec3 b,out vec3 k){
 // 泡沫：门槛随覆盖率走，稀的只剩丝网，密的连成片；缩小以后直接取覆盖率，不留颗粒。grain 是细泡的明暗。
 float foamLace(vec2 p,vec2 anchor,vec2 dx,vec2 dy,float amount,out float grain){
  float px=max(length(dx),length(dy));grain=.5;
- if(px>1.6)return amount*.92;
+ if(px>1.1)return amount*.92;
+ // 只轻轻推歪一点：推得多了网眼会绕成漩涡，像大理石纹。
  vec2 warp=textureGrad(field,p*.031+fract(anchor*.031),dx*.031,dy*.031).ra-.5;
- vec3 a=textureGrad(photoGround,vec3(p/7.9+fract(anchor/7.9)+warp*.28,${foamLayer}.),dx/7.9,dy/7.9).rgb;
- vec3 b=textureGrad(photoGround,vec3(p.yx/2.3+fract(anchor.yx/2.3)-warp*.5,${foamLayer}.),dx.yx/2.3,dy.yx/2.3).rgb;
+ vec3 a=textureGrad(photoGround,vec3(p/7.9+fract(anchor/7.9)+warp*.05,${foamLayer}.),dx/7.9,dy/7.9).rgb;
+ vec3 b=textureGrad(photoGround,vec3(p.yx/2.3+fract(anchor.yx/2.3)-warp*.12,${foamLayer}.),dx.yx/2.3,dy.yx/2.3).rgb;
  grain=b.g;
  float hold=.66*a.r+.24*b.r+.10*b.g,soft=.07+.10*amount,edge=1.02-1.10*amount;
  float cut=smoothstep(edge-soft,edge+soft,hold);
- return mix(cut*(.72+.28*smoothstep(edge,edge+.45,hold)),amount*.92,smoothstep(.25,1.6,px));
+ return mix(cut*(.72+.28*smoothstep(edge,edge+.45,hold)),amount*.92,smoothstep(.14,1.1,px));
 }
 // 雨点打出的涟漪：每格一滴，圆环向外扩散，返回坡度。
 vec2 rainRings(vec2 q,float t){

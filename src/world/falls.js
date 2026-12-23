@@ -383,10 +383,11 @@ export function dettifoss(m, s, fine, groundAt) {
     // 岸上的地面高过水面时水面埋在地下，不顺着坡爬上台地。
     return [x, Math.max(lipY + .1, Math.min(groundAt(x, z) + .3, lipY + .6)), z];
   }, () => [.85, 0, 0], 47);
-  boil(m, 0, 8, half - 4, 26, b + 1.2, fine);
+  boil(m, 0, 8, half - 4, 26, b + (fine ? 1.2 : 2.7), fine);
   m.grid(fine ? 26 : 10, fine ? 90 : 36, (u, v) => {
     const z = -6 + v * 411, c = canyon(z), x = c.centre + (u - .5) * (c.half * 2 + 5);
-    return [x, b + .35 + .25 * Math.sin(x * .3 + z * .19), z];
+    // 低画质的地形格子粗，河床会从水里冒出来，水面抬高些。
+    return [x, b + (fine ? .35 : 2.2) + .25 * Math.sin(x * .3 + z * .19), z];
   }, () => [.85, 0, 0], 47);
   // 崖脚的崩塌碎石堆。
   for (let i = 0; i < (fine ? 900 : 160); i++) {
@@ -709,9 +710,11 @@ function rapids(m, fine, rows, level, steps, ends, calm) {
     const zz = ends ? mix(ends[0](x), ends[1](x), v) : z;
     let y = level + .55 * fbm(x * .13, zz * .11) + .25 * fbm(x * .41, zz * .37), foam = 0;
     for (const [where, drop] of steps) {
-      const past = zz - where(x);
-      y -= drop * ease(0, 2.4, past);
-      foam = Math.max(foam, ease(-1, .8, past) * (1 - ease(3, 13, past)));
+      // 坎沿碎成一截截：有的地方陡着跌，有的地方摊成斜坡，白水拖得长短不一。
+      const past = zz - where(x) - 5 * fbm(x * .19, drop * 7) - 2.2 * fbm(x * .61, drop * 5);
+      const loose = Math.max(0, Math.min(1, .5 + 1.3 * fbm(x * .083, drop * 9 + 3)));
+      y -= drop * ease(-1.5 * loose, 2 + 8 * loose, past);
+      foam = Math.max(foam, ease(-1 - 2 * loose, .8 + 3 * loose, past) * (1 - ease(2 + 3 * loose, 9 + 14 * loose, past)) * (1 - .45 * loose));
     }
     return [x, y, zz, foam];
   };
@@ -722,8 +725,8 @@ function rapids(m, fine, rows, level, steps, ends, calm) {
 // 上层一道斜坎，下层横着跌进窄缝：水从视线里消失，缝口起雾。高程里的缝和对面台地见 tools/heroes/carve_gullfoss.py。
 export function gullfoss(m, s, fine, groundAt) {
   const top = 31, middle = 20, floor = .8;
-  const step = (x) => -52 + .38 * x + 9 * fbm(x * .045, 3) + 3 * fbm(x * .16, 4);
-  const lip = (x) => .06 * x + 1.2 + 5 * fbm(x * .05, 9) + 1.8 * fbm(x * .2, 2);
+  const step = (x) => -52 + .38 * x + 9 * fbm(x * .045, 3) + 4.5 * fbm(x * .16, 4) + 2.4 * fbm(x * .43, 6);
+  const lip = (x) => .06 * x + 1.2 + 5 * fbm(x * .05, 9) + 3 * fbm(x * .2, 2) + 1.6 * fbm(x * .51, 7);
   // 上游两道矮坎，中间一段两道；末端正好落到两级瀑唇的高度。
   const ridge = (z0, slant, seed) => (x) => z0 + slant * x + 6 * fbm(x * .045, seed) + 2.5 * fbm(x * .17, seed + 1);
   rapids(m, fine, [[-190, -124, 42], [-150, -112, 48], [-95, -96, 62], [-52, -74, 68]], top + 3.4,

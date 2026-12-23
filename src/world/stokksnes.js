@@ -1,4 +1,5 @@
-// 西角山前的黑沙滩退潮后铺着一层薄水，映出天和整座山。没有平面反射，山影按几座主峰的方位和仰角画。
+// 西角山前的黑沙滩退潮后铺着一层薄水，映出天和整座山。高档映的是平面倒影，中低档按几座主峰的方位和仰角画山影。
+export const tideFlat = (x, y) => Math.hypot(x - 695263, y - 423172) < 2100;
 export const stokksnesGLSL = `
 float ridgeTan(vec2 from,vec2 peak,float high,float wide,vec2 ray){
  vec2 d=peak-from;float len=length(d);
@@ -31,40 +32,44 @@ float stokksnesFoam(vec2 q){
  float ends=smoothstep(-40.,0.,t.y)*(1.-smoothstep(420.,700.,t.y));
  return max(a*(.45+.55*smoothstep(.28,.60,torn)),b*smoothstep(.40,.66,torn)*.7)*ends;
 }
-vec3 stokksnesMirror(vec3 color,vec2 p,vec3 V,float sand,float visibility,float fringe,float altitude){
+// 山影的粗轮廓：ray 打在几座主峰上返回 1。平面倒影没开时（中、低档）靠它，水面才不会整片映成天边的亮青色。
+float stokksnesHill(vec2 p,vec3 ray,float soft){
+ vec2 flat2=vec2(ray.x,-ray.z);float run=length(flat2);flat2/=max(.001,run);
+ // 主峰的位置、高度和半宽取自高程格。
+ float top=max(max(ridgeTan(p,vec2(693700.,425350.),815.,1000.,flat2),ridgeTan(p,vec2(694200.,424250.),420.,560.,flat2)),
+   max(ridgeTan(p,vec2(694400.,424800.),594.,800.,flat2),ridgeTan(p,vec2(696000.,425100.),660.,760.,flat2)));
+ top=max(top,max(ridgeTan(p,vec2(695300.,424800.),440.,800.,flat2),ridgeTan(p,vec2(696200.,426500.),600.,900.,flat2)));
+ top*=1.+.20*(texture(field,vec2(atan(flat2.y,flat2.x)*2.3,.37)).r-.5);
+ // 山脚之外是草滩和低丘，掠到底的反射线总落在陆地上；只有朝海那一侧是空的。
+ top=max(top,.022*smoothstep(-.35,.15,dot(flat2,normalize(vec2(694900.,424900.)-p))));
+ return 1.-smoothstep(top-soft,top+soft,ray.y/max(.001,run));
+}
+vec3 stokksnesFilm(vec3 color,vec2 p,vec3 V,float sand,float visibility,float fringe,float altitude,float dist){
  float area=stokksnesArea(p,fringe,altitude)*sand;
  if(area<.01)return color;
  vec2 q=p-vec2(695000.,423000.);
  float water=stokksnesPool(q)*area;
- vec2 rip=texture(field,q*.11+seconds*vec2(.011,.007)).ra-.5;
- // 风吹过的水面起细波纹，倒影在那几片上碎开。
- float near=1.-smoothstep(.15,.9,fwidth(q.x)+fwidth(q.y));
- float ruffle=smoothstep(.45,.68,texture(field,q*.0083+.63).a);
- float wave=sin(dot(q,vec2(2.3,3.6))+9.*rip.x+seconds*1.7)*(.020+.085*ruffle)*near;
- vec3 ray=reflect(-V,normalize(vec3(rip.x*(.04+.10*ruffle)+wave*.55,1.,rip.y*(.04+.10*ruffle)+wave)));ray.y=max(.004,ray.y);ray=normalize(ray);
- vec3 mirror=skyColor(ray,visibility);
- vec2 flatRay=vec2(ray.x,-ray.z);float run=length(flatRay);flatRay/=max(.001,run);
- float top=max(max(ridgeTan(p,vec2(696160.,424980.),845.,620.,flatRay),ridgeTan(p,vec2(695770.,424840.),700.,480.,flatRay)),
-   max(ridgeTan(p,vec2(695010.,424700.),500.,800.,flatRay),ridgeTan(p,vec2(694770.,426200.),490.,900.,flatRay)));
- top*=1.+.20*(texture(field,vec2(atan(flatRay.y,flatRay.x)*2.3,.37)).r-.5);
- float hill=1.-smoothstep(top-.006,top+.006,ray.y/max(.001,run));
- mirror=mix(mirror,illuminate(vec3(.215,.205,.195),.45,visibility),hill*.92);
- float fres=.09+.91*pow(1.-max(0.,V.y),4.);
- // 浸透的沙本身也更黑更亮。
+ // 薄水几乎是平的，只有一层细皱；风吹过的几片皱得明显些。
+ vec2 at=vec2(local.x,-local.z);
+ float ruffle=smoothstep(.45,.68,texture(field,q*.0083+.63).a)*smoothstep(.10,.45,wind);
+ Waves waves=waterWaves(at,origin-vec2(500000.,400000.),dFdx(at),dFdy(at),vec3(0.,.03+.10*ruffle,.07+.25*ruffle),seconds);
+ float rough=waves.rough+.0003;
+ vec3 ray=waveMirror(V,waveNormal(waves.tilt),rough),mirror;
+#if LOW_TERRAIN == 1
+ mirror=horizonColor(ray);
+#else
+ skyBlur=min(5.,log2(1.+sqrt(rough)*.32*float(textureSize(cloudPhoto,0).x)));mirror=skyColor(ray,visibility);skyBlur=0.;
+#endif
+ mirror=mix(mirror,illuminate(vec3(.215,.205,.195),.45,visibility),stokksnesHill(p,ray,.012+.5*sqrt(rough))*.85);
+#if LOW_TERRAIN != 1
+ mirror=shoreMirror(mirror,V,waves.tilt,rough,dist,1.);
+#endif
+ float fres=waterFresnel(max(.02,V.y),rough);
+ // 浸透的沙本身也更黑更亮；露出来的沙脊淡淡映一层。
  color*=1.-.22*area*(1.-water);
- color=mix(color,color*.55,water);
- // 露出来的沙也浸着水，淡淡映一层。
- color=mix(color,mirror,max(water,.38*area)*clamp(fres,0.,.82));
- return mix(color,illuminate(vec3(.80,.83,.83),.6,visibility),stokksnesFoam(q)*area*.8);
-}
-// 低画质：不算山影和波纹，水洼只反天边的颜色。
-vec3 stokksnesCheap(vec3 color,vec2 p,vec3 V,float visibility,float fringe,float altitude){
- float area=stokksnesArea(p,fringe,altitude);
- if(area<.01)return color;
- vec2 q=p-vec2(695000.,423000.);
- float water=stokksnesPool(q)*area;
  color=mix(color,color*.6,water);
- color=mix(color,horizonColor(vec3(-V.x,max(.02,V.y),-V.z)),water*clamp(.09+.91*pow(1.-max(0.,V.y),4.),0.,.7));
- return mix(color,illuminate(vec3(.80,.83,.83),.6,visibility),stokksnesFoam(q)*area*.7);
+ color=sqrt(mix(color*color,mirror*mirror,water*fres+.30*area*(1.-water)*fres));
+ color+=glitterTone()*visibility*sunGlitter(V,sun,waves.tilt,rough+.0008)*water;
+ return mix(color,illuminate(vec3(.80,.83,.83),.6,visibility),stokksnesFoam(q)*area*.8*(1.-smoothstep(120.,360.,dist)));
 }
 `;

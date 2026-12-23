@@ -1,3 +1,4 @@
+import { tideFlat } from './stokksnes.js';
 import { westLava } from './projection.js';
 import { mossyLavaAt } from './volcanic-ground.js';
 import * as T from 'three';
@@ -54,6 +55,8 @@ function survey(i, j) {
   else if (type === 4) { chance = .10*Math.max(0, patch-.45); big = .5; round = 1; }
   else { chance = .004; big = .7; moss = .5; }
   const h = geo.base(x, y);
+  // 水线以下和西角潮水漫过的平滩不放石头：水面盖住它们的脚，看着像漂在海上。
+  if (type === 4 && h < .45 || h < 9 && tideFlat(x, y)) return null;
   if (u < .5 && h > 3) {
     // 上坡一侧有陡坎就是崩积；附近有水面就是河滩。
     let rise = 0, water = 0, slope = 0;

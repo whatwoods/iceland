@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { turfSwatch } from './turf.js';
 import { foamLayer, foamSwatch, waveLayer, waveSwatch } from './water-surface.js';
+import { braidLayer, braidSwatch } from './braids.js';
 import { hillsideSwatch } from './mountain-light.js';
 
 function image(name) {
@@ -45,7 +46,7 @@ function sheet(size, layers) {
 async function groundMaps(size, preview) {
   const tail = preview ? '-preview' : '';
   const [img, scans, cliff] = await Promise.all(['ground' + tail, 'response' + tail, 'hero-cliff'].map(image));
-  const [canvas, ctx] = sheet(size, 15), [answer, out] = sheet(size, 14);
+  const [canvas, ctx] = sheet(size, 15), [answer, out] = sheet(size, 15);
   const cell = img.width / 3, half = scans.width / 2, n = size * size, mask = size - 1;
   const height = new Float32Array(n), scale = size / 512;
   ctx.drawImage(cliff, 0, 4 * size, size, size);
@@ -99,14 +100,21 @@ async function groundMaps(size, preview) {
     }
     out.putImageData(bump, 0, answerLayer * size);
   }
-  // 11、12 是岩阶坡和冲沟坡的起伏（mountain-light.js），13 是水面波纹。
+  // 11、12 是岩阶坡和冲沟坡的起伏（mountain-light.js），13 是水面波纹，14 是辫状河的水道（braids.js）。
   if (!preview) await new Promise(requestAnimationFrame);
   out.drawImage(waveSwatch(Math.min(256, size)), 0, waveLayer * size, size, size);
   if (preview) {
     out.fillStyle = 'rgb(128,128,0)';
     out.fillRect(0, 11 * size, size, 2 * size);
-  } else hillsideSwatch(await image('hillside')).forEach((face, i) => out.drawImage(face, 0, (11 + i) * size, size, size));
-  return [layered(canvas, size, 15, size >= 256 ? 6 : 1), layered(answer, size, 14, size >= 256 ? 2 : 1)];
+    out.fillStyle = 'rgb(0,255,0)';
+    out.fillRect(0, braidLayer * size, size, size);
+  } else {
+    await new Promise(requestAnimationFrame);
+    out.imageSmoothingQuality = 'high';
+    out.drawImage(braidSwatch(), 0, braidLayer * size, size, size);
+    hillsideSwatch(await image('hillside')).forEach((face, i) => out.drawImage(face, 0, (11 + i) * size, size, size));
+  }
+  return [layered(canvas, size, 15, size >= 256 ? 6 : 1), layered(answer, size, 15, size >= 256 ? 2 : 1)];
 }
 
 // 路面近景单独一叠 1024 的图，只有高画质读；层序：碎石封层颜色和应答，路肩碎石颜色和应答。
@@ -161,8 +169,8 @@ async function picture(name, flipY, wrap, size) {
   }
   const t = new T.Texture(source);
   t.flipY = flipY;
-  // 云图只有灰度，也只按原尺寸取样：单通道、不建多级纹理，显存是原来的五分之一。
-  if (cloud) { t.format = T.RedFormat; t.generateMipmaps = false; t.minFilter = T.LinearFilter; }
+  // 云图只有灰度，单通道省显存。天空只按原尺寸取样，多级纹理留给水面：浪越乱，映的云越糊。
+  if (cloud) t.format = T.RedFormat;
   if (wrap) t.wrapS = T.RepeatWrapping;
   if (name.startsWith('lichen')) t.wrapT = T.RepeatWrapping;
   t.needsUpdate = true;

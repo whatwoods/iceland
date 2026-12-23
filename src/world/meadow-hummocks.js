@@ -1,3 +1,4 @@
+import { tideFlat } from './stokksnes.js';
 import * as T from 'three';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -117,6 +118,8 @@ export function hummocks(scene, ground, climate) {
   // 黑沙，或高地中部的裸地。
   const barren = (px, py) => {
     const type = ground.geo.type(px, py);
+    // 水线以下、西角的潮滩上没有散石。
+    if (type === 4 && (ground.geo.base(px, py) < .45 || tideFlat(px, py) && ground.geo.base(px, py) < 9)) return false;
     return type === 4 || (type >= 3 && type <= 7 && type !== 5 && Math.hypot(px - highland[0], py - highland[1]) < 45000);
   };
   function refill(x, y, level) {

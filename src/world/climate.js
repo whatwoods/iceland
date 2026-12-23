@@ -264,7 +264,8 @@ vec3 clearSky(float up,float mu){
  return w*max(skyK[0]+low*(skyK[1]+mu*skyK[2])+mu*mu*skyK[3]+glow*(skyK[4]+low*low*skyK[5]),vec3(.012));
 }
 float cloudRow(vec2 at,float top,float rows){
- return textureLod(cloudPhoto,vec2(at.x,(top+clamp(at.y*rows,1.5,rows-1.5))*3.5511e-4),0.).r;
+ float rim=1.5*exp2(skyBlur);
+ return textureLod(cloudPhoto,vec2(at.x,(top+clamp(at.y*rows,rim,rows-rim))*3.5511e-4),skyBlur).r;
 }
 // 返回场景线性的云色和不透明度。push 是云量的局部起伏。
 vec4 cloudVeil(vec3 v,float drift,float mu,float push){
