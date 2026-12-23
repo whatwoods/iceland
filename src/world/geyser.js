@@ -76,6 +76,10 @@ void main(){
  vec3 q=dFdx(pos),s=dFdy(pos),bump=cross(s,n)*dFdx(relief)+cross(n,q)*dFdy(relief);
  float area=dot(q,cross(s,n));
  vec3 N=normalize(n-clamp(bump*sign(area)/max(abs(area),1e-5),vec3(-.5),vec3(.5))*(1.-smoothstep(25.,90.,dist)));
+ // 冬天只有池边和水路还热着，往外积雪成片。
+ float snow=winter*smoothstep(.32,.62,smoothstep(A*.34,A*.92,r+(mid.r-.5)*14.+(wide.g-.5)*10.)+(fine.r-.5)*.3)*(1.-runoff)*(1.-riser*.5);
+ crust=mix(crust,vec3(.80,.84,.88),snow);
+ N=normalize(mix(N,n,snow));
  col=illuminate(crust,max(0.,dot(N,sun)),visibility);
  vec3 Rf=reflect(-V,n);
  float fres=.03+.97*pow(1.-max(0.,V.y),5.);
@@ -249,6 +253,7 @@ export function geyser(scene, ground, climate) {
  vec3 N=normalize(cross(dFdx(pos),dFdy(pos)));
  float n=texture2D(field,pos.xz*.9+pos.y).a;
  vec3 c=mix(vec3(.33,.285,.22),vec3(.60,.55,.46),n);
+ c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.5,.85,abs(N.y))*.8);
  vec3 lit=illuminate(c,max(0.,dot(N,sun)),castVisibility(pos)*localSunlight(pos));
  vec3 V=normalize(cameraPosition-pos);
  lit=haze(lit,-V,length(cameraPosition-pos),pos.y);

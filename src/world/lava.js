@@ -56,7 +56,7 @@ function dome(detail, seed) {
 
 const vertexShader = `
 attribute vec4 lavaTrait;
-uniform vec2 eye;uniform vec3 band;uniform float shell;
+uniform vec2 eye;uniform vec3 band;uniform float shell,winter;
 varying vec3 pos,norm,body;varying vec4 trait;varying float above;
 void main(){
  mat3 m=mat3(instanceMatrix);vec3 ctr=instanceMatrix[3].xyz;
@@ -74,7 +74,7 @@ void main(){
  float car=band.x<0.&&!(lavaTrait.x>.5&&length(m[1])>${solidTall.toFixed(2)})?1.-smoothstep(1.9,3.6,length(ctr.xz-eye)):0.;
  local.y*=grow*(1.-.8*car);
  vec3 p=m*local+ctr;p.y-=(1.-grow)*.15;
- float near=(1.-smoothstep(12.,19.,length(ctr.xz-eye)))*(1.-.6*lavaTrait.w);
+ float near=(1.-smoothstep(12.,19.,length(ctr.xz-eye)))*(1.-.6*lavaTrait.w)*(1.-winter);
  if(shell>0.&&near<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
  body=m*position;above=position.y;trait=lavaTrait;
  norm=m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
@@ -133,11 +133,12 @@ void main(){
  // 只在缝里压暗。
  float crevice=smoothstep(-.20,.48,above+(wear.a-.5)*.45);
  c*=mix(.30,1.,crevice);
- c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.45,.82,N.y+.35*(wear.r-.5)+.2*above));
+ c=mix(c,vec3(.82,.86,.91),winter*smoothstep(.12,.55,N.y+.35*(wear.r-.5)+.2*above));
  c*=1.-wetness*.28*(1.-winter);
  // 团脚的法线并向地面，和底下连成一片。
  N=normalize(mix(vec3(0.,1.,0.),N,.35+.65*smoothstep(-.15,.45,above)));
- float near=1.-smoothstep(14.,55.,dist);
+ // 盖了雪表面就抹平。
+ float near=(1.-smoothstep(14.,55.,dist))*(1.-.75*winter*cover);
  if(near>0.){
   float relief=mix(tuft.g*.8+clump.b*.7+smoothstep(.2,.8,knob)*.8+patchy*.6,(rock.r*1.6+wear.g*.6),1.-cover)+tuft.r*.4;
   vec3 a=dFdx(pos),b=dFdy(pos),bump=cross(b,N)*dFdx(relief)+cross(N,a)*dFdy(relief);

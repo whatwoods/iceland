@@ -113,7 +113,6 @@ void main(){
  vec3 ray=reflect(-V,N);ray.y=max(.02,ray.y);
  float fres=.02+.55*pow(1.-max(0.,dot(V,N)),5.);
  c=mix(c,skyColor(ray,1.),fres);
- c=mix(c,vec3(.72,.76,.80)*daylight,winter*smoothstep(.93,1.,edge+.08*(mid.r-.5)));
  c=haze(c,-V,dist,pos.y);
  gl_FragColor=vec4(finishColor(c,toScene(milk)*headLight(pos,vec3(0.,1.,0.),.08)*airTransmit),1.);
 }`;
@@ -150,7 +149,8 @@ void main(){
    c=mix(vec3(.085,.064,.045),vec3(.315,.245,.165),mid.r)*(.5+1.1*fine.a);
    c=mix(c,vec3(.40,.36,.255)*(.6+.8*fine.r),smoothstep(.45,.68,texture2D(field,pos.xz*.047).a*.6+mid.a*.4)*smoothstep(.25,.7,N.y));
  }
- c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.55,.85,N.y));
+ // 湖边是暖的，石头上不积雪，只有房顶有。
+ if(kind>.5&&kind<4.5)c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.55,.85,N.y));
  vec3 lit=illuminate(c,max(0.,dot(N,sun)),castVisibility(pos)*localSunlight(pos));
  vec3 V=normalize(cameraPosition-pos);
  lit=haze(lit,-V,length(cameraPosition-pos),pos.y);

@@ -58,6 +58,8 @@ void main(){
  vec4 wide=texture(field,st*.043),mid=texture(field,st*.19+wide.ra*.4),fine=texture(field,st*.83);
  vec3 c;
  float dist=length(cameraPosition-pos),relief=fine.a*.04;
+ // 灌木的叶片冬天落光。
+ if(kind>2.5&&winter>.5)discard;
  if(kind<.5){
    vec3 rock=texture(rockMap,st*.23).rgb,grit=texture(rockMap,st*.97+.37).rgb;
    float tone=dot(rock,vec3(.3,.6,.1)),grain=dot(grit,vec3(.3,.6,.1));
@@ -88,7 +90,7 @@ void main(){
    c=mix(vec3(.085,.135,.030),vec3(.215,.270,.060),tint)*(.65+.7*fine.a);
    c*=mix(vec3(1.),vec3(1.5,1.,.5),autumn*.8);
  }
- c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.55,.85,N.y)*(kind>2.5?.4:1.));
+ c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.55,.85,N.y)*(kind>2.5?0.:1.));
  c*=1.-wetness*.3*(1.-winter);
  vec3 q=dFdx(pos),s=dFdy(pos),bump=cross(s,N)*dFdx(relief)+cross(N,q)*dFdy(relief);
  float area=dot(q,cross(s,N));

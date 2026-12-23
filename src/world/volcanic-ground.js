@@ -24,6 +24,12 @@ vec2 volcanicProvinces(vec2 point){
 }
 // 长满苔藓的熔岩原。
 ${mossyGLSL}
+// 热泉和蓝湖周边地是暖的，不积雪。wobble 让雪线犬牙交错。
+float thawed(vec2 p,float wobble){
+  float spring=min(length(p-vec2(437072.,424038.)),length(p-vec2(437133.,424148.))*.8);
+  float warm=1.-smoothstep(24.,46.,spring+wobble*22.);
+  return max(warm,1.-smoothstep(190.,330.,length(p-vec2(330619.,379716.))+wobble*110.));
+}
 // 蓝湖背后的山是黑褐色的火山岩和枯草，不是牧场绿。
 void lagoonHills(inout vec3 color,vec2 point,float bare,float speck){
   float near=(1.-smoothstep(2600.,4200.,length(point-vec2(330619.,379716.))))*bare;

@@ -86,6 +86,7 @@ void main(){
  vec3 aerialColor=islandColor(xy);
  float snow=snowField(float(id==9),smoothstep(950.,1220.,altitude),aerialColor,N,frame.x,hill,broad.r,broad.a);
  snow*=mix(1.,snowBare(coast+14.*(broad.a-.5),altitude),winter);
+ snow*=1.-thawed(xy,broad.a-.5);
  bool parking=reynisParking(xy);
  float port=harbourPort(xy);
  int baseLayer=(id==4||coast<16.)&&port<.5||reynisSand(xy)>.5||parking?1:id==3||id==8?2:id==5?0:3;
@@ -228,6 +229,7 @@ void main(){
  vec3 aerialColor=islandColor(xy,surveyUV);
  float snowCover=snowField(snow,crest,aerialColor,n,frame.x,hill,basin.r,middle.a);
  snowCover*=mix(1.,snowBare(coast+14.*(middle.a-.5),altitude)*(1.-.9*hot),winter);
+ snowCover*=1.-thawed(xy,middle.a-.5);
  float steep=cliff*(1.-max(ice,snowCover));
  float urban=weight(ids,w,8);
  float weights[9];
