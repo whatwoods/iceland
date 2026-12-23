@@ -4,7 +4,7 @@ const { SPECS } = await import('../../src/drive/specs.js');
 export const K = 3.6;
 export function rig(id, setup, surface = 0, kmh = 0) {
   const m = motion(plain(surface), id);
-  m.settings.steeringAssist = true;
+  m.settings.assist = 'easy';
   m.reset(OX, OY, 0);
   if (setup) m.build(setup);
   m.settle(OX, OY, 0, kmh / K);

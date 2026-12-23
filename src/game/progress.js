@@ -78,10 +78,11 @@ export function reward(p, money, xp) {
   p.xp += Math.round(xp);
   for (let level = was + 1; level <= levelOf(p.xp); level++) tell('level', { p, level });
 }
-export function award(p, kind, multiplier = 1) {
+/** bonus 只加在钱上。 */
+export function award(p, kind, multiplier = 1, bonus = 1) {
   const [money, xp] = payouts[kind];
-  reward(p, money * multiplier, xp * multiplier);
-  return [Math.round(money * multiplier), Math.round(xp * multiplier)];
+  reward(p, money * multiplier * bonus, xp * multiplier);
+  return [Math.round(money * multiplier * bonus), Math.round(xp * multiplier)];
 }
 const goals = [
   ['km', '行驶', 12, '公里'],
@@ -189,7 +190,9 @@ export function checkBadges(p, sites) {
 export const classPay = { D: 1, C: 1.6, B: 2.4, A: 3.2, S: 4 };
 const again = 0.4;
 export const PHYS = 3;
-export function settleRace(p, event, seconds, place, medal, success, rewound = false) {
+/** 困难难度的奖金倍数：只算有对手的赛事，计时赛难度不起作用。 */
+export const HARD_PAY = 1.25;
+export function settleRace(p, event, seconds, place, medal, success, rewound = false, hard = false) {
   // 换过物理：旧的用时不和新的比，奖牌和名次留着。倒过带的用时也不和干净的比。
   const best = p.finishes[event.id],
     time = best?.phys === PHYS ? best.seconds : Infinity,
@@ -198,7 +201,7 @@ export function settleRace(p, event, seconds, place, medal, success, rewound = f
   const before = p.xp;
   p.races++;
   if (place === 1) p.won++;
-  const [money, xp] = award(p, event.special ? 'showcase' : event.type, [0.45, 0.75, 1, 1.25][medal] * (classPay[event.class] || 1) * (best && best.medal >= medal ? again : 1));
+  const [money, xp] = award(p, event.special ? 'showcase' : event.type, [0.45, 0.75, 1, 1.25][medal] * (classPay[event.class] || 1) * (best && best.medal >= medal ? again : 1), hard ? HARD_PAY : 1);
   p.finishes[event.id] = {
     seconds: rewound ? (time < Infinity ? time : seconds) : Math.min(time, seconds),
     phys: rewound && time === Infinity ? 0 : PHYS,

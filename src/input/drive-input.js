@@ -1,12 +1,12 @@
 // 开车时的输入：落指滑块、深浅踏板、键盘、手柄。各手指独立，互不清零。
 import { PAD, PAD_SHAPED, createPadEdges, pickGamepad, readDrivePad } from '../core/kit/gamepad.js';
+import { around, keyNames, keyOf } from '../settings.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const SLOP = 24, FOOT = 0.06, FULL = 0.67, TRAVEL = 0.11, HOLD = 600;
 const shape = { gentle: 1.7, normal: 1.35, quick: 1 };
-const names = {
-  KeyC: 'camera', KeyR: 'rewind', KeyT: 'recover', KeyF: 'photo', KeyM: 'map', KeyP: 'pause',
-};
-const driveKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB'];
+// 方向键固定，其余看设置里的键位。
+const arrows = { ArrowUp: 'gas', ArrowDown: 'brake', ArrowLeft: 'left', ArrowRight: 'right' };
+const held = ['gas', 'brake', 'left', 'right', 'hand', 'rear', 'rewind'];
 
 export function controls(canvas, { settings, act, driving }) {
   const keys = new Set(), fingers = new Map(), state = { orbit: 0, tilt: 0, drag: false, rear: false, kind: 'touch' };
@@ -14,10 +14,13 @@ export function controls(canvas, { settings, act, driving }) {
   const hud = document.getElementById('hud'), steer = hud.querySelector('.steer'), knob = steer.querySelector('.knob'), deck = document.getElementById('pedals');
   const pedals = [...deck.querySelectorAll('[data-key]')];
   const edges = createPadEdges(), stick = {};
+  const action = (code) => arrows[code] || Object.keys(keyNames).find((k) => keyOf(settings(), k) === code);
+  let shift = 0;
   let pad = null, padUsed = false, touchedAt = -Infinity, holdKey = 0, holdPad = 0, swallow = true;
 
   function reset() {
     keys.clear();
+    shift = 0;
     fingers.clear();
     Object.assign(touch, { steer: 0, gas: 0, brake: 0, hand: 0, held: false });
     state.drag = state.rear = false;
@@ -41,19 +44,19 @@ export function controls(canvas, { settings, act, driving }) {
     if (typing(e)) return;
     state.kind = 'key';
     if (!driving()) return;
-    if (driveKeys.includes(e.code)) {
-      keys.add(e.code);
-      state.kind = 'key';
-      e.preventDefault();
-    } else if (names[e.code] && !e.repeat) {
-      if (e.code === 'KeyR') keys.add(e.code);
-      if (e.code === 'KeyT') holdKey = performance.now();
-      else act(names[e.code]);
-    }
+    const name = action(e.code);
+    if (!name) return;
+    e.preventDefault();
+    if (held.includes(name)) keys.add(name);
+    if (e.repeat) return;
+    if (name === 'up' || name === 'down') shift = name === 'up' ? 1 : -1;
+    else if (name === 'recover') holdKey = performance.now();
+    else if (name === 'rewind' || !held.includes(name)) act(name);
   });
   addEventListener('keyup', (e) => {
-    keys.delete(e.code);
-    if (e.code === 'KeyT' && holdKey) {
+    const name = action(e.code);
+    keys.delete(name);
+    if (name === 'recover' && holdKey) {
       holdKey = 0;
       if (driving()) act('recover');
     }
@@ -93,10 +96,10 @@ export function controls(canvas, { settings, act, driving }) {
     const pedal = pedalAt(e.clientX, e.clientY), f = { x: e.clientX, y: e.clientY, pedal };
     if (pedal) f.depth = 0;
     else if (e.currentTarget === deck) return;
-    else if (e.pointerType !== 'mouse' && e.clientX < innerWidth / 2) {
+    else if (e.pointerType !== 'mouse' && (e.clientX < innerWidth / 2) !== settings().lefty) {
       if ([...fingers.values()].some((o) => o.steer)) return;
       f.steer = touch.held = true;
-      f.half = innerWidth * TRAVEL;
+      f.half = (innerWidth * TRAVEL) / around(settings().touchSteer, 0.6, 1.7);
       steer.hidden = false;
       steer.style.cssText = 'left:' + (e.clientX - f.half) + 'px;top:' + e.clientY + 'px;width:' + 2 * f.half + 'px';
       knob.style.transform = '';
@@ -120,8 +123,9 @@ export function controls(canvas, { settings, act, driving }) {
       knob.style.transform = 'translateX(' + touch.steer * f.half + 'px)';
     } else if (Math.hypot(dx, dy) > 12 || f.moved) {
       f.moved = true;
-      state.orbit = clamp(f.orbit + dx * 0.008, -Math.PI, Math.PI);
-      state.tilt = clamp(f.tilt + dy * 0.005, -0.6, 0.6);
+      const k = around(settings().lookSpeed, 0.5, 2);
+      state.orbit = clamp(f.orbit + dx * 0.008 * k, -Math.PI, Math.PI);
+      state.tilt = clamp(f.tilt + dy * 0.005 * k * (settings().lookFlip ? -1 : 1), -0.6, 0.6);
     }
   }
   function up(e) {
@@ -145,20 +149,22 @@ export function controls(canvas, { settings, act, driving }) {
     el.addEventListener('pointercancel', up);
   }
 
-  const key = (...codes) => Number(codes.some((c) => keys.has(c)));
+  const key = (name) => Number(keys.has(name));
+  const shifts = document.querySelector('.shifts');
+  for (const b of shifts.children) b.addEventListener('pointerdown', (e) => { e.preventDefault(); shift = +b.dataset.shift; touchedAt = performance.now(); });
   return {
     state,
     reset,
     get pad() { return pad; },
     /** 倒带键还按着没有。 */
-    get rewinding() { return keys.has('KeyR') || back || !!pad?.buttons[PAD.LB]?.pressed; },
+    get rewinding() { return keys.has('rewind') || back || !!pad?.buttons[PAD.LB]?.pressed; },
     /** 每帧一次：手柄按键、长按重来。菜单里只选手柄，不读按键。 */
     poll(now) {
       const o = PAD_SHAPED;
       pad = pickGamepad(pad, o);
       if (!driving()) return void edges.reset();
-      const hit = edges.step(pad), has = (i) => (hit >> i) & 1, held = (i) => !!pad?.buttons[i]?.pressed;
-      readDrivePad(pad, stick, { ...o, curve: shape[settings().padSteer] || shape.normal });
+      const hit = edges.step(pad), has = (i) => (hit >> i) & 1, down = (i) => !!pad?.buttons[i]?.pressed;
+      readDrivePad(pad, stick, { ...o, dead: 0.02 + settings().padDead * 0.32, curve: shape[settings().padSteer] || shape.normal });
       const sure = now - touchedAt > 1500;
       if (pad && (hit || sure && (stick.axis !== undefined || stick.throttle || stick.brake))) padUsed = true;
       if (!pad || now - touchedAt < 100) padUsed = false;
@@ -171,25 +177,29 @@ export function controls(canvas, { settings, act, driving }) {
       if (has(PAD.X)) act('camera');
       if (has(PAD.START)) act('pause');
       if (has(PAD.BACK)) holdPad = now;
-      if (holdPad && !held(PAD.BACK)) { holdPad = 0; act('recover'); }
+      if (holdPad && !down(PAD.BACK)) { holdPad = 0; act('recover'); }
       if (holdPad && now - holdPad > HOLD) { holdPad = 0; act('restart'); }
       if (holdKey && now - holdKey > HOLD) { holdKey = 0; act('restart'); }
       if (has(PAD.LB)) act('rewind');
+      if (has(PAD.RB)) shift = 1;
+      if (has(PAD.B)) shift = -1;
       if (padUsed) state.kind = 'pad';
-      state.rear = held(PAD.Y) || keys.has('KeyB');
+      state.rear = down(PAD.Y) || keys.has('rear');
       if (padUsed && !state.drag) {
         state.orbit = stick.lookX * Math.PI * .9;
-        state.tilt = stick.lookY * .6;
+        state.tilt = stick.lookY * .6 * (settings().lookFlip ? -1 : 1);
       }
     },
+    /** 换挡只给一次：取走就没了。 */
+    shift() { const v = shift; shift = 0; return v; },
     read() {
-      const side = key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'), gas = key('KeyW', 'ArrowUp'), brake = key('KeyS', 'ArrowDown');
+      const side = key('right') - key('left'), gas = key('gas'), brake = key('brake');
       const p = padUsed && !swallow ? stick : { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
       return {
         gas: Math.max(touch.gas, gas, p.throttle),
         brake: Math.max(touch.brake, brake, p.brake),
         steer: touch.held ? touch.steer : side || p.steer,
-        hand: Math.max(touch.hand, key('Space'), p.handbrake),
+        hand: Math.max(touch.hand, key('hand'), p.handbrake),
         analog: touch.held || !side && !!p.steer,
         analogPedals: !gas && !brake && (touch.gas > 0 || touch.brake > 0 || p.throttle > 0 || p.brake > 0),
       };

@@ -1,72 +1,24 @@
+import { keyOf, speedUnit } from '../settings.js';
+import { keyText } from './settings.js';
 import manifest from '../generated/manifest.js';
-export function driveMenus({ $, icon, options, settings, changeSetting, show, shell, journey }) {
-  // 分段按钮、开关和音量条使用同一份设置。
-  for (const [key, name, choices] of options) {
-    const row = document.createElement('div');
-    row.className = 'opt' + (Array.isArray(choices) ? ' wide' : '');
-    row.dataset.key = key;
-    const label = document.createElement('span');
-    label.textContent = name;
-    row.append(label);
-    if (typeof choices === 'function') {
-      const b = document.createElement('button');
-      b.className = 'btn ghost';
-      b.textContent = '再看一次';
-      b.onclick = choices;
-      row.append(b);
-    } else if (choices) {
-      const seg = document.createElement('div');
-      seg.className = 'seg';
-      for (const [value, text] of choices) {
-        const b = document.createElement('button');
-        b.textContent = text;
-        b.dataset.value = value;
-        b.onclick = () => {
-          changeSetting(key, value);
-          sync();
-        };
-        seg.append(b);
-      }
-      row.append(seg);
-    } else if (key === 'volume' || key === 'music') {
-      const el = document.createElement('input');
-      el.type = 'range';
-      el.min = 0;
-      el.max = 1;
-      el.step = 0.01;
-      el.id = 'setting-' + key;
-      el.oninput = () => changeSetting(key, Number(el.value));
-      row.append(el);
-    } else {
-      const b = document.createElement('button');
-      b.className = 'toggle';
-      b.setAttribute('role', 'switch');
-      b.onclick = () => {
-        changeSetting(key, !settings()[key]);
-        sync();
-      };
-      row.append(b);
-    }
-    $('#options').append(row);
-  }
+export function driveMenus({ $, icon, settings, show, shell, journey }) {
+  // 设置里和驾驶画面有关的开关，都落在 body 的类和变量上。
   function sync() {
-    for (const row of document.querySelectorAll('#options .opt')) {
-      const key = row.dataset.key,
-        value = settings()[key];
-      for (const b of row.querySelectorAll('.seg button')) b.classList.toggle('on', b.dataset.value === value);
-      const t = row.querySelector('.toggle');
-      if (t) t.setAttribute('aria-checked', value ? 'true' : 'false');
-      const r = row.querySelector('input');
-      if (r) r.value = value ?? 0.55;
-    }
-    const pads = navigator.getGamepads ? [...navigator.getGamepads()].some(Boolean) : false;
-    for (const row of document.querySelectorAll('#options .opt')) {
-      if (['padSteer', 'rumble'].includes(row.dataset.key)) row.hidden = !pads;
-      if (['tilt', 'vibrate', 'autoGas'].includes(row.dataset.key)) row.hidden = !navigator.maxTouchPoints;
-      if (row.dataset.key === 'opening') row.hidden = !!journey()?.race;
-    }
-    $('.gas').hidden = settings().autoGas;
-    $('.pedals').classList.toggle('auto', !!settings().autoGas);
+    const s = settings(), on = (name, v) => document.body.classList.toggle(name, v), root = document.body.style;
+    on('off-map', !s.showMap);
+    on('off-goal', !s.showGoal);
+    on('off-sign', !s.showSign);
+    on('off-chain', !s.showChain);
+    on('off-board', !s.showBoard);
+    on('manual', s.gears === 'manual');
+    on('lefty', s.lefty);
+    root.setProperty('--pedal', { small: 0.86, normal: 1, big: 1.18 }[s.padSize]);
+    root.setProperty('--pedal-fade', 0.15 + 0.85 * s.padFade);
+    $('#fps').hidden = !s.showFps;
+    $('.dial .u').textContent = speedUnit(s)[1];
+    $('.gas').hidden = s.autoGas;
+    $('.pedals').classList.toggle('auto', !!s.autoGas);
+    for (const [sel, act] of [['#camera-button kbd', 'camera'], ['#rewind-button kbd', 'rewind']]) if ($(sel)) $(sel).textContent = keyText(keyOf(s, act));
   }
   // 暂停页的格子：赛事和公路之旅里换成重来、回到路上、退出。
   sync.tiles = (run) => {

@@ -1,5 +1,6 @@
 import { newProgress } from './game/progress.js';
 import { cars } from './drivetrain.js';
+import { fresh as freshSettings, goodSettings } from './settings.js';
 import { adopt } from './game/career.js';
 import { toy, toyCloud } from './platform/toy.js';
 const cloud = toyCloud('ring');
@@ -10,43 +11,14 @@ export const getItem = (key) => mem[key];
 export const setItem = (key, value) => {
   mem[key] = value;
 };
-const key = 'iceland.ring.m1',
-  defaults = {
-    quality: 'auto',
-    difficulty: 'normal',
-    camera: 'chase',
-    steeringAssist: true,
-    brakeAssist: true,
-    autoGas: false,
-    tilt: false,
-    volume: 0.65,
-    music: 0.55,
-    padSteer: 'normal',
-    rumble: true,
-    vibrate: false,
-  };
-const choices = {
-  quality: ['auto', 'high', 'mid', 'low'],
-  difficulty: ['easy', 'normal', 'hard'],
-  camera: ['chase', 'near', 'hood', 'cockpit'],
-  padSteer: ['gentle', 'normal', 'quick'],
-};
-// 设置逐项看：坏掉的一项退回默认，不拖累整份存档。
-function goodSettings(saved) {
-  const out = { ...defaults };
-  for (const [k, was] of Object.entries(defaults)) {
-    const v = saved?.[k];
-    if (choices[k] ? choices[k].includes(v) : typeof was === 'number' ? Number.isFinite(v) && v >= 0 && v <= 1 : typeof v === typeof was) out[k] = v;
-  }
-  return out;
-}
+const key = 'iceland.ring.m1';
 export function fresh(count) {
   return {
     version: 3,
     progress: newProgress(),
     at: null,
     car: 'D',
-    settings: { ...defaults },
+    settings: freshSettings(),
     visited: btoa('\0'.repeat(Math.ceil(count / 8))),
   };
 }

@@ -89,7 +89,7 @@ export async function world() {
 }
 export function motion(ground, id, extra = {}) {
   const m = new Motion();
-  m.settings = { steeringAssist: true, brakeAssist: false };
+  m.settings = { assist: 'easy', brakeAssist: false };
   m.setupMotion({ ground, id, hubs: garage[id].hubs, ...extra });
   return m;
 }
