@@ -14,8 +14,8 @@ export const LEVEL = { easy: 0.8, normal: 1, hard: 1.07 };
 export const FIELD = {
   road: [0.41, 0.47, 0.58, 0.61, 0.66, 0.73],
   circuit: [0.41, 0.5, 0.6, 0.65, 0.74],
-  cross: [0.42, 0.59, 0.72],
-  duel: [0.59],
+  cross: [0.42, 0.6, 0.72],
+  duel: [0.575],
 };
 /** 首赛拿第一才领 GTI，单独放松：水平 0.45 也要能赢。 */
 export const FIRST = [0.3, 0.33, 0.35, 0.37, 0.39, 0.405];
