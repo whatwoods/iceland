@@ -1242,6 +1242,9 @@ body.phone #race-result .gains {
 }
 /* 演出时收起仪表 */
 .film #hud > :not(#journey),
+.settled #hud > :not(#journey),
+.settled #racebar,
+.settled #chain,
 .film #racebar,
 .film #chain,
 .film #entry,

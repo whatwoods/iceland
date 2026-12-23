@@ -214,3 +214,11 @@ body.pc #map .filters .chip {
 body.pc #map .sheet {
   bottom: calc(var(--B) + 6.4rem);
 }
+/* 手机：筛选放右下的海面上，选中地点时让给卡片 */
+body.phone #map .filters {
+  left: auto;
+  right: var(--R);
+}
+body.phone #map :is(.sheet, .map-card):not([hidden]) ~ .filters {
+  display: none;
+}

@@ -107,7 +107,7 @@ export function gameUI(actions) {
         h('div.acts', null, h('button.quit', { onclick: () => actions.leave() }, '不跑了'), h('button.go', { onclick: () => actions.go() }, '出发')),
       ),
       h('p.line', null, r.ai.length ? '第' + place[r.rank] + '位发车，追！' : typeName[e.type] + '，和时间赛跑'),
-      rivals.length ? h('ol.rivals', null, r.grid.slice().sort((a, b) => b.meters - a.meters).map((d, i) => h('li' + (d === r.auto ? '.me' : ''), null, h('i.num', null, String(i + 1)), d === r.auto ? '你　' + cars[actions.car().id].name : cars[d.model].name))) : null,
+      rivals.length ? h('ol.rivals', null, r.grid.slice().sort((a, b) => b.meters - a.meters).map((d, i) => h('li' + (d === r.auto ? '.me' : ''), null, h('i.num', null, String(i + 1)), d === r.auto ? '你　' + cars[actions.car().id].name : cars[d.model].name))) : '',
     );
     gridLine = canvas;
   }
@@ -128,7 +128,7 @@ export function gameUI(actions) {
         : h('button.go', { onclick: () => (r.success ? actions.leave() : actions.start(r.event, true, true)) }, r.success ? '接着开' : '再来');
     const facts = [['+' + num(gain.money), '克朗', gain.money], ['+' + num(gain.xp), '经验', gain.xp], r.combo ? [num(r.combo), '最高连段', r.combo] : null].filter(Boolean);
     result.className = 'modal' + (r.success ? '' : ' lost') + (levelOf(gain.before) < lv ? ' level-up' : '');
-    result.replaceChildren(
+    result.replaceChildren(...[
       h('h2.word', null, word),
       h('div.time', null, h('b.num', null, clock(r.elapsed)), notes.length ? h('span', null, notes.join('　')) : null),
       r.success ? h('div.gains', null, facts.map(([v, unit]) => fact(v, unit)), h('div.lv', null, h('b.num', null, String(lv)), h('div.xp-track', null, xp), h('span', null, '级'))) : null,
@@ -137,7 +137,7 @@ export function gameUI(actions) {
         r.stamp ? null : r.success && (gain.unlock || r.stop) ? h('button', { onclick: () => actions.leave() }, '接着开') : r.success ? null : h('button', { onclick: () => actions.leave() }, '不跑了'),
         r.success && !r.stamp ? h('button', { onclick: () => actions.start(r.event, true, true) }, '再来') : null,
         next),
-    );
+    ].filter(Boolean));
     requestAnimationFrame(() => requestAnimationFrame(() => (xp.style.width = Math.min(100, ((p.xp - start) / span) * 100) + '%')));
     if (bar) requestAnimationFrame(() => requestAnimationFrame(() => (bar.style.cssText = part(marks.have))));
     r.shown = true;
@@ -255,6 +255,7 @@ export function gameUI(actions) {
     const done = phase === 'result' && r.shown;
     if (!done) {
       result.hidden = true;
+      document.body.classList.remove('settled');
       drawn = null;
       return;
     }
@@ -262,6 +263,7 @@ export function gameUI(actions) {
     drawn = r;
     showResult(r);
     result.hidden = false;
+    document.body.classList.add('settled');
   }
   function fly(text, cls) {
     const el = h('b.' + cls + '.num', null, text);

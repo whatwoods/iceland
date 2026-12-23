@@ -672,11 +672,8 @@ body.pc .home-goal {
 .home-goal em:last-child {
   color: inherit;
 }
-body.phone .home-goal em:not(:last-child) {
-  display: none;
-}
 body.phone .home-goal span {
-  max-width: 17rem;
+  max-width: 24rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -693,4 +690,16 @@ body.phone #goal {
 }
 .pp-cell.cold {
   --y: #cfe3f2;
+}
+.home-goal i {
+  font-style: normal;
+}
+body.phone .home-goal i {
+  display: none;
+}
+body.phone .home-goal em {
+  color: inherit;
+}
+body.phone #race-result .marks {
+  top: calc(var(--T) + 8.6rem);
 }

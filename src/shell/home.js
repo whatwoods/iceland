@@ -75,7 +75,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, startT
 
   function refresh() {
     const q = p(), { events } = g().content, c = getCar(), aim = g().goal(), d = dailyBook(q), n = (o, list) => list.filter((e) => o[e.id]).length;
-    id.replaceChildren(h('b.lv', null, h('span.num', null, String(levelOf(q.xp))), '级'), h('span.money.num', null, num(q.money)), h('small', null, '克朗'), q.intro > 4 ? h('button.home-goal', { onclick: () => openShell('journal') }, h('b.num', null, stampCount(q) + '/8'), h('span', null, h('em', null, aim.text), aim.name)) : null);
+    id.replaceChildren(h('b.lv', null, h('span.num', null, String(levelOf(q.xp))), '级'), h('span.money.num', null, num(q.money)), h('small', null, '克朗'), q.intro > 4 ? h('button.home-goal', { onclick: () => openShell('journal') }, h('b.num', null, stampCount(q) + '/8'), h('span', null, h('em', null, aim.text), h('i', null, aim.name))) : '');
     const hit = roads.nearest(c.x, c.y, 60), road = hit?.s.edge.attr;
     const won = n(q.finishes, events), gone = n(q.trips, trips), ring = ringCount(q), done = d.tasks.filter((t) => t.done).length;
     Object.assign(notes, {
