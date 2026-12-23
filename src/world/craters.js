@@ -13,14 +13,14 @@ void main(){
  vec2 at=body.xz;
  vec4 wide=texture(field,at*.019),mid=texture(field,at*.081),fine=texture(field,at*.43);
  float dist=length(cameraPosition-pos);
- vec3 grass=mix(vec3(.355,.380,.155),vec3(.465,.420,.205),smoothstep(.1,.9,wide.r*.6+mid.r*.4));
+ vec3 grass=mix(vec3(.350,.355,.160),vec3(.450,.395,.205),smoothstep(.1,.9,wide.r*.6+mid.r*.4));
  grass*=.74+.46*fine.a+.12*fine.b;
  grass*=mix(vec3(1.),vec3(1.30,.90,.55),autumn*.7);
  // 火山渣：深灰褐，带顺坡往下的冲沟条纹。
  float gully=texture(field,vec2(around*5.+mid.r*.04,ring*.35)).a*.6+texture(field,vec2(around*13.,ring*.8)).a*.4;
- vec3 cinder=mix(vec3(.170,.145,.120),vec3(.300,.245,.180),smoothstep(.3,.7,gully))*(.7+.65*fine.a);
+ vec3 cinder=mix(vec3(.225,.190,.150),vec3(.320,.260,.190),smoothstep(.3,.7,gully))*(.6+.85*fine.a);
  // 外坡上部整圈露渣，往下草顺着沟爬回来；口内背风坡也露一半。
- float outer=smoothstep(.98,1.06,ring)*(1.-smoothstep(1.16,1.36,ring+(gully-.5)*.34));
+ float outer=smoothstep(.98,1.06,ring)*(1.-smoothstep(1.12,1.30,ring+(gully-.5)*.16+(mid.r-.5)*.3));
  float inner=smoothstep(.62,.80,ring+(wide.r-.5)*.24)*(1.-smoothstep(.88,.95,ring));
  float bare=clamp(outer*.93+inner*.8+(mid.r-.5)*.25*(outer+inner),0.,1.);
  vec3 c=mix(grass,cinder,bare);
