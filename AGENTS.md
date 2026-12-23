@@ -49,4 +49,5 @@
 - “直接去”的落点在 `src/game/drop.js`；挪了挑战、景点或改了路网，跑 `node tools/drop-check.mjs`。
 - 挪了景点、温泉或改了路网，跑 `node tools/arrive-check.mjs --write` 重写 `src/generated/stops.js`；「下一步」的规则在 `src/game/next.js`，改完跑 `tools/next-check.mjs`；路上弹的话每条都带分量（`rank`），一分钟最多两条，查 `tools/notice-check.mjs`、`tools/pace-check.mjs`。
 - 普通赛事的对手系数在 `src/game/rivals.js`（没有追赶）；改系数、赛道或车的手感后跑 `node tools/race-tune.mjs rivals|all` 重写配速和牌线，再跑 `node tools/race-check.mjs`。挪赛道要给赛事的 `rev` 加一，旧用时才会作废。赛事数据重新生成后先 `race-lines.mjs` 再 `race-tune.mjs all`。
+- 画面剩下的毛病、六个真实性专项的顺序和验收线在 `docs/画面待办.md`。
 - 等用户的事列在 GDD 末节（真机预览、上传、排行榜、赞赏、封面简介）。

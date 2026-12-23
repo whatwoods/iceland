@@ -17,7 +17,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let slot;
 for (const t0 = Date.now(); !slot; await wait(1000)) {
   for (let i = 0; i < (+process.env.LOOK_SLOTS || 2) && !slot; i++) {
-    const f = path.join(os.tmpdir(), 'longroad-look-' + i);
+    const f = path.join(os.tmpdir(), 'iceland-look-' + i);
     try { process.kill(+fs.readFileSync(f, 'utf8'), 0); } catch (e) { if (e.code !== 'EPERM') fs.rmSync(f, { force: true }); }
     try { fs.writeFileSync(f, String(process.pid), { flag: 'wx' }); slot = f; } catch { /* 有人在用 */ }
   }

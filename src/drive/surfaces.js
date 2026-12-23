@@ -1,4 +1,4 @@
-// 下标沿用 longroad/src/drivetrain.js 的 materials：0 柏油 1 砂石 2 黑沙 3 草地苔藓 4 熔岩 5 雪 6 冰
+// 下标沿用 src/drivetrain.js 的 materials：0 柏油 1 砂石 2 黑沙 3 草地苔藓 4 熔岩 5 雪 6 冰
 export const BASE = [
   { name: 'tarmac', grip: 1, peak: 1, roll: .013 },
   { name: 'gravel', grip: .66, peak: 1.8, slide: 1.06, roll: .035, relax: 1.5, rough: .012, wave: 2.3 },
