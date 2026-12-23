@@ -15,7 +15,7 @@ const ROOM = 8;
 /** 熔岩第一次封路在多少米：新手车要先跑起来。 */
 const FIRST = 330;
 /** 熔岩封口给的余量，秒：第一道是从静止开过去的，多给一点；再往后水平 0.45 靠右也刚好赶得上。 */
-const GRACE = [10, 8];
+const GRACE = [12, 10];
 export const entrants = {
   D: ['C', 'box', 'D', 'open', 'camper', 'pickup'],
   C: ['awd', 'pickup', 'box', 'open', 'C', 'coupe'],
@@ -312,6 +312,7 @@ export class Race {
     this.rival = this.chase ? (event.special === 'plane' ? 99 : 23) : 0;
     this.radius = event.points ? 45 : 17;
     this.barrier = 0;
+    this.flow = 14;
     this.closures = [];
     for (let at = FIRST; at < course.length - 15; at += 430) this.closures.push(at);
     this.closesAt = 0;
@@ -457,8 +458,8 @@ export class Race {
     }
     if (e.special === 'lava' && this.barrier < this.closures.length) {
       const gap = this.closures[this.barrier] - progress;
-      if (!this.closesAt && gap < 175) this.closesAt = this.elapsed + GRACE[Math.min(this.barrier, 1)] + Math.max(0, gap) / 19;
-      this.lavaFill = this.closesAt ? clamp(1 - (this.closesAt - this.elapsed) / 14, 0, 1) : 0;
+      if (!this.closesAt && gap < 175) this.closesAt = this.elapsed + (this.flow = GRACE[Math.min(this.barrier, 1)] + Math.max(0, gap) / 19);
+      this.lavaFill = this.closesAt ? clamp(1 - (this.closesAt - this.elapsed) / this.flow, 0, 1) : 0;
       this.lavaFront = 13 - this.lavaFill * 20;
       if (gap < -6) {
         this.barrier++;
