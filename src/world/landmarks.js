@@ -4,14 +4,13 @@ import { relicModels } from '../game/discovery-models.js';
 import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
 import { basaltGLSL } from './basalt.js';
 import * as T from 'three';
-import surf from '../generated/surf.json';
 import records from '../../docs/data/landmarks.json';
 import { project, convergence } from './projection.js';
 import { farGeometry, loadCar } from '../fleet.js';
 import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
 import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss, gullfoss } from './falls.js';
-import { gorge, breakers } from './site-nature.js';
+import { gorge } from './site-nature.js';
 import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { fallsGLSL, mistVertex, mistFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
@@ -19,7 +18,6 @@ import { fleetAt } from './harbour-boats.js';
 import { heroSurface } from './hero-material.js';
 import { airGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
-import { seaTrainGLSL } from './shore-ground.js';
 
 export const sights = new Map(records.filter((s) => s.kind === 'sight').map((s) => [s.id, s]));
 const supplemental = [
@@ -109,10 +107,9 @@ function siteMaterial(env) {
     },
     vertexColors: true,
     side: T.DoubleSide,
-    vertexShader: `attribute vec3 surface; varying vec3 st,p,local,n,objectNormal,axisX,c;varying vec2 breakWave;uniform vec2 siteOrigin;uniform float seconds;
-    ${seaTrainGLSL}
+    vertexShader: `attribute vec3 surface; varying vec3 st,p,local,n,objectNormal,axisX,c;uniform float seconds;
     void main(){st=surface;c=color;vec3 q=position;
-      vec3 shadingNormal=normal;breakWave=vec2(0.);
+      vec3 shadingNormal=normal;
       // 港里的船按实例摆（harbour-boats.js）：品红顶点色换成实例色。
       #ifdef USE_INSTANCING_COLOR
       if(color.r>.99&&color.g<.01&&color.b>.99)c=instanceColor;
@@ -120,35 +117,14 @@ function siteMaterial(env) {
       #ifdef USE_INSTANCING
       q=(instanceMatrix*vec4(q,1.)).xyz;shadingNormal=mat3(instanceMatrix)*shadingNormal;
       #endif
-      if(st.z==44.){
-        vec3 world=(modelMatrix*vec4(q,1.)).xyz;
-        vec3 train=seaTrain(siteOrigin+vec2(world.x,-world.z),4.-136.*st.y,seconds);
-        float phase=-train.x;
-        float group=smoothstep(.30,.84,train.y);
-        breakWave=vec2(phase,group);
-        float crest=.5+.5*cos(phase);
-        float shoal=smoothstep(.015,.21,st.y)*(1.-smoothstep(.87,1.,st.y));
-        float size=1.18+3.23*group;
-        // 浪顶向岸边越过前坡，背坡保留长而缓的上升段。
-        float curl=shoal*(.25+.75*group);
-        q.z-=curl*(4.4*sin(phase)+3.3*crest*crest*crest);
-        float sn=sin(phase),cs=cos(phase);
-        q.y=-.64+shoal*(.68+size*crest*crest*(1.+.26*sn));
-        float dy=shoal*size*crest*(-sn*(1.+.26*sn)+.26*crest*cs);
-        float dz=1./.15-curl*(4.4*cs-4.95*crest*crest*sn);
-        shadingNormal=normalize(vec3(0.,dz,-dy));
-      }else if(st.z>11.5&&st.z<12.5){
-        float phase=seconds*.11+sin(q.x*.013)*.18+sin(q.x*.047)*.05+floor(q.z*.003)*.17;
-        float t=fract(phase),v=q.y;
-        q.z+=11.*(.5-t);q.y=.13+sin(v*3.14159)*(.65+.9*sin(t*3.14159))*(.8+.24*sin(q.x*.057+seconds*.34));
-      }else if(st.z>10.5&&st.z<11.5){float phase=mod(seconds+41.,421.);float strength=smoothstep(0.,1.4,phase)*(1.-smoothstep(3.,7.,phase));
+      if(st.z>10.5&&st.z<11.5){float phase=mod(seconds+41.,421.);float strength=smoothstep(0.,1.4,phase)*(1.-smoothstep(3.,7.,phase));
         q.y*=strength;q.x+=strength*sin(q.y*.3+seconds*4.)*q.y*.025;}
       axisX=modelMatrix[0].xyz;objectNormal=shadingNormal;local=q;p=(modelMatrix*vec4(q,1.)).xyz;n=mat3(modelMatrix)*shadingNormal;
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
     fragmentShader:
       airGLSL + localSunlightGLSL +
       `
-    uniform float cameraRange,ditherPhase;uniform sampler2D atlas,heroAtlas,waterAtlas,bakedFace;uniform highp sampler2DArray photoGround;uniform vec2 siteOrigin;varying vec3 st,p,local,n,objectNormal,axisX,c;varying vec2 breakWave;
+    uniform float cameraRange,ditherPhase;uniform sampler2D atlas,heroAtlas,waterAtlas,bakedFace;uniform highp sampler2DArray photoGround;uniform vec2 siteOrigin;varying vec3 st,p,local,n,objectNormal,axisX,c;
     vec3 tile(vec2 cell,vec2 uv){return texture2D(atlas,(cell+.018+.964*fract(uv))*.5).rgb;}
     ${basaltGLSL}
     ${snowLightGLSL}
@@ -263,38 +239,7 @@ function siteMaterial(env) {
       if(kind>9.5&&kind<10.5 && c.g>c.r*1.04)color=mix(mix(color,color*vec3(1.45,1.0,.55),.85*autumn),vec3(.20,.165,.13),winter);
       if(kind>9.5&&kind<10.5)color*=.71+.49*grain;
       if(kind>12.5)color*=.69+.43*grain;
-      if(kind==12.){
-        float ripple=texture2D(field,local.xz*.08+vec2(seconds*.02,0.)).g;
-        float cap=st.y+(.5-ripple)*.39+.14*sin(local.x*.41-seconds);
-        if(cap<.14 || cap>.89)discard;
-        vec3 foam=sampleCell(waterAtlas,vec2(1,0),vec2(local.x*.087,st.y*1.9+seconds*.09));
-        if(foam.g<.26+.17*abs(2.*st.y-1.))discard;
-        color=mix(vec3(.49,.57,.58),vec3(.94,.97,.96),foam.g);
-      }
-      if(kind==44.){
-        float phase=breakWave.x;
-        float crest=.5+.5*cos(phase);
-        vec3 face=norm;
-        vec2 uv=vec2(local.x*.075,phase*.48+local.x*.011);
-        vec2 folded=abs(fract(uv*.5)*2.-1.);
-        float lace=textureGrad(waterAtlas,(vec2(1,0)+.008+.984*folded)*.5,dFdx(uv)*.492,dFdy(uv)*.492).g;
-        float chop=texture2D(field,vec2(local.x*.035,phase*.16-seconds*.025)).r;
-        float front=(1.-smoothstep(-.10,.35,sin(phase)))*crest;
-        float backlight=.5+.5*dot(-view.xz,sun.xz);
-        vec2 ripples=texture2D(field,local.xz*.072+vec2(seconds*.014,-seconds*.027)).rg-.5;
-        face=normalize(face+vec3(.22*ripples.x,.07*ripples.y,.24*ripples.y));
-        // 北大西洋是深石板色，青绿只在浪峰前坡透光处出现
-        vec3 deep=vec3(.034,.104,.126);
-        vec3 glass=mix(deep,vec3(.13,.36,.31),front*front*(.40+.60*backlight));
-        float fresnel=pow(1.-clamp(dot(face,view),0.,1.),3.);
-        color=mix(glass,horizonColor(reflect(-view,face))*vec3(.82,.92,1.),.05+.50*fresnel);
-        float lip=smoothstep(.81,.98,crest+(chop-.5)*.48);
-        lip+=front*.33*smoothstep(.54,.88,lace+.2*chop);
-        float white=lip*smoothstep(.14,.76,lace+.24*chop)*breakWave.y;
-        color=mix(color,vec3(.84,.92,.90)*(.81+.25*lace),white);
-      }
       float alpha=1.;
-      if(kind==44.)alpha=clamp(smoothstep(.22,.62,.5+.5*cos(breakWave.x))*smoothstep(.02,.30,breakWave.y)+.0,0.,1.);
       if(kind==7. || kind==17.){
         vec3 rapids=sampleCell(waterAtlas,vec2(1,0),local.xz*vec2(.083,.054)+vec2(grain*.87,-seconds*.11));
         color=kind==7.?mix(vec3(.50,.60,.58),vec3(.94,.96,.93),rapids.g):mix(vec3(.13,.22,.23),rapids*.77,smoothstep(.34,.82,rapids.g));
@@ -328,7 +273,7 @@ function siteMaterial(env) {
         color=mix(vec3(.72,.71,.66),vec3(.96,.95,.91),jet);
       }
       if(kind>=53. && kind<=55.)color=forecourt(kind,c,local.xz,grain);
-      if(kind>=20. && kind!=44. && kind!=46. && (kind<50. || kind>=62.)){
+      if(kind>=20. && kind!=46. && (kind<50. || kind>=62.)){
         if(kind==43. || kind==45.){
           vec3 outward=normalize(n);
           if(kind==45. && outward.y<0.)outward=-outward;
@@ -358,7 +303,7 @@ function siteMaterial(env) {
         lit=mix(bath,skyColor(reflection,sunshine),.13+.3*fres)*(.41+.59*daylight)+.018*wave;
       }
       if(kind==49.)lit=mix(vec3(.19,.14,.10),vec3(.55,.46,.34),texture(photoGround,vec3(local.xz*1.1,2.)).g)*(.8+.4*grain)*(.43+.57*daylight);
-      if(kind==18. || kind==44.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
+      if(kind==18.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
       if(kind>4.5&&kind<6.5)lit+=color*.13*(1.-daylight);
       // 白教堂墙背光时也该是白的：补一层天光和雪地、路面的反光。
       if(kind==28. || kind==72. || (kind>=63. && kind<67.))lit+=color*.24*daylight;
@@ -412,7 +357,7 @@ function* relic(m, { geometry, ends }) {
   }
   geometry.dispose();
 }
-const isWater = (kind) => (kind >= 14 && kind <= 16) || kind === 44 || kind === 46 || kind === 47 || kind >= 90;
+const isWater = (kind) => (kind >= 14 && kind <= 16) || kind === 46 || kind === 47 || kind >= 90;
 function* makeSite(s, level, geo, model) {
   const m = new LandmarkMesh(),
     fine = level === 2;
@@ -470,11 +415,6 @@ function* makeSite(s, level, geo, model) {
   else if (s.type === 'canyon') gorge(m, s, (u, v) => elev(u, v) - base, fine);
   else if (s.id === 'kerid') m.ellipsoid(-12, 3.3, -20, 62, 0.09, 62, 0x335e61, f.pool, fine ? 40 : 16); // 岸线由坑底地形切出来
   else if (s.id === 'skutustadagigar') { /* 假火山口在 craters.js */ }
-  // 迪霍拉里的浪沿岸线走，条带浪会在深水里画出白弧。
-  if (surf[s.id] && s.id !== 'dyrholaey') {
-    base = 0;
-    breakers(m, surf[s.id], fine, s.id !== 'diamond-beach');
-  }
   yield;
   const g = yield* m.build();
   if (!model) {
@@ -633,7 +573,7 @@ const decorated = sites.filter(
   (s) =>
     // 教会山直接用实测高程，冰河湖的冰由 ice-shapes.js 现算，都不放地标模型
     (s.id !== 'jokulsarlon' && !['mountain', 'glacier', 'geothermal'].includes(s.type) &&
-      (!['lagoon', 'beach'].includes(s.type) || s.id === 'svartsengi-geothermal-lagoon' || surf[s.id])),
+      (!['lagoon', 'beach'].includes(s.type) || s.id === 'svartsengi-geothermal-lagoon')),
 );
 function relicLevel(distance, current) {
   return distance < (current === 2 ? 110 : 80) ? 2 : 1;

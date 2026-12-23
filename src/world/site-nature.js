@@ -86,33 +86,3 @@ export function gorge(m, s, groundAt, fine) {
     );
   }
 }
-export function breakers(m, profile, fine, southern) {
-  if (southern) {
-    for (let i = 1; i < profile.length; i++) {
-      const a = profile[i - 1], b = profile[i];
-      if (a == null || b == null || Math.abs(a - b) > 27) continue;
-      m.grid(fine ? 5 : 2, fine ? 76 : 38, (u, v) => [
-        -810 + 30 * (i - 1 + u), v, a + (b - a) * u - 4 + v * 136,
-      ], 0xb6c4c5, 44);
-    }
-    return;
-  }
-  for (let k = 0; k < 5; k++) {
-    for (let i = 1; i < profile.length; i++) {
-      const a = profile[i - 1],
-        b = profile[i];
-      if (a == null || b == null || Math.abs(a - b) > 27) continue;
-      m.grid(
-        fine ? 5 : 2,
-        5,
-        (u, v) => {
-          const x = -810 + 30 * (i - 1 + u),
-            z = a + (b - a) * u;
-          return [x, v, z + 8 + k * 21 + v * (8 + 3 * Math.sin(x * 0.028 + k))];
-        },
-        0x9eacac,
-        12,
-      );
-    }
-  }
-}

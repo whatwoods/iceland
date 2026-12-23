@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { turfSwatch } from './turf.js';
-import { waveSwatch } from './water-surface.js';
+import { foamLayer, foamSwatch, waveLayer, waveSwatch } from './water-surface.js';
 import { hillsideSwatch } from './mountain-light.js';
 
 function image(name) {
@@ -44,12 +44,18 @@ function sheet(size, layers) {
 // 颜色的 A 存高度，应答存法线、粗糙度和缝里的遮蔽。扫描材质用实测位移，其余从亮度估。
 async function groundMaps(size, preview) {
   const tail = preview ? '-preview' : '';
-  const [img, scans, cliff, shore] = await Promise.all(['ground' + tail, 'response' + tail, 'hero-cliff', 'hero-water-metal'].map(image));
+  const [img, scans, cliff] = await Promise.all(['ground' + tail, 'response' + tail, 'hero-cliff'].map(image));
   const [canvas, ctx] = sheet(size, 15), [answer, out] = sheet(size, 14);
   const cell = img.width / 3, half = scans.width / 2, n = size * size, mask = size - 1;
   const height = new Float32Array(n), scale = size / 512;
   ctx.drawImage(cliff, 0, 4 * size, size, size);
-  ctx.drawImage(shore, 256, 256, 256, 256, 0, 10 * size, size, size);
+  if (preview) {
+    ctx.fillStyle = 'rgb(128,128,128)';
+    ctx.fillRect(0, foamLayer * size, size, size);
+  } else {
+    await new Promise(requestAnimationFrame);
+    ctx.drawImage(foamSwatch(Math.min(256, size)), 0, foamLayer * size, size, size);
+  }
   if (!preview && size >= 256) ctx.drawImage(turfSwatch(), 0, 12 * size, size, size);
   else {
     ctx.fillStyle = 'rgb(128,128,128)';
@@ -94,7 +100,8 @@ async function groundMaps(size, preview) {
     out.putImageData(bump, 0, answerLayer * size);
   }
   // 11、12 是岩阶坡和冲沟坡的起伏（mountain-light.js），13 是水面波纹。
-  out.drawImage(waveSwatch(Math.min(256, size)), 0, 13 * size, size, size);
+  if (!preview) await new Promise(requestAnimationFrame);
+  out.drawImage(waveSwatch(Math.min(256, size)), 0, waveLayer * size, size, size);
   if (preview) {
     out.fillStyle = 'rgb(128,128,0)';
     out.fillRect(0, 11 * size, size, 2 * size);
