@@ -1,3 +1,4 @@
+import { tuffGLSL } from './coast-rocks.js';
 import { carContactGLSL } from './road-cars.js';
 import { parkingGLSL } from './reynis-parking.js';
 import { fallsDesertGLSL } from './falls-ground.js';
@@ -35,6 +36,7 @@ ${mountainLightGLSL}
 ${localSunlightGLSL}
 ${mineralPools}
 ${volcanicGLSL}
+${tuffGLSL}
 ${shoreGroundGLSL}
 uniform vec2 carXY,carDir,origin;${carContactGLSL}
 ${waterSurfaceGLSL}
@@ -129,6 +131,8 @@ void main(){
  // 低档地面也要和高档一样：冰河湖岸是黑灰砂，不是草。
  float lakeShore=(1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.))))*(1.-smoothstep(8.,40.,altitude));
  dry=mix(dry,vec3(.115,.118,.122)*(.75+.55*broad.r),lakeShore*(1.-snow));
+ vec2 dyrLow=dyrRockAt(xy,1.-N.y,altitude);
+ if(dyrLow.x>.001)dry=mix(dry,dyrTuff(vec3(local.x,altitude,local.z),.35),dyrLow.x*(1.-.7*snow));
  frozenLand(dry,N,xy,snow,float(id==2),d,hill);
  dry=mix(fallsAutumn(desertGravel(dry,xy,groundMeters,d,1.-N.y,altitude),xy,1.-N.y,altitude,winter),dry,snow);
  float openSky=ambientMap((xy-gridOrigin)/800.)*(.48+.84*hill.hollow)*(1.-.17*smoothstep(.016,.19,-frame.x));
@@ -280,6 +284,9 @@ void main(){
  float inland=lakeBoundary(xy,base,ids,weight(ids,w,1),surveyUV,aerialColor,dist)*(1.-smoothstep(.002,.048,slope));
  if(fallsDry(xy,altitude))inland=0.;
  inland*=1.-dryTown;
+ // 冰河湖水面就在海拔零米：百米水域格盖到了滩上，高处的平地会冒出孤立的水洼。
+ inland*=1.-lagoonShore*smoothstep(.8,2.,altitude);
+ // 冰河湖东岸观景处脚下：百米水域格加抖动在滩上留下一块孤立的水洼。
  // 数据里冰舌下段标成了水：冰河湖周围高出湖面的“水面”按冰处理。
  float tongue=smoothstep(10.,28.,altitude)*(1.-smoothstep(9000.,11000.,length(xy-vec2(637702.,397165.))));
  ice=max(ice,inland*tongue);inland*=1.-tongue;
@@ -357,6 +364,11 @@ void main(){
  frozenLand(col,n,xy,snowCover,ice,dist,hill);
  col=mix(col,fallsAutumn(desertGravel(col,xy,uvLocal,dist,slope,altitude),xy,slope,altitude,winter),(1.-max(sea,inland))*(1.-snowCover));
  snowLedges(col,hill,altitude,steepness,snowCover*(1.-ice),dist,macro,stones);
+ // 迪霍拉里：岬角的陡坡和海里的小岛露岩，颜色和石拱网格一致（coast-rocks.js）。
+ vec2 dyr=dyrRockAt(xy,slope+.05*(middle.r-.5),altitude);
+ float dyrIslet=dyr.y;
+ if(dyr.x>.001)
+   col=mix(col,dyrTuff(vec3(local.x,altitude,local.z),dot(texture(photoGround,vec3(uvLocal*.11,2.)).rgb,vec3(.27,.61,.12))),dyr.x*(1.-.7*snowCover));
  float landAO=ambientMap((xy-gridOrigin)/800.);
  float openSky=landAO*(.48+.84*hill.hollow)*(1.-.19*hollow)*(.88+.12*max(0.,n.y));
  vec2 lightUV=sunlightUV(local);
@@ -535,12 +547,29 @@ void main(){
      // 退潮后的湿沙像一层薄镜，越靠水边越亮。
      float sheen=coastal.x*smoothstep(-.4,.6,fringe-reach)*(1.-smoothstep(reach+1.5,reach+9.+6.*clods.a,fringe))*(1.-smoothstep(1.6,4.,altitude))*(1.-snowCover);
      if(sheen>.01)col=mix(col,horizonColor(waveMirror(V,normalize(vec3(0.,1.,0.)+.05*vec3(middle.r-.5,0.,clods.a-.5)),.004)),sheen*(.06+.80*pow(1.-clamp(V.y,0.,1.),3.5)));
-     float foam=surfFoam(train,fringe,reach,coastal.y,uvLocal,.6*middle.r+.4*macro.r,wind,seconds);
+     // 迪霍拉里岬角下是深水：浪带会绕着小岛画同心圆，去掉。
+     float foam=surfFoam(train,fringe,reach,coastal.y,uvLocal,.6*middle.r+.4*macro.r,wind,seconds)*(1.-dyrIslet);
      float breaker=smoothstep(-106.,-64.,coast)*(1.-smoothstep(-8.,3.,coast));
-     float face=breaker*coastal.x*coastal.y*train.y*smoothstep(-.28,.79,cos(train.x-.58))*(1.-foam);
+     float face=(1.-dyrIslet)*breaker*coastal.x*coastal.y*train.y*smoothstep(-.28,.79,cos(train.x-.58))*(1.-foam);
      float faceLight=clamp(1.-facet.y,0.,1.)*(.65+.35*dot(-V.xz,sun.xz));
      col=mix(col,mix(vec3(.040,.125,.140),vec3(.13,.36,.31),faceLight)*(.24+.76*daylight),face*.77);
      col=mix(col,illuminate(vec3(.91,.94,.92),max(.2,sun.y),visibility),foam*coastal.x*(1.-calm)*(1.-smoothstep(2.,6.,altitude)));
+   }
+   // 钻石沙滩的退浪：沿着向海的坡面拉出一绺绺白沫，越靠浪头越密，带着细碎的泡点流回海里。
+   // 用局部坐标，大坐标的浮点步长会让细纹成马赛克。
+   vec2 diamond=uvLocal+(origin-vec2(637822.,396389.));
+   float backZone=1.-smoothstep(320.,520.,length(diamond));
+   if(backZone>.001 && altitude<3.5){
+     vec2 seaward=vec2(-.292,-.956);
+     float al=dot(diamond,vec2(-seaward.y,seaward.x)),ac=dot(diamond,seaward)-seconds*1.5;
+     float sway=coastNoise(vec2(al*.21,ac*.11));
+     float streak=.55*coastNoise(vec2(al*1.9+3.2*sway,ac*.12))+.45*coastNoise(vec2(al*5.3+6.*sway,ac*.34+9.));
+     float lace=coastNoise(vec2(al*4.1,ac*2.3))*.6+.4*coastNoise(vec2(al*11.,ac*7.));
+     float surge=fringe+5.*(coastNoise(vec2(al*.09,seconds*.11))-.5)-4.*sin(seconds*.62+al*.045);
+     float run=smoothstep(-7.,0.,surge)*(1.-smoothstep(9.,23.,surge));
+     float lip=exp(-abs(surge-13.)*.55)*smoothstep(.25,.7,sway+.4*clods.a-.2);
+     float white=run*(smoothstep(.45,.85,streak)*(.25+.8*lace)+.45*smoothstep(.66,.88,lace))+lip*(.2+.8*smoothstep(.3,.72,lace));
+     col=mix(col,illuminate(vec3(.88,.91,.91),max(.35,sun.y),visibility),clamp(white*1.35,0.,.9)*backZone*(1.-snowCover));
    }
    if(coastal.x<1. && fringe>-190. && fringe<80. && altitude<4.1){
      float aa=min(16.,fwidth(coast));

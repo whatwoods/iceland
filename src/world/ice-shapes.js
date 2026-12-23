@@ -102,9 +102,9 @@ const recipes = [
   // 5 搁浅碎冰：断口还利的棱块，一头翘起
   [{ sharp: true, planes: [face(.42, .9, .12, .5), face(-.55, .8, -.2, .46), face(.05, -1, -.05, .3), ...ring(5, .5, 1.05, 1.5, 67)], rough: .07, pit: .028, pitScale: 4, flute: 0, notch: 0 },
    { sharp: true, center: [-.38, .06, .22], size: [.5, .9, .34], planes: [face(-.7, .75, .2, .42), face(.6, .6, 0, .5), face(0, -1, 0, .4), ...ring(4, .45, .9, 1.2, 69)], rough: .05, pit: .02, pitScale: 4, flute: 0, notch: 0 }],
-  // 6 搁浅碎冰：扁板带尖角豁口
-  [{ sharp: true, planes: [face(.3, 1, -.2, .34), face(-.5, .8, .2, .4), face(0, -1, 0, .2), ...ring(5, .45, 1.15, 1.3, 71)], rough: .08, pit: .03, pitScale: 3.4, flute: 0, notch: 0 },
-   { sharp: true, center: [.45, .03, .2], size: [.52, 1, .36], planes: [face(.75, .65, .1, .42), face(-.45, .85, 0, .4), face(0, -1, 0, .3), ...ring(4, .4, .95, 1.2, 73)], rough: .06, pit: .025, pitScale: 3.5, flute: 0, notch: 0 }],
+  // 6 搁浅碎冰：厚实的浑圆棱块，侧边带一个鼓包
+  [{ sharp: true, planes: [face(.25, 1, -.15, .56), face(-.65, .7, .3, .54), face(0, -1, 0, .3), ...ring(7, .66, 1.0, 1.1, 71)], rough: .09, pit: .05, pitScale: 3, flute: 0, notch: .05 },
+   { sharp: true, center: [.46, .02, .2], size: [.55, .78, .5], planes: [face(.6, .7, .1, .5), face(-.45, .85, 0, .48), face(0, -1, 0, .35), ...ring(5, .55, .95, 1.1, 73)], rough: .08, pit: .04, pitScale: 3.5, flute: 0, notch: 0 }],
 ];
 
 // 生成器：每算几十个点让一次，调用方按时间片推进。

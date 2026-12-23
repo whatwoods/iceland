@@ -51,29 +51,53 @@ function prism(m, o) {
 }
 
 // 雷尼斯山脚的柱状节理：柱宽不到一米、成百上千根。崖脚断柱成阶，中段笔直，上层歪斜错乱，顶上盖一层枯黄草。
-export const coastGLSL = `
+// 迪霍拉里的棕褐凝灰岩：石拱网格和它背后的地形崖面（land-material.js）共用。
+// 大块色斑加水平层理为主，少量竖裂缝和鸟粪白痕。
+export const tuffGLSL = `
 float coastNoise(vec2 p){
  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  vec4 h=fract(sin(vec4(dot(i,vec2(12.99,78.23)),dot(i+vec2(1,0),vec2(12.99,78.23)),dot(i+vec2(0,1),vec2(12.99,78.23)),dot(i+vec2(1,1),vec2(12.99,78.23))))*437.585);
  return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
 }
+// 岬角一带地形露岩的范围。u 指向外海；x 是岩色比例，y 是外海小岛区（整座露岩，也不画浪带）。
+vec2 dyrRockAt(vec2 xy,float slope,float altitude){
+ vec2 d=xy-vec2(493671.,321496.);
+ vec2 l=vec2(dot(d,vec2(-.766,-.643)),dot(d,vec2(-.643,.766)));
+ float zone=(1.-smoothstep(430.,520.,abs(l.y)))*smoothstep(-520.,-420.,l.x)*(1.-smoothstep(300.,380.,l.x));
+ float islet=zone*smoothstep(-135.,-115.,l.x);
+ return vec2(max(zone*smoothstep(.09,.2,slope)*smoothstep(3.,9.,altitude),islet*smoothstep(-.5,.2,altitude)),islet);
+}
+vec3 dyrTuff(vec3 world,float grit){
+ float along=dot(world.xz,vec2(-.766,.643));
+ float warp=coastNoise(vec2(along*.022,world.y*.03)+3.);
+ float y=world.y+9.*(warp-.5)+along*.035;
+ float blot=coastNoise(vec2(along,world.y*1.4)*.028+19.),patch1=coastNoise(vec2(along,world.y*1.3)*.11+5.);
+ float bed=coastNoise(vec2(along*.012,y*.23)+57.),thin=coastNoise(vec2(along*.05,y*.95)+23.);
+ vec3 c=mix(vec3(.225,.182,.142),vec3(.475,.385,.272),smoothstep(.22,.78,.65*blot+.35*bed));
+ c=mix(c,vec3(.30,.285,.262),smoothstep(.55,.85,patch1)*.55);
+ c*=(.86+.28*bed)*(.90+.20*thin)*(.83+.34*patch1)*(.72+.60*grit);
+ float crack=smoothstep(.76,.90,coastNoise(vec2(along*.19+1.6*warp,world.y*.022)+41.));
+ c*=1.-.30*crack;
+ float guano=smoothstep(.64,.84,coastNoise(vec2(along*.55,world.y*.045)+83.))*smoothstep(.50,.75,coastNoise(vec2(along*.045,world.y*.06)+91.));
+ c=mix(c,vec3(.58,.56,.50),guano*.4);
+ return c*mix(.45,1.,smoothstep(.8,7.,world.y+4.*(blot-.5)));
+}
+`;
+
+export const coastGLSL = `
+
+${tuffGLSL}
 vec3 coastColumn(vec3 world,inout vec3 N,vec3 paint,float dist){
  if(fract(st.z)>.1){
-  // 迪霍拉里的崖壁：暖褐色，竖向的水痕和裂隙为主，横向岩层很淡。
-  // 沿崖面走向取横坐标（朝向 230°），崖面进出不会把水痕扭弯。
+  // 迪霍拉里：崖面是凝灰岩，朝上的面盖一层薄草皮。
   float along=dot(world.xz,vec2(-.766,.643));
-  along+=5.*(coastNoise(vec2(along*.035,world.y*.085)+13.)-.5);
-  // 竖向拉长的值噪声：宽水痕、细裂隙、淡层理、大色斑。
-  float streak=coastNoise(vec2(along*.17,world.y*.013)),fine=coastNoise(vec2(along*.9,world.y*.045)+31.);
-  float bed=coastNoise(vec2(along*.014,world.y*.21)+57.),blot=coastNoise(vec2(along,world.y)*.045);
   float g=dot(texture(photoGround,vec3(vec2(along,world.y)*.083,2.)).rgb,vec3(.27,.61,.12));
-  N=tilted(N,(1.3*streak+.45*fine+g*.6)*(1.-smoothstep(120.,900.,dist)));
-  vec3 c=mix(vec3(.27,.20,.14),vec3(.48,.37,.255),smoothstep(.2,.8,.5*streak+.5*blot));
-  // 断续的层理缝把竖纹切开。
-  float seam=(1.-smoothstep(.0,.09,abs(fract(world.y*.16+1.7*coastNoise(vec2(along*.04,world.y*.05)+7.))-.5)))*smoothstep(.35,.7,fine+blot-.4);
-  c*=(.82+.36*fine)*(.80+.40*bed)*(.68+.68*g)*(1.-.13*seam);
-  c=mix(c,vec3(.50,.45,.36),smoothstep(.62,.82,coastNoise(vec2(along*.33,world.y*.02)+83.))*.45);
-  return c*paint.r*mix(.5,1.,smoothstep(1.,8.,world.y+4.*(blot-.5)));
+  float near=1.-smoothstep(200.,1200.,dist);
+  float turf=smoothstep(.62,.86,N.y+.22*(coastNoise(world.xz*.13)-.5))*smoothstep(24.,34.,world.y);
+  N=tilted(N,(g-.35)*.9*near);
+  vec3 c=dyrTuff(world,g);
+  vec3 grass=mix(vec3(.135,.150,.060),vec3(.250,.200,.100),smoothstep(.3,.7,coastNoise(world.xz*.06+7.)))*(.55+1.2*g);
+  return mix(c,grass,turf)*paint.r;
  }
  // 蓝分量很低的是崖顶枯草。
  if(paint.b<paint.r*.55){
@@ -245,10 +269,11 @@ function spire(m, fine, o) {
   }, (u, v) => {
     const s = .8 + .4 * value(u * 23 + seed, v * 5);
     // 鸟粪的白痕和顶上一点枯苔。
+    if (o.surface) return [s * o.tone, s * o.tone, s * o.tone];
     const white = Math.max(0, value(u * 31, v * 4 + seed) - .68) * 2.2 * Math.max(0, 1 - Math.abs(v - .55) * 2.4);
     const moss = Math.max(0, v - .62) * Math.max(0, value(u * 17 + 3, v * 11) - .45) * 2;
     return [tint[0] * s + white * .3 + moss * .07, tint[1] * s + white * .3 + moss * .06, tint[2] * s + white * .28];
-  }, column);
+  }, o.surface || column);
 }
 
 // 三组石柱：靠岸的是带锯齿双峰的大金字塔，中间一座多齿的岩堡，外面是细长的独柱。
@@ -283,33 +308,37 @@ export function seaStacks(m, fine, place) {
 // 迪霍拉里：一道伸进海里的高崖，近海端穿一个大拱，崖顶平坦。u 沿岬角指向外海，z 是厚度方向。
 export function headland(m, fine, groundAt) {
   // 崖面走 coastColumn 里的崖壁分支（79.25），颜色分量是亮度。
-  const start = -172, end = 78, cliff = 79.25, cap = 84;
+  const start = -172, end = 78, cliff = 79.25;
   // 根部往西北弯，接到地形里的岬角高地上。
   const bend = (u) => 112 * Math.pow(Math.min(1, Math.max(0, (-30 - u) / 135)), 1.3);
   const top = (u) => {
     const land = 1 - Math.min(1, Math.max(0, (u + 165) / 120));
     const saddle = Math.exp(-(((u + 18) / 30) ** 2)), prow = Math.exp(-(((u - 56) / 26) ** 2));
-    return 52 + 20 * land - 10 * saddle + 9 * prow + 3.5 * (value(u * .055, 4) - .5) + 1.6 * (value(u * .21, 9) - .5);
+    return 54 + 27 * land - 7 * saddle + 9 * prow + 3.5 * (value(u * .055, 4) - .5) + 1.6 * (value(u * .21, 9) - .5);
   };
-  // 拱洞：靠海一侧陡直，靠陆一侧斜着落进水里。
+  // 拱洞：圆拱，跨 64 米、高 36 米；靠海那侧留一根粗柱。
   const hole = (u) => {
-    if (u <= -34 || u >= 34) return -4;
-    const a = u < 8 ? (u + 34) / 42 : (34 - u) / 26;
-    return -4 + 33 * Math.pow(Math.sin(Math.min(1, a) * Math.PI / 2), u < 8 ? .9 : .42);
+    const x = (u - 10) / 32;
+    return Math.abs(x) >= 1 ? -4 : -4 + 40 * Math.sqrt(1 - x * x) * (1 + .05 * (value(u * .21, 17) - .5));
   };
   const half = (u) => {
     const tip = Math.min(1, Math.max(0, (end - u) / 12));
     return (22 + 7 * (value(u * .03, 2) - .5) + 17 * Math.exp(-(((u - 52) / 24) ** 2)) + 26 * Math.max(0, (-u - 30) / 120)) * (.55 + .45 * Math.sqrt(tip));
   };
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const depth = (u, y, side) => {
-    // 起伏以竖向的棱和槽为主，横向的鼓包很小，不然受光后成一团团花斑。
-    const rib = value(u * .23 + side * 7, y * .009) - .5, block = value(u * .67, y * .03 + side) - .5;
+    // 水平层理：每层各自进出，层间是窄台阶；上面叠大块鼓包、小块棱角和几道竖裂缝。
+    const layer = (y + 6 * (value(u * .03, 11) - .5) + u * .035) / 7.5, k = Math.floor(layer);
+    const off = (n) => value(u * .045 + side * 13, n * 5.37) - .5;
+    const ledge = off(k) + (off(k + 1) - off(k)) * smooth(.7, 1, layer - k);
+    const bulge = value(u * .048 + side * 9, y * .05) - .5, block = value(u * .19 + side * 3, y * .16) - .5;
+    const crack = smooth(.68, .86, value(u * .13 + side * 2, y * .014 + 5));
     // 近水面被浪掏进去，中段鼓出，崖顶收一点。
     const t = y / top(u);
-    const profile = 1.12 - .22 * t * t - .17 * Math.exp(-(((y - 3) / 4) ** 2)) + .1 * Math.exp(-(((t - .3) / .2) ** 2));
-    return bend(u) + side * (half(u) * profile + 5 * rib + 1.6 * block);
+    const profile = 1.14 - .2 * t * t - .2 * Math.exp(-(((y - 3) / 4) ** 2)) + .1 * Math.exp(-(((t - .34) / .22) ** 2));
+    return bend(u) + side * (half(u) * profile + 6 * ledge + 13 * bulge + 4 * block - 5 * crack);
   };
-  const cols = fine ? 150 : 56, rows = fine ? 34 : 12;
+  const cols = fine ? 150 : 56, rows = fine ? 46 : 14;
   const along = (a) => start + (end - start) * a;
   const paint = (a) => {
     const u = along(a);
@@ -326,19 +355,18 @@ export function headland(m, fine, groundAt) {
   m.grid(cols, fine ? 8 : 4, (a, v) => {
     const u = along(a), y = top(u), z = depth(u, y, -1) + (depth(u, y, 1) - depth(u, y, -1)) * v;
     return [u, y + Math.sin(v * Math.PI) * 1.7 * value(u * .09, v * 5) , z];
-  }, paint, cap);
-  m.grid(fine ? 72 : 28, fine ? 8 : 3, (a, v) => {
-    const u = -34 + 68 * a, y = hole(u), z = depth(u, y, 1) + (depth(u, y, -1) - depth(u, y, 1)) * v;
-    return [u, y + (value(u * .2, v * 6) - .5) * 4.5 * Math.sin(v * Math.PI), z];
   }, paint, cliff);
+  m.grid(fine ? 72 : 28, fine ? 10 : 3, (a, v) => {
+    const u = -22 + 64 * a, y = hole(u), z = depth(u, y, 1) + (depth(u, y, -1) - depth(u, y, 1)) * v;
+    return [u, y + ((value(u * .17, v * 7) - .5) * 5 + (value(u * .5, v * 19) - .5) * 1.6) * Math.sin(v * Math.PI), z];
+  }, () => [.6, .6, .6], cliff);
   m.grid(fine ? 18 : 8, rows, (a, v) => {
     const y = -4 + (top(end) + 4) * v, front = depth(end, y, 1), back = depth(end, y, -1);
     return [end + Math.sin(a * Math.PI) * (6 + 3 * value(a * 7, y * .09)), y, front + (back - front) * a];
   }, shaded, cliff);
-  // 岬角两侧地形里的两座小岛，外面裹一层暗色岩壁，不让它们顶着草皮立在海里。
-  // 第四座是西南外海那座绿锥（地形里的小岛），一样裹成礁岩。
-  for (const [x, z, h, rx, rz, seed] of [[62, -53, 41, 24, 19, 51], [34, -47, 33, 23, 17, 53], [54, 46, 29, 24, 16, 57], [118, -4, 13, 24, 15, 61], [-45, -376, 45, 46, 44, 67]])
-    spire(m, fine, { x, z, h, rx, rz, taper: .42, tip: .34, lean: [0, 0], tint: [.30, .245, .185], seed });
+  // 岬角两侧地形里的小岛和西南外海的礁，外面裹同一种岩壁（地形那层在 land-material.js 里涂成岩色）。
+  for (const [x, z, height, rx, rz, seed] of [[62, -53, 44, 24, 19, 51], [34, -47, 34, 23, 17, 53], [54, 46, 29, 24, 16, 57], [118, -4, 15, 24, 15, 61], [-45, -376, 88, 56, 52, 67]])
+    spire(m, fine, { x, z, h: height, rx, rz, taper: .42, tip: .34, lean: [0, 0], seed, surface: cliff, tone: .92 });
 }
 
 // 迪霍拉里灯塔：白色两层方楼，当中起方塔，红色灯笼顶。
