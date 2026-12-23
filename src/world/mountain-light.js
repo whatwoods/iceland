@@ -184,11 +184,11 @@ vec3 massifTone(float height,float steep,float dist){
  float far=max(smoothstep(.08,.30,steep),smoothstep(70.,240.,height))*smoothstep(120.,900.,dist);
  // 流纹岩本来就亮，埃亚菲亚德拉南坡实拍偏深。
  // 斯奈山半岛的苔绿再亮些，东部原有的底色已经够。辉长岩是冷灰的。
- vec3 gain=vec3(1.66,1.54,1.30)*(1.-.17*smoothstep(600000.,660000.,xy.x));
+ vec3 gain=vec3(1.57,1.52,1.42)*(1.-.17*smoothstep(600000.,660000.,xy.x));
  gain*=mix(vec3(1.),vec3(1.14,1.18,1.52),1.-smoothstep(9000.,16000.,length(xy-vec2(297000.,500000.))));
  gain=mix(gain,vec3(1.28,1.29,1.30),intrusive(xy));
  gain=mix(gain,vec3(1.04,1.04,1.02),volcanicProvinces(xy).x);
- gain=mix(gain,vec3(1.32,1.22,1.02),1.-smoothstep(12000.,18000.,length(xy-vec2(469000.,343500.))));
+ gain=mix(gain,vec3(1.22,1.20,1.12),1.-smoothstep(12000.,18000.,length(xy-vec2(469000.,343500.))));
  return mix(vec3(1.),gain,far);
 }
 float layeredNoise(vec2 q){return .62*texture(field,q).r+.38*texture(field,q*2.7+.41).a;}
@@ -300,27 +300,35 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
  if(bedding>.01){
    vec2 p=xy-vec2(500000.,400000.);
    // 层面微倾，沿走向再起伏几米；崖线被冲沟切断。
-   float bedded=height+dot(p,vec2(-.021,.013))+4.*(broad.r-.5)+1.5*(grain.r-.5);
+   vec4 sag=texture(field,vec2(p.x+p.y*.3,p.y-p.x*.3)*.0016+.53);
+   float bedded=height+dot(p,vec2(-.021,.013))+4.*(broad.r-.5)+1.5*(grain.r-.5)+26.*(sag.r-.5)+12.*(sag.a-.5);
    float px=fwidth(height)+.02*fwidth(xy.x);
    vec4 run=texture(field,vec2(p.x+p.y*.6,p.y-p.x*.6)*.0021+vec2(bedded*.0011,0.));
+   // 一道崖走一两百米就尖灭，隔一段在别的高度接上。
+   float reach=smoothstep(.36,.60,texture(field,vec2(p.x+p.y*.7,p.y-p.x*.4)*.0047+vec2(floor(bedded/53.)*.371,bedded*.0006)).a);
+   // 东部峡湾和教会山的熔岩台阶本来就连贯。
+   reach=mix(reach,1.,max(.7*smoothstep(600000.,660000.,xy.x),.8*(1.-smoothstep(1500.,3500.,length(xy-vec2(296520.,500170.))))));
    vec3 thin=lavaBeds(bedded,31.,px/31.*.65,run),thick=lavaBeds(bedded+37.,88.,px/88.*.8,run.gbar);
    float gully=1.-smoothstep(.28,.62,hill.hollow);
    float broken=smoothstep(.50,.72,texture(field,p*.0047+vec2(bedded*.0019,.31)).r+.25*gully);
-   float face=mix(thin.x,max(thin.x,thick.x),.45)*(1.-.75*broken);
+   float face=mix(thin.x*reach,max(thin.x*reach,thick.x*(.35+.65*reach)),.45)*(1.-.75*broken);
    vec3 rockTone=mix(vec3(.142,.126,.112),vec3(.290,.240,.194),mix(thin.z,thick.z,.5))*(.90+.5*(grain.a-.5)+.3*(grain.r-.5));
    float damp=(1.-smoothstep(220.,720.,height+240.*(broad.a-.5)))*(1.-.75*autumn);
-   vec3 moss=mix(vec3(.250,.300,.095),vec3(.450,.480,.155),grain.r);
+   vec3 moss=mix(vec3(.245,.262,.128),vec3(.390,.392,.215),grain.r);
    vec3 rubble=mix(vec3(.270,.245,.212),vec3(.400,.362,.305),grain.a)*(.9+.3*(broad.r-.5));
    vec3 ledgeTone=mix(rubble,moss,damp*smoothstep(.18,.56,broad.r+.45*(grain.r-.5)-.20*gully+.28*(1.-smoothstep(.4,.95,steep))));
    vec3 beds=mix(ledgeTone,rockTone,face);
-   beds*=1.-.26*thin.y-.20*thick.y;
+   beds*=1.-.26*thin.y*reach-.20*thick.y*(.35+.65*reach);
    // 坡积锥盖住下部崖线。
    float talus=smoothstep(.56,.74,.5*gully+.5*broad.a+.25*(1.-smoothstep(.5,.8,steep)))*(1.-smoothstep(.75,1.05,steep));
    beds=mix(beds,rubble*(.95+.5*(grain.r-.5)),talus*.7);
-   color=mix(color,beds,bedding*.94);
+   color=mix(color,beds,bedding*.86);
    vec2 out2=normal.xz/max(.05,length(normal.xz));
    normal=normalize(normal+vec3(out2.x,0.,out2.y)*(face-.4)*.30*bedding*(1.-talus)*(1.-smoothstep(.3,.8,px/31.)));
  }
+ float dull=smoothstep(.10,.40,steep)*smoothstep(30.,200.,dist)*bare*(1.-winter)*(1.-intrusive(xy));
+ float grey=dot(color,vec3(.30,.60,.10)),patch_=texture(field,xy*.0017+vec2(height*.0021,.6)).r;
+ color=mix(color,grey*mix(vec3(1.04,1.0,.90),vec3(1.12,.99,.80),smoothstep(.42,.62,patch_)),dull*(.22+.30*smoothstep(.35,.68,patch_+.3*(broad.a-.5))));
  float massif=intrusive(xy)*bare;
  if(massif>.01){
    // 辉长岩的尖峰是深灰褐的裸岩，峰下一层层碎石锥灰里带粉，草只爬到坡脚。
