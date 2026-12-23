@@ -58,6 +58,8 @@ float barRise=0.,waterEdge=-32.;
 float foamLift(){return LOW_TERRAIN==1?1.:1.+.38*cloud;}
 float riverBars(Water w,vec2 point,float dist,float height,float cover,float grain){
  float wide=w.silt*(1.-smoothstep(60.,130.,height)),narrow=w.channel*(1.-smoothstep(.80,.93,cover))*(1.-wide);
+ // 大瀑布的上下游水面是满的。
+ float full=1.-fallsSilt(point);wide*=full;narrow*=full;
  if(wide+narrow<.01)return 0.;
  vec2 p=vec2(local.x,-local.z),dx=dFdx(p),dy=dFdy(p);
  float px=max(length(dx),length(dy)),dry=0.;
@@ -155,6 +157,9 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  a=mix(a,vec3(.31,.100,.092),w.inland*glacierAt.x);b=mix(b,vec3(.050),w.inland*glacierAt.x);
  a=mix(a,vec3(.43,.50,.78),w.inland*glacierAt.y);b=mix(b,vec3(.60),w.inland*glacierAt.y);
  a=mix(a,vec3(.74,.82,1.30),sqrt(w.silt));b=mix(b,vec3(1.60),w.silt);
+ // 瀑布上下游的浑水带土黄，和急流、水帘同色（rapidsWater 的底色）。
+ float turbid=w.inland*fallsSilt(xy);
+ a=mix(a,vec3(.36,.45,1.10),turbid);
  float pool=w.inland*${disc(silica)};
  a=mix(a,vec3(.95,.105,.030),pool);b=mix(b,vec3(2.),pool);
  // 破浪打进水里的气泡只散射不吸收，加进海水就是浪后那片青绿；离岸近的再混进翻起的黑沙。
@@ -202,6 +207,8 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  // 湖和内湾的远端映的是对岸，不是天边：没有倒影图的地方按掠视的角度压暗，免得远处横着一条亮青色。
  env*=1.-vec3(.55,.48,.50)*level*(1.-reflectedShare)*(1.-smoothstep(.015,.075,V.y));
  float cosine=max(.02,mix(V.y,dot(V,wn),.72)),F=waterFresnel(cosine,rough);
+ // 浑水流急，水面碎，朝着人的小坡面多，映天的少。
+ F*=1.-.35*w.silt-.25*turbid;
  vec3 c=sqrt(mix(squared(body),squared(env),F));
  // 太阳低的时候，太阳周围那团亮天也映在水上，铺成比日光本身宽得多的一片暖色。
  float path=sunGlitter(V,sun,tilt,rough);
@@ -217,7 +224,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
 #if LOW_TERRAIN != 1
  if(river>.4){
-   float rapid=smoothstep(.014,.10,w.steep),rim=.05*(1.-smoothstep(.0,.22,w.shallow));
+   float rapid=max(.55*turbid,smoothstep(.014,.10,w.steep)),rim=.05*(1.-smoothstep(.0,.22,w.shallow));
    amount=max(amount,river*clamp(smoothstep(.60-.26*rapid,.98-.22*rapid,.62*streak+.38*waves.crest)*(.10+.95*rapid)+rim*streak,0.,mix(.95,.42,smoothstep(1.,6.,px))));
  }
 #endif

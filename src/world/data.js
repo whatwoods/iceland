@@ -1,3 +1,4 @@
+import { inFallsDry, inFallsRiver } from './falls-ground.js';
 import { onHarpaQuay } from './harpa-quay.js';
 import { townDry } from './harbours.js';
 import { braidDepth } from './braids.js';
@@ -410,6 +411,8 @@ export class Geography {
     const height = this.base(x, y);
     // 冰河湖通海，百米水域格盖到滩上的部分按高程还给陆地。
     if (height > .9 && Math.hypot(x - 637702, y - 397165) < 3200) return 0;
+    if (inFallsDry(x, y, () => height)) return 0;
+    if (inFallsRiver(x, y)) return depth;
     // 辫状河只有水道里有水，石滩是干的，和画面读同一块水道图。
     return Math.min(depth, braidDepth(x - this.x, y - this.y, cover, height, this.riverCode));
   }
