@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert';
 import data from '../src/generated/events.js';
+import { arrivalOf, settleTrip, trips } from '../src/game/trips.js';
 import { byId, capitalOf, chart, focus, lockOf, marks, nextGoal, pace, regions, stamp, stampCount } from '../src/game/career.js';
 import { award, levelOf, newProgress, settleRace } from '../src/game/progress.js';
 import { cars } from '../src/drivetrain.js';
@@ -14,9 +15,11 @@ const players = {
   比赛为主: { medal: 2.4, stars: 2, races: 1, chal: 0.3, see: 0.2 },
   什么都来: { medal: 2, stars: 2, races: 0.5, chal: 0.5, see: 0.6 },
   逛岛为主: { medal: 1.5, stars: 1.5, races: 0.2, chal: 0.6, see: 1 },
+  爱开长路: { medal: 1.8, stars: 1.5, races: 0.3, chal: 0.4, see: 0.6 },
   新手: { medal: 1.1, stars: 1.2, races: 0.5, chal: 0.5, see: 0.5 },
 };
-const minutes = { race: 4, retry: 3, chal: 2, see: 6, camp: 7 };
+const minutes = { race: 4, retry: 3, chal: 2, see: 6, arrive: 12, camp: 3 };
+const roads = { 爱开长路: true };
 let failed = 0;
 const need = (ok, text) => { if (!ok) { failed++; console.log('  不合格：' + text); } };
 for (const [who, style] of Object.entries(players)) {
@@ -30,6 +33,9 @@ for (const [who, style] of Object.entries(players)) {
   while (stampCount(p) < 8) {
     const id = focus(p), r = byId[id], t0 = time, m0 = p.money;
     p.camps.push(id); award(p, 'camp'); time += minutes.camp;
+    const way = arrivalOf(id), long = trips.find((t) => t.region === id);
+    if (way) { settleTrip(p, way, 15000, 15 / way.pace[1] * 3600 - 1, 'D'); time += minutes.arrive; }
+    if (roads[who]) { settleTrip(p, long, 60000, 60 / long.pace[1] * 3600 - 1, 'D'); time += 60 / long.pace[1] * 60 + 2; }
     const todo = { races: index[id].events.filter((e) => !p.finishes[e.id] && !lockOf(p, e)), chal: index[id].challenges.slice(), see: index[id].sites.slice() };
     assert(todo.races.length || marks(p, id).ran, id + ' 没有能跑的赛事');
     let guard = 0;
@@ -48,7 +54,7 @@ for (const [who, style] of Object.entries(players)) {
     stamp(p, id);
     const best = Object.entries(cars).filter(([k, c]) => !p.owned.includes(k) && c.price <= p.money && !regions.some((q) => q.prize === k) && !['box', 'camper', 'coupe', 'classic', 'super'].includes(k)).sort((a, b) => b[1].price - a[1].price)[0];
     rows.push([r.name, Math.round(time - t0) + ' 分', '+' + Math.round((p.money - m0) / 1000) + 'k', marks(p, id).have + '/' + r.need].join(' '));
-    need(time - t0 > 25 && time - t0 < (who === '新手' ? 120 : 100), who + ' ' + r.name + ' 用了 ' + Math.round(time - t0) + ' 分');
+    need(time - t0 > 25 && time - t0 < (roads[who] ? 130 : who === '新手' ? 120 : 100), who + ' ' + r.name + ' 用了 ' + Math.round(time - t0) + ' 分');
     if (best) { p.money -= best[1].price; p.owned.push(best[0]); bought.push(best[1].name); }
   }
   console.log(who, (time / 60).toFixed(1) + ' 小时', '等级 ' + levelOf(p.xp), '总收入 ' + Math.round(p.earned / 1000) + 'k', '余 ' + Math.round(p.money / 1000) + 'k', '买了：' + (bought.join('、') || '无'));

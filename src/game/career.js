@@ -3,6 +3,7 @@
 import { cars } from '../drivetrain.js';
 import { levelOf, reward } from './progress.js';
 import { tell } from './bus.js';
+import { arrivalOf, trips } from './trips.js';
 
 // 沿环线逆时针走一圈，最后拐进高地。
 export const regions = [
@@ -38,6 +39,8 @@ export function chart(events, challenges, sites) {
   for (const s of sites) if (find[s.kind]) index[s.region]?.sites.push(s);
   return index;
 }
+/** 公路之旅整条 5 个印记，金牌 6 个；进区路 2 个。 */
+export const tripMarks = (t, medal) => (t.arrive ? 2 : medal === 3 ? 6 : 5);
 export function marks(p, id) {
   const { events, challenges, sites } = index[id];
   let race = 0, ran = 0, stars = 0, seen = 0;
@@ -49,9 +52,11 @@ export function marks(p, id) {
     }
   }
   for (const c of challenges) stars += p.best[c.id]?.stars || 0;
+  let road = 0;
+  for (const t of [...trips.filter((t) => t.region === id), arrivalOf(id)]) if (t && p.trips[t.id]) road += tripMarks(t, p.trips[t.id].medal);
   for (const s of sites) if (p.discoveries.includes(s.id)) seen += find[s.kind];
-  const star = Math.floor(stars / 3), need = byId[id].need, have = race + star + seen;
-  return { race, ran, stars, star, seen, have, need, full: have >= need, ready: have >= need && ran > 0 };
+  const star = Math.floor(stars / 3), need = byId[id].need, have = race + star + seen + road;
+  return { race, ran, stars, star, seen, road, have, need, full: have >= need, ready: have >= need && ran > 0 };
 }
 export const stamped = (p, id) => p.stamps.includes(id);
 export const stampCount = (p) => regions.filter((r) => p.stamps.includes(r.id)).length;

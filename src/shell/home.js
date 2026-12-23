@@ -9,7 +9,7 @@ import { trips, tripRoute, tripMedals, stopName } from '../game/trips.js';
 import { points as ringPoints } from '../game/ring.js';
 import { cars } from '../drivetrain.js';
 import { levelOf } from '../game/progress.js';
-import { stampCount } from '../game/career.js';
+import { stampCount, tripMarks } from '../game/career.js';
 import { h, svg, clock, grade, medal, num, iconButton } from './kit.js';
 
 export const regionName = {
@@ -284,6 +284,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
         stat((route.length / 1000).toFixed(1), '公里', 'road'),
         stat(String(names.length), '', 'pin'),
         stat(b ? clock(b.seconds) : '—', '', 'ring'),
+        stat('+' + tripMarks(t, b?.medal), '印记', 'star'),
       ]),
       h('div.tiers', null, lines.map((s, i) => h('span.num', null, medal(['g', 's', 'b'][i]), clock(s)))),
       h('div.btns.one', null, h('button.btn.primary', { onclick: () => startTrip(t) }, '出发')),

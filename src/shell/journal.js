@@ -1,5 +1,6 @@
 // 环岛护照：八枚章、每个区还差什么、下一步去哪；第二页是旅途记录。
 import { levelOf, levelXP, badges } from '../game/progress.js';
+import { arrivalOf } from '../game/trips.js';
 import { byId, finale, focus, marks, regions, second, secondOpen, seasonNeeds, seasonOpen, stampCount, stamped, winterCap } from '../game/career.js';
 import { cars } from '../drivetrain.js';
 import { stampArt } from '../ui/stamps.js';
@@ -8,7 +9,7 @@ import './passport.css';
 
 export const prizeName = (r) => (typeof r.prize === 'number' ? num(r.prize) + ' 克朗' : cars[r.prize].name);
 
-export function journal({ actions, progress, sites, content, percent, back, startEvent, navigate, startFinale }) {
+export function journal({ actions, progress, sites, content, percent, back, startEvent, navigate, startFinale, startTrip }) {
   const root = h('section.overlay.shell.passport#journal', { hidden: true });
   const slab = h('aside.pp-slab'), grid = h('div.pp-grid'), log = h('div.pp-log'), tabs = h('nav.pp-tabs');
   root.append(slab, h('header', null, iconButton('back', '返回', () => close()), tabs), grid, log);
@@ -52,8 +53,11 @@ export function journal({ actions, progress, sites, content, percent, back, star
     const lock = actions.eligible(cap), goal = actions.goal(), mine = goal.region === r.id ? goal : null;
     const acts = [];
     if (!open) {
-      if (p.camps.length) acts.push(h('button.go', { disabled: race || undefined, onclick: () => leaveTo(() => actions.hop(r.id)) }, '抄近路'));
-      acts.push(h('button', { onclick: () => leaveTo(() => navigate(camp.start)) }, '开过去'));
+      const way = arrivalOf(r.id);
+      if (way && p.camps.length) {
+        acts.push(h('button.go', { disabled: race || undefined, onclick: () => leaveTo(() => startTrip(way)) }, '开进去'));
+        acts.push(h('button', { disabled: race || undefined, onclick: () => leaveTo(() => actions.hop(r.id)) }, '抄近路'));
+      } else acts.push(h('button.go', { onclick: () => leaveTo(() => navigate(camp.start)) }, '导航'));
     } else if (m.ready || on) {
       acts.push(h('button.go', { disabled: race || (lock ? true : undefined), onclick: () => leaveTo(() => startEvent(cap)) }, lock || (on ? '再跑压轴' : '跑压轴')));
       if (!on) acts.push(h('button', { onclick: () => leaveTo(() => navigate(cap.start)) }, '开过去'));
@@ -70,12 +74,13 @@ export function journal({ actions, progress, sites, content, percent, back, star
       h('div.pp-count', null, h('strong.num', null, String(count)), h('span', null, '/8 枚章')),
       h('h2', null, r.name),
       h('p.host', null, r.host + '，' + r.job),
-      h('p.says', null, on ? r.done : m.ready ? r.open : open ? r.hi : '还没去过'),
+      h('p.says', null, on ? r.done : m.ready ? r.open : open ? r.hi : '从十五公里外开进去，或者抄近路到门口'),
       on ? null : h('div.pp-bar', null, h('i', null, h('em', { style: 'width:' + Math.min(100, (m.have / m.need) * 100).toFixed(0) + '%' })), h('b.num', null, m.have + '/' + m.need), h('span', null, '印记')),
       h('ul', null,
         line('赛事', m.race, '完赛 1　银 2　金 3'),
         line('挑战', m.star, '三颗星 1　已有 ' + m.stars + ' 星'),
-        line('发现', m.seen, '景点温泉 1　遗车 2')),
+        line('发现', m.seen, '景点温泉 1　遗车 2'),
+        line('公路', m.road, '公路之旅 5　进区 2')),
       h('p.prize', null, h('small', null, on ? '已领' : '盖章送'), prizeName(r)),
       mine && !m.ready && open && mine.start ? h('p.next', null, h('small', null, '最近'), mine.name) : m.ready && !on ? h('p.next', null, h('small', null, '压轴'), cap.name) : null,
       h('footer', null, acts),

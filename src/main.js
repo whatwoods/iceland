@@ -67,7 +67,7 @@ import { around, director, gridShots } from './view/director.js';
 import { rewinder } from './game/rewind.js';
 import { opening } from './game/opening.js';
 import { finaleRun } from './game/finale.js';
-import { stamp } from './game/career.js';
+import { marks, stamp, stamped } from './game/career.js';
 import { flushSave, initStore, trustSave, writeSave, validate, fresh } from './store.js';
 import { buzz, initHost, keepScreen } from './host.js';
 import { createAudio } from './audio/index.js';
@@ -1132,10 +1132,12 @@ async function startGame() {
     tripRun = null;
     tripBar.hidden = true;
     document.body.classList.remove('touring');
+    const area = run.t.region, was = marks(game.progress, area).have;
     const r = settleTrip(game.progress, run.t, run.route.length, run.time, car.id);
+    const now = marks(game.progress, area).have;
     audio?.chime('finish');
     if (r.medal) audio?.chime('medal', r.medal, 0.54);
-    game.screen.notify(run.t.name + '  ' + clock(run.time), (r.pb ? 'PB  ' : '') + ['', '铜牌', '银牌', '金牌'][r.medal] + '  +' + r.money + ' kr', 4);
+    game.screen.notify(run.t.name + '  ' + clock(run.time), [['', '铜牌', '银牌', '金牌'][r.medal], '+' + r.money.toLocaleString('en').replaceAll(',', ' ') + ' 克朗', stamped(game.progress, area) || now === was ? '' : '印记 +' + (now - was)].filter(Boolean).join('　'), 4);
     save();
   }
   function finishDrive(reason) {
@@ -1275,6 +1277,7 @@ async function startGame() {
     save,
     switchCar,
     driveUI: () => ui.show('drive'),
+    startTrip,
     place([x, y], angle) {
       const [lat, lon] = unproject(x, y);
       teleport(lat, lon, angle === undefined ? 90 : angle / rad + convergence(lon));

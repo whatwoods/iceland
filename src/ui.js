@@ -383,6 +383,7 @@ export function drivingUI({
     selectNav: (hit) => selectNav(hit),
     startEvent,
     startFinale,
+    startTrip,
     travelRoad: (hit) => {
       travel(hit);
       show('drive');

@@ -17,6 +17,7 @@ import { award, dailyBook, checkBadges, settleRace, dateKey, PHYS } from './prog
 import { on, tell } from './bus.js';
 import { byId, capitalOf, chart, lockOf, marks, nextGoal, pace, seasonOpen, silver, stamp, stamped, won } from './career.js';
 import { spaced } from './prizes.js';
+import { arrivalOf } from './trips.js';
 import { roamSeason, thisWeek, weekTick } from './week.js';
 import { RoadSurvey } from './road-survey.js';
 import { gameUI } from './drive-ui.js';
@@ -163,6 +164,7 @@ export function journey(api) {
   on('race', (d) => check(d.race.event.region));
   on('challenge', (d) => check(d.item.region));
   on('find', (d) => check(d.item.region));
+  on('trip', (d) => check(d.trip.region));
   function saySteps() {
     if (race || api.quiet() || !steps.length) return;
     const s = steps.shift(), r = byId[s.region || s.id];
@@ -296,7 +298,7 @@ export function journey(api) {
     if (p.intro < 4) return { kind: 'intro', name: content.events[0].name, text: '先跑第一场', start: content.events[0].start, event: content.events[0] };
     if (p.intro === 4) return { kind: 'camp', region: 'capital', name: content.camps[0].name, text: '去开第一个营地', start: content.camps[0].start };
     const g = nextGoal(p, here(), pick);
-    if (g.kind === 'camp') return { ...g, name: content.camps.find((c) => c.id === g.region).name, text: '下一区', start: content.camps.find((c) => c.id === g.region).start };
+    if (g.kind === 'camp') return { ...g, name: content.camps.find((c) => c.id === g.region).name, text: '下一区', arrival: arrivalOf(g.region), start: content.camps.find((c) => c.id === g.region).start };
     if (g.kind === 'cap') { const e = eventOf(g.event); return { ...g, event: e, name: e.name, text: '压轴开了', start: e.start }; }
     if (g.kind === 'marks') {
       const t = g.target, left = g.marks.need - g.marks.have;
@@ -306,12 +308,12 @@ export function journey(api) {
     if (g.kind === 'finale') return { ...g, text: '八枚章齐了' };
     return { kind: 'free', name: '', text: '' };
   }
-  /** 去没到过的下一区：放到离营地八公里的路上，最后一段自己开进去。 */
+  /** 赶时间去没到过的下一区：放到离营地三公里的路上。想看风景走进区路。 */
   function hop(id) {
     const camp = content.camps.find((c) => c.id === id);
     if (!camp || race || p.intro < 5) return false;
     if (p.camps.includes(id)) return actions.travel(id);
-    const c = api.car(), way = trip(roads, [snapRoad(roads, c.x, c.y), snapRoad(roads, ...camp.start)]), q = coursePoint(way, Math.max(0, way.length - 8000));
+    const c = api.car(), way = trip(roads, [snapRoad(roads, c.x, c.y), snapRoad(roads, ...camp.start)]), q = coursePoint(way, Math.max(0, way.length - 3000));
     p.ring = null;
     api.setNav(null);
     api.place([q.x, q.y], Math.atan2(q.ux, q.uy));
@@ -328,6 +330,7 @@ export function journey(api) {
     }
     const stop = nextStop();
     leave();
+    if (stop?.arrival) return api.startTrip(stop.arrival);
     if (stop) api.navigate(snapRoad(roads, ...stop.start));
     api.driveUI();
   }
