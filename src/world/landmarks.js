@@ -296,11 +296,12 @@ function siteMaterial(env) {
         lit+=buildingLight(kind,face)*(1.-smoothstep(.05,.53,daylight));
       if(kind==48.){
         float radial=length(st.xy);
-        float wave=sin(length(local.xz+vec2(.6,-.3))*13.-seconds*2.7+grain*2.);
-        vec3 reflection=reflect(-view,normalize(vec3(.058*wave,1.,.037*cos(local.z*9.+seconds*1.3))));
+        // 两层错开走的细波：池水只被热气和风轻轻推着，不是一圈圈的同心纹。
+        vec2 ripple=texture2D(field,local.xz*.31+vec2(seconds*.021,-seconds*.013)).ra-texture2D(field,local.zx*.47-vec2(seconds*.017,seconds*.024)).ra;
+        vec3 reflection=reflect(-view,normalize(vec3(ripple.x*.16,1.,ripple.y*.16)));reflection.y=max(.02,reflection.y);
         vec3 mineral=texture(photoGround,vec3(local.xz*.92,2.)).rgb;
         vec3 bath=mix(vec3(.09,.40,.39),vec3(.42,.70,.62)+mineral*.23,smoothstep(.30,1.08,radial));
-        lit=mix(bath,skyColor(reflection,sunshine),.13+.3*fres)*(.41+.59*daylight)+.018*wave;
+        lit=mix(bath,skyColor(reflection,sunshine),.13+.3*fres)*(.41+.59*daylight)+.05*ripple.x;
       }
       if(kind==49.)lit=mix(vec3(.19,.14,.10),vec3(.55,.46,.34),texture(photoGround,vec3(local.xz*1.1,2.)).g)*(.8+.4*grain)*(.43+.57*daylight);
       if(kind==18.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));

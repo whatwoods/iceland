@@ -164,7 +164,7 @@ void main(){
    w.inland=float(lake>.01);w.sea=w.inland>.5?0.:1.;w.fringe=coast;w.fetch=coastal.y;w.calm=calm;w.channel=0.;w.silt=0.;
    if(w.inland>.5){vec2 nature=riverNature(xy,broad);w.channel=nature.x;w.silt=max(nature.y,fallsSilt(xy));}
   w.steep=steepness;w.flow=riverFlow(code,vec2(.914,.406));w.shallow=max(0.,cover-.485)*2.;
-   if(w.inland>.5){float bars=riverBars(w,groundMeters+(origin-vec2(500000.,400000.)),d,altitude,cover);w.shallow*=1.-bars;lake*=1.-smoothstep(.45,.6,bars);col=mix(col,illuminate(vec3(.27,.262,.24)*(.7+.6*broad.r),max(0.,sun.y),visibility),max(bars,1.-smoothstep(.5,.62,cover))*.8*(1.-snow));}
+   if(w.inland>.5){float bars=riverBars(w,groundMeters+(origin-vec2(500000.,400000.)),d,altitude,cover);w.shallow*=1.-bars;lake*=1.-smoothstep(.45,.6,bars);col=mix(col,illuminate(vec3(.27,.262,.24)*(.7+.6*broad.r)*(.8+.5*barRise),max(0.,sun.y),visibility),max(bars*(.30+.70*w.silt),1.-smoothstep(.5,.62,cover))*.8*(1.-snow));}
    bool rolling=w.sea>.5&&surfZone>0.&&coast>-190.;
    vec3 water=shadeWater(col,w,xy,V,d,visibility,rolling?surfFoam(surf)*surfZone:0.,rolling?surf.broken*exp(-surf.age/7.):0.,vec2(0.),broad);
    if(lake>.01&&winter>.01)water=frozenWater(water,xy,V,w.flow,1.,w.channel,d,visibility);
@@ -174,7 +174,7 @@ void main(){
  col*=carContact(local);
  vec3 E=headLight(local,N,.12+.22*winter);
  col=haze(col,-V,d,altitude);
- pixel=vec4(finishColor(col,toScene(lake>.5?mix(vec3(.05),waterAlbedo,waterIsIce):lampBase)*E*airTransmit),1.);
+ pixel=vec4(finishColor(col,toScene(lake>.5?mix(waterGlow,waterAlbedo,waterIsIce):lampBase)*E*airTransmit),1.);
 }
 #else
 void main(){
@@ -424,7 +424,7 @@ void main(){
    Water w;
    w.inland=inland;w.sea=inland>.5?0.:sea;w.fringe=fringe;w.fetch=coastal.y;w.calm=calm;
    w.channel=0.;w.silt=0.;
-   if(inland>.02){vec2 nature=riverNature(xy,middle);w.channel=nature.x;w.silt=inland*max(nature.y,fallsSilt(xy));}
+   if(inland>.02){vec2 nature=riverNature(xy,macro);w.channel=nature.x;w.silt=inland*max(nature.y,fallsSilt(xy));}
   
    w.steep=length(landNormal.xz)/max(.2,landNormal.y);w.flow=riverFlow(code,vec2(.914,.406));
    vec2 waterP=uvLocal+(origin-vec2(500000.,400000.));
@@ -447,18 +447,20 @@ void main(){
    liquid=frozenWater(liquid,xy,V,w.flow,inland,w.channel,dist,visibility);
    float shore=water-bars*.62+(stones.r-.5)*.033+(clods.a-.5)*.010;
    if(inland>.02&&!lakeOnly||bars>.01){
-     vec3 shingle=dist<260.?textureGrad(photoGround,vec3(uvLocal*.51+fract(origin*.51),9.),dFdx(uvLocal)*.51,dFdy(uvLocal)*.51).rgb:vec3(.34,.33,.30);
-     shingle=mix(shingle,vec3(dot(shingle,vec3(.33))),.4)*(.66+.45*macro.r);
+     vec3 shingle=dist<260.?textureGrad(photoGround,vec3(uvLocal*.51+fract(origin*.51),9.),dFdx(uvLocal)*.51,dFdy(uvLocal)*.51).rgb:vec3(.36,.35,.32);
+     shingle=mix(shingle,vec3(dot(shingle,vec3(.33))),.4)*(.60+.34*macro.r+.30*middle.a);
+     // 水道里的滩：冰川河是灰砾，清水河的滩上长着草，露出原来的地面。
+     if(bars>.01)shingle*=mix(1.,1.12+.62*barRise,min(1.,bars*2.));
      // 水边一圈被浸湿的石子：越近水线越黑，和水底接上。
      float soaked=smoothstep(.40,.50,shore),edge=smoothstep(.415,.47,shore)*inland*(1.-snowCover)*(1.-winter);
-     col=mix(col,illuminate(shingle*mix(vec3(.80,.80,.79),vec3(.52,.51,.47),soaked),diffuse,visibility),max(edge*.86,smoothstep(.05,.35,bars)*smoothstep(.46,.52,water)*(1.-snowCover)));
+     col=mix(col,illuminate(shingle*mix(vec3(.80,.80,.79),vec3(.52,.51,.47),soaked),diffuse,visibility),max(edge*.86,(.30+.70*w.silt)*smoothstep(.05,.35,bars)*smoothstep(.46,.52,water)*(1.-snowCover)));
    }
    float waterAA=clamp(fwidth(shore),.006,.05);
    col=mix(col,liquid,inland>.02||w.sea<.01?smoothstep(.50-waterAA,.50+waterAA,shore):water);
  }
  col=fordWater(col,local,V);
  col*=carContact(local);
- vec3 extra=toScene(mix(lampBase,mix(vec3(.05),waterAlbedo,waterIsIce),smoothstep(.45,.55,water)))*headLight(local,lampNormal,.12+.22*winter);
+ vec3 extra=toScene(mix(lampBase,mix(waterGlow,waterAlbedo,waterIsIce),smoothstep(.45,.55,water)))*headLight(local,lampNormal,.12+.22*winter);
  float frosted=snowCover*(1.-smoothstep(.45,.55,water)*(1.-waterIsIce));
  if(frosted>.1&&dist<170.){
   col=mix(col,illuminate(vec3(.85,.88,.90),.35,visibility),groundDrift(vec2(local.x,-local.z),origin-vec2(500000.,400000.),dist)*.55*frosted);

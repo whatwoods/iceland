@@ -10,6 +10,7 @@ const myvatn = [65.60, -17.0, 5200, 7000], silica = [63.8796, -22.4481, 260, 420
 // 用在地形着色器里。要求前面已有 airGLSL、fordGLSL、surfGLSL、waterSurfaceGLSL、frozenWater。
 export const waterShadeGLSL = `
 float reflectedShare=0.;
+vec3 waterGlow=vec3(.02);
 struct Water{float inland,sea,fringe,fetch,calm,channel,silt,steep;vec2 flow;float shallow;};
 // 河面细波：三角格上每个顶点各按自己那一格的流向旋转、推移，再按重心坐标混合。
 // 流向逐格不同，直接拿它转全局坐标会把导数撑爆。
@@ -50,6 +51,7 @@ vec4 riverWaves(vec2 p,vec2 anchor,vec2 dx,vec2 dy,vec2 flow,float t,out float s
 }
 // 露出水面的砾石滩（0 到 1）。水道是噪声的等值线，分了又合，南北向拉长（冰岛的冰川河大多顺南北走）。
 // 冰川河摊得宽，滩大；小溪在百米格里也占一格宽，靠细一级的石滩把它收成几股浅水。
+float barRise=0.;
 float riverBars(Water w,vec2 p,float dist,float height,float cover){
  float wide=w.silt*(1.-smoothstep(60.,130.,height)),narrow=w.channel*(1.-smoothstep(.93,1.,cover))*(1.-wide);
  if(wide+narrow<.01)return 0.;
@@ -57,7 +59,13 @@ float riverBars(Water w,vec2 p,float dist,float height,float cover){
  vec2 bend=(textureLod(field,q*.0013,0.).ra-.5)*vec2(1.,.35);
  float soft=clamp(dist*.00004,.015,.12),dry=0.;
  float b=abs(textureLod(field,q*.0067+bend*.36+.31,1.5).a-.5);
- if(wide>.01)dry=wide*smoothstep(.055,.085+soft,abs(textureLod(field,q*.0027+bend*.30,1.).r-.5))*smoothstep(.035,.085+soft,b);
+ if(wide>.01){
+  // 水道的宽窄沿河变，心滩越往中间越高越干。
+  float a=abs(textureLod(field,q*.0027+bend*.30,1.).r-.5),swell=.6+.9*textureLod(field,p*vec2(.0051,.0034)+.17,1.).a,trim=.02*(textureLod(field,p*.031,0.).r-.5);
+  a+=trim;b+=trim;
+  dry=wide*smoothstep(.058*swell,(.085+soft)*swell,a)*smoothstep(.034*swell,(.075+soft)*swell,b);
+  barRise=smoothstep(.05,.20,a)*smoothstep(.04,.17,b);
+ }
  if(narrow>.01)dry=max(dry,narrow*smoothstep(.03,.07+soft,b)*(1.-smoothstep(.80,.93,cover)));
  return dry*(1.-smoothstep(2500.,7000.,dist)*.55);
 }
@@ -114,6 +122,8 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  float stir=open*exp(-max(0.,-w.fringe)*.055);
  b+=vec3(.22)*bubbles+vec3(.030,.028,.024)*stir;a+=vec3(.06,.075,.11)*stir;
  vec3 k,deep=deepWater(a,b,k);
+ // 车灯照进清水里几乎不回来，只有浑水会亮。
+ waterGlow=deep*.6;
  float depth=open>.5||w.sea>.5?max(0.,-w.fringe)*.058:river>.5?mix(.05,.9,smoothstep(.1,1.,w.shallow)):max(0.,w.shallow)*3.4+pow(max(0.,w.shallow),3.)*7.;
  float up=max(0.,dot(V,wn));
  vec3 through=exp(-k*depth*(1.15+1./sqrt(1.-.56*(1.-V.y*V.y))));
@@ -142,17 +152,19 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  env=horizonColor(R);
 #else
  if(px>9.)env=mix(horizonColor(R),skyColor(R,visibility),1.-smoothstep(9.,16.,px));
- else{skyBlur=min(4.4,log2(1.+sqrt(rough)*.17*float(textureSize(cloudPhoto,0).x)));env=skyColor(R,visibility);skyBlur=0.;}
+ else{skyBlur=min(5.6,log2(1.+sqrt(rough)*.32*float(textureSize(cloudPhoto,0).x)));env=skyColor(R,visibility);skyBlur=0.;
+  // 外海的一个像素里有朝各个方向的浪面，映的是一大片天的平均，不会照出一朵一朵的云。
+  env=mix(env,horizonColor(R),.62*open);}
  float level=max(w.inland,max(w.calm,w.sea*(1.-smoothstep(.25,.55,w.fetch))));
  if(mirrorValid>.5&&level>.05&&abs(local.y-mirrorHeight)<8.&&dist<2600.){
    // 反射线打到一两百米外的景物上再投进倒影图：掠视时自然竖着拉长。取两点当作竖向的抹开。
    vec3 seen=vec3(0.);float share=0.;
    for(int i=0;i<2;i++){
-     vec3 Q=reflect(-V,waveNormal(tilt*.8+(i==0?-1.:1.)*.5*sqrt(rough)*normalize(vec2(V.x,-V.z)+1e-4)));Q.y=max(.004,Q.y);
+     vec3 Q=reflect(-V,waveNormal(tilt*.8+(i==0?-1.:1.)*.5*sqrt(rough)*normalize(vec2(V.x,-V.z)+1e-4)));Q.y=max(.014,Q.y);
      vec4 uv=mirrorMatrix*vec4(vec3(local.x,mirrorHeight,local.z)+Q*min(240.,40.+dist),1.);
      vec2 st=uv.xy/max(uv.w,.01)*.5+.5;
      vec2 border=smoothstep(vec2(-.10,0.),vec2(0.,.05),st)*(1.-smoothstep(vec2(1.,.95),vec2(1.10,1.),st));
-     vec4 m=texture(lakeMirror,clamp(st,.002,.998));if(linearOutput>.5)m.rgb=toDisplay(m.rgb);
+     vec4 m=textureLod(lakeMirror,clamp(st,.002,.998),0.);if(linearOutput>.5)m.rgb=toDisplay(m.rgb);
      float keep=border.x*step(0.,uv.w)*mix(1.,border.y,step(st.y,.5));
      seen+=m.rgb*keep;share+=m.a*keep;
    }
@@ -173,8 +185,8 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
 #if LOW_TERRAIN != 1
  if(river>.4){
-   float rapid=smoothstep(.006,.055,w.steep),rim=.10*(1.-smoothstep(.0,.22,w.shallow));
-   amount=max(amount,river*clamp(smoothstep(.58-.40*rapid,.98-.45*rapid,.62*streak+.38*waves.crest)*(.10+1.05*rapid)+rim*streak,0.,.95));
+   float rapid=smoothstep(.010,.085,w.steep),rim=.10*(1.-smoothstep(.0,.22,w.shallow));
+   amount=max(amount,river*clamp(smoothstep(.60-.26*rapid,.98-.22*rapid,.62*streak+.38*waves.crest)*(.10+.95*rapid)+rim*streak,0.,mix(.95,.42,smoothstep(1.,6.,px))));
  }
 #endif
  if(amount>.015){
