@@ -53,13 +53,20 @@ export class Challenges {
     );
   }
 }
+// 一次拿多少分，都再乘倍率。
+export const tricks = { drift: '漂移', jump: '飞跃', rough: '越野', near: '擦身', pass: '超车', draft: '贴尾', bend: '好弯', fast: '全速' };
+const TOP = 5, HOLD = 3.5;
 export class Combo {
   constructor() {
+    this.epoch = 0;
     this.reset();
-    this.last = '';
     this.offTime = 0;
     this.air = 0;
     this.nearId = null;
+    this.tail = 0;
+    this.fast = 0;
+    this.bend = null;
+    this.passed = new Map();
   }
   reset() {
     this.points = 0;
@@ -67,16 +74,38 @@ export class Combo {
     this.timer = 0;
     this.kind = '';
     this.interval = 0;
+    this.tail = this.fast = 0;
+    this.bend = null;
+  }
+  clear() {
+    this.reset();
+    this.passed?.clear();
+  }
+  /** 倒带回来：已经入账的那串不再给第二次。 */
+  restore(was) {
+    this.reset();
+    if (was.epoch !== this.epoch) return;
+    for (const k of ['points', 'multiplier', 'timer', 'kind', 'interval']) this[k] = was[k];
+    this.passed.clear();
   }
   add(kind, base) {
     this.kind = kind;
-    this.multiplier = Math.min(5, this.multiplier ? this.multiplier + 0.25 : 1);
+    this.multiplier = Math.min(TOP, this.multiplier ? this.multiplier + 0.25 : 1);
     this.points += Math.round(base * this.multiplier);
-    this.timer = 3.5;
+    this.timer = HOLD;
+    this.hits = (this.hits || 0) + 1;
   }
-  step(dt, car, p, near) {
+  get life() {
+    return Math.max(0, Math.min(1, this.timer / HOLD));
+  }
+  /** near 是刚擦过的车；others 是附近的车（对手或车流）；bend 是前方要减速的弯。 */
+  step(dt, car, p, near, others = null, racing = false, bend = null) {
     const v = Math.abs(car.speed);
     if (car.impact > 0.48) {
+      if (this.points) {
+        this.broken?.(this.points);
+        this.epoch++;
+      }
       this.reset();
       return;
     }
@@ -85,26 +114,77 @@ export class Combo {
     if (this.points && this.timer <= 0) {
       reward(p, 0, Math.ceil(this.points / 22));
       p.topChain = Math.max(p.topChain, this.points);
+      this.best = Math.max(this.best || 0, this.points);
       this.banked?.(this.points);
+      this.epoch++;
       this.reset();
     }
     if (car.air) this.air += dt;
     else if (this.air) {
       if (this.air > 0.22) {
-        this.add('飞跃', this.air * v * 6);
+        this.add(tricks.jump, this.air * v * 6);
         p.jumps++;
       }
       this.air = 0;
     }
-    const kind = car.slip > 0.22 && v > 7 ? '漂移' : !car.hit && v > 50 / 3.6 ? '越野' : '';
+    const kind = car.slip > 0.22 && v > 7 ? tricks.drift : !car.hit && v > 50 / 3.6 ? tricks.rough : '';
     if (kind && this.interval <= 0) {
       this.add(kind, Math.max(12, v * 1.4));
       this.interval = 1.15;
     }
     if (near && near.id !== this.nearId) {
-      this.add('擦身而过', 130);
+      this.add(tricks.near, 130);
       p.near++;
     }
     this.nearId = near?.id;
+    this.around(dt, car, v, others, racing);
+    this.corner(car, v, bend);
+    // 全速：开到极速的八成以上（超级跑车按 180 km/h 算）撑住 4 秒。
+    const quick = Math.min(50, (this.top || 50) * 0.8);
+    this.fast = v > quick ? this.fast + dt : 0;
+    if (this.fast > 4) {
+      this.add(tricks.fast, 90);
+      this.fast = 0;
+    }
+  }
+  around(dt, car, v, others, racing) {
+    if (!others || v < 12) return void (this.tail = 0);
+    const sn = Math.sin(car.heading), cs = Math.cos(car.heading);
+    let tail = false;
+    others.forEach((o, i) => {
+      const dx = o.x - car.x, dy = o.y - car.y;
+      if (Math.abs(dx) > 40 || Math.abs(dy) > 40) return;
+      const front = dx * sn + dy * cs, side = dx * cs - dy * sn, same = o.ux * sn + o.uy * cs > 0.7;
+      if (same && front > 4 && front < 17 && Math.abs(side) < 1.5) tail = true;
+      if (!racing) return;
+      // 从身后到身前要走满一个车身，来回蹭不重复给。
+      const was = this.passed.get(i);
+      if (front > 3) this.passed.set(i, 1);
+      else if (front < -3 && was === 1) {
+        this.passed.set(i, 0);
+        if (Math.abs(side) < 9) {
+          this.add(tricks.pass, 160);
+          this.overtook?.();
+        }
+      }
+    });
+    this.tail = tail ? this.tail + dt : 0;
+    if (this.tail > 1.4) {
+      this.add(tricks.draft, 80);
+      this.tail = 0;
+    }
+  }
+  // 好弯：带着接近建议车速的速度过完一个弯，没出路、没撞、没大滑。
+  corner(car, v, bend) {
+    const now = this.bend;
+    if (!now) {
+      if (bend && bend.at < 12 && car.hit) this.bend = { speed: bend.speed, low: Infinity, from: car.km, span: Math.max(0.03, Math.min(0.22, bend.radius * 0.0009)), clean: true };
+      return;
+    }
+    now.low = Math.min(now.low, v);
+    if (!car.hit) now.clean = false;
+    if (car.km - now.from < now.span) return;
+    if (now.clean && now.low > now.speed * 0.86 && now.low > 11) this.add(tricks.bend, 110);
+    this.bend = null;
   }
 }

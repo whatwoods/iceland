@@ -29,7 +29,7 @@ const SURFACES = [
   SURFACE_SOUND[6], SURFACE_SOUND[7],
 ];
 const NOTES = {
-  click: [370], count: [440], start: [880], gate: [660, 825], lastLap: [740, 554, 880], finish: [523, 659, 1047], unlock: [392, 494, 659],
+  click: [370], rewind: [990, 742, 494], count: [440], start: [880], gate: [660, 825], lastLap: [740, 554, 880], finish: [523, 659, 1047], unlock: [392, 494, 659],
 };
 export function createAudio(target) {
   let ctx = null, n = null, chassis = null, nature = null, motor = null, tunnel = null, volume = 0.65, acc = 0, splashes = 0;

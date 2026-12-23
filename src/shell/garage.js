@@ -348,7 +348,7 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
         'button.btn.primary' + (st === 'poor' ? '.poor' : ''),
         { disabled: st === 'poor' || undefined, onclick: () => attempt(() => actions.equip(id)) },
         h('span.num', null, num(c.price)),
-        h('small', null, 'KR'),
+        h('small', null, '克朗'),
       );
     panel.replaceChildren(
       ...[tabs,

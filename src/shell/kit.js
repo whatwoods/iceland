@@ -78,14 +78,14 @@ export function medal(kind, big) {
   return h('i.medal.' + kind + (big ? '.big' : ''));
 }
 
-// 等级环：熔岩橙按本级经验进度画
+// 等级环：用强调色按本级经验进度画
 export function levelRing(xp, size = 36) {
   const lv = levelOf(xp),
     a = levelXP(lv),
     b = levelXP(Math.min(50, lv + 1)),
     k = lv >= 50 ? 1 : (xp - a) / Math.max(1, b - a);
-  const el = h('div.ring', { style: 'width:' + size + 'px;height:' + size + 'px' }, h('span.num', null, String(lv)));
-  el.style.background = 'conic-gradient(var(--lava) 0 ' + (k * 100).toFixed(1) + '%,var(--ice-3) 0 100%)';
+  const el = h('div.ring', { style: 'width:' + size / 10 + 'rem;height:' + size / 10 + 'rem' }, h('span.num', null, String(lv)));
+  el.style.background = 'conic-gradient(var(--y) 0 ' + (k * 100).toFixed(1) + '%,var(--faint) 0 100%)';
   return el;
 }
 
@@ -94,5 +94,5 @@ export function iconButton(name, label, onclick, cls = '') {
 }
 
 export function kr(money) {
-  return h('span.kr.num', null, num(money), h('small', null, 'KR'));
+  return h('span.kr.num', null, num(money), h('small', null, '克朗'));
 }

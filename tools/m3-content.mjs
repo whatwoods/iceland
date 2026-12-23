@@ -251,7 +251,7 @@ for (const [i, k] of [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12].entries()) {
     'road',
     p,
     i === 0
-      ? sliceEdges(airportRoad, 3600, 13000)
+      ? sliceEdges(airportRoad, 3600, 7722) // 第一场约三分钟
       : i === 1
         ? sliceEdges(routeBetween([hit, waypoint(roads, [63.836, -20.398, '1'])]), 0, 5800)
         : walk(hit, dir, 5200 + i * 610),

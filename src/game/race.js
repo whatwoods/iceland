@@ -163,6 +163,14 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
 }
 export class Race {
   /** 放回上一个检查点，计时不停。 */
+  /** 倒带之后重新对准下一个检查点。 */
+  aim() {
+    if (this.next < this.checks.length) this.gate = coursePoint(this.course, this.checks[this.next]);
+  }
+  /** 冲线后的慢镜头里对手接着往前开。 */
+  coast(dt) {
+    for (const d of this.ai) advanceDriver(d, this, dt, null, this.grid, this.auto);
+  }
   rescue(car) {
     const route = this.course, meters = this.next ? this.checks[this.next - 1] : 0, safe = coursePoint(route, meters);
     car.reset?.(safe.x, safe.y, Math.atan2(safe.ux, safe.uy));
@@ -182,7 +190,11 @@ export class Race {
     this.course = course;
     this.elapsed = 0;
     this.count = 3;
+    // grid：赛前镜头，按下出发才开始倒数。
     this.phase = 'countdown';
+    this.rewound = false;
+    this.closing = false;
+    this.lastProgress = 0;
     this.next = 0;
     this.missed = 0;
     this.rank = 1;
@@ -244,7 +256,7 @@ export class Race {
     this.sunAltitude = 13;
   }
   step(dt, car, { autopilot = false, field, combo = 0 } = {}) {
-    if (this.phase === 'result') return;
+    if (this.phase === 'result' || this.phase === 'grid') return;
     if (this.phase === 'countdown') {
       this.count -= dt;
       if (this.count > 0) return;
@@ -287,6 +299,7 @@ export class Race {
     this.elapsed += dt;
     const offset = follow(route, car.x, car.y);
     const progress = route.progress;
+    if (!this.closing && route.length - progress < Math.min(800, route.length * 0.2)) this.closing = true;
     this.rank = 1;
     for (const d of this.ai) if (d.finish || d.meters > progress + 1) this.rank++;
     if (e.type === 'rally' && this.trace.points.length / 2 <= this.elapsed / this.trace.step) {

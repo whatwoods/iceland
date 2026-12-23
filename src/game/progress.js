@@ -70,8 +70,8 @@ export function award(p, kind, multiplier = 1) {
   return [Math.round(money * multiplier), Math.round(xp * multiplier)];
 }
 const goals = [
-  ['km', '行驶', 12, 'km'],
-  ['offKm', '越野', 2, 'km'],
+  ['km', '行驶', 12, '公里'],
+  ['offKm', '越野', 2, '公里'],
   ['jumps', '飞跃', 3, '次'],
   ['races', '完赛', 1, '场'],
   ['near', '擦身', 2, '次'],
@@ -160,19 +160,19 @@ export function checkBadges(p, sites) {
 }
 
 export const PHYS = 3;
-export function settleRace(p, event, seconds, place, medal, success) {
-  // 换过物理：旧的用时不和新的比，奖牌和名次留着。
+export function settleRace(p, event, seconds, place, medal, success, rewound = false) {
+  // 换过物理：旧的用时不和新的比，奖牌和名次留着。倒过带的用时也不和干净的比。
   const best = p.finishes[event.id],
     time = best?.phys === PHYS ? best.seconds : Infinity,
-    pb = success && seconds < time;
+    pb = success && !rewound && seconds < time;
   if (!success) return { money: 0, xp: 0, unlock: '', pb: false, before: p.xp };
   const before = p.xp;
   p.races++;
   if (place === 1) p.won++;
   const [money, xp] = award(p, event.special ? 'showcase' : event.type, [0.45, 0.75, 1, 1.25][medal]);
   p.finishes[event.id] = {
-    seconds: Math.min(time, seconds),
-    phys: PHYS,
+    seconds: rewound ? (time < Infinity ? time : seconds) : Math.min(time, seconds),
+    phys: rewound && time === Infinity ? 0 : PHYS,
     medal: Math.max(best?.medal || 0, medal),
     place: Math.min(best?.place ?? Infinity, place),
   };

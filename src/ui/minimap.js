@@ -1,8 +1,18 @@
+import { theme } from './theme.js';
 // 小地图：北朝上的底图离屏分帧画好，每帧只转一次贴上去，跟得上车头。
-const SIDE = 1500, CSS = 112;
+const SIDE = 1500, BASE = 112;
 export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, selected }) {
-  const dpr = Math.min(2, devicePixelRatio || 1), size = (canvas.width = canvas.height = Math.round(CSS * dpr)), ctx = canvas.getContext('2d');
-  let base = null, spare = null, pending = false, scale = 0.15;
+  const dpr = Math.min(2, devicePixelRatio || 1), ctx = canvas.getContext('2d');
+  let base = null, spare = null, pending = false, scale = 0.15, CSS = 0, size = 0, seenAt = 0;
+  // 手机小、电脑大，跟着样式走。
+  function measure(now) {
+    if (now < seenAt) return;
+    seenAt = now + 1000;
+    const w = canvas.clientWidth || BASE;
+    if (Math.abs(w - CSS) < 1) return;
+    CSS = w;
+    size = canvas.width = canvas.height = Math.round(CSS * dpr);
+  }
   const level = (v) => (scale = v > 26 ? 0.1 : v > 13 && scale !== 0.1 || v > 22 ? 0.125 : v < 11 ? 0.16 : scale);
   function contour(g, field, n, step, h) {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -20,7 +30,7 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
     const px = Math.ceil(SIDE * k * dpr), el = spare || document.createElement('canvas'), g = el.getContext('2d'), m = k * dpr;
     spare = null;
     el.width = el.height = px;
-    g.fillStyle = '#1a2624';
+    g.fillStyle = '#1b1a16';
     g.fillRect(0, 0, px, px);
     const n = 48, cell = SIDE / n, height = new Float32Array((n + 1) ** 2), sea = new Float32Array((n + 1) ** 2);
     let lo = Infinity, hi = -Infinity;
@@ -34,7 +44,7 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
       if (j % 6 === 5) yield;
     }
     // 水面：0 海、1 河湖
-    g.fillStyle = '#17384c';
+    g.fillStyle = '#27343a';
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (sea[i + j * (n + 1)] < 2) g.fillRect(i * cell * m - .5, j * cell * m - .5, cell * m + 1, cell * m + 1);
     yield;
     const step = hi - lo > 420 ? 100 : hi - lo > 120 ? 40 : 20;
@@ -53,7 +63,7 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
         g.moveTo(...at(s.x, s.y));
         g.lineTo(...at(s.x + s.dx, s.y + s.dy));
       }
-      g.strokeStyle = bright ? '#eef3f5' : '#84918e';
+      g.strokeStyle = bright ? '#eef3f5' : '#8d897d';
       g.lineWidth = (bright ? 2.8 : 2) * dpr;
       g.lineCap = 'round';
       g.stroke();
@@ -64,14 +74,16 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
     pending = false;
   }
   return function draw(others) {
-    const c = car(), k = level(Math.abs(c.speed)), now = performance.now();
+    const c = car(), now = performance.now();
+    measure(now);
+    const k = (level(Math.abs(c.speed)) * CSS) / BASE;
     if (!pending && (!base || base.k !== k || Math.hypot(c.x - base.x, c.y - base.y) > 170 || geo.version !== base.n && now - base.at > 4000 || now - base.at > 9000)) {
       pending = true;
       jobs.add(paint(c.x, c.y, k), 0, 'minimap');
     }
     const mid = size / 2, m = k * dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#1a2624';
+    ctx.fillStyle = '#1b1a16';
     ctx.fillRect(0, 0, size, size);
     ctx.translate(mid, mid);
     ctx.rotate(-c.heading);
@@ -90,8 +102,8 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
         ctx.moveTo(p.s.x + p.s.dx * p.a, -p.s.y - p.s.dy * p.a);
         ctx.lineTo(p.s.x + p.s.dx * p.b, -p.s.y - p.s.dy * p.b);
       }
-      ctx.strokeStyle = nav.race ? '#ff5a1f' : '#3d8cf0';
-      ctx.lineWidth = 4 / k;
+      ctx.strokeStyle = theme.y;
+      ctx.lineWidth = 5 / k;
       ctx.lineCap = 'round';
       ctx.stroke();
     }
@@ -108,9 +120,9 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
     ctx.moveTo(0, -8); ctx.lineTo(6, 7); ctx.lineTo(0, 4); ctx.lineTo(-6, 7);
     ctx.closePath();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = '#21323a';
+    ctx.strokeStyle = theme.k;
     ctx.stroke();
-    ctx.fillStyle = '#ff5a1f';
+    ctx.fillStyle = '#fff';
     ctx.fill();
   };
 }

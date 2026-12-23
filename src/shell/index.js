@@ -8,6 +8,7 @@ import { journal } from './journal.js';
 import { album } from './album.js';
 import { photo } from './photo.js';
 import { h, svg, num, clock, grade, medal, levelRing, kr } from './kit.js';
+import { theme } from '../ui/theme.js';
 import './shell.css';
 
 const typeIcon = {
@@ -132,7 +133,7 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
         const r = (o.special ? 5 : 4) / k;
         c.arc(x, y, r, 0, Math.PI * 2);
         c.lineWidth = 2 / k;
-        c.fillStyle = c.strokeStyle = o.special ? '#ff5a1f' : '#eef3f5';
+        c.fillStyle = c.strokeStyle = o.special ? theme.y : '#eef3f5';
         if (p.finishes[o.id]) c.stroke();
         else c.fill();
       } else if (it.kind === 'challenge') {
@@ -151,7 +152,7 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
         c.lineTo(x, y + s);
         c.lineTo(x - s, y);
         c.closePath();
-        c.fillStyle = c.strokeStyle = '#ff5a1f';
+        c.fillStyle = c.strokeStyle = theme.y;
         c.lineWidth = 2 / k;
         if (open) c.fill();
         else c.stroke();
@@ -272,8 +273,8 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
       sub = [grade(o.class), medal(m >= 3 ? 'g' : 'off'), medal(m >= 2 ? 's' : 'off'), medal(m >= 1 ? 'b' : 'off')];
       if (levelOf(p.xp) < o.level) sub.push(h('span.lock.num', { html: svg('lock') + 'Lv.' + o.level }));
       stats = [
-        [(o.length / 1000).toFixed(1), 'km', 'road'],
-        [dist.toFixed(1), 'km', 'pin'],
+        [(o.length / 1000).toFixed(1), '公里', 'road'],
+        [dist.toFixed(1), '公里', 'pin'],
         [f ? clock(f.seconds) : '—', '', 'ring'],
       ];
     } else if (kind === 'challenge') {
@@ -284,14 +285,14 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
       sub = [0, 1, 2].map((i) => h('span.star' + (i < stars ? '.on' : ''), { html: svg('star') }));
       stats = [
         [o.stars[2] + '', o.type === 'speed' || o.type === 'zone' ? 'km/h' : '', 'star'],
-        [dist.toFixed(1), 'km', 'pin'],
+        [dist.toFixed(1), '公里', 'pin'],
         [b ? Math.round(b.value ?? b.score ?? 0) + '' : '—', '', 'trophy'],
       ];
     } else if (kind === 'camp') {
       icon = 'camp';
       stats = [
         [String(g().content.events.filter((e) => e.region === o.id).length), '', 'flag'],
-        [dist.toFixed(1), 'km', 'pin'],
+        [dist.toFixed(1), '公里', 'pin'],
         [String(g().content.challenges.filter((e) => e.region === o.id).length), '', 'star'],
       ];
     } else {
@@ -299,7 +300,7 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
       if (kind === 'relic') title = '?';
       const done = p.discoveries.includes(o.id);
       sub = done ? [h('span.done', { html: svg('check') })] : [];
-      stats = [[dist.toFixed(1), 'km', 'pin']];
+      stats = [[dist.toFixed(1), '公里', 'pin']];
     }
     sheet.className = 'sheet panel map-card ' + (kind === 'camp' || kind === 'event' ? 'lava' : 'sign');
     sheet.replaceChildren(

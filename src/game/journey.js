@@ -8,11 +8,13 @@ import { cars } from '../drivetrain.js';
 import { buildCourse } from './course.js';
 import { Race } from './race.js';
 import { Challenges, Combo } from './activities.js';
-import { target } from '../world/advice.js';
+import { nextBend, target } from '../world/advice.js';
+import { SPECS } from '../drive/specs.js';
 import { award, dailyBook, checkBadges, levelOf, settleRace, dateKey, PHYS } from './progress.js';
 import { RoadSurvey } from './road-survey.js';
 import { gameUI } from './drive-ui.js';
 import { storePostcard } from './album.js';
+import { theme } from '../ui/theme.js';
 import { ringStep } from './ring.js';
 import { certificateCanvas, sendImage } from '../share.js';
 
@@ -43,7 +45,9 @@ export function journey(api) {
     warmTime = 0,
     previousKm = 0,
     roadTimer = 0,
-    wet = false;
+    wet = false,
+    looks = 0,
+    ahead = null;
   let local = [],
     localChallenges = [],
     cell = '',
@@ -60,6 +64,9 @@ export function journey(api) {
     campName: (id) => content.camps.find((c) => c.id === id)?.name,
     start,
     leave,
+    go,
+    goNext,
+    prize: () => api.prize(),
     equip,
     fit,
     time: env.setTime,
@@ -93,6 +100,8 @@ export function journey(api) {
       screen.notify('道路收集', r.name);
     };
     combo.banked = screen.bank;
+    combo.broken = screen.broke;
+    combo.overtook = () => race && screen.overtake(race);
     challenges = new Challenges(p, screen.notify);
     dailyBook(p);
     previousKm = api.car().km;
@@ -117,7 +126,8 @@ export function journey(api) {
     if ('DCBAS'.indexOf(cars[api.car().id].grade) < 'DCBAS'.indexOf(e.class)) return e.class + ' 级以上';
     return '';
   }
-  function start(e, direct = false, again = false) {
+  /** show：先放赛前镜头和赛事页，按出发才倒数。 */
+  function start(e, direct = false, again = false, show = false) {
     if (typeof e === 'string') e = content.events.find((v) => v.id === e);
     if (!e || (!direct && eligible(e))) return false;
     if (restoreWeather) restoreWeather();
@@ -127,6 +137,8 @@ export function journey(api) {
     race = new Race(e, course, api.car().spec.grade, api.settings().difficulty, p.finishes[e.id]?.phys === PHYS ? p.ghosts[e.id] : null, api.car().id);
     if (e.special !== 'aurora') race.target = target(course, e.medals, p.finishes[e.id], race.ghost);
     if (again) race.count = 1.5;
+    if (show) race.phase = 'grid';
+    api.raceStarted(race);
     api.raceMix(true);
     if (e.special === 'aurora') env.setSeason('winter');
     else if (env.season() === 'winter') env.setSeason('summer');
@@ -139,9 +151,35 @@ export function journey(api) {
     api.clearTraffic();
     screen.clearNotice();
     screen.showEntry(null);
-    combo.reset();
+    combo.clear();
+    combo.best = 0;
     surfaceCache.clear();
     return true;
+  }
+  /** 赛前页按下出发。 */
+  function go() {
+    if (race?.phase !== 'grid') return;
+    race.phase = 'countdown';
+    race.count = 3.4;
+    api.raceGo();
+  }
+  // 比完去哪：开场这一段先去第一个营地，之后是最近一场没拿金牌、现在就能跑的赛事。
+  function nextStop() {
+    if (p.intro < 4) return null;
+    const c = api.car();
+    if (p.intro === 4) return { name: content.camps[0].name, start: content.camps[0].start };
+    let best = null, d = Infinity;
+    for (const e of content.events) {
+      if ((p.finishes[e.id]?.medal || 0) > 2 || eligible(e)) continue;
+      const dd = distance(e, c);
+      if (dd > 300 && dd < d) [best, d] = [e, dd];
+    }
+    return best && { name: best.name, start: best.start, event: best };
+  }
+  function goNext() {
+    const stop = nextStop();
+    leave();
+    if (stop) api.navigate(snapRoad(roads, ...stop.start));
   }
   function leave() {
     if (!race) return;
@@ -334,7 +372,12 @@ export function journey(api) {
     if (!race) findLocal(car);
     let near = null;
     if (!race && speed > 16) near = api.near(car);
-    combo.step(dt, car, p, near);
+    if (!race || race.phase === 'running') {
+      const route = api.route();
+      combo.top = SPECS[car.id][1] / 3.6;
+      if (++looks % 6 === 0) ahead = route && speed > 11 ? nextBend(route, route.progress || 0, 75) : null;
+      combo.step(dt, car, p, near, api.others(), !!race, ahead);
+    }
     if (race) {
       const r = race;
       raceTime += dt;
@@ -366,25 +409,30 @@ export function journey(api) {
           api.chime('finish');
           if (r.medal) api.chime('medal', r.medal, .54);
         }
-        r.reward = settleRace(p, r.event, r.elapsed, r.rank, r.medal, r.success);
+        if (combo.points) {
+          combo.best = Math.max(combo.best || 0, combo.points);
+          combo.timer = 0;
+          combo.step(0, { speed: 0, slip: 0, impact: 0, hit: true, km: car.km }, p);
+        }
+        r.combo = combo.best || 0;
+        r.reward = settleRace(p, r.event, r.elapsed, r.rank, r.medal, r.success, r.rewound);
+        r.stop = nextStop();
+        api.raceDone(r);
         if (r.event.type === 'rally' && r.reward.pb) p.ghosts[r.event.id] = r.trace;
         // 今日赛事：只记当天成绩
         const d = p.dailyRace;
-        if (r.success && d && d.id === r.event.id && d.date === dateKey() && (d.best == null || r.elapsed < d.best)) d.best = r.elapsed;
+        if (r.success && !r.rewound && d && d.id === r.event.id && d.date === dateKey() && (d.best == null || r.elapsed < d.best)) d.best = r.elapsed;
         api.save();
       }
       return;
     }
+    if (api.quiet()) return;
     if (!busy && !firstNav && !api.route() && p.intro < 5) {
       const target = p.intro === 4 ? content.camps[0] : content.events[0];
       if (distance(target, car) < 65000) {
         api.navigate(snapRoad(roads, ...target.start));
         firstNav = true;
       }
-    }
-    if (p.intro < 3 && p.km >= [0.04, 0.24, 0.65][p.intro]) {
-      screen.notify(['↔　转向', '⊟　刹车', '↷　漂移'][p.intro]);
-      p.intro++;
     }
     challenges.step(dt, car, localChallenges);
     if (seconds - lastScan >= 0.12) {
@@ -401,6 +449,9 @@ export function journey(api) {
   return {
     step,
     start,
+    go,
+    goNext,
+    nextStop,
     leave,
     screen,
     actions,
@@ -460,7 +511,7 @@ export function journey(api) {
           else ctx.fill();
         } else if (content.camps.includes(o)) {
           const s = 5 / k;
-          ctx.fillStyle = '#ff5a1f';
+          ctx.fillStyle = theme.y;
           ctx.beginPath();
           ctx.moveTo(ax, -ay - s);
           ctx.lineTo(ax + s, -ay);

@@ -1,5 +1,6 @@
 // 一条路线的海拔线：柏油冰白、砂石铜色，走过的亮、没走的暗。赛事条和首页卡片共用。
 import { coursePoint } from '../game/course.js';
+import { theme } from './theme.js';
 const N = 120, kept = new WeakMap();
 function height(geo, x, y) {
   const b = geo.base800;
@@ -66,6 +67,6 @@ export function drawRidge(canvas, route, geo, at = null, marks = []) {
   const a = Math.min(N - 2, Math.floor(done)), f = done - a;
   g.beginPath();
   g.arc(x(done), y(a) + (y(a + 1) - y(a)) * f, 4, 0, 7);
-  g.fillStyle = '#ff5a1f';
+  g.fillStyle = theme.y;
   g.fill();
 }

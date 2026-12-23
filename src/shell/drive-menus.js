@@ -1,13 +1,20 @@
-export function driveMenus({ $, icon, options, settings, changeSetting, show, shell }) {
+import manifest from '../generated/manifest.js';
+export function driveMenus({ $, icon, options, settings, changeSetting, show, shell, journey }) {
   // 分段按钮、开关和音量条使用同一份设置。
   for (const [key, name, choices] of options) {
     const row = document.createElement('div');
-    row.className = 'opt' + (choices ? ' wide' : '');
+    row.className = 'opt' + (Array.isArray(choices) ? ' wide' : '');
     row.dataset.key = key;
     const label = document.createElement('span');
     label.textContent = name;
     row.append(label);
-    if (choices) {
+    if (typeof choices === 'function') {
+      const b = document.createElement('button');
+      b.className = 'btn ghost';
+      b.textContent = '再看一次';
+      b.onclick = choices;
+      row.append(b);
+    } else if (choices) {
       const seg = document.createElement('div');
       seg.className = 'seg';
       for (const [value, text] of choices) {
@@ -56,6 +63,7 @@ export function driveMenus({ $, icon, options, settings, changeSetting, show, sh
     for (const row of document.querySelectorAll('#options .opt')) {
       if (['padSteer', 'rumble'].includes(row.dataset.key)) row.hidden = !pads;
       if (['tilt', 'vibrate', 'autoGas'].includes(row.dataset.key)) row.hidden = !navigator.maxTouchPoints;
+      if (row.dataset.key === 'opening') row.hidden = !!journey()?.race;
     }
     $('.gas').hidden = settings().autoGas;
     $('.pedals').classList.toggle('auto', !!settings().autoGas);
@@ -68,29 +76,43 @@ export function driveMenus({ $, icon, options, settings, changeSetting, show, sh
     $('.tiles').classList.toggle('free', !run.restart);
     $('.tiles').replaceChildren(...list.map(([k, title]) => {
       const b = document.createElement('button');
-      b.className = 'panel tile ' + (k === 'drive' ? 'go' : k === 'map' ? 'sign' : '');
+      b.className = 'tile' + (k === 'drive' ? ' go' : '');
       b.innerHTML = icon(k);
       b.append(title);
       b.onclick = () => (run[k] ? run[k]() : k === 'book' ? shell.open('journal') : k === 'garage' || k === 'album' ? shell.open(k) : show(k));
       return b;
     }));
   };
-  // 设置放在当前位置路牌的右侧，六宫格保持偶数
-  const gear = document.createElement('button');
-  gear.className = 'icon-btn pause-settings';
-  gear.setAttribute('aria-label', '设置');
-  gear.innerHTML = icon('settings');
-  gear.onclick = () => show('settings');
-  const cam = document.createElement('button');
-  cam.className = 'icon-btn pause-photo';
-  cam.setAttribute('aria-label', '拍照');
-  cam.innerHTML = icon('camera');
-  cam.onclick = () => shell.open('photo');
-  const homeBtn = document.createElement('button');
-  homeBtn.className = 'icon-btn pause-home';
-  homeBtn.setAttribute('aria-label', '首页');
-  homeBtn.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M6 9v11h12V9"/></svg>';
-  homeBtn.onclick = () => show('home');
-  $('.pause').prepend(gear, cam, homeBtn);
+  // 左边的色块：平时写在哪儿，比赛里写第几名。
+  sync.pause = (car, fillSign) => {
+    const slab = $('.slab'), [isle, ref, name, note] = slab.children, [shore, dot] = isle.children, race = journey()?.race;
+    if (race) {
+      ref.textContent = race.event.class + ' 级';
+      name.textContent = '第 ' + race.rank;
+      note.textContent = race.event.name;
+    } else {
+      const hit = fillSign({ querySelector: (q) => (q === '.shield' ? ref : name) }, car);
+      note.textContent = hit ? '已走遍全岛 ' + (journey()?.percent || 0).toFixed(1) + '%' : '路外';
+    }
+    // 全岛轮廓，点出自己在哪儿。
+    if (!shore.getAttribute('d')) shore.setAttribute('d', $('#outline').getAttribute('d'));
+    const [west, , , north] = manifest.bounds;
+    dot.setAttribute('cx', (car.x - west) / 800);
+    dot.setAttribute('cy', (north - car.y) / 800);
+    name.classList.toggle('long', name.textContent.length > 8);
+  };
+  const foot = [
+    ['settings', '设置', 'pause-settings', () => show('settings')],
+    ['camera', '拍照', 'pause-photo', () => shell.open('photo')],
+    ['home', '首页', 'pause-home', () => show('home')],
+  ];
+  $('.pause-foot').append(...foot.map(([k, name, cls, run]) => {
+    const b = document.createElement('button');
+    b.className = 'foot ' + cls;
+    b.setAttribute('aria-label', name);
+    b.innerHTML = icon(k) + '<span>' + name + '</span>';
+    b.onclick = run;
+    return b;
+  }));
   return sync;
 }

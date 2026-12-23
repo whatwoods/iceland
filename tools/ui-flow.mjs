@@ -86,7 +86,7 @@ const groups = {
     await t.page.waitForFunction(() => !__g.stats().pendingTiles && !__g.geo?.base800, null, { timeout: 60000 }).catch(() => {});
     await t.wait(30000); await t.shot('all');
   }),
-  cards: () => group('cards', '', async (t) => {
+  cards: () => group('cards', 'home', async (t) => {
     const click = (sel, text) => t.get(([sel, text]) => { const b = [...document.querySelectorAll(sel)].find((b) => b.textContent.includes(text) && b.offsetParent); b?.click(); return !!b; }, [sel, text]);
     await t.get(() => __g.ui('home')); await t.wait(1200);
     t.ok('进赛事', await click('button', '赛事')); await t.wait(800);
@@ -104,7 +104,7 @@ const groups = {
     t.ok('重来后重新倒数', r.t < 3, JSON.stringify(r));
   }),
   // 弯道路牌和时间差：开进一条公路之旅，车停在弯前不远处，给它车速。
-  signs: () => group('signs', 'event=rally-05', async (t) => {
+  signs: () => group('signs', 'ui=pc&event=rally-05', async (t) => {
     await t.wait(4500);
     const near = () => t.page.waitForFunction(() => { const b = document.querySelector('#bend'); return !b.hidden; }, null, { timeout: 25000 }).then(() => true, () => false);
     await t.get(() => { const c = __g.vehicle(); c.settle(c.x, c.y, c.heading, 24); });
@@ -128,7 +128,7 @@ const groups = {
     }
   }),
   // B 站包：假 SDK，云存档放在页面外，换台设备（清掉本机存档）要能读回来。
-  toy: () => group('toy', '', async (t) => {
+  toy: () => group('toy', 'home', async (t) => {
     await t.page.exposeFunction('cloudSet', (o) => { Object.assign(cloud, o); });
     await t.page.exposeFunction('cloudGet', () => cloud);
     await t.wait(500);

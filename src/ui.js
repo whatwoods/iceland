@@ -5,6 +5,7 @@ import { snapRoad } from './world/navigation.js';
 import { townSigns } from './world/towns.js';
 import { region } from './world/itineraries.js';
 import { createMinimap } from './ui/minimap.js';
+import { theme } from './ui/theme.js';
 const $ = (s) => document.querySelector(s);
 const icons = {
   pause: 'M8 5v14M16 5v14',
@@ -19,6 +20,8 @@ const icons = {
   album: 'M4 4h16v16H4zM4 17l6-6 4 4 3-3 3 3',
   settings:
     'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+  rewind: 'M11 6 3 12l8 6zM21 6l-8 6 8 6z',
+  home: 'M3 11 12 4l9 7M6 9v11h12V9',
   recover: 'M5 20V9a5 5 0 0 1 5-5h9M15 8l4-4-4-4',
   restart: 'M4 12a8 8 0 1 0 3-6.3M4 3v6h6',
   leave: 'M10 4H5v16h5M14 8l4 4-4 4M18 12H9',
@@ -35,7 +38,7 @@ export function loadingScreen(manifest) {
   outline.setAttribute('d', d);
   const progress = outline.cloneNode();
   progress.removeAttribute('id');
-  progress.style.stroke = 'var(--ice)';
+  progress.style.stroke = 'var(--k)';
   $('#loading use').replaceWith(progress);
   const length = outline.getTotalLength(),
     pen = $('#loading circle');
@@ -66,6 +69,7 @@ export function drivingUI({
   photo,
   startEvent,
   startTrip,
+  replayOpening,
   navTo,
   runActions,
   others,
@@ -122,6 +126,7 @@ export function drivingUI({
     ['rumble', '手柄震动'],
     ['volume', '音效'],
     ['music', '音乐'],
+    ['opening', '开场', () => replayOpening()],
   ];
   const selected = (e) => Boolean(bits()[e.id >> 3] & (1 << e.id % 8));
   function edge(ctx, e, spacing) {
@@ -166,8 +171,8 @@ export function drivingUI({
     ctx.lineTo(0, 4);
     ctx.lineTo(-6.5, 7);
     ctx.closePath();
-    ctx.fillStyle = '#eef3f5';
-    ctx.strokeStyle = '#21323a';
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = theme.k;
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.fill();
@@ -182,7 +187,7 @@ export function drivingUI({
       ctx.moveTo(p.s.x + p.s.dx * p.a, -p.s.y - p.s.dy * p.a);
       ctx.lineTo(p.s.x + p.s.dx * p.b, -p.s.y - p.s.dy * p.b);
     }
-    ctx.strokeStyle = nav.race ? '#ff5a1f' : '#3d8cf0';
+    ctx.strokeStyle = theme.y;
     ctx.stroke();
   }
   function map() {
@@ -215,7 +220,7 @@ export function drivingUI({
       ctx.beginPath();
       ctx.arc(selection.x, -selection.y, 8 / k, 0, Math.PI * 2);
       ctx.lineWidth = 2 / k;
-      ctx.strokeStyle = '#ff5a1f';
+      ctx.strokeStyle = theme.y;
       ctx.stroke();
     }
     ctx.restore();
@@ -242,7 +247,7 @@ export function drivingUI({
     path.setAttribute('d', arrows[shape]);
     path.setAttribute('transform', n.dir < 0 ? 'translate(64 0) scale(-1 1)' : '');
     el.children[1].textContent = Math.round((n.speed * 3.6) / 5) * 5;
-    el.children[2].textContent = Math.ceil(n.at / 10) * 10 + ' m';
+    el.children[2].textContent = Math.ceil(n.at / 10) * 10 + ' 米';
     el.classList.toggle('late', Math.abs(c.speed) ** 2 > n.speed ** 2 + 2 * 6 * n.at);
   }
   function clearSign() {
@@ -270,8 +275,8 @@ export function drivingUI({
     jobs.add(signDistances(hit, dir), -1, 'sign').then((result) => {
       if (id !== signRequest || screen !== 'drive') return;
       el.querySelector('.dist').textContent = result
-        .map(([name, d]) => name + ' ' + Math.round(d / 1000) + ' km')
-        .join(' · ');
+        .map(([name, d]) => name + ' ' + Math.round(d / 1000) + ' 公里')
+        .join('　');
       el.classList.remove('exit');
       el.hidden = false;
       clearTimeout(toastTimer);
@@ -315,8 +320,9 @@ export function drivingUI({
       map();
     }
     if (name === 'pause') {
-      fillSign($('.where'), car());
+      sync.pause(car(), fillSign);
       sync.tiles(runActions());
+      $('.tiles .go')?.focus({ preventScroll: true });
     }
     if (name === 'settings') sync();
     changeScreen(name);
@@ -325,15 +331,13 @@ export function drivingUI({
   for (const [sel, key] of [
     ['#pause-button', 'pause'],
     ['#camera-button', 'camera'],
+    ['#rewind-button', 'rewind'],
   ])
-    $(sel).innerHTML = icon(key);
-  // 踏板：路牌式玻璃板，油门三道向上的熔岩箭头，刹车两道向下的冰白箭头，手刹用仪表盘 (P) 标志
-  $('.gas').innerHTML =
-    '<svg viewBox="0 0 40 60" aria-hidden="true"><path d="M8 22 20 12l12 10M8 35 20 25l12 10M8 48 20 38l12 10"/></svg>';
-  $('[data-key=brake]').innerHTML =
-    '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M9 11 20 20l11-9M9 22 20 31l11-9"/></svg>';
-  $('.hb').innerHTML =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M10.4 15.4V8.6h2.3a1.9 1.9 0 0 1 0 3.8h-2.3M4.6 6.6a9.5 9.5 0 0 0 0 10.8M19.4 6.6a9.5 9.5 0 0 1 0 10.8"/></svg>';
+    $(sel).innerHTML = icon(key) + '<span>' + { pause: '暂停', camera: '镜头', rewind: '倒带' }[key] + '</span><kbd>' + { pause: 'Esc', camera: 'C', rewind: 'R' }[key] + '</kbd>';
+  // 踏板：油门一个大箭头，刹车反过来，手刹用仪表盘的 (P)。
+  $('.gas').innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 26 20 14l12 12"/></svg>';
+  $('[data-key=brake]').innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 14 20 26l12-12"/></svg>';
+  $('.hb').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M10 16V8h3a2.2 2.2 0 0 1 0 4.500h-3"/></svg>';
   for (const b of document.querySelectorAll('.back')) {
     b.innerHTML = icon('back');
     b.onclick = () => show(screen === 'map' ? mapParent : screen === 'settings' ? settingsParent : 'pause');
@@ -485,13 +489,13 @@ export function drivingUI({
       const put = (key, el, value) => {
         if (shown[key] === value) return;
         shown[key] = value;
-        if (key === 'rev') el.style.strokeDashoffset = value;
+        if (key === 'rev') el.style.transform = 'scaleX(' + value / 100 + ')';
         else if (key === 'hot') el.classList.toggle('hot', value);
         else el.textContent = value;
       };
       const u = engine.electric ? Math.max(0, t.throttle || 0) : Math.max(0, Math.min(1, (t.rpm / engine.redline - .12) / .88));
       put('speed', $('#speed'), Math.round(Math.abs(c.speed) * 3.6));
-      put('rev', $('.rev'), Math.round(100 - 100 * u));
+      put('rev', $('.rev'), Math.round(100 * u));
       put('hot', $('.dial'), !engine.electric && u > .9);
       put('gear', $('.gear'), c.speed < -.5 ? 'R' : engine.electric ? 'D' : Math.max(1, t.gear));
       minimap(others());

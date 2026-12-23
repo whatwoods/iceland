@@ -4,12 +4,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const SLOP = 24, FOOT = 0.06, FULL = 0.67, TRAVEL = 0.11, HOLD = 600;
 const shape = { gentle: 1.7, normal: 1.35, quick: 1 };
 const names = {
-  KeyC: 'camera', KeyR: 'recover', KeyF: 'photo', KeyM: 'map', KeyP: 'pause',
+  KeyC: 'camera', KeyR: 'rewind', KeyT: 'recover', KeyF: 'photo', KeyM: 'map', KeyP: 'pause',
 };
 const driveKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyB'];
 
 export function controls(canvas, { settings, act, driving }) {
-  const keys = new Set(), fingers = new Map(), state = { orbit: 0, tilt: 0, drag: false, rear: false };
+  const keys = new Set(), fingers = new Map(), state = { orbit: 0, tilt: 0, drag: false, rear: false, kind: 'touch' };
   const touch = { steer: 0, gas: 0, brake: 0, hand: 0, held: false };
   const hud = document.getElementById('hud'), steer = hud.querySelector('.steer'), knob = steer.querySelector('.knob'), deck = document.getElementById('pedals');
   const pedals = [...deck.querySelectorAll('[data-key]')];
@@ -27,20 +27,33 @@ export function controls(canvas, { settings, act, driving }) {
     steer.hidden = true;
     for (const p of pedals) p.classList.remove('on');
   }
+  // 倒带按钮：按住一直倒，松手接着开。
+  let back = false;
+  const undo = document.getElementById('rewind-button');
+  undo.addEventListener('pointerdown', (e) => {
+    back = true;
+    undo.setPointerCapture(e.pointerId);
+    act('rewind');
+  });
+  for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) undo.addEventListener(k, () => (back = false));
   const typing = (e) => e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range';
   addEventListener('keydown', (e) => {
-    if (!driving() || typing(e)) return;
+    if (typing(e)) return;
+    state.kind = 'key';
+    if (!driving()) return;
     if (driveKeys.includes(e.code)) {
       keys.add(e.code);
+      state.kind = 'key';
       e.preventDefault();
     } else if (names[e.code] && !e.repeat) {
-      if (e.code === 'KeyR') holdKey = performance.now();
+      if (e.code === 'KeyR') keys.add(e.code);
+      if (e.code === 'KeyT') holdKey = performance.now();
       else act(names[e.code]);
     }
   });
   addEventListener('keyup', (e) => {
     keys.delete(e.code);
-    if (e.code === 'KeyR' && holdKey) {
+    if (e.code === 'KeyT' && holdKey) {
       holdKey = 0;
       if (driving()) act('recover');
     }
@@ -73,7 +86,10 @@ export function controls(canvas, { settings, act, driving }) {
     el.style.setProperty('--depth', depth.toFixed(2));
   }
   function down(e) {
-    if (e.pointerType !== 'mouse') touchedAt = performance.now();
+    if (e.pointerType !== 'mouse') {
+      touchedAt = performance.now();
+      state.kind = 'touch';
+    }
     const pedal = pedalAt(e.clientX, e.clientY), f = { x: e.clientX, y: e.clientY, pedal };
     if (pedal) f.depth = 0;
     else if (e.currentTarget === deck) return;
@@ -134,6 +150,8 @@ export function controls(canvas, { settings, act, driving }) {
     state,
     reset,
     get pad() { return pad; },
+    /** 倒带键还按着没有。 */
+    get rewinding() { return keys.has('KeyR') || back || !!pad?.buttons[PAD.LB]?.pressed; },
     /** 每帧一次：手柄按键、长按重来。菜单里只选手柄，不读按键。 */
     poll(now) {
       const o = PAD_SHAPED;
@@ -156,6 +174,8 @@ export function controls(canvas, { settings, act, driving }) {
       if (holdPad && !held(PAD.BACK)) { holdPad = 0; act('recover'); }
       if (holdPad && now - holdPad > HOLD) { holdPad = 0; act('restart'); }
       if (holdKey && now - holdKey > HOLD) { holdKey = 0; act('restart'); }
+      if (has(PAD.LB)) act('rewind');
+      if (padUsed) state.kind = 'pad';
       state.rear = held(PAD.Y) || keys.has('KeyB');
       if (padUsed && !state.drag) {
         state.orbit = stick.lookX * Math.PI * .9;

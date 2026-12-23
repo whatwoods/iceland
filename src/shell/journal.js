@@ -44,7 +44,7 @@ export function journal({ actions, progress, sites, content, percent, back }) {
         'div.xpwrap',
         null,
         h('div.xp', null, h('i', { style: 'width:' + (lv >= 50 ? 100 : ((p.xp - a) * 100) / Math.max(1, b - a)).toFixed(1) + '%' })),
-        h('div.xpn.num', null, num(p.xp - a), h('small', null, ' / ' + num(b - a) + ' XP')),
+        h('div.xpn.num', null, num(p.xp - a), h('small', null, ' / ' + num(b - a) + ' 经验')),
       ),
     );
 
