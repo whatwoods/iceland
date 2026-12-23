@@ -23,6 +23,7 @@ export const colors = [
   0x784e39, 0xb4c8d4,
   // 往后是独有色：只跟着涂装给（liveries.js）。下标存在存档里，只能往后加。
   0x1d9c68, 0x59b9e0, 0xe4561b, 0x6a48b4, 0x14204a, 0xe6cb1e, 0x8c1222, 0xe48a90, 0xf3f5f4, 0x9c872c,
+  0x5d6066, 0x34363b, 0xcdbd9c, 0xd9a441,
 ];
 export const freeColors = 12;
 export const finishes = ['金属', '珠光', '哑光'];

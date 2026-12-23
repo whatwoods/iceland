@@ -1,6 +1,7 @@
 // 转盘：一条横幅斜着切成三列，各自飞滚，再一列一列咬死拼成奖品。
 // 结果在按下去那一刻就由 prizes.js 定好、发掉、存好，这里只管演。
 import { cars, colors, finishes } from '../drivetrain.js';
+import { artSwatch } from '../coat-art.js';
 import { cash, draw, FULL, PITY, pool, prizeName, TRADE, wallet } from '../game/prizes.js';
 import { liveries, liveryOf, wearing, wheelLiveries } from '../game/liveries.js';
 import { screen as device } from '../ui/screen.js';
@@ -11,6 +12,7 @@ const hex = (i) => '#' + colors[i].toString(16).padStart(6, '0');
 const dark = (i) => { const c = colors[i]; return 0.3 * (c >> 16) + 0.59 * ((c >> 8) & 255) + 0.11 * (c & 255) < 140; };
 /** 一小块涂装色样：底色、漆面、条纹都看得出来。 */
 export function swatch(l) {
+  if (artSwatch[l.stripe]) return h('i.swatch.art', { style: 'background:' + artSwatch[l.stripe] });
   const n = l.stripe, w = [0, 12, 30, 0][n > 3 ? n - 3 : n], mid = n > 3 ? 30 : 50;
   return h('i.swatch.f' + l.finish + (n ? '' : '.plain'), { style: '--c:' + hex(l.color) + ';--a:' + (mid - w) + '%;--b:' + (mid + w) + '%' });
 }

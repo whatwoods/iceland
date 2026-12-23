@@ -5,6 +5,7 @@ import assert from 'node:assert';
 import data from '../src/generated/events.js';
 import { arrivalOf, settleTrip, trips } from '../src/game/trips.js';
 import { byId, capitalOf, chart, focus, lockOf, marks, nextGoal, pace, regions, stamp, stampCount } from '../src/game/career.js';
+import { check, open } from '../src/game/feats.js';
 import { award, levelOf, newProgress, settleRace } from '../src/game/progress.js';
 import { cars } from '../src/drivetrain.js';
 
@@ -24,7 +25,15 @@ let failed = 0;
 const need = (ok, text) => { if (!ok) { failed++; console.log('  不合格：' + text); } };
 for (const [who, style] of Object.entries(players)) {
   const p = newProgress();
-  let time = 5, seed = 7;
+  open(p);
+  let time = 5, seed = 7, feat = 0;
+  // 成就：里程、腾空这些按开了多久折算，和真存档一样结账。
+  const honour = () => {
+    const h = time / 60, m = p.money;
+    Object.assign(p, { km: h * 55, offKm: h * 5, water: Math.floor(h * 4), jumps: Math.floor(h * 6), near: Math.floor(h * 12), topChain: Math.min(9000, h * 1200) });
+    check(p);
+    feat += p.money - m;
+  };
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const around = (v, top) => Math.max(top === 3 && v > 1 ? 1 : 0, Math.min(3, Math.floor(v + rnd())));
   const run = (e, medal) => { time += e.medals[2] / 60 * (1.15 - medal * 0.05) + minutes.race; settleRace(p, e, e.medals[2] * (1.3 - medal * 0.1), medal > 1 ? 1 : 3, medal, true); };
@@ -52,13 +61,15 @@ for (const [who, style] of Object.entries(players)) {
     assert.equal(nextGoal(p, id).kind, 'cap');
     run(cap, Math.max(2, around(style.medal, 3)));
     stamp(p, id);
+    honour();
     const best = Object.entries(cars).filter(([k, c]) => !p.owned.includes(k) && c.price <= p.money && !regions.some((q) => q.prize === k) && !['box', 'camper', 'coupe', 'classic', 'super'].includes(k)).sort((a, b) => b[1].price - a[1].price)[0];
     rows.push([r.name, Math.round(time - t0) + ' 分', '+' + Math.round((p.money - m0) / 1000) + 'k', marks(p, id).have + '/' + r.need].join(' '));
     need(time - t0 > 25 && time - t0 < (roads[who] ? 130 : who === '新手' ? 120 : 100), who + ' ' + r.name + ' 用了 ' + Math.round(time - t0) + ' 分');
     if (best) { p.money -= best[1].price; p.owned.push(best[0]); bought.push(best[1].name); }
   }
-  console.log(who, (time / 60).toFixed(1) + ' 小时', '等级 ' + levelOf(p.xp), '总收入 ' + Math.round(p.earned / 1000) + 'k', '余 ' + Math.round(p.money / 1000) + 'k', '买了：' + (bought.join('、') || '无'));
+  console.log(who, (time / 60).toFixed(1) + ' 小时', '等级 ' + levelOf(p.xp), '总收入 ' + Math.round(p.earned / 1000) + 'k', '其中成就 ' + Math.round(feat / 1000) + 'k', '余 ' + Math.round(p.money / 1000) + 'k', '买了：' + (bought.join('、') || '无'));
   console.log('  ' + rows.join('｜'));
+  need(feat < p.earned * 0.15, who + ' 成就给了 ' + Math.round(feat / 1000) + 'k，太多');
   need(time / 60 > 5 && time / 60 < 14, who + ' 总时长 ' + (time / 60).toFixed(1));
 }
 // 任何一个区都能当第一站（首都之后随便去）。

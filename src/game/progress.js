@@ -43,7 +43,7 @@ export function newProgress(car = 'D') {
     owned: [...new Set(['D', car])],
     camps: [],
     discoveries: [],
-    badges: [],
+    badges: [], // 旧徽章，只用来换算成成就（feats.js）
     roads: [],
     finishes: {},
     best: {},
@@ -132,59 +132,6 @@ export function dailyBook(p, today = dateKey()) {
   }
   return p.daily;
 }
-const milestones = [
-  ['km', '上路', 10],
-  ['km', '百公里', 100],
-  ['km', '长途旅人', 1000],
-  ['km', '横贯全岛', 3000],
-  ['water', '初次涉水', 1],
-  ['water', '河床常客', 20],
-  ['auroraKm', '极光之下', 10],
-  ['offKm', '荒原车辙', 10],
-  ['offKm', '远离柏油', 100],
-  ['jumps', '四轮离地', 1],
-  ['jumps', '飞跃山脊', 30],
-  ['near', '擦肩而过', 10],
-  ['topChain', '连续漂移', 1000],
-  ['topChain', '掌控节奏', 5000],
-  ['won', '冲线', 1],
-  ['won', '十场胜利', 10],
-  ['races', '老车手', 48],
-  ['earned', '第一桶金', 100000],
-  ['earned', '百万克朗', 1000000],
-  ['streak', '三日路书', 3],
-];
-export const badges = [
-  ...milestones.map(([key, name, n]) => [name, (p) => p[key] >= n]),
-  ['出营', (p) => p.camps.length >= 1],
-  ['八方营火', (p) => p.camps.length === 8],
-  ['收藏家', (p) => p.owned.length >= 8],
-  ['全车库', (p) => p.owned.length === 14],
-  ['筑路人', (p) => p.roads.length >= 10],
-  ['道路志', (p) => p.roads.length >= 120],
-  ['环岛一周', (p) => !!p.certificate],
-  ['满天星', (p) => Object.values(p.best).filter((v) => v.stars === 3).length >= 30],
-  [
-    '南岸风景',
-    (p, sites) =>
-      sites
-        .filter((s) => s.kind === 'sight' && s.region === 'south')
-        .every((s) => p.discoveries.includes(s.id)),
-  ],
-  [
-    '四十封明信片',
-    (p, sites) => sites.filter((s) => s.kind === 'sight').every((s) => p.discoveries.includes(s.id)),
-  ],
-];
-export function checkBadges(p, sites) {
-  for (const [name, earned] of badges) {
-    if (!p.badges.includes(name) && earned(p, sites)) {
-      p.badges.push(name);
-      reward(p, 0, 100);
-    }
-  }
-}
-
 // 级别越高奖金越多；没跑出更好名次的重复赛给四成。
 export const classPay = { D: 1, C: 1.6, B: 2.4, A: 3.2, S: 4 };
 const again = 0.4;

@@ -231,7 +231,7 @@ function doWeek(p, { rank = 1, days = 5 } = {}) {
 {
   assert.equal(new Set(liveries.map((l) => l.id)).size, liveries.length);
   assert.equal(new Set(liveries.map((l) => [l.color, l.finish, l.stripe].join())).size, liveries.length, '有两套长得一样');
-  for (const l of liveries) assert(l.color >= freeColors && l.color < colors.length && l.finish >= 0 && l.finish <= 2 && l.stripe >= 0 && l.stripe <= 6);
+  for (const l of liveries) assert(l.color >= freeColors && l.color < colors.length && l.finish >= 0 && l.finish <= 2 && l.stripe >= 0 && l.stripe <= 12);
   // 每周的十六套十六周发完，转盘的不和它混。
   const weekly = new Set(Array.from({ length: 16 }, (_, i) => weekLivery(first + i).id));
   assert.equal(weekly.size, 16);
