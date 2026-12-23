@@ -548,6 +548,22 @@ void main(){
      col=mix(col,mix(vec3(.040,.125,.140),vec3(.13,.36,.31),faceLight)*(.24+.76*daylight),face*.77);
      col=mix(col,illuminate(vec3(.91,.94,.92),max(.2,sun.y),visibility),foam*coastal.x*(1.-calm)*(1.-smoothstep(2.,6.,altitude)));
    }
+   // 钻石沙滩的退浪：沿着向海的坡面拉出一绺绺白沫，越靠浪头越密，带着细碎的泡点流回海里。
+   // 用局部坐标，大坐标的浮点步长会让细纹成马赛克。
+   vec2 diamond=uvLocal+(origin-vec2(637822.,396389.));
+   float backZone=1.-smoothstep(320.,520.,length(diamond));
+   if(backZone>.001 && altitude<3.5){
+     vec2 seaward=vec2(-.292,-.956);
+     float al=dot(diamond,vec2(-seaward.y,seaward.x)),ac=dot(diamond,seaward)-seconds*1.5;
+     float sway=coastNoise(vec2(al*.21,ac*.11));
+     float streak=.55*coastNoise(vec2(al*1.9+3.2*sway,ac*.12))+.45*coastNoise(vec2(al*5.3+6.*sway,ac*.34+9.));
+     float lace=coastNoise(vec2(al*4.1,ac*2.3))*.6+.4*coastNoise(vec2(al*11.,ac*7.));
+     float surge=fringe+5.*(coastNoise(vec2(al*.09,seconds*.11))-.5)-4.*sin(seconds*.62+al*.045);
+     float run=smoothstep(-7.,0.,surge)*(1.-smoothstep(9.,23.,surge));
+     float lip=exp(-abs(surge-13.)*.55)*smoothstep(.25,.7,sway+.4*clods.a-.2);
+     float white=run*(smoothstep(.45,.85,streak)*(.25+.8*lace)+.45*smoothstep(.66,.88,lace))+lip*(.2+.8*smoothstep(.3,.72,lace));
+     col=mix(col,illuminate(vec3(.88,.91,.91),max(.35,sun.y),visibility),clamp(white*1.35,0.,.9)*backZone*(1.-snowCover));
+   }
    if(coastal.x<1. && fringe>-190. && fringe<80. && altitude<4.1){
      float aa=min(16.,fwidth(coast));
      float foam=exp(-abs(phase+4.)/(3.5+aa))+.69*exp(-abs(phase+22.+7.*swell)/(4.+aa))+.41*exp(-abs(phase+48.+11.*swell)/(4.+aa));
