@@ -307,17 +307,36 @@ export function kirkjufellsfoss(m, s, fine, groundAt) {
     [0, -6, b + h, 0, -34, 0, 0], [6, -5.6, b + h, 7, -36, 0, 0], [11, -4, b + h + .8, 14, -36, 0, 1],
     [15, 1, b + 7, 19, -22, 0, 2], [17, 9, b + 6, 20, -6, 0, 2], [17, 18, b + 4, 19.5, 10, 0, 1], [14, 28, b + 2, 17, 26, 0, 0],
   ]);
-  cliff(m, groundAt, [...left, ...right], { fine, seed: 47, fall: 4, scale: .3 });
-  const strand = (x, z, width, volume) => sheet(m, (u) => [x + (u - .5) * width, b + h + .06 * fbm(u * 5 + x, 2), z + .5 * fbm(u * 3 + x, 8)],
-    { drop: h - groundAt(x, z + 2) + b, fine, layers: 2, throwOut: 1.1, spread: .22, volume });
-  strand(-7.6, -4.6, 3.6, .85);
-  strand(-.8, -5.2, 5.6, 1.05);
-  strand(6.4, -4.7, 4.2, .9);
+  const { face } = cliff(m, groundAt, [...left, ...right], { fine, seed: 47, fall: 4, scale: .3, ledge: 1.5 });
+  // 一道水帘由几股宽窄、前后、高低都不同的水拼成，边缘自然参差。
+  const strand = (x, z, width, volume, seed) => {
+    for (let k = 0; k < (fine ? 7 : 3); k++) {
+      const at = x + (noise(seed + k, 31) - .5) * width * .95, w = width * (.16 + .34 * noise(seed + k, 32) ** 1.5);
+      const step = z + 1.5 * (noise(seed + k, 33) - .4), top = b + h - .15 - .55 * noise(seed + k, 34) ** 2;
+      sheet(m, (u) => [at + (u - .5) * w, top + .16 * fbm(u * 6 + at, 2), step + .35 * fbm(u * 3 + at, 8) - .25 * (2 * u - 1) ** 2],
+        { drop: top - groundAt(at, step + 2), fine, layers: 1, throwOut: .7 + 1.5 * noise(seed + k, 35), spread: .9, volume: volume * (.75 + .45 * noise(seed + k, 36)),
+          silt: .3, width: .35 });
+    }
+    boil(m, x + .4 * (noise(seed, 37) - .5), z + 2.6, width * .8, 2.2, groundAt(x, z + 3) + .42, fine);
+  };
+  strand(-7.6, -4.6, 3.8, .9, 310);
+  strand(-.8, -5.2, 5.8, 1.15, 330);
+  strand(6.4, -4.7, 4.4, .95, 350);
+  // 股与股之间顶出来的黑石，和两侧土崖露出的平卧岩层。
+  for (const [x, z, r, up] of [[-4.6, -4.6, .9, .65], [3.1, -4.9, 1.1, .8], [-10.2, -4.2, 1, .7], [9.3, -4, 1.2, .55], [.9, -3.3, .6, .2], [-5.8, -2.4, .7, .1]]) {
+    crag(m, groundAt, fine, x, z, r, r * 1.1, b + h * up, x * 7, .15);
+  }
+  for (let i = 0; i < (fine ? 260 : 60); i++) {
+    const u = .05 + .9 * noise(i, 41), band = Math.floor(noise(i, 42) * 3), q = face(u, .16 + .25 * band + .06 * noise(i, 43));
+    const c = q[7], r = .18 + .3 * noise(i, 44) ** 2, g = .15 + .12 * noise(i, 45);
+    chunk(m, q[0] + c.nx * r * .2, q[1], q[2] + c.nz * r * .2, r, r * (2.6 + 3 * noise(i, 46)), Math.atan2(c.nx, -c.nz), (noise(i, 47) - .5) * .12,
+      noise(i, 48) * 6.283, [g * 1.12, g, g * .84]);
+  }
   m.grid(12, 14, (u, v) => {
     const x = (u - .5) * mix(18, 10, v) - .8, z = mix(-5.2, -36, v);
     return [x, Math.max(groundAt(x, z) + .1, mix(b + h + .1, groundAt(0, -34) + .2, v)), z];
   }, 0x789094, 47);
-  boil(m, -.8, -1.4, 11, 4, groundAt(0, 2) + .35, fine);
+  boil(m, -.8, -1, 10, 4.5, groundAt(0, 2) + .3, fine);
   creek(m, groundAt, { calm: .72, from: -2, reach: 34, fine, center: (z) => -1 + 22 * ease(2, 34, z), width: (z) => mix(20, 11, ease(0, 22, z)) });
 }
 
