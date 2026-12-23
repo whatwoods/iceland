@@ -131,9 +131,9 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
   // 右下角那一颗：没有的车给来路，不在营地给导航，其余由各页自己给。
   function footer(own) {
     const p = progress(), c = cars[id], line = (text) => h('p.gr-note', null, text);
-    const go = () => {
+    const go = (what = '') => {
       const near = nearestCamp();
-      return btn([h('span', { html: svg('nav') }), near ? '去' + near.name : '营地还没开张'], () => near && navigate(near), near ? '.primary' : '', { disabled: !near || undefined });
+      return btn([h('span', { html: svg('nav') }), near ? '去' + near.name + what : '营地还没开张'], () => near && navigate(near), near ? '.primary' : '', { disabled: !near || undefined });
     };
     if (!owns()) {
       if (id === 'C' || relicOnly.includes(id)) return [line(how(id))];
@@ -141,7 +141,7 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
       const lack = c.price - p.money;
       return [line(lack > 0 ? '还差 ' + num(lack) + ' 克朗' : how(id)), btn([lack > 0 ? '' : '买下', ...price(c.price)], () => (lack > 0 ? refuse('还差 ' + num(lack) + ' 克朗') : buy()), lack > 0 ? '.poor' : '.primary')];
     }
-    if (!camp()) return [line('到营地才能换车、改装'), go()];
+    if (!camp()) return [go('改装')];
     return own();
   }
   function buy() {

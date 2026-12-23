@@ -45,4 +45,5 @@
 - 玩法事件走 `src/game/bus.js`（`on`/`tell`），新系统听事件，别往赛事代码里插。
 - `replaceChildren` 和 `append` 不过滤空值，会把 null 印在画面上；空位传 `''` 或先过滤。
 - 驾驶时的提示一律走 `screen.notify`（排队，一次一条，`src/game/notices.js`）；讲解走 `guide.js` 的 `tips`，新功能要先想好第几分钟露面，改完跑 `node tools/guide-check.mjs`。
+- 挪了景点、温泉或改了路网，跑 `node tools/arrive-check.mjs --write` 重写 `src/generated/stops.js`；「下一步」的规则在 `src/game/next.js`，改完跑 `tools/next-check.mjs`；路上弹的话每条都带分量（`rank`），一分钟最多两条，查 `tools/notice-check.mjs`、`tools/pace-check.mjs`。
 - 等用户的事列在 GDD 末节（真机预览、上传、排行榜、赞赏、封面简介）。

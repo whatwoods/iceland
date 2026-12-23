@@ -55,6 +55,15 @@
   text-overflow: ellipsis;
   background: linear-gradient(transparent, rgba(10, 10, 12, 0.7));
 }
+/* 没拍到的只留一条名字，不摆空框 */
+.al-card.empty {
+  aspect-ratio: auto;
+  height: 4.4rem;
+  align-self: end;
+}
+body.pc .al-card.empty {
+  height: 5.6rem;
+}
 .al-card.empty b {
   color: var(--soft);
   background: none;

@@ -125,10 +125,11 @@ export function gameUI(actions) {
   function showResult(r) {
     const p = actions.progress(), gain = r.reward, lv = levelOf(p.xp), start = levelXP(lv), span = Math.max(1, levelXP(lv + 1) - start);
     const elite = isElite(r.event) ? verdict(r) : null;
-    const word = elite ? elite.word : !r.success ? '没跑完' : r.rank === 1 ? '冠军' : '第' + place[r.rank] + '名';
+    const home = r.next === r.checks.length; // 跑到了终点，只是名次不够
+    const word = elite ? elite.word : !r.success && !home ? '没跑完' : r.rank === 1 ? '冠军' : '第' + place[r.rank] + '名';
     const xp = h('i', { style: 'width:' + Math.max(0, ((gain.before - start) / span) * 100) + '%' });
     const marks = r.marks, part = (v) => 'width:' + Math.min(100, (v / marks.need) * 100).toFixed(0) + '%', bar = marks && h('em', { style: part(marks.have - marks.gain) });
-    const notes = [r.medal ? medalName[r.medal] : null, gain.pb ? '个人最佳' : r.rewound && r.success ? '用过倒带，不计最佳' : null, r.note, elite?.note].filter(Boolean);
+    const notes = [r.medal ? medalName[r.medal] : null, gain.pb ? '个人最佳' : r.rewound && r.success ? '用过倒带，不计最佳' : null, r.note, elite?.note, home && !r.success && r.event.intro ? '第一名才领车' : null].filter(Boolean);
     const again = elite && !elite.got;
     const next = r.stamp
       ? h('button.go', { onclick: () => actions.ceremony() }, elite ? '收尾' : '盖章')
@@ -145,7 +146,8 @@ export function gameUI(actions) {
       h('div.time', null, h('b.num', null, clock(r.elapsed)), notes.length ? h('span', null, notes.join('　')) : null),
       r.say ? h('p.say', null, r.say) : null,
       r.success ? h('div.gains', null, facts.map(([v, unit]) => fact(v, unit)), h('div.lv', null, h('b.num', null, String(lv)), h('div.xp-track', null, xp), h('span', null, '级'))) : null,
-      marks ? h('div.marks', null, h('div', null, marks.name + '印记', h('strong.num', null, marks.gain ? '+' + marks.gain : marks.have + '/' + marks.need)), h('i', null, bar)) : null,
+      r.feats ? h('p.feat-line', null, h('small', null, '成就'), r.feats.names.slice(0, 2).join('、') + (r.feats.names.length > 2 ? '等 ' + r.feats.names.length + ' 枚' : ''), h('b.num', null, '+' + num(r.feats.money))) : null,
+      marks ? h('div.marks', null, h('div', null, marks.name + (marks.step ? (marks.step.step === 2 ? '　压轴开了' : '　印记过半') + '　+' + num(marks.step.money) : '印记'), h('strong.num', null, marks.gain ? '+' + marks.gain : marks.have + '/' + marks.need)), h('i', null, bar)) : null,
       h('footer', null,
         r.stamp || gain.unlock ? null : r.success && (r.stop || again) ? h('button', { onclick: () => actions.leave() }, '接着开') : r.success ? null : h('button', { onclick: () => actions.leave() }, '不跑了'),
         r.success && !r.stamp && !gain.unlock && (r.stop || !again) ? h('button', { onclick: () => actions.start(r.event, true, true) }, '再来') : null,

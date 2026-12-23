@@ -22,9 +22,13 @@ for (const e of all.filter((e) => e.points)) ok('发车点在线头上 ' + e.id,
 // ===== 熔岩：Jimny、水平 0.6、路中间 =====
 ok('第一道封口在三百米以后', make(by('lava')).closures[0] >= 300);
 for (const [car, skill] of [['D', 0.45], ['D', 0.6], ['C', 0.6], ['camper', 0.6], ['box', 0.6]]) {
-  let gone = false;
-  const r = await drive(by('lava'), { car, skill, lane: 0, limit: 0.2, watch: (t, m, race) => { gone ||= race.phase === 'result'; } });
-  ok(`熔岩第一道过得去 ${car} ${skill}`, !gone && r.at > 340, r.at);
+  const r = await drive(by('lava'), { car, skill, lane: 0, limit: 0.2 });
+  ok(`熔岩第一道过得去 ${car} ${skill}`, r.at > 340, r.at);
+}
+
+for (const [car, skill] of [['D', 0.45], ['D', 0.6]]) {
+  const r = await drive(by('lava'), { car, skill });
+  ok(`熔岩整场靠右能跑完，有铜牌 ${car} ${skill}`, r.ok && r.medal >= 1, r.at + ' ' + r.medal);
 }
 
 // ===== 对手只用自己车的本事 =====

@@ -1,7 +1,7 @@
 import { relicModels } from './discovery-models.js';
 import content from '../generated/events.js';
 import locations from '../../docs/data/landmarks.json' with { type: 'json' };
-import { project, convergence } from '../world/projection.js';
+import { project } from '../world/projection.js';
 import { snapRoad, trip } from '../world/navigation.js';
 import { nearBuildings, buildingHit } from '../world/objects.js';
 import { cars } from '../drivetrain.js';
@@ -19,6 +19,8 @@ import { byId, capitalOf, chart, lockOf, marks, nextGoal, pace, seasonOpen, silv
 import { spaced } from './prizes.js';
 import { arrivalOf } from './trips.js';
 import { guide, opened } from './guide.js';
+import { aimAt, aimOf, aimRegion, pickAfter, pickMark, ran, suits } from './next.js';
+import { arrived, place } from './arrive.js';
 import { roamSeason, score, thisWeek, weekOf, weekTick } from './week.js';
 import { RoadSurvey } from './road-survey.js';
 import { gameUI } from './drive-ui.js';
@@ -30,7 +32,7 @@ import { num } from '../shell/kit.js';
 import { bondTag } from '../shell/bond.js';
 import { passing, recall, seat } from './locals.js';
 import { count as eliteCount, isElite, passed, rows as eliteRows, settle as eliteSettle, taken } from './elite.js';
-import { check as checkFeats, recorder } from './feats.js';
+import { check as checkFeats, featOf, grand, recorder } from './feats.js';
 import { featTag } from '../shell/feats.js';
 import { habitatCorners } from '../world/woodland.js';
 
@@ -39,10 +41,12 @@ const sites = locations.map((s) => ({
   start: project(s.lat, s.lon),
   view: project(s.camera.lat, s.camera.lon),
 }));
+const surveyed = content.surveys.length;
 const relics = sites.filter((s) => s.kind === 'relic');
 const distance = (p, c) => Math.hypot(c.x - p.start[0], c.y - p.start[1]);
 export function journey(api) {
   const { roads, ground, env } = api;
+  for (const s of sites) place(roads, s);
   let raceTime = 0, lastCount = 0;
   let p = api.progress,
     survey,
@@ -64,7 +68,9 @@ export function journey(api) {
     roadTimer = 0,
     wet = false,
     looks = 0,
-    ahead = null;
+    ahead = null,
+    lastRoute = null,
+    parked = 0;
   let local = [],
     localChallenges = [],
     cell = '',
@@ -148,6 +154,7 @@ export function journey(api) {
       const c = content.camps.find((c) => c.id === id);
       if (!c || !p.camps.includes(id) || race) return;
       p.ring = null;
+      if (!stamped(p, id)) aimAt(p, id);
       api.place(c.start);
       api.setNav(null);
       api.driveUI();
@@ -161,7 +168,7 @@ export function journey(api) {
   };
   const screen = gameUI(actions);
   // 比赛里做成的写在结算页上，不再弹。
-  on('week', (e) => race || !opened(p, 'week') || screen.notify('本周 +' + e.points + ' 分', e.name + (e.money ? '　+' + spaced(e.money) + ' 克朗' : ''), 3));
+  on('week', (e) => race || !opened(p, 'week') || screen.notify('本周 +' + e.points + ' 分', e.name + (e.money ? '　+' + spaced(e.money) + ' 克朗' : ''), 3, null, { rank: 1, life: 90, key: 'week' }));
   // 印记到了半程、攒满，说一声并发小奖。比赛里的留到结算后再说。
   let steps = [];
   const check = (region) => {
@@ -169,8 +176,15 @@ export function journey(api) {
     const s = pace(p, region);
     if (s) steps.push(s);
   };
-  on('race', (d) => check(d.race.event.region));
-  on('challenge', (d) => check(d.item.region));
+  on('race', (d) => {
+    ran(p, d.race.event);
+    check(d.race.event.region);
+  });
+  on('camp', (d) => aimAt(p, d.id));
+  on('challenge', (d) => {
+    if (aimOf(p)?.id === d.item.id) aimAt(p, d.item.region);
+    check(d.item.region);
+  });
   on('find', (d) => check(d.item.region));
   on('trip', (d) => check(d.trip.region));
   // 成就：每步记车上的几个数，每秒在自由驾驶时结一次账。
@@ -182,11 +196,19 @@ export function journey(api) {
     forest: (x, y) => (habitatCorners(x, y, woods), woods[1] + woods[2] + woods[3] > 0.6),
   });
   const honour = featTag({ progress: () => p, chime: (...args) => api.chime(...args), say: (...args) => screen.notify(...args) });
-  const learn = { roam: () => api.onRoad(), talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
+  const learn = { talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
   function saySteps() {
     if (race || api.quiet() || !steps.length) return;
     const s = steps.shift(), r = byId[s.region || s.id];
-    screen.notify(s.step === 2 ? '压轴开了　' + eventOf(r.cap).name : r.name + '　印记过半', (s.step === 2 ? r.host + '：' + r.open : '还差 ' + (s.marks.need - s.marks.have) + ' 个') + '　+' + s.money.toLocaleString() + ' 克朗', s.step === 2 ? 5 : 3);
+    screen.notify(s.step === 2 ? '压轴开了　' + eventOf(r.cap).name : r.name + '　印记过半', (s.step === 2 ? r.host + '：' + r.open : '还差 ' + (s.marks.need - s.marks.have) + ' 个') + '　+' + s.money.toLocaleString() + ' 克朗', s.step === 2 ? 5 : 3, null, { rank: s.step === 2 ? 3 : 2 });
+  }
+  /** 比完当场得的，写进结算页，不留到路上再弹：小成就、印记过半和压轴开了。给称号、涂装的成就照旧隆重说。 */
+  function settled(r, area) {
+    const s = p.feats, old = new Set(s.wait.map((w) => w.id)), got = checkFeats(p).filter((v) => !old.has(v.f.id) && !grand(v.f, v.tier));
+    s.wait = s.wait.filter((w) => !got.some((v) => v.f.id === w.id));
+    r.feats = got.length ? { names: got.map((v) => featOf[v.f.id].name), money: got.reduce((n, v) => n + v.money, 0) } : null;
+    const at = steps.findIndex((v) => (v.region || v.id) === area);
+    if (at >= 0 && r.marks) r.marks.step = steps.splice(at, 1)[0];
   }
   function init(progress) {
     p = progress;
@@ -195,13 +217,13 @@ export function journey(api) {
     survey.onComplete = (r) => {
       award(p, 'roadBook');
       tell('road', { p, item: r });
-      screen.notify('道路收集', r.name);
+      screen.notify('道路收集', r.name, 2, null, { rank: 1 });
     };
     combo.banked = screen.bank;
     combo.broken = screen.broke;
     combo.overtook = (i) => race && !race.ai[i]?.name && screen.overtake(race);
     // 只有一次机会的才说一声，撞什么都不断的车不用每下都报。
-    combo.kept = (n) => n >= combo.perks.guard && screen.notify('扛住了', '连段还在', 1.4);
+    combo.kept = (n) => n >= combo.perks.guard && screen.notify('扛住了', '连段还在', 1.4, null, { rank: 1, life: 3 });
     challenges = new Challenges(p, screen.notify);
     dailyBook(p);
     feats.enter(p);
@@ -307,33 +329,46 @@ export function journey(api) {
     }
     return best;
   }
-  // 攒印记：先挑没金牌、现在能跑的赛事，跑完了挑没满星的挑战和没去过的景点，都取最近的。
-  function pick(region, m) {
-    const c = api.car(), near = (list) => list.reduce((a, o) => (!a || distance(o, c) < distance(a, c) ? o : a), null);
-    const run = near(content.events.filter((e) => e.region === region && !e.elite && !capitalOf(e) && (p.finishes[e.id]?.medal || 0) < 3 && !eligible(e)));
-    if (run && (!m.ran || m.race < m.need * 0.6)) return run;
-    return near([
-      ...(run ? [run] : []),
-      ...content.challenges.filter((o) => o.region === region && (p.best[o.id]?.stars || 0) < 3),
-      ...sites.filter((s) => s.region === region && s.kind !== 'relic' && !p.discoveries.includes(s.id)),
-    ]);
+  // 挑下一步要看的：都有什么、车在哪、哪场能跑。规则在 next.js。
+  const around = () => {
+    const c = api.car();
+    return { events: content.events, challenges: content.challenges, sites, c, can: (e) => !eligible(e), fits: (e) => suits(e, c.id, p.setup[c.id]), taken: (e) => taken(p, e) };
+  };
+  const pick = (region, m) => pickMark(p, region, m, around());
+  /** 玩家自己选了去处（地图、赛事页的导航）：是没做过的事就改成它。停在别的区不走了，也跟过去。 */
+  function follow(dt, car) {
+    const way = api.route();
+    if (way !== lastRoute) {
+      lastRoute = way;
+      const q = way?.parts.length && coursePoint(way, way.length), at = ([x, y]) => Math.hypot(x - q.x, y - q.y) < 3;
+      const open = (o) => p.camps.includes(o.region) && !stamped(p, o.region);
+      const to = q && ([...content.events, ...content.challenges].find((o) => !o.elite && open(o) && distance(o, q) < 600 && at(roadOf(o))) || sites.find((s) => s.kind !== 'relic' && open(s) && s.rings.slice(s.kind === 'sight' ? 2 : 1).some(at)));
+      if (to) aimAt(p, to.region, to.id);
+    }
+    parked = way || Math.abs(car.speed) > 0.5 ? 0 : parked + dt;
+    if (parked < 4) return;
+    parked = 0;
+    const id = here();
+    if (aimOf(p)?.region && id !== aimOf(p).region && p.camps.includes(id) && !stamped(p, id)) aimAt(p, id);
   }
+  const roadOf = (o) => { const r = snapRoad(roads, ...o.start); return [r.x, r.y]; };
   /** 唯一的下一步：name、start 给导航，text 给画面，event 能直接开跑。 */
   function goal() {
-    if (p.intro < 4) return { kind: 'intro', name: content.events[0].name, text: '先跑第一场', start: content.events[0].start, event: content.events[0] };
+    if (p.intro < 4) return { kind: 'intro', region: 'capital', name: content.events[0].name, text: '先跑第一场', start: content.events[0].start, event: content.events[0] };
     if (p.intro === 4) return { kind: 'camp', region: 'capital', name: content.camps[0].name, text: '去开第一个营地', start: content.camps[0].start };
-    const g = nextGoal(p, here(), pick);
+    const g = nextGoal(p, aimRegion(p, here()), pick);
+    if (g.kind === 'cap' && aimOf(p)?.region !== g.region) aimAt(p, g.region);
     if (g.kind === 'camp') return { ...g, name: content.camps.find((c) => c.id === g.region).name, text: '下一区', arrival: arrivalOf(g.region), start: content.camps.find((c) => c.id === g.region).start };
-    if (g.kind === 'cap') { const e = eventOf(g.event); return { ...g, event: e, name: e.name, text: '压轴开了', start: e.start }; }
+    if (g.kind === 'cap') { const e = eventOf(g.event), shut = eligible(e), camp = content.camps.find((c) => c.id === g.region); if (shut) return { ...g, event: null, name: camp.name, text: '压轴要' + shut + '的车', start: camp.start }; return { ...g, event: e, name: e.name, text: '压轴开了', start: e.start }; }
     if (g.kind === 'marks') {
       const t = g.target, left = g.marks.need - g.marks.have;
-      return { ...g, event: t?.medals ? t : null, name: t ? t.name_zh || t.name || challengeNames[t.type] : byId[g.region].name, start: t?.start,
-        text: left > 0 ? byId[g.region].name + '还差 ' + left + ' 个印记' : '还差一场赛事' };
+      return { ...g, event: t?.medals ? t : null, name: t ? t.name_zh || t.name || challengeNames[t.type] : byId[g.region].name, start: t?.stop || t?.start,
+        text: t?.kind === 'hotspring' && arrived(t, api.car().x, api.car().y) ? '停下来，坐一会儿' : left > 0 ? byId[g.region].name + '还差 ' + left + ' 个印记' : '还差一场赛事' };
     }
     if (g.kind === 'finale') return { ...g, text: '八枚章齐了' };
-    // 终章之后：最近一场没拿下的名路，先挑现在这台车能跑的。
-    const c = api.car(), rest = eliteRows(content.events).filter((e) => !taken(p, e)), able = rest.filter((e) => !eligible(e));
-    const e = (able.length ? able : rest).reduce((a, o) => (!a || distance(o, c) < distance(a, c) ? o : a), null);
+    // 终章之后：先是没跑过的赛事，再是没拿下的名路，都得是这台车能跑的。
+    const e = pickAfter(p, around());
+    if (e && !e.elite) return { kind: 'more', event: e, name: e.name, text: '还没跑过', start: e.start };
     if (e) return { kind: 'elite', event: e, name: e.name, text: '名路 ' + eliteCount(p, content.events) + '/10', start: e.start };
     return { kind: 'free', name: '', text: '' };
   }
@@ -373,6 +408,8 @@ export function journey(api) {
     const r = race,
       finish = r.phase === 'result' && r.success;
     race = null;
+    // 半路不跑了也算一趟，下一步换别的。
+    if (r.phase === 'running' && !r.event.leg) ran(p, r.event);
     api.raceMix(false);
     surfaceCache.clear();
     if (restoreWeather) {
@@ -438,7 +475,7 @@ export function journey(api) {
   function findLocal(car) {
     const k = (car.x >> 8) + ',' + (car.y >> 8);
     if (k !== cell) {
-      local = all.filter((o) => Math.abs(o.start[0] - car.x) < 1800 && Math.abs(o.start[1] - car.y) < 1800);
+      local = all.filter((o) => Math.abs(o.start[0] - car.x) < 1800 && Math.abs(o.start[1] - car.y) < 1800 || o.rings?.some(([x, y]) => Math.abs(x - car.x) < 1800 && Math.abs(y - car.y) < 1800));
       localChallenges = local.filter((o) => o.stars);
       cell = k;
     }
@@ -454,9 +491,10 @@ export function journey(api) {
         p.liveries.push(id);
         p.setup[id] = { ...p.setup[id], finish: 2, stripe: 1 + (i % 6), color: 4 + (i % 6), vintage: 1 };
       }
-      screen.notify('遗车发现', cars[id].name + (i >= 4 ? ' · 旧款涂装' : ''));
-    } else if (s.kind !== 'sight')
-      screen.notify(s.kind === 'hotspring' ? '野温泉' : '道路调查', s.name_zh || s.name);
+      screen.notify('遗车发现', cars[id].name + (i >= 4 ? ' · 旧款涂装' : ''), 2, null, { rank: 3 });
+    } else if (s.kind === 'hotspring') screen.notify('野温泉', s.name_zh);
+    // 路书：环岛路上一百来处，收一处记一处；只写路名。
+    else if (s.kind !== 'sight') screen.notify('路书 ' + p.discoveries.filter((id) => id.startsWith('survey-')).length + '/' + surveyed, s.name.split(' · ')[0], 2, null, { rank: 1, key: 'survey' });
     award(p, s.kind || 'roadBook');
     tell('find', { p, item: s, kind: s.kind || 'survey' });
     api.save();
@@ -498,20 +536,14 @@ export function journey(api) {
           if (p.intro === 4) p.intro = 5;
           award(p, 'camp');
           tell('camp', { p, id: o.id });
-          screen.notify(byId[o.id].name + '营地', byId[o.id].host + '，' + byId[o.id].job + '：' + byId[o.id].hi, 5);
+          screen.notify(byId[o.id].name + '营地', byId[o.id].host + '，' + byId[o.id].job + '：' + byId[o.id].hi, 5, null, { rank: 3 });
           api.save();
         }
         if (p.camps.includes(o.id)) nearCamp = o;
       } else if (!busy && seconds > photoLock && !p.discoveries.includes(o.id)) {
         if (o.kind === 'sight') {
-          const heading = ((o.camera.heading_deg - convergence(o.camera.lon)) * Math.PI) / 180;
-          const radius = Math.min(180, Math.max(45, o.size.width_m * 0.25));
-          if (
-            Math.hypot(car.x - o.view[0], car.y - o.view[1]) < radius &&
-            Math.cos(car.heading - heading) > 0.5
-          )
-            discover(o);
-        } else if (o.kind === 'hotspring' && d < 55 && Math.abs(car.speed) < 0.12) {
+          if (arrived(o, car.x, car.y)) discover(o);
+        } else if (o.kind === 'hotspring' && arrived(o, car.x, car.y) && Math.abs(car.speed) < 0.12) {
           warmTime = (warmId === o.id ? warmTime : 0) + dt;
           warmId = o.id;
           if (warmTime >= 2) discover(o);
@@ -520,7 +552,7 @@ export function journey(api) {
     }
     if (warmId) {
       const s = local.find((o) => o.id === warmId);
-      if (!s || distance(s, car) >= 55 || Math.abs(car.speed) >= 0.12) {
+      if (!s || !arrived(s, car.x, car.y) || Math.abs(car.speed) >= 0.12) {
         warmId = '';
         warmTime = 0;
       }
@@ -547,7 +579,7 @@ export function journey(api) {
   function step(dt, auto) {
     const car = api.car();
     seconds += dt;
-    screen.notices.step(dt, api.quiet() || (race && race.phase !== 'running') || document.body.classList.contains('film'), !!race);
+    screen.notices.step(dt, api.quiet() || (race && race.phase !== 'running') || document.body.classList.contains('film'), !!race, api.onRoad());
     const km = Math.max(0, car.km - previousKm);
     previousKm = car.km;
     p.km += km;
@@ -573,7 +605,7 @@ export function journey(api) {
       if (++looks % 6 === 0) ahead = route && speed > 11 ? nextBend(route, route.progress || 0, 75) : null;
       combo.step(dt, car, p, near, api.others(), !!race, ahead);
     }
-    api.roam(dt, !!race || api.quiet(), busy || !!challenges.active || (!!beacon && p.intro >= 5) || !!screen.notices.waiting);
+    api.roam(dt, !!race || api.quiet(), busy || !!challenges.active || (!!beacon && p.intro >= 5) || screen.notices.busy);
     if (race) {
       const r = race;
       raceTime += dt;
@@ -591,7 +623,7 @@ export function journey(api) {
       if (r.phase === 'running') {
         // 当地人：终章路上提一句以前的胜负，互相超过时喊名字。
         if (r.event.leg && r.recall) {
-          screen.notify(byId[r.event.region].host, r.recall, 4);
+          screen.notify(byId[r.event.region].host, r.recall, 4, null, { rank: 1 });
           r.recall = '';
         }
         const met = isElite(r.event) ? passed(r) : passing(r);
@@ -637,6 +669,7 @@ export function journey(api) {
         }
         r.marks = r.event.elite || stamped(p, area) || !r.success || !p.camps.includes(area) ? null : { gain: marks(p, area).have - was, ...marks(p, area), name: byId[area].name };
         tell('race', { p, race: r, reward: r.reward, car: car.id, first });
+        settled(r, area);
         r.stop = r.follow || nextStop();
         // 没拿下的名路，下一站还是它自己：给“再来”。
         if (r.stop?.event === r.event) r.stop = null;
@@ -657,6 +690,7 @@ export function journey(api) {
         firstNav = true;
       }
     }
+    if (p.intro >= 5) follow(dt, car);
     challenges.step(dt, car, localChallenges);
     if (seconds - lastScan >= 0.12) {
       scan(car, seconds - lastScan < 1 ? seconds - lastScan : 0);

@@ -11,8 +11,8 @@ export const everyday = Object.fromEntries(traffic.map((c) => [c.id, c]));
 export const sizeOf = (model) => bounds[model] || { width: everyday[model].width * 0.46, length: everyday[model].length * 0.5 };
 
 const open = (s, dir) => (s.half >= 2.3 || s.edge.highland) && (roadDirection(s.edge.id) || dir) === dir && !roundabouts.has(s.edge.id);
-/** 从玩家脚下往前铺 length 米。route 是正在走的导航，有就照着它，没有就一直走大路。到头了就短一点。 */
-export function wayAhead(roads, hit, dir, length, route = null) {
+/** 从玩家脚下往前铺 length 米。route 是正在走的导航，有就照着它，没有就一直走大路；beyond 是导航到头了接着往前铺。到头了就短一点。 */
+export function wayAhead(roads, hit, dir, length, route = null, beyond = false) {
   const way = { parts: [], segments: new Map(), length: 0, index: 0, progress: 0 };
   const add = (s, d, a, b) => {
     const len = Math.abs(b - a) * s.len;
@@ -27,12 +27,13 @@ export function wayAhead(roads, hit, dir, length, route = null) {
   if (route) {
     for (let i = route.index; i < route.parts.length; i++) {
       const p = route.parts[i], a = i === route.index ? p.a + (p.dir * clamp(route.progress - p.start, 0, p.len)) / p.s.len : p.a;
-      if (!add(p.s, p.dir, a, p.b)) break;
+      if (!add(p.s, p.dir, a, beyond && i === route.parts.length - 1 ? (p.dir > 0 ? 1 : 0) : p.b)) return way;
     }
-    return way;
+    if (!beyond) return way;
   }
-  let at = [hit.s, dir];
-  if (!add(hit.s, dir, hit.t, dir > 0 ? 1 : 0)) return way;
+  const end = route?.parts.at(-1);
+  let at = end ? [end.s, end.dir] : [hit.s, dir];
+  if (!end && !add(hit.s, dir, hit.t, dir > 0 ? 1 : 0)) return way;
   while ((at = roads.next(at[0], at[1], open)) && add(at[0], at[1], at[1] > 0 ? 0 : 1, at[1] > 0 ? 1 : 0));
   return way;
 }

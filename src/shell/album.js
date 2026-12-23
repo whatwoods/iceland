@@ -31,7 +31,8 @@ export function album({ progress, sites, back, navigate }) {
         row.append(cell);
         if (have(s))
           albumImage(s.id).then((blob) => {
-            if (!blob || root.hidden) return;
+            if (root.hidden) return;
+            if (!blob) return cell.classList.add('empty'); // 在别的设备上拍的，也不摆空框
             const url = URL.createObjectURL(blob);
             urls.push(url);
             pictures.set(s.id, { url, blob });

@@ -39,6 +39,8 @@ function leaving(w, s, actors, dt, far = 950) {
   // 一直同路就等得久一点，隔着四百多米也收。
   if (near > far || (s.after > 75 && near > 430)) s.gone = true;
 }
+/** 完事以后走多快：在你前头就开走，不慢吞吞压着你；在你后头就慢下来，让你走。 */
+const part = (gap, me) => (gap > 0 ? clamp(me.v + 9, 22, 36) : 13);
 const rough = (s) => s.edge.attr[5] || s.edge.street || s.half < 2.7 || s.edge.highland;
 
 // ===== 飙一段 =====
@@ -90,7 +92,7 @@ export function dash(w, way, rare) {
       }
       if (s.phase === 'ignored') {
         // 没理它：自己开走，不说话。
-        a.want = 25;
+        a.want = part(gap, me);
         a.pull = 3;
         leaving(w, s, [a], dt);
       }
@@ -113,8 +115,8 @@ export function dash(w, way, rare) {
         }
       }
       if (s.phase === 'after') {
-        a.want = 13;
-        a.pull = 2;
+        a.want = part(gap, me);
+        a.pull = 3;
         leaving(w, s, [a], dt);
       }
       if (s.phase === 'hail' || s.phase === 'go') giveWay(around, me.m, a.meters + 40);
@@ -557,7 +559,7 @@ export function follow(w, way, rare) {
         }
       }
       if (s.phase === 'after' || s.phase === 'ignored') {
-        want = 15;
+        want = part(gap, me);
         if (s.after > 4) lead.hazard = 0;
         leaving(w, s, actors, dt, 650);
       }

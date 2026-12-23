@@ -32,11 +32,11 @@ if (kind !== 'new') await ev((kind) => {
 }, kind);
 await ev(() => { __g.ui('drive'); __g.ui('home'); }); await wait(1200);
 await shot('首页');
-for (const [k, name] of [['赛事', '赛事'], ['公路之旅', '公路之旅'], ['环岛', '环岛'], ['本周', '本周']]) {
+for (const [k, name] of [['赛事', '赛事'], ['公路之旅', '公路之旅'], ['本周', '本周']]) {
   await ev(() => __g.ui('home')); await wait(300);
   if (!(await click('.hm-row', k))) { console.log('没有入口', k); continue; }
   await shot(name);
-  if (k === '赛事') { for (const t of ['名路', '奇景', '雷克雅未克']) if (await click('.hp-tabs .chip', t)) { await shot('赛事-' + t); } if (await click('.hp-row')) await shot('赛事卡'); await ev(() => __g.ui('drive')); }
+  if (k === '赛事') { for (const t of ['名路', '压轴', '雷克雅未克']) if (await click('.hp-tabs .chip', t)) { await shot('赛事-' + t); } if (await click('.hp-row')) await shot('赛事卡'); await ev(() => __g.ui('drive')); }
   if (k === '公路之旅') { await click('.hp-row'); await shot('公路卡'); await ev(() => __g.ui('drive')); }
   if (k === '本周') { const list = await ev(() => [...document.querySelectorAll('.hp-body button')].filter((b) => b.offsetParent).map((b) => b.textContent.trim().slice(0, 16))); console.log('本周按钮', list.join(' | ')); await ev(() => __g.ui('drive')); }
 }

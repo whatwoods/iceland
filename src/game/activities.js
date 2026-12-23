@@ -54,6 +54,8 @@ export class Challenges {
       challengeNames[c.type],
       '★'.repeat(stars) + '☆'.repeat(3 - stars) + '　最佳 ' + this.p.best[c.id].score,
       2,
+      null,
+      { life: 5 },
     );
   }
 }
@@ -61,6 +63,10 @@ export class Challenges {
 export const tricks = { drift: '漂移', jump: '飞跃', rough: '越野', near: '擦身', pass: '超车', draft: '贴尾', bend: '好弯', fast: '全速', wade: '涉水' };
 const keyOf = Object.fromEntries(Object.entries(tricks).map(([k, name]) => [name, k]));
 const TOP = 5, HOLD = 3.5;
+/** 滞空几秒：trick 给连段分，count 才记进“飞起来几次”（成就、每天的小事）。 */
+export const AIR = { trick: 0.22, count: 0.5 };
+/** 贴尾：每 every 秒一次；同一辆车只算头 times 次，离开 away 秒以后重新算。 */
+export const DRAFT = { every: 1.4, times: 3, away: 30 };
 export class Combo {
   constructor() {
     this.epoch = 0;
@@ -75,6 +81,9 @@ export class Combo {
     this.fast = 0;
     this.bend = null;
     this.passed = new Map();
+    this.clock = 0;
+    this.behind = null;
+    this.tails = new Map();
   }
   reset() {
     this.points = 0;
@@ -90,6 +99,7 @@ export class Combo {
   clear() {
     this.reset();
     this.passed?.clear();
+    this.tails?.clear();
   }
   /** 倒带回来：已经入账的那串不再给第二次。 */
   restore(was) {
@@ -142,9 +152,9 @@ export class Combo {
     }
     if (car.air) this.air += dt;
     else if (this.air) {
-      if (this.air > 0.22) {
+      if (this.air > AIR.trick) {
         this.add(tricks.jump, this.air * v * 6);
-        p.jumps++;
+        if (this.air > AIR.count) p.jumps++;
       }
       this.air = 0;
     }
@@ -175,12 +185,17 @@ export class Combo {
   around(dt, car, v, others, racing) {
     if (!others || v < 12) return void (this.tail = 0);
     const sn = Math.sin(car.heading), cs = Math.cos(car.heading);
-    let tail = false;
+    let tail = null, close = 17;
+    this.clock += dt;
     others.forEach((o, i) => {
       const dx = o.x - car.x, dy = o.y - car.y;
       if (Math.abs(dx) > 40 || Math.abs(dy) > 40) return;
       const front = dx * sn + dy * cs, side = dx * cs - dy * sn, same = o.ux * sn + o.uy * cs > 0.7;
-      if (same && front > 4 && front < 17 && Math.abs(side) < 1.5) tail = true;
+      if (same && front > 4 && front < close && Math.abs(side) < 1.5) {
+        // 比赛里的对手每步可能是新拼的对象，认序号；路上的车认它自己。
+        tail = racing ? i : o;
+        close = front;
+      }
       if (!racing) return;
       // 从身后到身前要走满一个车身，来回蹭不重复给。
       const was = this.passed.get(i);
@@ -193,9 +208,18 @@ export class Combo {
         }
       }
     });
-    this.tail = tail ? this.tail + dt : 0;
-    if (this.tail > 1.4) {
-      this.add(tricks.draft, 80);
+    this.tail = tail !== null && tail === this.behind ? this.tail + dt : 0;
+    this.behind = tail;
+    if (tail === null) return;
+    let had = this.tails.get(tail);
+    if (!had || this.clock - had.at > DRAFT.away) {
+      for (const [k, v] of this.tails) if (this.clock - v.at > DRAFT.away) this.tails.delete(k);
+      this.tails.set(tail, (had = { n: 0 }));
+    }
+    had.at = this.clock;
+    if (this.tail > DRAFT.every) {
+      if (had.n < DRAFT.times) this.add(tricks.draft, 80);
+      had.n++;
       this.tail = 0;
     }
   }
