@@ -9,8 +9,8 @@ import { project, convergence } from './projection.js';
 import { farGeometry, loadCar } from '../fleet.js';
 import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
-import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss } from './falls.js';
-import { waterfall, pools, gorge, breakers } from './site-nature.js';
+import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss, gullfoss } from './falls.js';
+import { pools, gorge, breakers } from './site-nature.js';
 import { basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { fallsGLSL, mistVertex, mistFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
@@ -65,7 +65,7 @@ export function heroFootprint(x, y) {
   });
 }
 // 这些瀑布的崖壁和水由程序长出，不读模型文件。
-const grownFalls = { svartifoss, godafoss, skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss };
+const grownFalls = { svartifoss, godafoss, skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, gullfoss };
 function rockArray(data, size) {
   const map = new T.DataArrayTexture(data, size, size, 4);
   map.wrapS = map.wrapT = T.RepeatWrapping;
@@ -286,11 +286,8 @@ function siteMaterial(env) {
         vec3 rapids=sampleCell(waterAtlas,vec2(1,0),local.xz*vec2(.083,.054)+vec2(grain*.87,-seconds*.11));
         color=kind==7.?mix(vec3(.50,.60,.58),vec3(.94,.96,.93),rapids.g):mix(vec3(.13,.22,.23),rapids*.77,smoothstep(.34,.82,rapids.g));
       }
-      if(kind==18. || kind==19.){
-        float row=17.*st.y;
-        float drop=kind==19.?1.:
-          max(smoothstep(2.,3.5,row)*(1.-smoothstep(5.,6.4,row)),
-              smoothstep(8.,9.6,row)*(1.-smoothstep(12.,13.7,row)));
+      if(kind==18.){
+        float drop=c.g;
         vec2 plane=vec2(local.x,local.z-local.y);
         vec2 flow=plane*vec2(.07,.034)-vec2(0.,seconds*.13);
         vec2 warp=texture2D(field,plane*.029-vec2(0.,seconds*.041)).rg-.5;
@@ -308,6 +305,8 @@ function siteMaterial(env) {
         vec3 bed=sampleCell(waterAtlas,vec2(0),local.xz*.64+warp*.03);
         vec3 water=mix(vec3(.40,.39,.31)*(.7+.6*bed.g),vec3(dot(horizonColor(view),vec3(.27,.61,.12)))*vec3(.66,.66,.60),.22+.45*fres);
         color=mix(water,vec3(.86,.85,.79),bubbles);
+        // 离坎远的上游退成和高程水面一样的浑水。
+        color=mix(color,vec3(.45,.445,.39)*(.9+.2*patchy),c.b*.85);
       }
       if(kind==46.){
         float jet=sampleCell(waterAtlas,vec2(1),vec2(local.x*.18,local.y*.069+seconds*.56)).g;
@@ -346,7 +345,7 @@ function siteMaterial(env) {
         lit=mix(bath,skyColor(reflection,sunshine),.13+.3*fres)*(.41+.59*daylight)+.018*wave;
       }
       if(kind==49.)lit=mix(vec3(.19,.14,.10),vec3(.55,.46,.34),texture(photoGround,vec3(local.xz*1.1,2.)).g)*(.8+.4*grain)*(.43+.57*daylight);
-      if(kind==18. || kind==19. || kind==44.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
+      if(kind==18. || kind==44.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
       if(kind>4.5&&kind<6.5)lit+=color*.13*(1.-daylight);
       // 白教堂墙背光时也该是白的：补一层天光和雪地、路面的反光。
       if(kind==28. || kind==72. || (kind>=63. && kind<67.))lit+=color*.24*daylight;
@@ -408,8 +407,7 @@ function* makeSite(s, level, geo, model) {
     w = s.size.width_m;
   if (s.type === 'waterfall') {
     base = Math.min(base, elev(0, h * 0.5 + 4), elev(0, h * 0.9 + 6), elev(0, h * 0.28 + 4));
-    const own = grownFalls[s.id] || waterfall;
-    own(m, s, fine, (u, v) => elev(u, v) - base);
+    grownFalls[s.id]?.(m, s, fine, (u, v) => elev(u, v) - base);
   } else if (['church', 'building', 'lighthouse'].includes(s.type)) {
     if (s.type === 'church') base = Math.min(base, elev(0, w * 0.34));
     if (s.id.endsWith('harbour')) base = 0.35;
@@ -526,16 +524,6 @@ function* makeSite(s, level, geo, model) {
         }
       }
     }
-    if (s.id === 'gullfoss') {
-      for (let i = 0; i < count; i++) {
-        const k = i * 3, x = positions[k], z = positions[k + 2];
-        if (z < 4 && Math.abs(x + 10) < 73) {
-          const bed = h * .56 - 2;
-          positions[k + 1] = Math.min(positions[k + 1], bed);
-        }
-        if (i % 256 === 0) yield;
-      }
-    }
     if (s.id === 'kirkjufell') {
       positions = model.position.slice();
       for (let i = 0; i < count; i++) {
@@ -604,7 +592,7 @@ function* makeSite(s, level, geo, model) {
 const sprays = {
   skogafoss: { width: 66, depth: 36, out: 6, size: .2, count: 130, strength: .75 },
   seljalandsfoss: { width: 34, depth: 22, out: 5, size: .105, count: 100, strength: .6, rise: .055 },
-  gullfoss: { width: 100, depth: 60, out: 8, size: .44, count: 110, strength: 1 },
+  gullfoss: { width: 112, depth: 13, out: 7, size: .34, count: 170, strength: .85, rise: .42 },
   kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
   svartifoss: { width: 9, depth: 7, out: -8, size: .17, count: 36, strength: .6, rise: .07 },
   hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },
@@ -681,7 +669,6 @@ export function landmarks(scene, geo, env, jobs) {
           pool.set(s, slot);
           if (
             s.kind === 'hotspring' || s.type === 'relic' ||
-            (s.type === 'waterfall' && !grownFalls[s.id]) ||
             s.type === 'church' ||
             [
               'solheimasandur-dc3',

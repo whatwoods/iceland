@@ -1,64 +1,6 @@
 import { fbm, trail } from './falls.js';
 import { finish as f, noise } from './site-mesh.js';
 
-export function waterfall(m, s, fine, groundAt) {
-  gullfoss(m, s.size.width_m, s.size.height_m, groundAt, fine);
-}
-
-function gullfoss(m, width, height, groundAt, fine) {
-  const sections = [
-    [-153, 1.09, .94, -.20], [-84, 1.04, .90, -.16], [-45, 1, .84, -.10],
-    [-42, .97, .84, -.10], [-40, .87, .84, -.10], [-37, .66, .85, -.09],
-    [-33, .62, .86, -.08], [-18, .61, .79, -.04], [2, .60, .65, .02],
-    [5, .58, .64, .02], [8, .48, .63, .02], [10, .27, .62, .02],
-    [13, .04, .63, .025], [18, .026, .60, .03], [38, .024, .46, .06],
-    [68, .018, .41, .08], [108, .012, .28, .12], [160, .006, .24, .17],
-  ];
-  function stream(u, row) {
-    const [along, level, span, center] = row, k = u * 2 - 1;
-    const x = width * (center + k * span * .5);
-    const tilt = Math.min(1, Math.max(0, (5 - along) / 47));
-    // 上下两级的坎斜向相反，从岸上看是错开的。
-    const still = Math.min(1, Math.max(0, (along - 13) / 25));
-    const z = along + k * ((-12 + 46 * tilt) * (1 - still) + 5 * still) + 4.6 * Math.sin(u * 9.1 + .016 * along) + 2.6 * Math.cos(u * 23.7) + 1.4 * Math.sin(u * 47.3 + along * .03);
-    const crest = Math.sin(x * .26) * .55 + Math.sin(x * .47 + along * .21) * .32;
-    return [x, height * level + crest + .34 * Math.sin(z * .51 + x * .13), z];
-  }
-  const last = sections.length - 1;
-  function sample(u, t) {
-    const j = Math.min(last - 1, Math.floor(t));
-    return stream(u, sections[j].map((value, k) => value + (sections[j + 1][k] - value) * (t - j)));
-  }
-  const columns = fine ? 68 : 30, rows = last * (fine ? 5 : 3);
-  m.grid(columns, rows, (u, v) => sample(u, v * last), 0xbac8bc, 18);
-  for (const [start, end] of [[2, 6], [8, 13]]) {
-    m.grid(columns, 20, (u, v) => {
-      const [x, y, z] = sample(u, start + (end - start) * v);
-      const spray = v * v * (1 + .56 * Math.sin(x * .52) + .23 * Math.cos(x * 1.13));
-      return [x + 1.4 * spray * (2 * u - 1), y - spray * .32, z + .06 + 1.64 * spray];
-    }, 0xe3e8e3, 46);
-  }
-  // 河阶上露出的黑石墩把水劈开。
-  for (const [u, t, rx, ry] of [[.46, 3.5, 7, 4.5], [.53, 4.2, 4, 3], [.3, 7.6, 3.5, 2.6], [.66, 2.4, 3, 2.2]]) {
-    const [x, y, z] = sample(u, t);
-    m.grid(fine ? 20 : 8, fine ? 8 : 4, (a, v) => {
-      const angle = a * Math.PI * 2, r = Math.cos(v * 1.45) * (1 + .28 * fbm(angle * 2 + x, v * 4) + .14 * fbm(angle * 6, v * 9));
-      return [x + Math.cos(angle) * rx * r, y - 1.5 + (ry + 1.5) * Math.sin(v * 1.57), z + Math.sin(angle) * rx * .8 * r];
-    }, () => [.8, 0, .2], 87);
-  }
-  if (fine) trail(m, groundAt, [[-96, 122], [-93, 80], [-91, 38], [-90, 0], [-93, -50], [-108, -110]], { width: 3.2, rail: 1 });
-  for (const side of [0, 1]) {
-    m.grid(fine ? 9 : 4, rows, (u, v) => {
-      // 右侧的条带在下游末段会压到公路上，提前收住。
-      const [x, y, z] = sample(side, v * (side ? 14.5 : last));
-      const spread = 23 + 3.6 * Math.sin(z * .061);
-      const xx = x + (side ? 1 : -1) * (u * spread - 7);
-      const rim = Math.max(y + 2.6, groundAt(xx, z));
-      const ledge = Math.sin(u * Math.PI) * (1.6 + Math.sin(z * .09));
-      return [xx, y - 3 + (rim - y + 3) * Math.min(1, u * 3) + ledge - 3 * u ** 4, z];
-    }, 0x625e50, 43);
-  }
-}
 export function pools(m, s, fine) {
   const large = s.id === 'svartsengi-geothermal-lagoon',
     jet = s.id === 'strokkur';

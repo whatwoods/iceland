@@ -68,6 +68,7 @@ ${fallsDesertGLSL}
 void main(){
  int id=int(classAt(xy));
  if(id<3 && fallsMeadow(xy))id=6;
+ if(id==1 && fallsDry(xy))id=6;
  if(debugMap){pixel=vec4(palette[id],1.);return;}
  vec3 V=normalize(cameraPosition-local),N=normalize(landNormal);
  float d=length(cameraPosition-local);
@@ -139,7 +140,7 @@ void main(){
    Waves w=waterWaves(groundMeters,origin-vec2(500000.,400000.),flow,channel,mix(vec3(.18,.42,.60),vec3(.80,.72,.70),open)*(.55+.85*wind+.35*channel),seconds);
    vec3 wn=waveNormal(w.tilt),R=waveMirror(V,wn,w.rough);
    float cosine=max(.02,mix(V.y,dot(V,wn),.7));
-   vec3 body=mix(mix(vec3(.055,.135,.15),vec3(.030,.098,.120),open),vec3(.29,.31,.295),channel*step(127.5,hydro))*(.14+.86*daylight);
+   vec3 body=mix(mix(vec3(.055,.135,.15),vec3(.030,.098,.120),open),vec3(.29,.31,.295),max(channel*step(127.5,hydro),fallsSilt(xy)))*(.14+.86*daylight);
    vec3 water=mix(body,horizonColor(R),waterFresnel(cosine,w.rough));
    water+=glitterTone()*visibility*sunGlitter(V,w.tilt,w.rough);
    float thin=open*exp(-.115*max(0.,-coast));
@@ -259,6 +260,7 @@ void main(){
  float bare=1.-max(snowCover,ice);
  float medium=smoothstep(10.,220.,dist);
  float inland=lakeBoundary(xy,base,ids,weight(ids,w,1),surveyUV,aerialColor,dist)*(1.-smoothstep(.002,.048,slope));
+ if(fallsDry(xy))inland=0.;
  inland*=1.-dryTown;
  // 数据里冰舌下段标成了水：冰河湖周围高出湖面的“水面”按冰处理。
  float tongue=smoothstep(10.,28.,altitude)*(1.-smoothstep(9000.,11000.,length(xy-vec2(637702.,397165.))));
@@ -400,7 +402,7 @@ void main(){
    float dir=(mod(floor(code+.5),128.)-1.)*6.283185/126.-3.14159;
    vec2 flow=code>.5 ? vec2(cos(dir),sin(dir)) : vec2(.914,.406);
    vec2 waterP=uvLocal+(origin-vec2(500000.,400000.));
-   float turbidity=river*step(127.5,code);
+   float turbidity=max(river*step(127.5,code),inland*fallsSilt(xy));
    float dry=turbidity>.01?gravelBars(waterP,clods.a,dist)*turbidity*(1.-smoothstep(60.,130.,altitude)):0.;
    // 港内平静（harbours.js）：去掉涌浪、白浪和拍岸沫，水面只剩细纹，照出船和房子。
    float calm=harbourCalm(xy);
@@ -489,6 +491,9 @@ void main(){
    }
    float riffle=river*smoothstep(.55,.95,.5+1.6*(waves.tilt.x+waves.tilt.y)+.10*swell+.42*(bar-.45))*(1.-smoothstep(150.,900.,dist));
    liquid=mix(liquid,vec3(.74,.78,.77)*(.16+.84*daylight),riffle*foamLace(uvLocal,.5,seconds)*.8);
+   // 冰川河灰浆似的浑水盖过天光，和瀑布的水色接上。
+   float silted=inland*fallsSilt(xy);
+   if(silted>.001)liquid=mix(liquid,illuminate(vec3(.47,.455,.39)*(.86+.28*macro.r),diffuse,visibility),.72*silted);
    liquid=frozenWater(liquid,xy,V,flow,inland,channel,dist,visibility);
    float shore=water-dry*.62+(stones.r-.5)*.033+(clods.a-.5)*.010;
    if(dry>.01){

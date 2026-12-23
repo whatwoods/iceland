@@ -370,6 +370,20 @@ export function hengifoss(m, s, fine, groundAt) {
 }
 
 // 众神瀑布：黑色熔岩河阶弯成马蹄，两股大水夹着一座石墩，边上再挂几缕细流，下面是青绿色深潭。
+// 一块不规则的礁石：几档起伏叠在底圆上，顶面长草。
+function crag(m, groundAt, fine, x, z, rx, rz, top, seed, grass = .62, base = groundAt(x, z) - 1.2) {
+  const radius = (a, v) => (1 - .30 * v ** 4) * (1 + .34 * fbm(Math.cos(a) * 2.3 + seed, Math.sin(a) * 2.3 + v * 1.7) +
+    .20 * fbm(Math.cos(a) * 6 + v * 4, Math.sin(a) * 6 + seed) + .09 * fbm(a * 13, v * 17 + seed));
+  const ring = (a, v) => {
+    const r = radius(a, v);
+    return [x + Math.cos(a) * rx * r, base + (top - base) * v + .9 * v * fbm(a * 3.1 + seed, v * 5), z + Math.sin(a) * rz * r];
+  };
+  m.grid(fine ? 40 : 12, fine ? 14 : 6, (u, v) => ring(u * Math.PI * 2, v), () => [.9, 0, .5], 87);
+  m.grid(fine ? 40 : 12, 5, (u, v) => {
+    const [px, py, pz] = ring(u * Math.PI * 2, 1), k = 1 - v;
+    return [x + (px - x) * k, mix(py, top + .7 + .5 * fbm(seed, u * 7), Math.sin(v * Math.PI / 2)) + .5 * fbm(px * .9, pz * .9) * k * v * 4, z + (pz - z) * k];
+  }, () => [1, grass, 0], 81);
+}
 export function godafoss(m, s, fine, groundAt) {
   const h = 9.5;
   const points = [
@@ -407,28 +421,13 @@ export function godafoss(m, s, fine, groundAt) {
   chute([-33, 0], [-31, -6], .7, 1, 1.6);
   chute([31, -4], [33, 4], .7, 2, 2);
   chute([37, 24], [37.5, 30], .8, 2, 1.8);
-  // 一块不规则的礁石：几档起伏叠在底圆上，顶面长草。
-  const crag = (x, z, rx, rz, top, seed, grass = .62) => {
-    const base = groundAt(x, z) - 1.2;
-    const radius = (a, v) => (1 - .30 * v ** 4) * (1 + .34 * fbm(Math.cos(a) * 2.3 + seed, Math.sin(a) * 2.3 + v * 1.7) +
-      .20 * fbm(Math.cos(a) * 6 + v * 4, Math.sin(a) * 6 + seed) + .09 * fbm(a * 13, v * 17 + seed));
-    const ring = (a, v) => {
-      const r = radius(a, v);
-      return [x + Math.cos(a) * rx * r, base + (top - base) * v + .9 * v * fbm(a * 3.1 + seed, v * 5), z + Math.sin(a) * rz * r];
-    };
-    m.grid(fine ? 40 : 12, fine ? 14 : 6, (u, v) => ring(u * Math.PI * 2, v), () => [.9, 0, .5], 87);
-    m.grid(fine ? 40 : 12, 5, (u, v) => {
-      const [px, py, pz] = ring(u * Math.PI * 2, 1), k = 1 - v;
-      return [x + (px - x) * k, mix(py, top + .7 + .5 * fbm(seed, u * 7), Math.sin(v * Math.PI / 2)) + .5 * fbm(px * .9, pz * .9) * k * v * 4, z + (pz - z) * k];
-    }, () => [1, grass, 0], 81);
-  };
   // 两股主瀑之间的两座石岛和右侧的石墩。
-  crag(3.4, -20, 4, 5.4, h + 1.5, 3);
-  crag(-5.8, -20.8, 3.8, 5.2, h + 1.1, 11);
-  crag(28, -9, 3.8, 4.2, h, 23, .45);
+  crag(m, groundAt, fine, 3.4, -20, 4, 5.4, h + 1.5, 3);
+  crag(m, groundAt, fine, -5.8, -20.8, 3.8, 5.2, h + 1.1, 11);
+  crag(m, groundAt, fine, 28, -9, 3.8, 4.2, h, 23, .45);
   // 潭里带草的礁石和散在周围的小石。
   for (const [x, z, rx, rz, top, seed] of [[3, 26, 4.6, 3, 1.7, 31], [8.5, 28, 2.2, 1.8, 1, 37], [-13, 9, 2.2, 1.6, .9, 41], [-2, 46, 1.6, 1.3, .7, 43]]) {
-    crag(x, z, rx, rz, groundAt(x, z) + top, seed, .5);
+    crag(m, groundAt, fine, x, z, rx, rz, groundAt(x, z) + top, seed, .5);
     boil(m, x, z - rz * .5, rx * 1.7, rz * 1.8, groundAt(x, z) + .36, fine);
   }
   for (let i = 0; i < (fine ? 26 : 8); i++) {
@@ -584,5 +583,62 @@ export function svartifoss(m, s, fine, groundAt) {
     const x = side * (1.8 + noise(i, 42) ** 1.3 * 18) - z * .14;
     const r = .22 + noise(i, 43) ** 3 * .95, g = Math.round(92 + 70 * noise(i, 44));
     m.ellipsoid(x, groundAt(x, z) + r * .28, z, r * (.8 + .6 * noise(i, 45)), r * (.5 + .4 * noise(i, 46)), r, g * 65536 + (g - 3) * 256 + g - 8, 34, 5);
+  }
+}
+
+// 河道一段：沿 z 的若干断面 [z, 左岸, 右岸]，两岸线性过渡。颜色的绿分量是落差处的拉丝程度。
+function reach(m, fine, rows, level, ends, calm) {
+  const at = (v) => {
+    const t = v * (rows.length - 1), j = Math.min(rows.length - 2, Math.floor(t)), k = t - j;
+    return rows[j].map((value, i) => mix(value, rows[j + 1][i], k));
+  };
+  m.grid(fine ? 48 : 18, (rows.length - 1) * (fine ? 10 : 4), (u, v) => {
+    const [z, left, right] = at(v), edge = (.5 - u) * 2;
+    const x = mix(left, right, u) + Math.max(0, Math.abs(edge) - .8) * 40 * fbm(v * 23, edge > 0 ? 3 : 7);
+    const zz = ends ? mix(ends[0](x), ends[1](x), v) : z;
+    return [x, level + .3 * fbm(x * .11, zz * .09) + .15 * Math.sin(x * .47 + zz * .21), zz];
+  }, (u, v) => [0, 0, calm ? calm(v) : 0], 18);
+}
+
+// 上层一道斜坎，下层横着跌进窄缝：水从视线里消失，缝口起雾。高程里的缝和对面台地见 tools/heroes/carve_gullfoss.py。
+export function gullfoss(m, s, fine, groundAt) {
+  const top = 31, middle = 20, floor = .8;
+  const step = (x) => -52 + .38 * x + 3 * fbm(x * .06, 3);
+  const lip = (x) => .06 * x + 2.2 * fbm(x * .05, 9) + .8 * fbm(x * .2, 2);
+  reach(m, fine, [[-240, -130, 40], [-150, -112, 48], [-95, -96, 62], [-52, -74, 68]], top,
+    [(x) => -240 + .1 * x, step], (v) => 1 - ease(.45, .97, v));
+  reach(m, fine, [[-52, -74, 66], [0, -64, 64]], middle, [(x) => step(x) + 2, lip]);
+  sheet(m, (u) => {
+    const x = mix(-74, 68, u);
+    return [x, top, step(x)];
+  }, { drop: top - middle - .1, fine, layers: 2, throwOut: 4.5, spread: .02, silt: .3, volume: 1.35, width: 3 });
+  sheet(m, (u) => {
+    const x = mix(-61, 64, u);
+    return [x, middle + .05, lip(x)];
+  }, { drop: middle - floor, fine, throwOut: 6, spread: .03, silt: .25, volume: 1.5, width: 3 });
+  // 缝底和向下游拐出去的水。
+  reach(m, fine, [[0, -68, 90], [23, -68, 90]], floor, [(x) => lip(x) - 1, (x) => lip(x) + 22]);
+  reach(m, fine, [[20, 52, 90], [90, 66, 102], [190, 84, 124]], floor - .2);
+  boil(m, -2, 8, 60, 8, floor + .6, fine);
+  // 缝的对壁、两端和瀑唇下的崖面是同一条折线。
+  const out = (x, z, y, ox, oz, skirt = 1) => [x, z, y, ox, oz, 0, skirt];
+  cliff(m, groundAt, [
+    out(108, 165, 24, 82, 168), out(86, 90, 25, 58, 94), out(66, 42, 25, 40, 50), out(52, 24, 24.5, 42, 52),
+    out(30, 22.5, 24, 28, 52), out(0, 21, 23.6, 0, 52), out(-30, 20, 24, -30, 52), out(-56, 19, 26, -60, 50),
+    out(-69, 8, 30, -100, 12), out(-64, -4, middle + 1, -84, -16), out(-42, -5, middle - .6, -42, -16, 0),
+    out(0, -3, middle - .6, 0, -14, 0), out(40, 0, middle - .6, 40, -12, 0), out(68, 2, middle, 70, -12, 0),
+    out(84, 12, 30, 112, 2), out(98, 42, 33, 130, 36), out(116, 95, 32, 150, 92), out(134, 165, 26, 166, 160),
+  ], { fine, seed: 79, fall: 12, wall: 87, ledge: .9, scale: .55, hump: 0, plunge: 8, capTint: [1, .6, 0] });
+  // 瀑唇上劈开水流的黑石墩。
+  for (const [x, z, rx, rz, y, seed, base] of [[-16, lip(-16) - 3, 6, 4, middle + 2.6, 51, middle - 6],
+    [-7, lip(-7) - 6, 3, 2.5, middle + 1.4, 53, middle - 4], [18, step(18) - 2, 4, 3, top + 1.6, 57, middle - 1],
+    [-44, step(-44) - 1, 3, 2.6, top + 1, 59, middle - 1]]) crag(m, groundAt, fine, x, z, rx, rz, y, seed, .25, base);
+  if (fine) trail(m, groundAt, [[-97, 92], [-90, 52], [-76, 36], [-52, 30], [-10, 31], [28, 33], [46, 42], [52, 70], [62, 120]], { width: 3, rail: 1 });
+  // 缝口两岸的落石。
+  for (let i = 0; i < (fine ? 420 : 90); i++) {
+    const far = i % 3 > 0, x = -60 + noise(i, 81) * 108;
+    const z = far ? 24 + noise(i, 82) ** 2 * 26 : lip(x) + 19 - noise(i, 82) * 3;
+    const r = .25 + noise(i, 83) ** 3 * 1.4, tone = Math.round(180 + 60 * noise(i, 84));
+    m.ellipsoid(x, (far ? groundAt(x, z) : floor) + r * .2, z, r * (1 + noise(i, 85)), r * (.5 + .4 * noise(i, 86)), r, tone * 65536, 87, 5);
   }
 }

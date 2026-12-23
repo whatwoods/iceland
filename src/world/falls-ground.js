@@ -19,7 +19,26 @@ export function inFallsMeadow(x, y) {
     !(u > -48 && u < -28 && v > 10);
 }
 
+// 古佛斯缝对面填起来的台地原来记的是河面，按陆地画。
+const goldAxis = { cos: .17336, sin: -.98486 };
+const dry = (x, y) => {
+  const dx = x - gold[0], dy = y - gold[1], u = dx * goldAxis.cos + dy * goldAxis.sin, v = dx * goldAxis.sin - dy * goldAxis.cos;
+  return u > -90 && u < 56 && v > 22 && v < 180;
+};
+export const inFallsDry = dry;
+
 export const fallsDesertGLSL = `
+bool fallsDry(vec2 p){
+ vec2 d=p-vec2(${gold[0]}.,${gold[1]}.);
+ float u=dot(d,vec2(${goldAxis.cos},${goldAxis.sin})),v=dot(d,vec2(${goldAxis.sin},${-goldAxis.cos}));
+ return u>-90. && u<56. && v>22. && v<180.;
+}
+// 冰川河（古佛斯、黛提、众神）的上下游是灰褐的浑水，不是蓝色。
+float fallsSilt(vec2 p){
+ return max(max(1.-smoothstep(1100.,1600.,length(p-vec2(${gold[0]}.,${gold[1]}.))),
+   1.-smoothstep(1100.,1600.,length(p-vec2(${at[0]}.,${at[1]}.)))),
+   1.-smoothstep(700.,1000.,length(p-vec2(566620.,576890.))));
+}
 // 低画质按分类直接画水面，塞里雅兰崖前的草地在这里改回草地。
 bool fallsMeadow(vec2 p){
  vec2 d=p-vec2(${selja.x},${selja.y});
