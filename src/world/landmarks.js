@@ -1,3 +1,4 @@
+import { snowLightGLSL } from './frozen-ground.js';
 import { outputGLSL } from '../render/scene-color.js';
 import { relicModels } from '../game/discovery-models.js';
 import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
@@ -150,6 +151,7 @@ function siteMaterial(env) {
     uniform float cameraRange,ditherPhase;uniform sampler2D atlas,heroAtlas,waterAtlas,bakedFace;uniform highp sampler2DArray photoGround;uniform vec2 siteOrigin;varying vec3 st,p,local,n,objectNormal,axisX,c;varying vec2 breakWave;
     vec3 tile(vec2 cell,vec2 uv){return texture2D(atlas,(cell+.018+.964*fract(uv))*.5).rgb;}
     ${basaltGLSL}
+    ${snowLightGLSL}
     ${heroSurface}
     ${architectureSurface}
     ${fallsGLSL}
@@ -348,6 +350,8 @@ function siteMaterial(env) {
       if(kind>4.5&&kind<6.5)lit+=color*.13*(1.-daylight);
       // 白教堂墙背光时也该是白的：补一层天光和雪地、路面的反光。
       if(kind==28. || kind==72. || (kind>=63. && kind<67.))lit+=color*.24*daylight;
+      if(winter>0.&&kind>=63.&&kind<75.&&abs(objectNormal.y)>.19)
+        lit=mix(lit,snowLight(vec3(.80,.84,.87),lit,norm,sunshine,1.),winter*smoothstep(.23,.70,norm.y)*.9);
       gl_FragColor=vec4(emitColor(haze(lit,-view,length(p-cameraPosition),p.y)),alpha);
     }`,
   });
