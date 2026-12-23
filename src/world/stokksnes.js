@@ -19,7 +19,7 @@ float stokksnesPool(vec2 q){
  vec2 s=vec2(q.x+.55*q.y,q.y-.55*q.x);
  float pool=texture(field,s*vec2(.0011,.0068)).r+.14*(texture(field,q*.019).a-.5);
  float bar=texture(field,s*vec2(.0024,.0125)+.71).a+.10*(texture(field,q*.031+.2).r-.5);
- float water=smoothstep(.42,.50,pool)*(1.-smoothstep(.54,.62,bar));
+ float water=smoothstep(.31,.41,pool)*(1.-smoothstep(.60,.70,bar));
  return max(water,smoothstep(-1.,2.,stokksnesTide(q).x));
 }
 // 两道白沫，断断续续。
@@ -53,7 +53,8 @@ vec3 stokksnesMirror(vec3 color,vec2 p,vec3 V,float sand,float visibility,float 
  // 浸透的沙本身也更黑更亮。
  color*=1.-.22*area*(1.-water);
  color=mix(color,color*.55,water);
- color=mix(color,mirror,water*clamp(fres,0.,.82));
+ // 露出来的沙也浸着水，淡淡映一层。
+ color=mix(color,mirror,max(water,.38*area)*clamp(fres,0.,.82));
  return mix(color,illuminate(vec3(.80,.83,.83),.6,visibility),stokksnesFoam(q)*area*.8);
 }
 // 低画质：不算山影和波纹，水洼只反天边的颜色。
