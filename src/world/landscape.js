@@ -117,6 +117,19 @@ export const terrainVertex = `
       out vec3 local;out vec3 landNormal;out vec2 xy,coastal;out float altitude,ridgeLight,terrainBend;uniform vec3 sun;uniform float seconds,detailLevel,wind;uniform sampler2D field;
       ${surfGLSL}
       ${harbourGLSL}
+      float shoreAt(vec2 p){return localCoast(p,(255.*coastGrid((p-gridOrigin)/200.)-127.)*3.);}
+      // 海面的抬升：近岸一道道的浪，加外海的长涌。返回 (水平前探, 高度)；浪峰至少占住一格半，粗格上矮一点、宽一点。
+      vec3 seaLift(vec2 p,float shore,float fetch,float cell,float t){
+        vec3 rise=vec3(0.);
+        if(cell<20.&&shore>-190.){
+          Surf w=surfAt(p,shore,fetch,t);
+          rise.z=surfLift(w,1.4*cell)*(1.-smoothstep(8.,20.,cell));
+          // 浪尖往岸边探，前坡就立起来了。
+          rise.xy=swellDirection(p)*rise.z*(.35+.5*w.brokenNext)*(1.-smoothstep(3.,8.,cell));
+        }
+        rise.z+=fetch*smoothstep(40.,160.,-shore)*openSwell(p,t).x*(1.-smoothstep(20.,64.,cell));
+        return rise;
+      }
       void main(){
         if(patchPass){
           xy=reliefRegion.xy+(position.xy+.5)*(reliefRegion.z-1.)*reliefRegion.w;
@@ -166,24 +179,42 @@ export const terrainVertex = `
         coastal=vec2(coastRegion(xy),0.);
         vec2 heave=vec2(0.);
         if(altitude<26. && !(coastal.x==0. && altitude>9.)){
-          float shore=localCoast(xy,(255.*coastGrid((xy-gridOrigin)/200.)-127.)*3.);
+          float shore=shoreAt(xy);
           if(shore<90.){
             coastal.y=coastalFetch(xy);
+            // 背着来浪的岸和一百来米宽的小岛留不住浪：浪绕过去了，不会围着它成圈。
+            if(shore<60. && shore>-200.){
+              vec2 d=swellDirection(xy),e=vec2(40.,0.);
+              float ahead=shoreAt(xy+d*(170.-min(0.,shore)));
+              vec2 up=vec2(shoreAt(xy+e),shoreAt(xy+e.yx))-shore;
+              float facing=smoothstep(-.4,.3,dot(up/max(1.,length(up)),d))*smoothstep(-20.,60.,ahead);
+              coastal.y*=mix(1.,mix(.12,1.,facing),1.-smoothstep(140.,200.,-shore));
+            }
             // 峡湾的岸距与百米高程格并不重合，水中的高程残差不能把海面抬成岸坡。
             float seaSide=1.-smoothstep(-18.,0.,shore);
             float seaCell=float((xy.x<600000. && coastal.x>0.) || classAt(xy)==0.);
             altitude*=1.-seaCell*float(xy.x>600000.)*coastal.x*seaSide*(1.-smoothstep(12.,25.,altitude));
-            // 浪峰至少占住一格半，粗格上矮一点、宽一点，不会断成锯齿。
-            float cell=patchPass?position.z*(reliefRegion.z-1.)*reliefRegion.w:position.z;
             float near=seaCell*(1.-harbourCalm(xy))*(1.-smoothstep(2.,7.,altitude));
-            if(near>0. && cell<20.){
-              Surf w=surfAt(xy,shore,coastal.y,seconds);
-              float lift=surfLift(w,1.4*cell)*(1.-smoothstep(8.,20.,cell));
-              surfaceHeight=altitude+near*lift;
-              // 浪尖往岸边探，前坡就立起来了。
-              heave=swellDirection(xy)*near*lift*(.35+.5*w.brokenNext)*(1.-smoothstep(3.,8.,cell));
+            if(near>0.){
+              // 网格圈的外沿要落在外圈那条边上：奇数顶点取两邻的平均，和地形高程同一个办法，接缝处才不漏天。
+              float cell=position.z,merge=0.;vec2 step_=vec2(0.);
+              if(patchPass){
+                vec2 uv=(xy-reliefRegion.xy)/reliefRegion.w;
+                float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
+                cell=mix(cellStep(xy),position.z*(reliefRegion.z-1.)*reliefRegion.w,smoothstep(0.,4.,edge));
+              }else{
+                float extent=ringExtent(cell);
+                merge=smoothstep(extent-min(5.,extent*.25),extent-1.,gridRadius(xy-center)/cell);
+                step_=mod(xy,2.*cell)*vec2(1.,-1.);cell*=1.+merge;
+                if(all(equal(step_,vec2(0.))))merge=0.;
+              }
+              vec3 rise=vec3(0.);
+              if(cell<64.){
+                if(merge<1.)rise=(1.-merge)*seaLift(xy,shore,coastal.y,cell,seconds);
+                if(merge>0.)rise+=.5*merge*(seaLift(xy+step_,shoreAt(xy+step_),coastal.y,cell,seconds)+seaLift(xy-step_,shoreAt(xy-step_),coastal.y,cell,seconds));
+              }
+              heave=near*rise.xy;surfaceHeight=altitude+near*rise.z;
             }
-            surfaceHeight+=near*seaSide*coastal.y*smoothstep(40.,160.,-shore)*openSwell(xy,seconds).x*(1.-smoothstep(20.,64.,cell));
           }
         }
         local=vec3(xy.x-origin.x+heave.x,surfaceHeight,origin.y-xy.y-heave.y);

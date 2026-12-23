@@ -7,13 +7,21 @@ const lagoon = [64.05, -16.18, 1600, 4800];
 const milky = [[64.0184, -16.392, 900, 1500], [64.0274, -16.8886, 1700, 2600]].map(disc);
 const myvatn = [65.60, -17.0, 5200, 7000], silica = [63.8796, -22.4481, 260, 420];
 
-// 用在地形着色器里。要求前面已有 airGLSL、surfGLSL、waterSurfaceGLSL、frozenWater。
+// 用在地形着色器里。要求前面已有 airGLSL、fordGLSL、surfGLSL、waterSurfaceGLSL、frozenWater。
 export const waterShadeGLSL = `
 float reflectedShare=0.;
 struct Water{float inland,sea,fringe,fetch,calm,channel,silt,steep;vec2 flow;float shallow;};
 // 河面细波：三角格上每个顶点各按自己那一格的流向旋转、推移，再按重心坐标混合。
 // 流向逐格不同，直接拿它转全局坐标会把导数撑爆。
 int riverCode(vec2 at){return int(mapByte(ivec2(floor((at-gridOrigin)/400.)),hydroSize,0)*255.+.5);}
+// 流向格 400 米一格，直接取会在河心切出方块：四格按远近合起来，返回 (是河, 泥沙)。空格子跟着邻居走。
+vec2 riverNature(vec2 at,vec4 grain){
+ vec2 g=(at-gridOrigin)/400.-.5+(grain.ra-.5)*.7,f=fract(g);ivec2 i=ivec2(floor(g));
+ vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y)+.04;
+ vec4 c=255.*vec4(mapByte(i,hydroSize,0),mapByte(i+ivec2(1,0),hydroSize,0),mapByte(i+ivec2(0,1),hydroSize,0),mapByte(i+1,hydroSize,0));
+ float river=dot(w,step(.5,c)),silt=dot(w,step(127.5,c));
+ return vec2(smoothstep(.12,.45,river),smoothstep(.12,.45,silt/max(.01,river))*smoothstep(.04,.16,river));
+}
 vec2 riverFlow(int code,vec2 other){
  if(code<1)return other;
  float a=(float(code%128)-1.)*6.283185/126.-3.14159;return vec2(cos(a),sin(a));
@@ -40,14 +48,17 @@ vec4 riverWaves(vec2 p,vec2 anchor,vec2 dx,vec2 dy,vec2 flow,float t,out float s
  }
  return sum;
 }
-// 辫状河的砾石滩：返回露出水面的程度。水道是噪声的等值线，南北向拉长（冰岛的冰川河大多顺南北走）。
-float braidedBars(vec2 p,float dist){
- vec2 q=p*vec2(1.,.42);
- vec2 bend=textureLod(field,q*.0013,0.).ra-.5;
- vec4 a=textureLod(field,q*.0031+bend*.42,1.),b=textureLod(field,q*.0083+bend*.75+.31,1.);
- float wide=abs(a.r-.5),narrow=abs(b.a-.5);
- float soft=clamp(dist*.00004,.015,.12);
- float dry=smoothstep(.055,.055+soft+.03,wide)*smoothstep(.035,.035+soft+.05,narrow);
+// 露出水面的砾石滩（0 到 1）。水道是噪声的等值线，分了又合，南北向拉长（冰岛的冰川河大多顺南北走）。
+// 冰川河摊得宽，滩大；小溪在百米格里也占一格宽，靠细一级的石滩把它收成几股浅水。
+float riverBars(Water w,vec2 p,float dist,float height,float cover){
+ float wide=w.silt*(1.-smoothstep(60.,130.,height)),narrow=w.channel*(1.-smoothstep(.93,1.,cover))*(1.-wide);
+ if(wide+narrow<.01)return 0.;
+ vec2 q=p*vec2(1.,.20);
+ vec2 bend=(textureLod(field,q*.0013,0.).ra-.5)*vec2(1.,.35);
+ float soft=clamp(dist*.00004,.015,.12),dry=0.;
+ float b=abs(textureLod(field,q*.0067+bend*.36+.31,1.5).a-.5);
+ if(wide>.01)dry=wide*smoothstep(.055,.085+soft,abs(textureLod(field,q*.0027+bend*.30,1.).r-.5))*smoothstep(.035,.085+soft,b);
+ if(narrow>.01)dry=max(dry,narrow*smoothstep(.03,.07+soft,b)*(1.-smoothstep(.80,.93,cover)));
  return dry*(1.-smoothstep(2500.,7000.,dist)*.55);
 }
 vec3 squared(vec3 c){return c*c;}
@@ -55,6 +66,9 @@ vec3 squared(vec3 c){return c*c;}
 vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,float foamy,float bubbles,vec2 lean,vec4 macro){
  vec2 p=vec2(local.x,-local.z),anchor=origin-vec2(500000.,400000.),dx=dFdx(p),dy=dFdy(p);
  float px=max(length(dx),length(dy));
+ vec2 glacierAt=vec2(${disc(lagoon)},max(${milky.join(',')}));
+ // 冰河湖有自己的水质，出湖河段的泥沙和流纹不往湖里漫。
+ w.silt*=1.-glacierAt.x;w.channel*=1.-glacierAt.x;
  float open=w.sea*(1.-w.inland)*(1.-w.calm),river=w.channel*w.inland,lake=w.inland*(1.-w.channel);
  // 阵风：成片的皱面和镜面。湖和峡湾靠它有大小，外海只让浪轻重不一。
  vec2 drift=vec2(.0009,.0005)*seconds;
@@ -62,7 +76,6 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  float ruffle=smoothstep(.34,.66,gust+.42*(wind-.28));
  float exposed=max(open*w.fetch,.0);
  vec3 strength=mix(vec3(.03,.20,.46)*(.16+1.02*ruffle)*(.55+1.5*wind),vec3(.86,.78,.72)*(.42+.85*wind)*(.72+.42*ruffle)*mix(.45,1.,w.fetch),open);
- vec2 glacierAt=vec2(${disc(lagoon)},max(${milky.join(',')}));
  float glacial=w.inland*max(glacierAt.x,glacierAt.y);
  strength*=1.-.45*glacial;
  float streak=.5;
@@ -82,6 +95,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  if(open>.01)tilt+=open*w.fetch*openSwell(xy,seconds).yz*(1.-smoothstep(6.,22.,px));
  float shower=rain*(1.-smoothstep(14.,46.,dist));
  if(shower>.02)tilt+=rainRings(p+fract(anchor),seconds)*.17*shower;
+ vec3 wake=dist<60.?carWake(local.xz):vec3(0.);tilt+=vec2(wake.x,-wake.y);
  float rough=waves.rough+.0006+.010*rain;
  vec3 wn=waveNormal(tilt),R=waveMirror(V,wn,rough);
 
@@ -93,14 +107,14 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  a=mix(a,vec3(.33,.125,.15),river);b=mix(b,vec3(.006,.007,.007),river);
  a=mix(a,vec3(.31,.100,.092),w.inland*glacierAt.x);b=mix(b,vec3(.050),w.inland*glacierAt.x);
  a=mix(a,vec3(.43,.50,.78),w.inland*glacierAt.y);b=mix(b,vec3(.60),w.inland*glacierAt.y);
- a=mix(a,vec3(.74,.82,1.30),w.silt);b=mix(b,vec3(1.60),w.silt);
+ a=mix(a,vec3(.74,.82,1.30),sqrt(w.silt));b=mix(b,vec3(1.60),w.silt);
  float pool=w.inland*${disc(silica)};
- a=mix(a,vec3(.27,.054,.026),pool);b=mix(b,vec3(2.),pool);
+ a=mix(a,vec3(.95,.105,.030),pool);b=mix(b,vec3(2.),pool);
  // 破浪打进水里的气泡只散射不吸收，加进海水就是浪后那片青绿；离岸近的再混进翻起的黑沙。
  float stir=open*exp(-max(0.,-w.fringe)*.055);
  b+=vec3(.22)*bubbles+vec3(.030,.028,.024)*stir;a+=vec3(.06,.075,.11)*stir;
  vec3 k,deep=deepWater(a,b,k);
- float depth=open>.5||w.sea>.5?max(0.,-w.fringe)*.058:river>.5?mix(.12,.9,smoothstep(.0,.5,w.shallow)):max(0.,w.shallow)*3.4+pow(max(0.,w.shallow),3.)*7.;
+ float depth=open>.5||w.sea>.5?max(0.,-w.fringe)*.058:river>.5?mix(.05,.9,smoothstep(.1,1.,w.shallow)):max(0.,w.shallow)*3.4+pow(max(0.,w.shallow),3.)*7.;
  float up=max(0.,dot(V,wn));
  vec3 through=exp(-k*depth*(1.15+1./sqrt(1.-.56*(1.-V.y*V.y))));
  float light=.30+.62*max(0.,sun.y);
@@ -137,7 +151,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
      vec3 Q=reflect(-V,waveNormal(tilt*.8+(i==0?-1.:1.)*.5*sqrt(rough)*normalize(vec2(V.x,-V.z)+1e-4)));Q.y=max(.004,Q.y);
      vec4 uv=mirrorMatrix*vec4(vec3(local.x,mirrorHeight,local.z)+Q*min(240.,40.+dist),1.);
      vec2 st=uv.xy/max(uv.w,.01)*.5+.5;
-     vec2 border=smoothstep(vec2(0.),vec2(.05),st)*(1.-smoothstep(vec2(.95),vec2(1.),st));
+     vec2 border=smoothstep(vec2(-.10,0.),vec2(0.,.05),st)*(1.-smoothstep(vec2(1.,.95),vec2(1.10,1.),st));
      vec4 m=texture(lakeMirror,clamp(st,.002,.998));if(linearOutput>.5)m.rgb=toDisplay(m.rgb);
      float keep=border.x*step(0.,uv.w)*mix(1.,border.y,step(st.y,.5));
      seen+=m.rgb*keep;share+=m.a*keep;
@@ -152,7 +166,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  if(daylight<.6&&moon.w>.01)c+=vec3(.62,.72,.88)*moon.w*(1.-daylight)*(1.-cloud*.9)*.55*sunGlitter(V,moon.xyz,tilt,rough);
 
  // 白水：外海白帽按风速的覆盖率（Monahan 1980），河里看坡降，岸边是一线细沫。
- float U=2.+15.*wind,caps=3.84e-6*pow(U,3.41),amount=foamy;
+ float U=2.+15.*wind,caps=3.84e-6*pow(U,3.41),amount=max(foamy,wake.z);
  if(open>.01){
    float worn=smoothstep(3.,30.,px),top=1.02-.62*sqrt(caps*2.);
    amount=max(amount,open*w.fetch*mix(smoothstep(top-.05,top+.08,waves.crest+.10*(gust-.5))*.85,caps,worn));

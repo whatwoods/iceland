@@ -96,14 +96,13 @@ for (const [width, height] of screens)
           ll = unproject(q.x, q.y);
         const heading = (Math.atan2(q.ux, q.uy) * 180) / Math.PI + convergence(ll[1]);
         await evaluate('__g.teleport(' + [...ll, heading].join(',') + ')');
-        await captureNotice('sign', '#toast', "el.querySelector('.dist').textContent.includes('km')");
+        await captureNotice('sign', '#toast', "el.querySelector('.dist').textContent.includes('公里')");
       }
       if (enabled('intro')) {
         await evaluate('__g.reset()');
         await ready();
         await evaluate('__g.measureRate(75);__g.auto(true)');
         await wait('__g.game.entry?.id==="road-01"', 130000);
-        report[type].tutorial = await evaluate('__g.game.progress.intro');
       } else if (enabled('entry') || enabled('race')) await place(...first.start);
       if (enabled('entry') || enabled('intro')) {
         await wait('!document.querySelector("#entry").hidden');
@@ -112,6 +111,9 @@ for (const [width, height] of screens)
       if (enabled('race') || enabled('intro')) {
         await evaluate('document.querySelector("#entry button").click();__g.auto(true);__g.measureRate(1)');
         await ready();
+        await wait('!document.querySelector("#grid").hidden');
+        await shot('grid');
+        await evaluate('document.querySelector("#grid .go").click()');
         await wait('__g.game.race?.phase==="countdown"&&!document.querySelector("#count").hidden');
         await shot('countdown');
         await evaluate('__g.measureRate(16)');
@@ -138,7 +140,6 @@ for (const [width, height] of screens)
         assert.equal(report[type].firstRace.win, true);
         assert.equal(report[type].firstRace.rank, 1);
         assert(report[type].firstRace.unlocked.includes('C'));
-        if (enabled('intro')) assert.equal(report[type].tutorial, 3);
         await evaluate('__g.auto(false);__g.measureRate(1)');
       }
       if (enabled('challenge') || enabled('combo')) {

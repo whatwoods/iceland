@@ -242,6 +242,27 @@ function sliceEdges(edges, start, end) {
   }
   return out;
 }
+// 太长的赛事裁短：金牌五分钟以内，远征八到十公里。--trim 只裁超了的，裁完重算奖牌线。
+const cut = { expedition: 480 }, most = 300;
+function trim(e) {
+  const goal = cut[e.type] || most;
+  if (e.special || e.intro || e.medals[2] <= goal) return false;
+  if (e.laps > 2) e.laps = 2;
+  else {
+    const keep = (goal * 0.97) / e.medals[2];
+    if (e.points) e.points = e.points.slice(0, Math.ceil(e.points.length * keep));
+    else e.edges = sliceEdges(e.edges, 0, total(e.edges) * keep);
+  }
+  e.length = Math.round(buildCourse(roads, e).length);
+  tune(e);
+  return true;
+}
+if(process.argv.includes('--trim')) {
+  const data=(await import('../src/generated/events.js')).default;
+  for(const e of data.events) { const was=[e.length,e.medals[2]]; if(trim(e)) console.log(e.id,was.join(' '),'→',e.length,e.medals.join('/')); }
+  fs.writeFileSync('src/generated/events.js','export default '+JSON.stringify(data)+';\n');
+  process.exit(0);
+}
 for (const [i, k] of [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12].entries()) {
   const p = centers[k],
     hit = waypoint(roads, p.slice(1, 4));
@@ -251,7 +272,7 @@ for (const [i, k] of [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12].entries()) {
     'road',
     p,
     i === 0
-      ? sliceEdges(airportRoad, 3600, 13000)
+      ? sliceEdges(airportRoad, 3600, 7722) // 第一场约三分钟
       : i === 1
         ? sliceEdges(routeBetween([hit, waypoint(roads, [63.836, -20.398, '1'])]), 0, 5800)
         : walk(hit, dir, 5200 + i * 610),
@@ -522,6 +543,7 @@ for (const group of groups.values())
       });
   }
 for (const event of events.filter(e => !e.special)) tune(event);
+for (const event of events) trim(event);
 const collections = named
   .sort((a, b) => b.length - a.length)
   .slice(0, 120)

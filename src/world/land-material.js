@@ -1,3 +1,4 @@
+import { tuffGLSL } from './coast-rocks.js';
 import { carContactGLSL } from './road-cars.js';
 import { parkingGLSL } from './reynis-parking.js';
 import { fallsDesertGLSL } from './falls-ground.js';
@@ -36,6 +37,7 @@ ${mountainLightGLSL}
 ${localSunlightGLSL}
 ${mineralPools}
 ${volcanicGLSL}
+${tuffGLSL}
 ${shoreGroundGLSL}
 uniform vec2 carXY,carDir,origin;${carContactGLSL}
 ${surfGLSL}
@@ -84,18 +86,37 @@ void main(){
  coast=mix(coast,max(coast,60.),townDry(xy));
  float sea=(1.-smoothstep(-2.,2.,coast))*(1.-smoothstep(1.8,5.,altitude));
  vec4 broad=texture(field,xy*.008);
+ float lakeShore=(1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.))));
+ // 百米水域格是方的：坡上、滩上高出水面的部分按高程还给陆地。
+ float lake=0.,cover=0.;
+ if(id==1){
+   // 和物理同一条水线：四角双线性过半才是水，水深随它加深，岸是斜着切过去的。
+   vec2 g=(xy-gridOrigin)/100.,f=fract(g);vec2 at=gridOrigin+floor(g)*100.;
+   vec4 wet=vec4(classAt(at),classAt(at+vec2(100.,0.)),classAt(at+vec2(0.,100.)),classAt(at+100.));wet=1.-min(vec4(1.),abs(wet-1.));
+   cover=mix(mix(wet.x,wet.y,f.x),mix(wet.z,wet.w,f.x),f.y);
+   lake=smoothstep(.46,.52,cover+.05*(broad.a-.5));
+ }
+ lake*=(1.-smoothstep(.002,.048,1.-N.y))*(1.-townDry(xy))*(1.-lakeShore*smoothstep(.5,1.3,altitude));
+ float steepness=length(N.xz)/N.y,snow=0.,visibility=1.;
+ float calm=harbourCalm(xy),surfZone=(1.-calm)*float(id!=1)*(1.-smoothstep(5.,8.,altitude));
+ Surf surf;surf.reach=-1.;surf.wetEdge=3.;
+ if(coast>-190.&&coast<60.&&surfZone>0.)surf=surfAt(xy,coast,coastal.y,seconds);
+ vec3 col,lampBase;
+ vec2 groundMeters=vec2(local.x,-local.z);
+ // 整片都是水的像素不算地面。
+ if(lake>.99||(sea>.99&&coast<-8.)){
+  visibility=localSunlight(local);col=lampBase=illuminate(vec3(.17,.168,.162),.6,visibility);
+ }else{
  Hillside hill=hillside(xy,altitude,N,d,float(id==2));
- float steepness=length(N.xz)/N.y;
  N=hillNormal(N,hill);
  vec3 aerialColor=islandColor(xy);
- float snow=snowField(float(id==9)*(1.-freshAsh(xy)*(1.-winter)),smoothstep(950.,1220.,altitude)*(1.-freshAsh(xy)*(1.-winter)),aerialColor,N,frame.x,hill,broad.r,broad.a);
+ snow=snowField(float(id==9)*(1.-freshAsh(xy)*(1.-winter)),smoothstep(950.,1220.,altitude)*(1.-freshAsh(xy)*(1.-winter)),aerialColor,N,frame.x,hill,broad.r,broad.a);
  snow*=mix(1.,snowBare(coast+14.*(broad.a-.5),altitude),winter);
  snow*=1.-thawed(xy,broad.a-.5);
  bool parking=reynisParking(xy);
  float port=harbourPort(xy);
  int baseLayer=(id==4||coast<16.)&&port<.5||reynisSand(xy)>.5||parking?1:id==3||id==8?2:id==5?0:3;
  int layer=id==2?8:id==9||snow>.65?7:baseLayer;
- vec2 groundMeters=vec2(local.x,-local.z);
  float plantPixel=max(length(dFdx(groundMeters)),length(dFdy(groundMeters)));
  vec2 uv=groundMeters*.22+fract(origin*.22);
  vec3 ground=texture(photoGround,vec3(uv,float(layer))).rgb;
@@ -109,9 +130,6 @@ void main(){
  lagoonHills(dry,xy,(1.-snow)*(1.-sea)*float(id!=2),broad.a);
  dry*=mix(vec3(1.),massifTone(altitude,steepness,d),(1.-snow)*(1.-sea)*float(id!=2));
  vec4 lowResponse=vec4(.5,.5,.78,1.);
- float calm=harbourCalm(xy),surfZone=(1.-calm)*float(id!=1)*(1.-smoothstep(5.,8.,altitude));
- Surf surf;surf.reach=-1.;surf.wetEdge=3.;
- if(coast>-190.&&coast<60.&&surfZone>0.)surf=surfAt(xy,coast,coastal.y,seconds);
  float wetEdge=surf.wetEdge;
  float damp=beachMoisture(coast,altitude,wetEdge,broad.a)*(1.-port);
  if(layer==1&&!parking){
@@ -126,33 +144,37 @@ void main(){
  dry=mix(dry,vec3(.17,.205,.085)*(.7+.6*broad.a),port*float(id==4)*(1.-snow));
  dry=mix(dry,quayPaving(xy,broad.a),port*(1.-smoothstep(14.,24.,coast))*(1.-snow));
  // 低档地面也要和高档一样：冰河湖岸是黑灰砂，不是草。
- float lakeShore=(1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.))))*(1.-smoothstep(8.,40.,altitude));
- dry=mix(dry,vec3(.115,.118,.122)*(.75+.55*broad.r),lakeShore*(1.-snow));
+ dry=mix(dry,vec3(.115,.118,.122)*(.75+.55*broad.r),lakeShore*(1.-smoothstep(8.,40.,altitude))*(1.-snow));
+ vec2 dyrLow=dyrRockAt(xy,1.-N.y,altitude);
+ if(dyrLow.x>.001)dry=mix(dry,dyrTuff(vec3(local.x,altitude,local.z),.35),dyrLow.x*(1.-.7*snow));
  frozenLand(dry,N,xy,snow,float(id==2),d,hill);
  dry=mix(fallsAutumn(desertGravel(dry,xy,groundMeters,d,1.-N.y,altitude),xy,1.-N.y,altitude,winter),dry,snow);
  float openSky=ambientMap((xy-gridOrigin)/800.)*(.48+.84*hill.hollow)*(1.-.17*smoothstep(.016,.19,-frame.x));
- float visibility=localSunlight(local);
- vec3 lampBase=dry*(.86+.28*grain);
+ visibility=localSunlight(local);
+ lampBase=dry*(.86+.28*grain);
  moonDiffuse=max(0.,dot(N,moon.xyz));
- vec3 col=mountainLight(lampBase,mix(max(0.,dot(N,sun)),max(0.,(dot(N,sun)+.30)/1.30),snow),visibility,openSky);
+ col=mountainLight(lampBase,mix(max(0.,dot(N,sun)),max(0.,(dot(N,sun)+.30)/1.30),snow),visibility,openSky);
  col=mix(col,snowLight(lampBase,col,N,visibility,mix(1.,openSky,.35)),snow);
  if(coast>-6.&&coast<40.&&surfZone>0.&&sea<1.)col=shadeSwash(col,col,surf,xy,coast,V,visibility,surfZone*(1.-snow)*damp);
- if(sea>.01||id==1){
+ if(layer==1)col=stokksnesCheap(col,xy,V,visibility,coast-8.,altitude);
+ }
+ if(sea>.01||lake>.01){
    int code=riverCode(xy);
    Water w;
-   w.inland=float(id==1);w.sea=w.inland>.5?0.:1.;w.fringe=coast;w.fetch=coastal.y;w.calm=calm;w.channel=code>0?1.:0.;
-   w.silt=w.inland*max(w.channel*float(code>127),fallsSilt(xy));w.steep=steepness;w.flow=riverFlow(code,vec2(.914,.406));w.shallow=.35;
+   w.inland=float(lake>.01);w.sea=w.inland>.5?0.:1.;w.fringe=coast;w.fetch=coastal.y;w.calm=calm;w.channel=0.;w.silt=0.;
+   if(w.inland>.5){vec2 nature=riverNature(xy,broad);w.channel=nature.x;w.silt=max(nature.y,fallsSilt(xy));}
+  w.steep=steepness;w.flow=riverFlow(code,vec2(.914,.406));w.shallow=max(0.,cover-.485)*2.;
+   if(w.inland>.5){float bars=riverBars(w,groundMeters+(origin-vec2(500000.,400000.)),d,altitude,cover);w.shallow*=1.-bars;lake*=1.-smoothstep(.45,.6,bars);col=mix(col,illuminate(vec3(.27,.262,.24)*(.7+.6*broad.r),max(0.,sun.y),visibility),max(bars,1.-smoothstep(.5,.62,cover))*.8*(1.-snow));}
    bool rolling=w.sea>.5&&surfZone>0.&&coast>-190.;
    vec3 water=shadeWater(col,w,xy,V,d,visibility,rolling?surfFoam(surf)*surfZone:0.,rolling?surf.broken*exp(-surf.age/7.):0.,vec2(0.),broad);
-   if(id==1&&winter>.01)water=frozenWater(water,xy,V,w.flow,1.,w.channel,d,visibility);
-   col=mix(col,water,id==1?1.:sea);
+   if(lake>.01&&winter>.01)water=frozenWater(water,xy,V,w.flow,1.,w.channel,d,visibility);
+   col=mix(col,water,lake>.01?smoothstep(.35,.65,lake):sea);
  }
- if(layer==1)col=stokksnesCheap(col,xy,V,visibility,coast-8.,altitude);
  col=fordWater(col,local,V);
  col*=carContact(local);
  vec3 E=headLight(local,N,.12+.22*winter);
  col=haze(col,-V,d,altitude);
- pixel=vec4(finishColor(col,toScene(id==1?mix(vec3(.05),waterAlbedo,waterIsIce):lampBase)*E*airTransmit),1.);
+ pixel=vec4(finishColor(col,toScene(lake>.5?mix(vec3(.05),waterAlbedo,waterIsIce):lampBase)*E*airTransmit),1.);
 }
 #else
 void main(){
@@ -192,7 +214,7 @@ void main(){
  float sea=1.-smoothstep(-2.,2.,coast+shoreNoise-8.);
  float sandCover=max(weight(ids,w,4),1.-smoothstep(9.,45.,coast+shoreNoise-8.));
  if(coastalRelief && altitude<13.)sandCover=max(sandCover,1.-smoothstep(25.,80.,coast));
- float port=harbourPort(xy);
+ float port=harbourPort(xy),wetShare=weight(ids,w,1);
  float fringe=coast+shoreNoise-8.,calm=harbourCalm(xy);
  vec3 col=vec3(0.),lampBase=vec3(.05),lampNormal=n;
  float snowCover=0.,inland=0.,diffuse=max(0.,sun.y),visibility=1.,sand=0.;
@@ -201,8 +223,9 @@ void main(){
  float surfZone=(1.-calm)*(1.-smoothstep(5.,8.,altitude));
  if(fringe>-190.&&fringe<60.&&surfZone>0.)surf=surfAt(xy,fringe,coastal.y,seconds);
  float wetEdge=surf.wetEdge;
+ float lagoonShore=1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.)));
  // 四角都是水、离岸够远：整段地面的取图和混合都不走，直接画水。
- bool lakeOnly=all(equal(ids,ivec4(1)))&&(altitude<10.||length(xy-vec2(637702.,397165.))>11000.)&&length(xy-vec2(474557.9,336455.6))>300.&&length(xy-vec2(296191.56,498726.18))>52.;
+ bool lakeOnly=slope<.002&&all(equal(ids,ivec4(1)))&&(altitude<10.||length(xy-vec2(637702.,397165.))>11000.)&&(altitude<.5||lagoonShore<.01)&&length(xy-vec2(474557.9,336455.6))>300.&&length(xy-vec2(296191.56,498726.18))>52.;
  bool openWaterOnly=dryTown<.01&&(lakeOnly||(fringe<-16.&&altitude<1.1&&all(lessThan(ids,ivec4(2)))));
  if(openWaterOnly){
   inland=float(lakeOnly);
@@ -224,7 +247,6 @@ void main(){
  n=hillNormal(n,hill);
  vec2 provinces=volcanicProvinces(xy);
  float rhyolite=provinces.x,hot=provinces.y;
- float lagoonShore=1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.)));
  sandCover=max(sandCover,lagoonShore*(1.-smoothstep(8.,40.,altitude)));
  moss*=1.-sandCover;
  // 赫克拉的残雪成条，在 mountain-light 里画，不盖整个雪帽。
@@ -280,6 +302,8 @@ void main(){
  inland=lakeBoundary(xy,base,ids,weight(ids,w,1),surveyUV,aerialColor,dist)*(1.-smoothstep(.002,.048,slope));
  if(fallsDry(xy,altitude))inland=0.;
  inland*=1.-dryTown;
+ // 冰河湖通海，水面就在零米：百米水域格盖到滩上的部分按高程还给陆地。
+ inland*=1.-lagoonShore*smoothstep(.5,1.3,altitude+.6*(middle.r-.5));
  // 数据里冰舌下段标成了水：冰河湖周围高出湖面的“水面”按冰处理。
  float tongue=smoothstep(10.,28.,altitude)*(1.-smoothstep(9000.,11000.,length(xy-vec2(637702.,397165.))));
  ice=max(ice,inland*tongue);inland*=1.-tongue;
@@ -335,6 +359,11 @@ void main(){
  frozenLand(col,n,xy,snowCover,ice,dist,hill);
  col=mix(col,fallsAutumn(desertGravel(col,xy,uvLocal,dist,slope,altitude),xy,slope,altitude,winter),(1.-max(sea,inland))*(1.-snowCover));
  snowLedges(col,hill,altitude,steepness,snowCover*(1.-ice),dist,macro,stones);
+ // 迪霍拉里：岬角的陡坡和海里的小岛露岩，颜色和石拱网格一致（coast-rocks.js）。
+ vec2 dyr=dyrRockAt(xy,slope+.05*(middle.r-.5),altitude);
+ float dyrIslet=dyr.y;
+ if(dyr.x>.001)
+   col=mix(col,dyrTuff(vec3(local.x,altitude,local.z),dot(texture(photoGround,vec3(uvLocal*.11,2.)).rgb,vec3(.27,.61,.12))),dyr.x*(1.-.7*snowCover));
  float landAO=ambientMap((xy-gridOrigin)/800.);
  float openSky=landAO*(.48+.84*hill.hollow)*(1.-.19*hollow)*(.88+.12*max(0.,n.y));
  vec2 lightUV=sunlightUV(local);
@@ -394,11 +423,12 @@ void main(){
    int code=riverCode(xy);
    Water w;
    w.inland=inland;w.sea=inland>.5?0.:sea;w.fringe=fringe;w.fetch=coastal.y;w.calm=calm;
-   w.channel=code>0?1.:0.;w.silt=inland*max(w.channel*float(code>127),fallsSilt(xy));
+   w.channel=0.;w.silt=0.;
+   if(inland>.02){vec2 nature=riverNature(xy,middle);w.channel=nature.x;w.silt=inland*max(nature.y,fallsSilt(xy));}
+  
    w.steep=length(landNormal.xz)/max(.2,landNormal.y);w.flow=riverFlow(code,vec2(.914,.406));
    vec2 waterP=uvLocal+(origin-vec2(500000.,400000.));
-   // 辫状河：两组噪声等值线拉成分合的水道，水道之间露出砾石滩。
-   float bars=w.silt>.01?w.silt*braidedBars(waterP,dist)*(1.-smoothstep(60.,130.,altitude)):0.;
+   float bars=w.inland>.02?riverBars(w,waterP,dist,altitude,wetShare):0.;
    w.shallow=max(0.,inland-.485)*2.*(1.-bars)-.30*bars;
    bool rolling=w.sea>.01&&surfZone>0.&&fringe>-190.;
    vec2 lean=vec2(0.);float foam=0.,bubbles=0.,face=0.;

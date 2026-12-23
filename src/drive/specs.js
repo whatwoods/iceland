@@ -1,5 +1,6 @@
 import { varyCar } from '../core/vary.js';
 import * as K from '../core/cars.js';
+import { liftBy, refit } from './parts.js';
 const loose = { 1: 1.1, 2: 1.12, 3: 1.08, 4: 1.12 };
 const evCurve = [[0, 1], [.34, 1], [.45, .76], [.6, .57], [.8, .43], [1, .34]];
 // vmax km/h 只定末级齿比；功率够不够由阻力说话
@@ -21,7 +22,7 @@ export const SPECS = {
 };
 export function makeSpec(id, hubs, setup = {}) {
   const [base, vmax, change, adapt] = SPECS[id];
-  const s = varyCar(base, change), n = setup.power || 0, up = .055 * (setup.lift || 0);
+  const s = varyCar(base, change), n = setup.power || 0, up = liftBy(setup.lift);
   const [fl, fr, rl] = hubs;
   s.wheelbase = fl[2] - rl[2];
   s.front.track = s.rear.track = fl[0] - fr[0];
@@ -33,5 +34,6 @@ export function makeSpec(id, hubs, setup = {}) {
   s.gearbox.final = (s.engine.redline * .985 * 2 * Math.PI * s.rear.radius) / 60 / top / v;
   s.adapt = adapt;
   s.frontHub = fl[2];
+  refit(s, setup);
   return s;
 }

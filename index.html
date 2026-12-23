@@ -10,17 +10,21 @@
   <body>
     <canvas id="world" aria-label="冰岛自由驾驶"></canvas>
     <section id="loading" aria-label="加载地形">
+      <b class="wordmark">冰岛环线</b>
       <svg viewBox="0 0 688 512">
         <path id="outline" />
         <use href="#outline" />
-        <circle r="7" />
+        <circle r="9" />
       </svg>
-      <div class="wordmark"><b>1</b>冰岛环线</div>
     </section>
+    <div id="wipe" hidden><i></i><i></i><i></i><b></b></div>
     <main id="hud" hidden>
-      <button id="pause-button" class="icon-btn hud-pause" aria-label="暂停"></button>
-      <button id="camera-button" class="icon-btn" aria-label="切换镜头"></button>
-      <div id="bend" class="roadsign" hidden>
+      <div class="hud-keys">
+        <button id="rewind-button" class="icon-btn" aria-label="倒带"></button>
+        <button id="camera-button" class="icon-btn" aria-label="切换镜头"></button>
+        <button id="pause-button" class="icon-btn hud-pause" aria-label="暂停"></button>
+      </div>
+      <div id="bend" hidden>
         <svg viewBox="0 0 64 64"><path /></svg>
         <b class="num"></b>
         <small class="num"></small>
@@ -34,12 +38,16 @@
       </div>
       <button class="minimap" id="open-map" aria-label="地图"><canvas id="mini"></canvas></button>
       <div class="dial">
-        <svg viewBox="0 0 120 120" aria-hidden="true"><path d="M24.6 95.4A50 50 0 1 1 95.4 95.4" /><path class="rev" d="M24.6 95.4A50 50 0 1 1 95.4 95.4" pathLength="100" /></svg>
         <div id="speed" class="v num">0</div>
-        <div class="u">KM/H</div>
-        <div class="gear num"></div>
+        <div class="side"><b class="gear num"></b><span class="u">公里/时</span></div>
+        <i class="revs"><em class="rev"></em></i>
       </div>
       <div class="steer" hidden><i class="track"></i><i class="knob"></i></div>
+      <div class="shifts">
+        <button data-shift="-1" aria-label="降挡"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M10 15 20 25l10-10" /></svg></button
+        ><button data-shift="1" aria-label="升挡"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M10 25 20 15l10 10" /></svg></button>
+      </div>
+      <div id="perf" hidden></div>
       <div id="pedals" class="pedals">
         <div class="pedal hb" data-key="hand" role="button" aria-label="手刹"></div
         ><div class="pedal" data-key="brake" role="button" aria-label="刹车"></div
@@ -58,31 +66,25 @@
         </div>
         <div class="btns">
           <button class="btn nav" id="navigate">导航</button
-          ><button class="btn primary" id="travel">快速旅行 · 250 kr</button>
+          ><button class="btn primary" id="travel">快速旅行　250 克朗</button>
         </div>
       </div>
     </section>
     <section id="pause" class="overlay" hidden>
       <div class="pause">
-        <div class="where roadsign">
-          <div class="shield"></div>
-          <div class="name"></div>
+        <div class="slab">
+          <svg viewBox="0 0 688 512" aria-hidden="true"><path /><circle r="14" /></svg>
+          <small class="ref num"></small>
+          <h2></h2>
+          <p></p>
         </div>
         <div class="tiles"></div>
+        <div class="pause-foot"></div>
       </div>
     </section>
-    <section id="settings" class="overlay" hidden>
-      <div class="settings panel">
-        <header>
-          <button class="icon-btn back" aria-label="返回"></button>
-          <h2>设置</h2>
-        </header>
-        <div id="options"></div>
-        <small>© OpenStreetMap contributors · ODbL<br />Copernicus DEM · ESA WorldCover 2021<br />地表影像改编自 © ESA WorldCover project 2021，含 Copernicus Sentinel 数据 · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a><br />ArcticDEM v4.1 · Polar Geospatial Center · CC BY 4.0</small>
-      </div>
-    </section>
+    <section id="settings" class="overlay" hidden></section>
     <output hidden></output>
     <script type="module" src="/src/main.js"></script>
-    <div id="rotate"><svg viewBox="0 0 24 24" fill="none" stroke="#f26b2a" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2" stroke-linecap="round"/></svg>请横屏</div>
+    <div id="rotate"><svg viewBox="0 0 24 24" fill="none" stroke="#ffc21a" stroke-width="1.8" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2" stroke-linecap="round"/></svg>请横屏</div>
   </body>
 </html>

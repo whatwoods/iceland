@@ -1,3 +1,4 @@
+import { gradeOf, liftBy, scoreOf } from './drive/parts.js';
 // geo.type 十类地表 → 台面下标，表在 src/drive/surfaces.js。
 export const landSurface = [2, 2, 5, 4, 2, 3, 3, 3, 0, 5];
 
@@ -20,7 +21,10 @@ const catalogue = [
 export const colors = [
   0x465447, 0xb23f26, 0xe1dacc, 0x202428, 0x8c9b9d, 0x364f70, 0x186b75, 0xd69f35, 0x77475e, 0xa6b4a1,
   0x784e39, 0xb4c8d4,
+  // 往后是独有色：只跟着涂装给（liveries.js）。下标存在存档里，只能往后加。
+  0x1d9c68, 0x59b9e0, 0xe4561b, 0x6a48b4, 0x14204a, 0xe6cb1e, 0x8c1222, 0xe48a90, 0xf3f5f4, 0x9c872c,
 ];
+export const freeColors = 12;
 export const finishes = ['金属', '珠光', '哑光'];
 export const cars = {};
 for (const [id, name, grade, price, paint, clearance, wade] of catalogue)
@@ -33,8 +37,14 @@ export function carId(value) {
   if (Object.prototype.hasOwnProperty.call(cars, value)) return value;
   return { rental: 'D', rally: 'C', jeep: 'B', d: 'D', c: 'C', b: 'B' }[String(value).toLowerCase()] || 'D';
 }
-// 升高改装把底盘和涉水深度一起抬上去，其余改装在 src/drive/specs.js。
-export function tune(id, { lift = 0 } = {}) {
-  const base = cars[id];
-  return { ...base, wade: base.wade + 0.14 * lift, clearance: base.clearance + 0.055 * lift };
+// 升高改装把底盘和涉水深度一起抬上去；车级按改装后的性能分算。其余改装在 src/drive/parts.js。
+export function tune(id, setup = {}) {
+  const base = cars[id], up = liftBy(setup.lift);
+  return {
+    ...base,
+    grade: gradeOf(id, setup),
+    score: scoreOf(id, setup),
+    wade: base.wade + (up > 0 ? 0.14 * setup.lift : up),
+    clearance: base.clearance + up,
+  };
 }

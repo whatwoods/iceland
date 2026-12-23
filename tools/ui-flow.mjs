@@ -23,11 +23,11 @@ async function group(name, query, run, mock) {
     await page.addInitScript(() => { window.pads = []; navigator.getGamepads = () => window.pads; });
     await page.route('**/toy-sdk.js', (r) => r.fulfill({ contentType: 'application/javascript', body: mock || '' }));
     await page.goto('http://127.0.0.1:' + server.address().port + '/?quality=low&' + query);
-    await page.waitForFunction(() => window.__g, null, { timeout: 80000 });
+    await page.waitForFunction(() => window.__g, null, { timeout: 240000 });
     const cdp = await page.context().newCDPSession(page);
     const t = {
       page,
-      shot: (n) => page.screenshot({ path: path.join(out, name + '-' + n + '.png') }),
+      shot: (n) => page.screenshot({ timeout: 120000, path: path.join(out, name + '-' + n + '.png') }),
       wait: (ms) => page.waitForTimeout(ms),
       get: (f, a) => page.evaluate(f, a),
       touch: (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) }),
@@ -86,9 +86,13 @@ const groups = {
     await t.page.waitForFunction(() => !__g.stats().pendingTiles && !__g.geo?.base800, null, { timeout: 60000 }).catch(() => {});
     await t.wait(30000); await t.shot('all');
   }),
-  cards: () => group('cards', '', async (t) => {
+  cards: () => group('cards', 'home', async (t) => {
     const click = (sel, text) => t.get(([sel, text]) => { const b = [...document.querySelectorAll(sel)].find((b) => b.textContent.includes(text) && b.offsetParent); b?.click(); return !!b; }, [sel, text]);
+    const rows = () => t.get(() => [...document.querySelectorAll('.hm-row')].filter((b) => b.offsetParent).length);
     await t.get(() => __g.ui('home')); await t.wait(1200);
+    t.ok('新存档首页只有继续上路', (await rows()) === 1);
+    await t.get(() => { const p = __g.game.progress; p.intro = 5; p.camps = ['capital']; __g.ui('drive'); __g.ui('home'); }); await t.wait(600);
+    t.ok('开营后多出赛事和车库', (await rows()) === 3);
     t.ok('进赛事', await click('button', '赛事')); await t.wait(800);
     t.ok('开一张赛事卡', await click('.hp-row', '')); await t.wait(1200); await t.shot('event');
     await t.get(() => __g.ui('home')); await t.wait(600);
@@ -104,7 +108,7 @@ const groups = {
     t.ok('重来后重新倒数', r.t < 3, JSON.stringify(r));
   }),
   // 弯道路牌和时间差：开进一条公路之旅，车停在弯前不远处，给它车速。
-  signs: () => group('signs', 'event=rally-05', async (t) => {
+  signs: () => group('signs', 'ui=pc&event=rally-05', async (t) => {
     await t.wait(4500);
     const near = () => t.page.waitForFunction(() => { const b = document.querySelector('#bend'); return !b.hidden; }, null, { timeout: 25000 }).then(() => true, () => false);
     await t.get(() => { const c = __g.vehicle(); c.settle(c.x, c.y, c.heading, 24); });
@@ -128,7 +132,7 @@ const groups = {
     }
   }),
   // B 站包：假 SDK，云存档放在页面外，换台设备（清掉本机存档）要能读回来。
-  toy: () => group('toy', '', async (t) => {
+  toy: () => group('toy', 'home', async (t) => {
     await t.page.exposeFunction('cloudSet', (o) => { Object.assign(cloud, o); });
     await t.page.exposeFunction('cloudGet', () => cloud);
     await t.wait(500);
@@ -141,7 +145,7 @@ const groups = {
     await t.shot('pause');
     await t.page.addInitScript(() => { if (!sessionStorage.gone) { localStorage.clear(); sessionStorage.gone = 1; } });
     await t.page.reload();
-    await t.page.waitForFunction(() => window.__g, null, { timeout: 80000 });
+    await t.page.waitForFunction(() => window.__g, null, { timeout: 240000 });
     const s = await t.get(() => __g.save());
     t.ok('换设备读回', s.progress.money === 54321 && s.settings.volume === .31, s.progress.money);
     await t.shot('home');

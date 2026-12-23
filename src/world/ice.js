@@ -38,7 +38,7 @@ void main(){
  if(drifting<.5){vec3 facet=normalize(cross(dFdx(p),dFdy(p)));N=normalize(mix(N,facet*sign(dot(facet,N)),.7));}
  vec3 S=N;
  float glass=(1.-drifting)*smoothstep(.62,.8,k.z);
- N=normalize(N+slope*(drifting>.5?.95:.8+1.5*glass));
+ N=normalize(N+slope*(drifting>.5?.95:.8+.55*glass));
  float sunlight=localSunlight(p),through=max(0.,dot(-V,sun));
  vec4 broad=texture2D(field,(m.xz+m.y*.6)*.031+k.w),streak=texture2D(field,vec2(stripe*.55,(m.x+m.z)*.012)+k.w*3.);
  // 火山灰：随冰层倾斜的细黑线成组出现；脏冰整片发灰黑，只有棱上露白。
@@ -94,15 +94,15 @@ void main(){
   vec3 absorb=exp(-vec3(.34,.10,.07)*depth);
   // 冰里的散射让清冰也泛着亮，不会黑得像玻璃块。
   // 最清的冰像水晶：里面黑得能看见沙，只靠凹面的反光和棱上的亮边显形。
-  lit=behind*absorb*(.8+.25*glass)+mix(vec3(.20,.34,.38),vec3(.045,.085,.10),glass)*daylight*(.55+.5*facing+.9*through*sunlight);
+  lit=behind*absorb*(.8+.25*glass)+mix(vec3(.20,.34,.38),vec3(.085,.15,.17),glass)*daylight*(.55+.5*facing+.9*through*sunlight);
   float dimple=smoothstep(.10,.42,abs(dot(slope,vec3(.9,.7,-1.))));
-  lit=mix(lit,horizonColor(normalize(vec3(R.x+slope.x*2.,abs(R.y+slope.y)+.15,R.z+slope.z*2.)))*1.15,dimple*glass*.55);
+  lit=mix(lit,horizonColor(normalize(vec3(R.x+slope.x*2.,abs(R.y+slope.y)+.15,R.z+slope.z*2.)))*1.15,dimple*glass*.32);
   lit+=vec3(.55,.60,.62)*daylight*glass*smoothstep(.78,.95,grit)*(.5+.5*facing);
   float milk=clamp((1.-k.z)*(1.-glass)+.55*bubble+.55*smoothstep(.62,.9,pit)+.3*ridge+.4*smoothstep(.45,.95,S.y)*(broad.a),0.,1.);
   lit=mix(lit,illuminate(mix(vec3(.78,.82,.84),vec3(.95,.96,.96),bubble),clamp(.45+.55*dot(N,sun),0.,1.),sunlight),milk*.82);
   lit=mix(lit,illuminate(vec3(.09),.4,sunlight),(ash*.6+grime*.7));
   float beads=smoothstep(.62,.95,texture2D(icePit,(inner.zy+inner.x*.5)/tile*1.7+k.w).a);
-  lit+=vec3(.50,.66,.72)*daylight*(fissure*.42+beads*.22)*(1.-milk)*(1.-ash);
+  lit+=vec3(.50,.66,.72)*daylight*(fissure*.22+beads*.2)*(1.-milk)*(1.-ash);
   lit=mix(lit,sky,.05+.8*rim);
   lit+=vec3(.16,.20,.22)*(rim+.6*smoothstep(.2,.8,ridge))*daylight;
   lit*=1.-.25*hollow*(1.-milk);
@@ -392,6 +392,21 @@ export function icebergs(scene, ground, climate) {
       r.matrix.scale(new T.Vector3(1, [1.55, 1.3, 1.15, 1.2, 1.1][kind], 1));
       list.push(r);
     });
+    // 近处三座平顶大冰山：十几米宽，顶上压着黑灰，水线一圈透蓝。向湖心找到水面够开阔的位置再放。
+    [[308, 62, 15], [341, 84, 12], [289, 82, 18]].forEach(([bearing, ahead, size], i) => {
+      const b = bearing * Math.PI / 180;
+      let dist = ahead, x, y;
+      for (; dist < ahead + 160; dist += 4) {
+        x = eastBank[0] + Math.sin(b) * dist;
+        y = eastBank[1] + Math.cos(b) * dist;
+        if (ground.geo.type(x, y) === 1 && ground.geo.base(x, y) < 3) break;
+      }
+      let j = 8000 + i * 89, r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), size, j);
+      while (r.kind !== 0) r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), size, ++j);
+      r.matrix.scale(new T.Vector3(1, 1.05, 1));
+      r.look = [.62 - .08 * i, .52, .5, r.look[3]];
+      list.push(r);
+    });
     // 碎冰：成团成带地铺开，岸边最密，冰山之间的水面几乎连成片。
     const brash = (x, y, s, j) => {
       if (ground.geo.type(x, y) !== 1) return;
@@ -472,9 +487,11 @@ export function icebergs(scene, ground, climate) {
     const view = project(site.camera.lat, site.camera.lon), facing = site.camera.heading_deg * Math.PI / 180;
     for (let i = 0; i < 660; i++) {
       // 一部分聚在观景点前，其余沿滩撒开；大块少，拳头大的碎冰多。
-      const u = i < 230 ? 73 + (hash(i, 3, 1) - .5) * 74 : (hash(i, 3, 1) - .5) * 330;
-      const v = i < 230 ? -72 + (hash(i, 4, 3) - .5) * 80 : (hash(i, 4, 3) - .5) * 150;
-      let x = u * Math.cos(angle) + v * Math.sin(angle), y = u * Math.sin(angle) - v * Math.cos(angle);
+      // 前一批聚在观景点所在的水边，其余沿滩撒开。
+      const u = i < 230 ? (hash(i, 3, 1) - .5) * 74 : (hash(i, 3, 1) - .5) * 330;
+      const v = (hash(i, 4, 3) - .5) * (i < 230 ? 60 : 150);
+      let x = i < 230 ? view[0] - shore[0] + u : u * Math.cos(angle) + v * Math.sin(angle);
+      let y = i < 230 ? view[1] - shore[1] + v - 8 : u * Math.sin(angle) - v * Math.cos(angle);
       // 观景点眼前的一片：前方三十米内几块齐膝到齐腰的大冰。
       if (i >= 620) {
         const ahead = 3.5 + hash(i, 13, 1) ** 1.3 * 26, side = (hash(i, 14, 3) - .5) * (6 + ahead * 1.1);
@@ -485,12 +502,12 @@ export function icebergs(scene, ground, climate) {
       const height = ground.geo.base(px, py);
       if (ground.geo.type(px, py) === 1 || offshore(px, py) < -1) continue;
       const big = hash(i, 2, 5);
-      const r = i >= 620 ? .16 + big ** 2 * .7 : i % 4 ? .07 + big ** 3 * .45 : .26 + big ** 3 * 1.05;
-      const tall = .62 + .6 * hash(i, 4, 43);
+      const r = i >= 620 ? .26 + big ** 2 * .95 : i % 4 ? .08 + big ** 3 * .55 : .34 + big ** 3 * 1.35;
+      const tall = .8 + .55 * hash(i, 4, 43);
       beach.list.push(record(5 + (hash(i, 7, 2) < .5 ? 0 : 1), x, y, height + r * tall * .16,
         [r * (.85 + .6 * hash(i, 3, 41)), r * tall, r * (.7 + .4 * hash(i, 8, 3))],
         [.35 * Math.sin(i), i * 2.4, .3 * Math.cos(i * 1.7)],
-        [.3, hash(i, 9, 9) < .12 ? .6 : 0, hash(i, 10, 4) < .3 ? .12 : hash(i, 10, 4) < .72 ? .92 : .45 + .3 * hash(i, 11, 4), hash(i, 5, 77)], hash(i, 6, 23)));
+        [.3, hash(i, 9, 9) < .12 ? .6 : 0, hash(i, 10, 4) < .16 ? .14 : hash(i, 10, 4) < .84 ? .95 : .55 + .3 * hash(i, 11, 4), hash(i, 5, 77)], hash(i, 6, 23)));
       // 拳头大的碎渣用最粗的模型。
       beach.list[beach.list.length - 1].brash = r < .24;
       if (r > .24) dampen(x, y, height, r);
@@ -506,12 +523,12 @@ export function icebergs(scene, ground, climate) {
       if (![[7, 0], [-7, 0], [0, 7], [0, -7]].some(([a, b]) => submerged(px + a, py + b) !== here)) continue;
       made++;
       const big = hash(i, 103, 5);
-      const r = .09 + big ** 4 * 1.1;
+      const r = .11 + big ** 4 * 1.35;
       const height = Math.max(0, ground.geo.base(px, py));
       beach.list.push(record(5 + (i & 1), x, y, height + r * .06,
-        [r * (.8 + .7 * hash(i, 104, 41)), r * (.55 + .7 * hash(i, 105, 43)), r * (.55 + .5 * hash(i, 106, 3))],
+        [r * (.8 + .6 * hash(i, 104, 41)), r * (.75 + .6 * hash(i, 105, 43)), r * (.65 + .45 * hash(i, 106, 3))],
         [.5 * Math.sin(i), i * 2.4, .4 * Math.cos(i * 1.7)],
-        [.45, 0, hash(i, 107, 4) < .55 ? .92 : .2 + .5 * hash(i, 107, 4), hash(i, 108, 77)], hash(i, 109, 23)));
+        [.45, 0, hash(i, 107, 4) < .7 ? .95 : .2 + .5 * hash(i, 107, 4), hash(i, 108, 77)], hash(i, 109, 23)));
       beach.list[beach.list.length - 1].brash = r < .35;
       if (r > .24 && !here) dampen(x, y, height, r);
     }

@@ -1,0 +1,224 @@
+/* 相册：左边一张大的，右边一面墙 */
+.al-back {
+  position: absolute;
+  z-index: 3;
+  top: var(--T);
+  right: var(--R);
+}
+.al-wall {
+  position: absolute;
+  inset: 0 0 0 calc(24.4rem + var(--L));
+  padding: calc(var(--T) + 0.6rem) var(--R) var(--B) 5.8rem;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.al-wall h3 {
+  margin: 0 0 0.8rem;
+  font-size: 2rem;
+}
+.al-wall h3 span {
+  margin-left: 1rem;
+  font-size: 1.5rem;
+  color: var(--soft);
+}
+.al-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.8rem 0.2rem;
+  margin-bottom: 2rem;
+}
+.al-card {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  clip-path: polygon(1.4rem 0, 100% 0, calc(100% - 1.4rem) 100%, 0 100%);
+}
+.al-card img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.al-card b {
+  position: absolute;
+  left: 0;
+  right: 1.4rem;
+  bottom: 0;
+  padding: 1.6rem 0.8rem 0.6rem 1.4rem;
+  font-size: 1.4rem;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: linear-gradient(transparent, rgba(10, 10, 12, 0.7));
+}
+.al-card.empty b {
+  color: var(--soft);
+  background: none;
+}
+.al-card.pick {
+  background: var(--y);
+}
+.al-card.pick b {
+  color: var(--y);
+}
+.al-card.empty.pick b {
+  color: var(--k);
+}
+.al-shot {
+  flex: none;
+  height: 11rem;
+  margin: 1rem -1rem 0 -0.4rem;
+  overflow: hidden;
+  clip-path: polygon(1.8rem 0, 100% 0, calc(100% - 1.8rem) 100%, 0 100%);
+  background: rgba(21, 19, 15, 0.16);
+}
+.al-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.al-shot.none {
+  display: grid;
+  place-content: center;
+  font-size: 1.6rem;
+}
+#album .pp-slab h2 {
+  font-size: 2.6rem;
+}
+body.pc .al-back {
+  top: 4.4rem;
+}
+body.pc .al-wall {
+  left: calc(35rem + var(--L));
+  padding: 5rem calc(var(--R) + 8rem) 5rem 11rem;
+}
+body.pc .al-wall h3 {
+  font-size: 3rem;
+  margin-bottom: 1.4rem;
+}
+body.pc .al-wall h3 span {
+  font-size: 2.2rem;
+}
+body.pc .al-row {
+  gap: 1.4rem 0.6rem;
+  margin-bottom: 4rem;
+}
+body.pc .al-card b {
+  font-size: 1.9rem;
+}
+body.pc .al-shot {
+  height: 22rem;
+  margin-top: 3rem;
+}
+body.pc .al-shot.none {
+  font-size: 2.4rem;
+}
+body.pc #album .pp-slab h2 {
+  font-size: 4.4rem;
+}
+
+/* ===== 地图：手机只有底下一排，电脑左边多一栏 ===== */
+.map-pane {
+  display: none;
+}
+#map .filters .chip {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.6rem;
+}
+body.pc #map .map-pane {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(36rem + var(--L));
+  padding: 13rem 7rem 11.5rem calc(var(--L) + 0.4rem);
+  display: flex;
+  flex-direction: column;
+  background: var(--y);
+  color: var(--k);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 8rem) 100%, 0 100%);
+}
+body.pc .map-top {
+  z-index: 2;
+}
+body.pc .map-pane .pp-count strong {
+  font-size: 9rem;
+}
+.map-pane ol {
+  margin: 2.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.map-pane li button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 5rem;
+  font-size: 2.2rem;
+  border-top: 1px solid rgba(21, 19, 15, 0.2);
+}
+.map-pane li button:hover {
+  background: rgba(21, 19, 15, 0.1);
+}
+.map-pane li i {
+  width: 5.4rem;
+  height: 4rem;
+}
+.map-pane li .stamp-art.on .plate {
+  fill: var(--k);
+}
+.map-pane li .stamp-art.on {
+  color: var(--y);
+}
+.map-pane li span {
+  margin-left: auto;
+  padding-right: 1rem;
+  font-size: 2rem;
+}
+.map-pane li:not(.on):not(.aim) {
+  opacity: 0.62;
+}
+.map-pane > .go {
+  margin-top: auto;
+  align-self: flex-start;
+  max-width: 28rem;
+  min-height: 6.4rem;
+  padding: 0.8rem 3rem;
+  font-size: 2.3rem;
+  text-align: left;
+  background: var(--k);
+  color: var(--y);
+  clip-path: var(--cut);
+}
+.map-pane > .go small {
+  display: block;
+  font-size: 1.5rem;
+  color: var(--soft);
+}
+body.pc #map .filters {
+  z-index: 2;
+  left: auto;
+  right: var(--R);
+  bottom: var(--B);
+}
+body.pc #map .filters .chip {
+  height: 5rem;
+  padding: 0 2.4rem;
+  font-size: 2rem;
+}
+body.pc #map .sheet {
+  bottom: calc(var(--B) + 6.4rem);
+}
+/* 手机：筛选放右下的海面上，选中地点时让给卡片 */
+body.phone #map .filters {
+  left: auto;
+  right: var(--R);
+}
+body.phone #map :is(.sheet, .map-card):not([hidden]) ~ .filters {
+  display: none;
+}

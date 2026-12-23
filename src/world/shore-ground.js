@@ -20,7 +20,7 @@ Surf surfAt(vec2 xy,float coast,float fetch,float t){
  vec4 bend=textureLod(field,q*.0009+.37,2.);
  float F=(t+travel)/swellT+1.5*(bend.a-.5)+.5*(bend.r-.5),n=floor(F),f=F-n;
  w.age=f*swellT;w.ahead=(1.-f)*swellT;
- float top=(.35+2.7*fetch)*(.80+.34*wind),depth=s*.058;
+ float top=(.06+3.*fetch*sqrt(fetch))*(.80+.34*wind),depth=s*.058;
  w.height=surfHeight(q,n);w.last=surfHeight(q,n-1.);w.next=surfHeight(q,n+1.);
  vec3 H=vec3(w.height,w.last,w.next)*top,b=1.-smoothstep(vec3(.95),vec3(1.5),depth/max(H,.05));
  w.broken=b.x;w.brokenLast=b.y;w.brokenNext=b.z;
@@ -49,7 +49,9 @@ float surfFoam(Surf w){
  float c=sqrt(.6*w.offshore+1.);
  float front=w.brokenNext*exp(-pow(w.ahead*c/1.5,2.));
  float trail=w.broken*(.62*exp(-w.age/1.5)+.56*exp(-w.age/5.5))+w.brokenLast*.56*exp(-(w.age+swellT)/5.5);
- return min(1.,max(front,trail))*smoothstep(0.,1.5,w.offshore)*(1.-smoothstep(120.,190.,w.offshore));
+ // 半米以下的小浪只拍岸，不翻白。
+ float big=smoothstep(.12,.70,w.brokenNext>w.broken?w.next:w.height);
+ return min(1.,max(front,trail))*big*smoothstep(0.,1.5,w.offshore)*(1.-smoothstep(120.,190.,w.offshore));
 }
 // 外海涌浪：两列斜交的长浪，返回 (高度, 坡度)。
 vec3 openSwell(vec2 xy,float t){

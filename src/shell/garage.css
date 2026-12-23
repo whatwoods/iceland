@@ -1,0 +1,1095 @@
+/* 车库：左边整块强调色当海报，车压着巨字；右边墨黑的板。1rem = 设计稿 10 px，手机 844×390，电脑 1440×900。 */
+#garage {
+  --side: 38rem; /* 右边板宽 */
+  --edge: min(var(--R), 5.6rem);
+  --head: calc(var(--T) + 5.4rem);
+  --foot: calc(var(--B) + 5.4rem);
+  background: #1b1814;
+  color: #fff;
+}
+.gr-floor {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.2)), var(--y);
+  clip-path: polygon(0 0, calc(100% - var(--side) - var(--edge) - 0.4rem) 0, calc(100% - var(--side) - var(--edge) - 9rem) 100%, 0 100%);
+  transition: background-color 0.35s;
+}
+.gr-stage,
+.gr-floor .gr-name {
+  position: absolute;
+}
+.gr-stage {
+  left: 0;
+  right: calc(var(--side) + var(--edge) + 1rem);
+  top: calc(var(--head) - 1.6rem);
+  bottom: calc(var(--foot) - 1.6rem);
+  touch-action: none;
+  cursor: grab;
+}
+.gr-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.gr-name {
+  left: calc((100% - var(--side) - var(--edge) - 1rem) / 2);
+  top: calc(var(--head) + (100% - var(--head) - var(--foot)) * 0.4);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--k);
+  transform: translate(-50%, -50%);
+}
+.gr-name.in {
+  animation: gr-name 0.42s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+@keyframes gr-name {
+  from { transform: translate(-30%, -50%) skewX(-14deg); opacity: 0; }
+}
+
+/* 顶上一排 */
+.gr-top {
+  position: absolute;
+  z-index: 3;
+  top: var(--T);
+  left: var(--L);
+  right: var(--R);
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+}
+.gr-top h2 {
+  color: var(--k);
+  font-size: 2.4rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.gr-tabs {
+  display: flex;
+  margin-left: auto;
+}
+.gr-tabs button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  height: 4.6rem;
+  padding: 0 1.8rem;
+  font-size: 1.9rem;
+  background: #35312b;
+  clip-path: var(--cut);
+}
+.gr-tabs button + button {
+  margin-left: -0.8rem;
+}
+.gr-tabs button.on {
+  background: #fff;
+  color: var(--k);
+}
+.gr-tabs .ico {
+  width: 2rem;
+  height: 2rem;
+}
+.gr-tabs i {
+  min-width: 1.8rem;
+  padding: 0 0.4rem;
+  font-size: 1.4rem;
+  line-height: 1.8rem;
+  text-align: center;
+  background: var(--y);
+  color: var(--k);
+}
+.gr-wallet {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+.gr-wallet b {
+  font-size: 2.4rem;
+}
+.gr-wallet small {
+  font-size: 1.3rem;
+  color: var(--soft);
+}
+.gr-wallet.spent b {
+  transform-origin: right;
+  animation: gr-spent 0.7s;
+}
+@keyframes gr-spent {
+  30% { color: var(--bad); transform: scale(1.18); }
+}
+
+/* 车名、车级、性能分 */
+.gr-id {
+  position: absolute;
+  z-index: 2;
+  left: var(--L);
+  bottom: calc(var(--foot) + 0.6rem);
+  color: var(--k);
+  pointer-events: none;
+}
+.gr-id .sc {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  width: max-content;
+  padding: 0.5rem 1.8rem 0.5rem 1.2rem;
+  background: var(--k);
+  color: #fff;
+  clip-path: var(--cut-s);
+}
+.gr-id .sc > b {
+  font-size: 3rem;
+  line-height: 1;
+}
+.gr-id .cls {
+  height: 2.8rem;
+  min-width: 3.2rem;
+  font: italic 860 2rem/1 var(--num);
+  border-radius: 0;
+  clip-path: var(--cut-s);
+}
+.gr-id u {
+  font-size: 1.8rem;
+  text-decoration: none;
+  color: var(--good);
+}
+.gr-id u.down {
+  color: var(--bad);
+}
+.gr-id small {
+  display: inline-block;
+  margin-top: 0.3rem;
+  padding: 0 0.6rem;
+  font-size: 1.4rem;
+  background: var(--y);
+}
+.gr-side {
+  display: none;
+}
+
+/* 选车条 */
+.gr-strip {
+  position: absolute;
+  z-index: 3;
+  left: var(--L);
+  right: var(--edge);
+  bottom: var(--B);
+  display: flex;
+}
+.gr-strip .car {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 4.8rem;
+  padding: 0.9rem 0 0;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  background: #15130f;
+  clip-path: polygon(0.7rem 0, 100% 0, calc(100% - 0.7rem) 100%, 0 100%);
+}
+.gr-strip .car + .c {
+  margin-left: -0.45rem;
+}
+.gr-strip i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1.2rem;
+  padding-left: 1.2rem;
+  font: italic 860 1.1rem/1.2rem var(--num);
+  background: #7d8a94;
+  color: #fff;
+}
+.gr-strip i.c { background: #3fb37a; }
+.gr-strip i.b { background: #3c8de0; }
+.gr-strip i.a { background: #d8452e; }
+.gr-strip i.s { background: #8e47d1; }
+.gr-strip b {
+  font-size: 1.4rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.gr-strip small {
+  height: 1.4rem;
+  font-size: 1.2rem;
+  line-height: 1.4rem;
+  color: var(--soft);
+}
+.gr-strip small .ico {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+.gr-strip .no {
+  background: #2b2823;
+}
+.gr-strip .no b {
+  color: rgba(255, 255, 255, 0.55);
+}
+.gr-strip .no i {
+  opacity: 0.5;
+}
+.gr-strip .live b {
+  color: var(--gold);
+}
+.gr-strip .on {
+  background: #fff;
+  color: var(--k);
+}
+.gr-strip .on b,
+.gr-strip .on small {
+  color: var(--k);
+}
+.gr-strip .on i {
+  opacity: 1;
+}
+
+/* 右边的板 */
+.gr-panel {
+  position: absolute;
+  z-index: 2;
+  right: var(--edge);
+  top: calc(var(--head) + 0.4rem);
+  bottom: calc(var(--foot) + 0.6rem);
+  width: var(--side);
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.gr-panel > * {
+  flex: none;
+}
+.gr-panel.flash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%);
+  pointer-events: none;
+  animation: gr-flash 0.5s both;
+}
+@keyframes gr-flash {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.gr-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  min-height: 4.8rem;
+}
+.gr-foot .btn {
+  flex: none;
+  min-width: 16rem;
+  height: 4.8rem;
+  padding: 0 2.6rem;
+}
+.gr-foot .btn b {
+  font-size: 2.2rem;
+}
+.gr-foot .btn small {
+  font-size: 1.3rem;
+}
+.gr-foot .btn.poor {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--soft);
+}
+.gr-note {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.6rem;
+  line-height: 1.25;
+  color: var(--soft);
+}
+.gr-msg {
+  color: var(--y);
+}
+.gr-msg.shake {
+  animation: gr-shake 0.32s;
+}
+@keyframes gr-shake {
+  25% { transform: translateX(-0.8rem); }
+  50% { transform: translateX(0.7rem); }
+  75% { transform: translateX(-0.4rem); }
+}
+
+/* 性能条 */
+.gr-meters {
+  display: grid;
+  gap: 0.2rem;
+}
+.gr-meters .m {
+  display: grid;
+  grid-template-columns: 7rem 1fr 4.6rem 2.8rem 4.4rem;
+  align-items: center;
+  column-gap: 0.8rem;
+  height: 2.3rem;
+}
+.gr-meters span {
+  font-size: 1.6rem;
+}
+.gr-meters b {
+  font-size: 1.9rem;
+  text-align: right;
+}
+.gr-meters small {
+  font-size: 1.2rem;
+  color: var(--soft);
+}
+.gr-meters u {
+  font-size: 1.6rem;
+  padding-right: 0.3rem;
+  text-align: right;
+  text-decoration: none;
+}
+.gr-meters u.up { color: var(--good); }
+.gr-meters u.down { color: var(--bad); }
+.gr-panel .bar {
+  position: relative;
+  height: 0.8rem;
+  background: rgba(255, 255, 255, 0.16);
+  transform: skewX(-20deg);
+}
+.gr-panel .bar i {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transition: width 0.45s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.gr-panel .bar em {
+  position: absolute;
+  top: 0;
+  height: 100%;
+}
+.gr-panel .bar em.up { background: var(--good); }
+.gr-panel .bar em.down { background: var(--bad); }
+
+/* 改装 */
+.gr-seg {
+  display: flex;
+  flex: 1;
+}
+.gr-seg button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  height: 4.4rem;
+  font-size: 1.7rem;
+  background: rgba(255, 255, 255, 0.1);
+  clip-path: var(--cut-s);
+}
+.gr-seg button + button {
+  margin-left: -0.5rem;
+}
+.gr-seg button.on {
+  background: #fff;
+  color: var(--k);
+}
+.gr-seg button:disabled:not(.on) {
+  color: rgba(255, 255, 255, 0.4);
+}
+.gr-sets {
+  display: flex;
+  gap: 1rem;
+}
+.gr-more {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 4.4rem;
+  padding: 0 2rem;
+  font-size: 1.7rem;
+  background: rgba(255, 255, 255, 0.1);
+  clip-path: var(--cut-s);
+}
+.gr-more .ico {
+  width: 1.9rem;
+  height: 1.9rem;
+}
+.gr-parts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6rem;
+}
+.gr-parts button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.9rem;
+  align-content: center;
+  align-items: center;
+  height: 5.8rem;
+  padding: 0 1.6rem;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.08);
+  clip-path: var(--cut-s);
+}
+.gr-parts span {
+  grid-row: 1 / 3;
+}
+.gr-parts .ico {
+  width: 2.6rem;
+  height: 2.6rem;
+}
+.gr-parts b {
+  font-size: 1.9rem;
+  line-height: 1.2;
+}
+.gr-parts small {
+  font-size: 1.4rem;
+  color: var(--soft);
+}
+.gr-sub {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+}
+.gr-sub .icon-btn {
+  height: 4.4rem;
+  min-width: 5.4rem;
+  background: rgba(255, 255, 255, 0.1);
+}
+.gr-sub > b {
+  font-size: 2.2rem;
+  white-space: nowrap;
+}
+.gr-sub p {
+  font-size: 1.6rem;
+  color: var(--soft);
+}
+.gr-levels {
+  display: flex;
+  flex: 1;
+}
+.gr-levels button {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  height: 5.6rem;
+  background: rgba(255, 255, 255, 0.08);
+  clip-path: var(--cut-s);
+}
+.gr-levels button + button {
+  margin-left: -0.5rem;
+}
+.gr-levels b {
+  font-size: 1.8rem;
+  line-height: 1.2;
+}
+.gr-levels small {
+  font-size: 1.4rem;
+  color: var(--soft);
+}
+.gr-levels .have small {
+  color: var(--good);
+}
+.gr-levels .pick {
+  background: rgba(255, 255, 255, 0.3);
+}
+.gr-levels .on {
+  background: #fff;
+  color: var(--k);
+}
+.gr-levels .on small {
+  color: rgba(21, 19, 15, 0.62);
+}
+.gr-levels .pick:not(.on) {
+  background: var(--y);
+  color: var(--k);
+}
+.gr-levels .pick:not(.on) small {
+  color: rgba(21, 19, 15, 0.75);
+}
+.gr-slides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.2rem 2.2rem;
+}
+.gr-slides label {
+  display: block;
+}
+.gr-slides span {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 1.6rem;
+  line-height: 1.7rem;
+}
+.gr-slides span b {
+  font-size: 1.7rem;
+}
+.gr-slides span small {
+  font-size: 1.3rem;
+  color: var(--soft);
+}
+.gr-slides i {
+  display: flex;
+  justify-content: space-between;
+  font-size: 1.2rem;
+  line-height: 1.3rem;
+  color: var(--soft);
+}
+.gr-slides .shut {
+  opacity: 0.45;
+}
+.gr-slides input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 2.4rem;
+  margin: 0;
+  background: linear-gradient(#fff, #fff) center / 0.2rem 1.2rem no-repeat, linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0.25)) center / 100% 0.5rem no-repeat;
+}
+.gr-slides input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 2rem;
+  height: 2.4rem;
+  background: var(--y);
+  clip-path: polygon(0.6rem 0, 100% 0, calc(100% - 0.6rem) 100%, 0 100%);
+}
+.gr-slides input::-moz-range-thumb {
+  width: 2rem;
+  height: 2.4rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--y);
+}
+
+.gr-sub.gr-foot {
+  margin: 0;
+}
+.gr-sub.gr-foot .btn {
+  height: 4.4rem;
+  min-width: 9rem;
+  font-size: 1.8rem;
+}
+
+/* 天赋 */
+.gr-bond {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 2.6rem;
+}
+.gr-bond span {
+  font-size: 1.6rem;
+}
+.gr-bond b {
+  font-size: 2.4rem;
+}
+.gr-bond .bar {
+  flex: 1;
+}
+.gr-bond .bar i {
+  background: var(--y);
+}
+.gr-bond small {
+  font-size: 1.6rem;
+}
+.gr-tree {
+  display: flex;
+  gap: 1rem;
+}
+.gr-tree .lines {
+  flex: 1;
+  display: grid;
+  gap: 0.4rem;
+}
+.gr-tree .line {
+  display: grid;
+  grid-template-columns: 3.4rem repeat(3, 1fr);
+  align-items: center;
+  gap: 1rem;
+}
+.gr-tree .line > span {
+  font-size: 1.5rem;
+  color: var(--soft);
+}
+.gr-tree .node {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  height: 4.4rem;
+  background: rgba(255, 255, 255, 0.08);
+}
+/* 前后两格之间的连线，点亮了变实。 */
+.gr-tree .node + .node::before {
+  content: '';
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: 1rem;
+  height: 0.3rem;
+  margin-top: -0.15rem;
+  background: rgba(255, 255, 255, 0.25);
+}
+.gr-tree .node.got + .node::before {
+  background: var(--y);
+}
+.gr-tree .node b {
+  font-size: 1.4rem;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.gr-tree .shut {
+  color: rgba(255, 255, 255, 0.42);
+}
+.gr-tree .got {
+  background: var(--y);
+  color: var(--k);
+}
+.gr-tree .ready {
+  box-shadow: inset 0 0 0 0.2rem var(--y);
+  animation: gr-ready 1.3s infinite alternate;
+}
+@keyframes gr-ready {
+  to { background: rgba(255, 255, 255, 0.24); }
+}
+.gr-tree .node.pick {
+  box-shadow: inset 0 0 0 0.25rem #fff;
+}
+.gr-tree .end {
+  width: 8.4rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+.gr-tree .end .node {
+  flex: 1;
+  width: 100%;
+  height: auto;
+  clip-path: polygon(50% 0, 100% 22%, 100% 78%, 50% 100%, 0 78%, 0 22%);
+}
+.gr-tree .end .node.pick {
+  background: rgba(255, 255, 255, 0.32);
+}
+.gr-tree .end .node.got,
+.gr-tree .end .node.got.pick {
+  background: var(--y);
+}
+.gr-tree .end .ico {
+  width: 3.4rem;
+  height: 3.4rem;
+}
+.gr-tree .end b {
+  font-size: 1.6rem;
+}
+.gr-tree .end small {
+  font-size: 1.3rem;
+  color: var(--soft);
+}
+.gr-node {
+  flex: 1;
+  min-width: 0;
+}
+.gr-node b {
+  font-size: 1.9rem;
+  line-height: 1.2;
+}
+.gr-node p {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  color: var(--soft);
+}
+
+/* 涂装 */
+.gr-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(4.9rem, 1fr));
+  gap: 0.5rem 0.3rem;
+}
+.gr-colors .sw {
+  aspect-ratio: auto;
+  height: 4.4rem;
+  min-height: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.25)), var(--c);
+  clip-path: var(--cut-s);
+}
+.gr-colors .sw.on {
+  outline: 0;
+  background: linear-gradient(var(--c), var(--c)) center / calc(100% - 1.6rem) calc(100% - 0.8rem) no-repeat, #fff;
+}
+.gr-pair {
+  display: flex;
+  gap: 1rem;
+}
+.gr-pair .gr-seg:nth-child(2) {
+  flex: 0.8;
+}
+
+.gr-pair .btn {
+  height: 4.4rem;
+  padding: 0 2rem;
+  font-size: 1.7rem;
+}
+.gr-pair .btn b {
+  font-size: 1.9rem;
+}
+
+/* 盖一下的大字 */
+.gr-stamp {
+  position: absolute;
+  z-index: 4;
+  left: calc((100% - var(--side) - var(--edge)) / 2);
+  top: 46%;
+  padding: 0.6rem 3.4rem 1rem;
+  text-align: center;
+  white-space: nowrap;
+  background: var(--k);
+  color: #fff;
+  clip-path: var(--cut);
+  transform: translate(-50%, -50%) rotate(-4deg);
+  pointer-events: none;
+  animation: gr-slam 1.7s both;
+}
+.gr-stamp b {
+  display: block;
+  font-size: 5.4rem;
+  line-height: 1.1;
+}
+.gr-stamp span {
+  font-size: 1.8rem;
+  color: var(--y);
+}
+@keyframes gr-slam {
+  0% { transform: translate(-50%, -50%) rotate(-10deg) scale(2.6); opacity: 0; }
+  12% { transform: translate(-50%, -50%) rotate(-4deg) scale(0.94); opacity: 1; }
+  18%, 82% { transform: translate(-50%, -50%) rotate(-4deg) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -70%) rotate(-4deg) scale(1); opacity: 0; }
+}
+
+/* ===== 电脑 ===== */
+body.pc #garage {
+  --side: 52rem;
+  --head: calc(var(--T) + 7rem);
+  --foot: calc(var(--B) + 9.4rem);
+}
+body.pc .gr-floor {
+  clip-path: polygon(0 0, calc(100% - var(--side) - var(--edge) + 2rem) 0, calc(100% - var(--side) - var(--edge) - 16rem) 100%, 0 100%);
+}
+body.pc .gr-top h2 {
+  font-size: 5rem;
+}
+body.pc .gr-tabs {
+  position: absolute;
+  right: 0;
+  top: 5.8rem;
+  width: var(--side);
+  margin: 0;
+}
+body.pc .gr-tabs button {
+  flex: 1;
+  height: 5.2rem;
+  padding: 0 1rem;
+  font-size: 2.2rem;
+}
+body.pc .gr-wallet {
+  margin-left: auto;
+}
+body.pc .gr-wallet b {
+  font-size: 3.6rem;
+}
+body.pc .gr-wallet small {
+  font-size: 1.6rem;
+}
+body.pc .gr-panel {
+  top: calc(var(--T) + 13rem);
+  bottom: calc(var(--foot) + 2.4rem);
+  gap: 1.8rem;
+}
+body.pc .gr-stage {
+  bottom: calc(var(--foot) + 4rem);
+}
+body.pc .gr-id {
+  bottom: calc(var(--foot) + 2.4rem);
+}
+body.pc .gr-id .sc > b {
+  font-size: 6.4rem;
+}
+body.pc .gr-id .cls {
+  height: 4.4rem;
+  min-width: 5.4rem;
+  font-size: 3.2rem;
+}
+body.pc .gr-id u {
+  font-size: 2.8rem;
+}
+body.pc .gr-id small {
+  font-size: 1.9rem;
+}
+body.pc .gr-side {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: calc(var(--side) + var(--edge));
+  top: 46%;
+  padding: 0 6rem 0 var(--L);
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+body.pc .gr-side button {
+  pointer-events: auto;
+}
+body.pc .gr-strip .car {
+  height: 8.4rem;
+  padding-top: 1.8rem;
+  clip-path: polygon(1.2rem 0, 100% 0, calc(100% - 1.2rem) 100%, 0 100%);
+}
+body.pc .gr-strip .car + .c {
+  margin-left: -0.7rem;
+}
+body.pc .gr-strip i {
+  height: 1.9rem;
+  padding-left: 1.8rem;
+  font-size: 1.5rem;
+  line-height: 1.9rem;
+}
+body.pc .gr-strip b {
+  font-size: 2.1rem;
+}
+body.pc .gr-strip small {
+  height: 2rem;
+  font-size: 1.6rem;
+  line-height: 2rem;
+}
+body.pc .gr-strip small .ico {
+  width: 2rem;
+  height: 2rem;
+}
+body.pc .gr-strip .car:not(.on):hover {
+  background: #3a362f;
+}
+body.pc .stats .gr-meters {
+  gap: 1.6rem;
+}
+body.pc .stats .gr-meters .m {
+  grid-template-columns: 9.6rem 1fr 7.4rem 3.6rem;
+  height: 4.4rem;
+}
+body.pc .stats .gr-meters u {
+  display: none;
+}
+body.pc .stats .gr-meters span {
+  font-size: 2.1rem;
+}
+body.pc .stats .gr-meters b {
+  font-size: 3.2rem;
+}
+body.pc .stats .gr-meters small {
+  font-size: 1.5rem;
+}
+body.pc .stats .bar {
+  height: 1.2rem;
+}
+/* 改装时七条并成两列，单位让给增减。 */
+body.pc .tune .gr-meters {
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem 2.4rem;
+}
+body.pc .tune .gr-meters .m {
+  grid-template-columns: 7.6rem 1fr 4.4rem 4.2rem;
+  height: 2.8rem;
+  column-gap: 0.6rem;
+}
+body.pc .tune .gr-meters small {
+  display: none;
+}
+body.pc .tune .gr-meters span {
+  font-size: 1.8rem;
+}
+body.pc .tune.gr-panel {
+  gap: 1.1rem;
+}
+body.pc .tune .gr-foot .btn {
+  height: 5.4rem;
+}
+body.pc .gr-foot .btn {
+  height: 6rem;
+  min-width: 22rem;
+  font-size: 2.4rem;
+}
+body.pc .gr-foot .btn b {
+  font-size: 2.8rem;
+}
+body.pc .gr-note {
+  font-size: 1.9rem;
+}
+body.pc .gr-rows {
+  display: grid;
+  gap: 0.3rem;
+}
+body.pc .gr-rows .row {
+  display: grid;
+  grid-template-columns: 2.6rem 6.6rem 1fr;
+  align-items: center;
+  gap: 0.8rem;
+}
+body.pc .gr-rows .row > b {
+  font-size: 1.9rem;
+}
+body.pc .gr-levels button {
+  height: 4.6rem;
+}
+body.pc .gr-slides {
+  gap: 2rem 3rem;
+}
+body.pc .gr-slides span {
+  font-size: 1.9rem;
+  line-height: 2.2rem;
+}
+body.pc .gr-slides span b {
+  font-size: 2.1rem;
+}
+body.pc .gr-slides span small,
+body.pc .gr-slides i {
+  font-size: 1.5rem;
+  line-height: 1.7rem;
+}
+body.pc .gr-tree .lines {
+  gap: 1.6rem;
+}
+body.pc .gr-tree .line {
+  grid-template-columns: 4.4rem repeat(3, 1fr);
+  gap: 1.4rem;
+}
+body.pc .gr-tree .line > span {
+  font-size: 2rem;
+}
+body.pc .gr-tree .node {
+  height: 9.4rem;
+  gap: 0.6rem;
+}
+body.pc .gr-tree .node .ico {
+  width: 3rem;
+  height: 3rem;
+}
+body.pc .gr-tree .node + .node::before {
+  width: 1.4rem;
+}
+body.pc .gr-tree .node b {
+  font-size: 1.8rem;
+}
+body.pc .gr-tree .end {
+  width: 12rem;
+}
+body.pc .gr-tree .end .ico {
+  width: 5rem;
+  height: 5rem;
+}
+body.pc .gr-tree .end .node {
+  height: auto;
+}
+body.pc .gr-tree .end b {
+  font-size: 2.1rem;
+}
+body.pc .gr-tree .end small {
+  font-size: 1.6rem;
+}
+body.pc .gr-bond {
+  height: 4.4rem;
+}
+body.pc .gr-bond span {
+  font-size: 2.1rem;
+}
+body.pc .gr-bond b {
+  font-size: 4rem;
+}
+body.pc .gr-bond small {
+  font-size: 2.2rem;
+}
+body.pc .gr-node b {
+  font-size: 2.8rem;
+}
+body.pc .gr-node p {
+  font-size: 1.9rem;
+}
+body.pc .gr-colors {
+  grid-template-columns: repeat(auto-fit, minmax(7.2rem, 1fr));
+  gap: 1rem 0.4rem;
+}
+body.pc .gr-colors .sw {
+  height: 7rem;
+}
+body.pc .gr-panel.paint .gr-seg button {
+  height: 5.6rem;
+  font-size: 2rem;
+}
+body.pc .gr-stamp b {
+  font-size: 11rem;
+}
+body.pc .gr-stamp span {
+  font-size: 2.6rem;
+}
+
+/* ===== 路上的熟练小签 ===== */
+#bond,
+#bond-pay {
+  position: absolute;
+  left: 50%;
+  bottom: var(--B);
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.6rem 2.2rem 0.9rem;
+  font-size: 1.6rem;
+  white-space: nowrap;
+  background: var(--ink);
+  clip-path: var(--cut-s);
+  transform: translateX(-50%);
+  animation: rise 0.25s both;
+}
+#bond-pay {
+  bottom: calc(var(--B) + 4.4rem);
+  padding-bottom: 0.6rem;
+}
+#bond .ico {
+  width: 1.7rem;
+  height: 1.7rem;
+}
+#bond b,
+#bond-pay b {
+  font-size: 1.9rem;
+  color: var(--y);
+}
+#bond u {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.3rem;
+  background: rgba(255, 255, 255, 0.2);
+}
+#bond em {
+  display: block;
+  height: 100%;
+  background: var(--y);
+  transition: width 0.5s;
+}
+#bond.ready {
+  background: var(--y);
+  color: var(--k);
+}
+#bond.ready b {
+  color: var(--k);
+}
+body.pc #bond,
+body.pc #bond-pay {
+  font-size: 2rem;
+}
+/* 手机右边有车速和转速条，提示往左让 */
+body.phone #bond,
+body.phone #bond-pay {
+  left: 42%;
+}
