@@ -10,6 +10,7 @@ import { capitalOf, stampCount, tripMarks } from '../game/career.js';
 import { titleOf } from '../game/feats.js';
 import { fresh, opened, visited } from '../game/guide.js';
 import { count, isElite } from '../game/elite.js';
+import { tiersOf } from '../game/aurora-ui.js';
 import { eliteCard, elitePage } from '../game/elite-ui.js';
 import { screen as device } from '../ui/screen.js';
 import { h, svg, clock, grade, medal, num, iconButton } from './kit.js';
@@ -233,7 +234,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
         stat(e.class, '级', 'trophy'),
         stat(f ? clock(f.seconds) : '—', '', 'ring'),
       ]),
-      h('div.tiers', null, [...e.medals].reverse().map((t, i) => h('span.num', null, medal(['g', 's', 'b'][i]), clock(t)))),
+      h('div.tiers', null, (tiersOf(e) || [...e.medals].reverse().map(clock)).map((t, i) => h('span.num', null, medal(['g', 's', 'b'][i]), t)), tiersOf(e) ? '平均亮度' : ''),
       h('div.btns', null, buttons),
     ]);
   }

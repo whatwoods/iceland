@@ -30,7 +30,10 @@ if (!part) {
   if (!process.argv.includes('--dry')) fs.writeFileSync(file, 'export default ' + JSON.stringify(data) + ';\n');
   process.exit(0);
 }
-const { levels, paceOf } = await import('../src/game/rivals.js');
+const { levels, paceOf, LEVEL, LEAD, EASE } = await import('../src/game/rivals.js');
+// 配速按“照实跑”量，难度那几层放松不算进来。
+LEVEL.normal = LEAD.normal = 1;
+for (const k in EASE) EASE[k] = 1;
 const { drive, events } = await import('./play-lib.mjs'), [pi, pn] = part.split('/').map(Number);
 const mid = (list) => list.sort((a, b) => a - b)[1], say = (v) => console.log(JSON.stringify(v));
 const time = async (e, row) => { const all = []; for (const skill of row.skill) { const r = await drive(e, { skill, solo: true }); all.push(r.done && r.ok ? r.time : Infinity); } return mid(all); };

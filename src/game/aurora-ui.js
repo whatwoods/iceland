@@ -4,6 +4,8 @@ import { GLOW } from './race.js';
 import './aurora.css';
 const FULL = 0.35, kinds = ['s', 'g'], names = ['银牌', '金牌'];
 const pct = (v) => Math.floor(v * 100 + 1e-6) + '%';
+/** 赛事详情里三块牌的线；不是极光返回空。 */
+export const tiersOf = (e) => (e.special === 'aurora' ? [pct(GLOW[1]), pct(GLOW[0]), '跑完'] : null);
 /** 赛事卡上金牌要什么：极光写亮度，别的场返回空。 */
 export const goldOf = (e) => (e.special === 'aurora' ? pct(GLOW[1]) : '');
 export function glowBar() {

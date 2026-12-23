@@ -5,7 +5,11 @@ import { SPECS } from '../drive/specs.js';
 
 // ===== 数字都在这里，等用户真机定 =====
 /** 难度：车速整体乘多少。 */
-export const LEVEL = { easy: 0.8, normal: 1, hard: 1.07 };
+export const LEVEL = { easy: 0.8, normal: 0.97, hard: 1.07 };
+/** 比普通玩家快的那几台，快出来的部分留几成：困难照实跑，普通和简单往中间收，领头的才追得上。 */
+export const LEAD = { easy: 0.4, normal: 0.4, hard: 1 };
+/** 野地上难开，普通和简单再松一点。 */
+export const EASE = { cross: 0.95 };
 /**
  * 普通难度下每台对手开到什么水平，和试玩驾驶员同一把尺子：0.45 很慢，0.6 普通，0.8 熟练。
  * 从慢到快，发车也按这个顺序。中间一台总跟普通玩家差不多快，最快的只比熟练玩家慢一点。
@@ -21,7 +25,10 @@ export const FIELD = {
 export const FIRST = [0.3, 0.33, 0.35, 0.37, 0.39, 0.405];
 export const levels = (e) => (e.intro ? FIRST : FIELD[e.type]) || [];
 /** 第 i 台的配速：1 是水平 0.6 的开法。没有实测过的赛事按水平粗算。 */
-export const paceOf = (e, i) => e.vs?.[i] ?? Math.sqrt((levels(e)[i] ?? 0.6) / 0.6);
+export const paceOf = (e, i, level = 'hard') => {
+  const v = e.vs?.[i] ?? Math.sqrt((levels(e)[i] ?? 0.6) / 0.6);
+  return (v > 1 ? 1 + (v - 1) * LEAD[level] : v) * (level !== 'hard' && EASE[e.type] || 1);
+};
 /** 玩家的车高一档，对手跟着快多少：1 是全跟，0 是不管。 */
 export const FOLLOW = 0.5;
 /** 弯里和直道上，车的好坏占几成；其余按同级平均算，免得 Hiace 一出发就没影。 */

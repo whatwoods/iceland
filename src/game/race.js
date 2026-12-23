@@ -189,7 +189,6 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   d.maxStopped = Math.max(d.maxStopped, d.stopped);
 }
 export class Race {
-  /** 放回上一个检查点，计时不停。 */
   /** 杯赛限车：不合规矩的对手换成同级里合适的车，不够就再往低一级找，尽量不重样。 */
   only(fits) {
     const pool = [...new Set([...entrants[this.event.class], ...entrants.C, ...entrants.B, ...entrants.D])].filter(fits);
@@ -284,7 +283,7 @@ export class Race {
     };
     const models = event.rivals || slowFirst(entrants[event.class].slice(0, size));
     this.ai = Array.from({ length: size }, (_, i) => {
-      const factor = !event.elite && !event.leg ? paceOf(event, i) :
+      const factor = !event.elite && !event.leg ? paceOf(event, i, setting) :
         (0.98 + (i % 2) * 0.008 + Math.floor(i / 2) * 0.024) * (difficulty[setting] || difficulty.normal);
       return place(driver(i, 0, factor), i < playerSlot ? i : i + 1, models[i]);
     });
