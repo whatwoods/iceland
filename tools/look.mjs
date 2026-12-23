@@ -41,7 +41,7 @@ try {
   const scenes = list.split(';').filter(Boolean).map((s) => s.split('|'));
   const t0 = Date.now();
   await page.goto(`http://127.0.0.1:${server.address().port}/?at=${scenes[0][1]}&quality=${opt.quality || 'high'}&${opt.query || ''}`);
-  await page.waitForFunction(() => window.__g, null, { timeout: 200000, polling: 200 });
+  await page.waitForFunction(() => window.__g, null, { timeout: 480000, polling: 200 });
   await page.addStyleTag({ content: '#hud,.icon-btn{display:none!important}' });
   console.log('启动', Date.now() - t0, 'ms');
   for (const [name, at, t, weather, season, cam, car] of scenes) {
@@ -57,11 +57,11 @@ try {
       if (cam) g.view(...cam.split(',').map((v, i) => i ? +v : v));
     }, [at, t, weather, season, cam, car]);
     if (cam === 'cockpit') await page.waitForFunction(() => window.__g.vehicle().inside, null, { timeout: 60000, polling: 100 });
-    await page.waitForFunction(() => window.__g.stats().teleportReadyMs !== null, null, { timeout: 90000, polling: 200 });
+    await page.waitForFunction(() => window.__g.stats().teleportReadyMs !== null, null, { timeout: 240000, polling: 200 });
     // 曝光和时间抗锯齿跟上要几帧。
     const n = await page.evaluate(() => window.__g.stats().frames);
-    await page.waitForFunction((n) => window.__g.stats().frames >= n, n + (+opt.frames || 3), { timeout: 90000, polling: 100 });
-    await page.screenshot({ path: path.join(out, name + '.png'), timeout: 60000 });
+    await page.waitForFunction((n) => window.__g.stats().frames >= n, n + (+opt.frames || 3), { timeout: 240000, polling: 100 });
+    await page.screenshot({ path: path.join(out, name + '.png'), timeout: 240000 });
     const s = await page.evaluate(() => window.__g.stats());
     console.log(name, Date.now() - from, 'ms', s.drawCalls, '次绘制', s.triangles, '三角');
   }
