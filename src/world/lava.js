@@ -11,15 +11,18 @@ import { raced } from './rocks.js';
 import { mossyLavaAt } from './volcanic-ground.js';
 import { westLava } from './projection.js';
 import { inRift } from './rift.js';
+import { inLagoon } from './lagoon.js';
 
 // 苔藓熔岩：一团团圆鼓的苔垫盖着熔岩块，团间是深缝。三圈网格，越远越大越稀。只画不挡车。
 // spacing 格距，from/to 渐入渐出的距离（按档缩放），detail 网格细分，variants 外形数。
 const rings = [
   { spacing: 1.75, from: -30, to: 32, detail: 4, variants: 3, capacity: 1500, step: 5 },
   { spacing: 3.6, from: 27, to: 100, detail: 1, variants: 2, capacity: 3000, step: 16 },
-  { spacing: 11, from: 94, to: 290, detail: 0, variants: 2, capacity: 2400, step: 60 },
+  { spacing: 11, from: 94, to: 290, detail: 1, variants: 2, capacity: 2400, step: 60 },
 ];
 const reachScale = [.62, .8, 1];
+const solidTall = 1.0;
+const near = {};
 
 // 半球面加几层起伏，底边埋进地里。rough 越大越像破碎的熔岩块。
 function dome(detail, seed) {
@@ -67,7 +70,8 @@ void main(){
   local*=.72+.6*spike;
  }
  // 车轮压过的地方塌下去。
- float car=band.x<0.?1.-smoothstep(1.9,3.6,length(ctr.xz-eye)):0.;
+ // 挡车的露岩团不压扁。
+ float car=band.x<0.&&!(lavaTrait.x>.5&&length(m[1])>${solidTall.toFixed(2)})?1.-smoothstep(1.9,3.6,length(ctr.xz-eye)):0.;
  local.y*=grow*(1.-.8*car);
  vec3 p=m*local+ctr;p.y-=(1.-grow)*.15;
  float near=(1.-smoothstep(12.,19.,length(ctr.xz-eye)))*(1.-.6*lavaTrait.w);
@@ -83,9 +87,9 @@ void main(){
 const mossGLSL = `
 vec3 mossTone(vec4 wear,float patchy,float tone){
  vec3 moss=mix(vec3(.300,.278,.198),vec3(.405,.385,.312),smoothstep(.30,.72,tone+wear.r-.5));
- moss=mix(moss,vec3(.335,.318,.138),smoothstep(.50,.88,wear.g*.35+wear.r*.45+patchy*.15));
+ moss=mix(moss,vec3(.318,.308,.168),smoothstep(.50,.88,wear.g*.35+wear.r*.45+patchy*.15));
  moss=mix(moss,vec3(.500,.482,.412),smoothstep(.62,.88,patchy)*.7);
- return moss*mix(vec3(1.),vec3(1.12,.86,.60),autumn*.6);
+ return moss*vec3(.95,.97,1.02)*mix(vec3(1.),vec3(1.12,.86,.60),autumn*.6);
 }`;
 const fragmentShader = airGLSL + shadowGLSL + localSunlightGLSL + mossGLSL + `
 uniform sampler2D mossMap,rockMap;uniform float cameraRange,ditherPhase,shell;
@@ -110,14 +114,14 @@ void main(){
  vec3 moss=mossTone(wear,patchy,trait.y);
  vec3 clump=textureGrad(mossMap,st*1.45+wear.ba*.2,dx*1.45,dy*1.45).rgb;
  float knob=textureGrad(field,st*.53+wear.ar*.6+tuft.rg*.05,dx*.53,dy*.53).g;
- moss*=(.55+.34*tuft.r+.26*tuft.g+.36*clump.b)*(.88+.28*smoothstep(.2,.8,knob))*1.08;
+ moss*=(.55+.34*tuft.r+.26*tuft.g+.36*clump.b)*(.88+.28*smoothstep(.2,.8,knob))*1.18;
  // 雷克雅内斯的苔薄而发灰暗。
  moss*=mix(vec3(1.),vec3(.60,.61,.62),trait.w);
  // 团顶受天光发亮，团脚稍深。
  moss*=mix(.78,1.12,smoothstep(.0,.9,above+(wear.g-.5)*.4));
  // 低处的红褐色矮草。
- float rust=smoothstep(.66,.78,wear.b+.25*patchy)*(1.-smoothstep(.10,.50,above))*step(.55,trait.z);
- moss=mix(moss,vec3(.28,.135,.085)*(.6+.9*tuft.g),rust);
+ float rust=smoothstep(.58,.72,wear.b*.55+wear.a*.45+.20*patchy)*(1.-smoothstep(.25,.75,above))*step(.40,trait.z);
+ moss=mix(moss,vec3(.30,.125,.075)*(.45+1.2*clump.g),rust);
  vec3 rock=textureGrad(rockMap,st*.36,dx*.36,dy*.36).rgb;
  rock=mix(vec3(dot(rock,vec3(.3,.6,.1))),rock,.40)*vec3(1.55,1.48,1.38)*(1.-.45*trait.w)+.035*(1.-trait.w);
  // 黑岩上的灰白地衣。
@@ -175,6 +179,53 @@ export function lazyMap(name) {
   return map;
 }
 
+// 一格里的一团苔垫：位置、大小、是不是露岩。画面和碰撞用同一份。
+function lumpAt(ground, clear, index, i, j) {
+  const { spacing, variants } = rings[index], salt = 800 + index * 20;
+  const px = (i + .15 + .7 * hash(i, j, salt)) * spacing, py = (j + .15 + .7 * hash(i, j, salt + 1)) * spacing;
+  const lava = mossyLavaAt(px, py);
+  if (lava < .15 + .7 * hash(i, j, salt + 2)) return null;
+  const type = ground.geo.type(px, py);
+  if (type !== 3 && type !== 5 && type !== 6) return null;
+  if (ground.geo.base(px, py) < 1.5) return null;
+  const west = westLava(px, py);
+  // 熔岩舌和塌陷：大尺度上有高有低。
+  const swell = .5 + .5 * Math.sin(px * .043 + 2. * Math.sin(py * .031)) * Math.sin(py * .057 - px * .012);
+  // 蓝湖边是发黑的碎熔岩，苔少。
+  const lagoon = Math.hypot(px - 330619, py - 379716) < 900;
+  // 远处的露岩只剩轮廓，像一块块硬棱大石，不要。
+  const rocky = index < 2 && hash(i, j, salt + 3) < (lagoon ? .8 : (west ? .55 : .13) * (1.5 - swell)) ? 1 : 0;
+  let r = spacing * (.40 + .85 * hash(i, j, salt + 4) ** 2.4) * (.82 + .36 * swell);
+  let tall = r * (.20 + .46 * hash(i, j, salt + 5) ** 1.7) * (.55 + .9 * swell) * (rocky ? 1.6 : 1);
+  if (rocky) r *= .78;
+  if (index === 2) { tall *= .42; r = Math.min(r, spacing * .85); }
+  // 中圈格子大、细节少，高出一截的团像硬棱大石，压平。
+  if (index === 1) { r = Math.min(r, spacing * .9); tall = Math.min(tall, spacing * .30); }
+  const q = ground.roads.nearest(px, py, 24, near);
+  if (q) {
+    const gap = Math.min(q.d - q.s.half, junctionClearance(ground.roads, q.s, px, py) || Infinity) - r;
+    if (gap < 1.2) return null;
+    // 路边修路时推平过，矮一些。
+    tall *= Math.min(1, .45 + gap / 16);
+  }
+  if (inParking(px, py) || raced(px, py, r) || clear(px, py, r) || inRift(px, py, r) || inLagoon(px, py, r * .6)) return null;
+  for (const [hx, hy, w, d] of houses(px, py, 40)) if (Math.hypot(hx - px, hy - py) < (w + d) * .6 + r + 3) return null;
+  return { px, py, r, tall, rocky, west, salt, variants };
+}
+
+// 高出地面一截的露岩团挡车 [东, 北, 半径, 高]。只看最里圈，和画质无关。
+export function lavaSolids(ground, clear, x, y, radius) {
+  const out = [], { spacing } = rings[0], reach = radius + 2.2;
+  if (mossyLavaAt(x, y) < .1) return out;
+  for (let j = Math.floor((y - reach) / spacing); j <= Math.floor((y + reach) / spacing); j++)
+    for (let i = Math.floor((x - reach) / spacing); i <= Math.floor((x + reach) / spacing); i++) {
+      const lump = lumpAt(ground, clear, 0, i, j);
+      if (lump && lump.rocky && lump.tall > solidTall && Math.hypot(lump.px - x, lump.py - y) < radius + lump.r)
+        out.push([lump.px, lump.py, lump.r * .9, lump.tall]);
+    }
+  return out;
+}
+
 export function lavaField(root, ground, climate, jobs, clear) {
   const mossMap = lazyMap('moss'), rockMap = lazyMap('lava-rock');
   const shapes = rings.map((r) => Array.from({ length: r.variants }, (_, i) => dome(r.detail, i * 2.3 + r.detail)));
@@ -215,32 +266,9 @@ export function lavaField(root, ground, climate, jobs, clear) {
   const hit = {}, normal = new T.Vector3(), up = new T.Vector3(0, 1, 0);
   // 返回 [矩阵, 性状, 变体, 半径, 东, 北]，空格子返回 null。矩阵的水平平移在换批时填。
   function place(layer, i, j, x, y, height) {
-    const { spacing, variants } = layer.ring, salt = 800 + layer.index * 20;
-    const px = (i + .15 + .7 * hash(i, j, salt)) * spacing, py = (j + .15 + .7 * hash(i, j, salt + 1)) * spacing;
-    const lava = mossyLavaAt(px, py);
-    if (lava < .15 + .7 * hash(i, j, salt + 2)) return null;
-    const type = ground.geo.type(px, py);
-    if (type !== 3 && type !== 5 && type !== 6) return null;
-    if (ground.geo.base(px, py) < 1.5) return null;
-    const west = westLava(px, py);
-    // 熔岩舌和塌陷：大尺度上有高有低。
-    const swell = .5 + .5 * Math.sin(px * .043 + 2. * Math.sin(py * .031)) * Math.sin(py * .057 - px * .012);
-    // 蓝湖边是发黑的碎熔岩，苔少。
-    const lagoon = Math.hypot(px - 330619, py - 379716) < 900;
-    const rocky = hash(i, j, salt + 3) < (lagoon ? .8 : (west ? .55 : .13) * (1.5 - swell)) ? 1 : 0;
-    let r = spacing * (.40 + .85 * hash(i, j, salt + 4) ** 2.4) * (.82 + .36 * swell);
-    let tall = r * (.20 + .46 * hash(i, j, salt + 5) ** 1.7) * (.55 + .9 * swell) * (rocky ? 1.6 : 1);
-    if (rocky) r *= .78;
-    if (layer.index === 2) tall *= .62;
-    const q = ground.roads.nearest(px, py, 24, hit);
-    if (q) {
-      const gap = Math.min(q.d - q.s.half, junctionClearance(ground.roads, q.s, px, py) || Infinity) - r;
-      if (gap < 1.2) return null;
-      // 路边修路时推平过，矮一些。
-      tall *= Math.min(1, .45 + gap / 16);
-    }
-    if (inParking(px, py) || raced(px, py, r) || clear(px, py, r) || inRift(px, py, r)) return null;
-    for (const [hx, hy, w, d] of houses(px, py, 40)) if (Math.hypot(hx - px, hy - py) < (w + d) * .6 + r + 3) return null;
+    const lump = lumpAt(ground, clear, layer.index, i, j);
+    if (!lump) return null;
+    const { px, py, r, tall, rocky, west, salt, variants } = lump;
     const bed = height(px, py, x, y, normal);
     if (normal.y < .86) return null;
     const matrix = new T.Matrix4().compose(
@@ -248,7 +276,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
       new T.Quaternion().setFromUnitVectors(up, normal).multiply(new T.Quaternion().setFromAxisAngle(up, hash(i, j, salt + 6) * 6.28)),
       new T.Vector3(r * (.85 + .4 * hash(i, j, salt + 7)), tall, r * (.75 + .35 * hash(i, j, salt + 8))));
     const tone = hash(i >> 2, j >> 2, salt + 9) * .6 + hash(i, j, salt + 10) * .4;
-    return [matrix, [rocky ? .55 + .4 * hash(i, j, salt + 11) : (west ? .46 : 0), tone, hash(i, j, salt + 12), west ? 1 : 0],
+    return [matrix, [rocky ? .55 + .4 * hash(i, j, salt + 11) : (west ? .46 : 0), tone, hash(i, j, salt + 12), west ? 1 : Math.hypot(px - 397015, py - 419068) < 900 ? .85 : 0],
       Math.floor(hash(i, j, salt + 13) * variants), r, px, py];
   }
 
@@ -284,6 +312,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
     layer.list = next;
     layer.baseX = baseX;
     layer.baseY = baseY;
+    layer.busy = false;
   }
 
   const sphere = new T.Sphere();
@@ -294,7 +323,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
       // 离熔岩区远的地方整层不算。
       shown = on && [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300]].some(([a, b]) => mossyLavaAt(x + a, y + b) > .15);
       if (!shown) {
-        for (const layer of layers) { for (const m of layer.meshes) m.visible = false; for (const [m] of layer.fur) m.visible = false; layer.key = ''; layer.list = []; layer.serial++; }
+        for (const layer of layers) { for (const m of layer.meshes) m.visible = false; for (const [m] of layer.fur) m.visible = false; layer.key = ''; layer.list = []; layer.busy = false; layer.serial++; }
         return;
       }
       mossMap.load();
@@ -304,9 +333,13 @@ export function lavaField(root, ground, climate, jobs, clear) {
         const { ring } = layer, from = ring.from < 0 ? ring.from : ring.from * scale, to = ring.to * scale;
         layer.uniforms.band.value.set(from, to, ring.from < 0 ? 6 : Math.max(5, ring.spacing * 2.2));
         const key = [Math.round(x / ring.step), Math.round(y / ring.step), tier, ground.geo.version].join();
-        if (key !== layer.key) {
+        // 上一批没算完不重开（开着车步步重开永远算不完，近处会整圈消失）；传送远了才丢掉。
+        if (key !== layer.key && (!layer.busy || Math.hypot(x - layer.askX, y - layer.askY) > 200)) {
           layer.key = key;
-          jobs.add(gather(layer, x, y, to, ++layer.serial, height), 0, 'lava' + layer.index, layer);
+          layer.busy = true;
+          layer.askX = x;
+          layer.askY = y;
+          jobs.add(gather(layer, x, y, to, ++layer.serial, height), layer.index < 2 ? 1 : 0, 'lava' + layer.index, layer);
         }
         for (const [m] of layer.fur) m.position.set(layer.baseX - ox, 0, oy - layer.baseY);
         for (const m of layer.meshes) m.position.set(layer.baseX - ox, 0, oy - layer.baseY);

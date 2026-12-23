@@ -34,8 +34,9 @@ export function relief(x, y, type) {
         Math.sin(-x * 0.21 + y * 0.39 + 0.76 * Math.sin(x * 0.18)) +
       0.15 * Math.sin(x * 0.71 - y * 0.49)
     : 0;
+  // 米湖南岸是平整的草岸和湖水，不起草丘（否则水边冒出一片点阵）。
   const hummock =
-    type === 6 || type === 7
+    (type === 6 || type === 7) && Math.abs(x - 590974) + Math.abs(y - 565134) > 1400
       ? 0.24 * (0.5 + 0.5 * Math.sin(x * 0.74 + Math.sin(y * 0.49)) * Math.cos(y * 0.87 + x * 0.13)) ** 3
       : 0;
   return hummock + lava + amp * (Math.sin(x * 0.31 + y * 0.19) * 0.4 + Math.sin(x * 0.081 - y * 0.117) * 0.6);

@@ -28,25 +28,31 @@ void main(){
  vec3 V=normalize(cameraPosition-pos);
  float dist=length(cameraPosition-pos);
  float visibility=castVisibility(pos)*localSunlight(pos);
- vec3 n=vec3(0.,1.,0.);
+ vec3 n=normalize(cross(dFdx(pos),dFdy(pos)));if(n.y<0.)n=-n;
  vec3 col;float alpha=1.;
  // 台地：壳层按到池心的距离分级，水往一侧流。
  float out_=smoothstep(R*1.6,A,r+wob*4.+(wide.g-.5)*14.);
- float step_=fract((r+mid.a*1.1+wide.r*2.)*.40);
- float lip=smoothstep(.72,.97,step_)*(1.-smoothstep(.97,1.,step_));
+ float bend=1.6*sin(a*3.+r*.11)+.9*sin(a*7.+1.3-r*.23)+.45*sin(a*17.+r*.5);
+ float stair=(r+bend-R-.6)/2.1,step_=fract(stair),terraced=step(0.,stair)*(1.-step(7.,stair));
+ float torn=smoothstep(.22,.48,texture(field,at*.13+vec2(floor(stair)*.31,.0)).a);
+ float lip=smoothstep(.80,.96,step_)*terraced*torn,under=(1.-smoothstep(.0,.16,step_))*terraced*torn;
  // 两三条弯弯的溢水沟从池口淌向外圈。
- float runoff=0.;
- for(int i=0;i<3;i++){
-   float dir=pool.z*9.+float(i)*2.25+(wide.a-.5)*1.3+sin(r*(.19+float(i)*.05))*.34;
+ float runoff=0.,stain=0.;
+ for(int i=0;i<5;i++){
+   float dir=pool.z*9.+float(i)*1.26+(wide.a-.5)*1.3+sin(r*(.19+float(i)*.05))*.34;
    float off=abs(atan(sin(a-dir),cos(a-dir)))*r;
    float width=.35+r*.055*(.6+mid.r);
-   runoff=max(runoff,1.-smoothstep(width*.45,width,off+(fine.r-.5)*.9));
+   runoff=max(runoff,(1.-smoothstep(width*.45,width,off+(fine.r-.5)*.9))*(i<3?1.:0.));
+   // 沟两边和下游沉一层铁锈。
+   stain=max(stain,1.-smoothstep(width*1.1,width*3.4,off+(mid.a-.5)*2.4));
  }
  runoff*=smoothstep(edge-.2,edge+.6,r)*(1.-out_*.7);
  vec3 crust=mix(vec3(.47,.43,.37),vec3(.33,.265,.20),smoothstep(.3,.75,mid.r+(wide.a-.5)*.6));
  crust=mix(crust,vec3(.66,.645,.60),(1.-smoothstep(edge+.5,edge+4.5,r))*.85+lip*.22);
  vec3 rust=mix(vec3(.30,.115,.055),vec3(.44,.25,.085),fine.r);
- crust=mix(crust,rust,smoothstep(.62,.84,wide.a*.6+mid.r*.55)*smoothstep(.18,.55,out_)*.55);
+ crust=mix(crust,rust,stain*smoothstep(edge+1.5,edge+6.,r)*(1.-smoothstep(.75,1.,out_))*smoothstep(.25,.65,fine.r*.5+mid.r*.6)*.8);
+ crust=mix(crust,vec3(.68,.65,.58),lip*.7);
+ crust*=1.-.45*under;
  // 翘起的壳板，板缝发黑。
  vec4 plate=texture(field,at*.075+vec2(mid.a,fine.r)*.035+pool.z);
  float crack=(1.-smoothstep(.02,.10,plate.g))*smoothstep(.35,.6,wide.a);
@@ -60,7 +66,7 @@ void main(){
  runoff=max(runoff,sheet*.8);
  float wet=max(runoff,1.-smoothstep(edge+.1,edge+1.4+mid.r,r));
  crust*=1.-wet*.45;
- float relief=lip*.03+fine.a*.05+mid.a*.07+smoothstep(.02,.16,plate.g)*.06;
+ float relief=lip*.05+fine.a*.05+mid.a*.07+smoothstep(.02,.16,plate.g)*.06;
  vec3 q=dFdx(pos),s=dFdy(pos),bump=cross(s,n)*dFdx(relief)+cross(n,q)*dFdy(relief);
  float area=dot(q,cross(s,n));
  vec3 N=normalize(n-clamp(bump*sign(area)/max(abs(area),1e-5),vec3(-.5),vec3(.5))*(1.-smoothstep(25.,90.,dist)));
@@ -98,13 +104,13 @@ void main(){
  float t=phase*span-spray.y*1.25;
  float life=spray.z>.5?5.5:3.4;
  float k=clamp(t/life,0.,1.);
- float up=(spray.z>.5?11.:19.)+spray.w*(spray.z>.5?11.:16.);
- float ang=spray.x*6.28318,spread=(spray.z>.5?.6:.25)+fract(spray.x*17.)*(spray.z>.5?3.4:1.3);
+ float up=(spray.z>.5?12.:20.)+spray.w*(spray.z>.5?12.:17.);
+ float ang=spray.x*6.28318,spread=(spray.z>.5?.6:.18)+fract(spray.x*17.)*(spray.z>.5?3.4:.9);
  float h=spray.z>.5?up*(1.-exp(-k*3.2))*(1.-.35*k*k):up*4.*k*(1.-k)*1.1+up*.12*k;
  vec3 p=vec3(cos(ang)*spread*(.3+k*2.),max(.1,h),sin(ang)*spread*(.3+k*2.));
  p.x+=k*k*(2.+14.*wind)*(spray.z>.5?1.5:.5);
  float size=spray.z>.5?1.6+k*7.:.55+k*2.4+fract(spray.x*31.)*.7;
- fade=t<0.||t>life?0.:smoothstep(0.,.07,k)*(1.-smoothstep(.55,1.,k))*(spray.z>.5?.20:.55);
+ fade=t<0.||t>life?0.:smoothstep(0.,.07,k)*(1.-smoothstep(.55,1.,k))*(spray.z>.5?.22:.9);
  vec4 eye=modelViewMatrix*vec4(p,1.);
  eye.xy+=position.xy*size*vec2(spray.z>.5?1.:.8,spray.z>.5?1.:1.5);
  gl_Position=projectionMatrix*eye;
@@ -120,6 +126,33 @@ void main(){
  vec3 lit=mix(vec3(.30,.36,.45),vec3(1.05,1.05,1.04),.5+.5*q.y*.6+.25*grain)*(.12+.88*daylight)*(1.-.25*smoothstep(.5,.95,cloud));
  gl_FragColor=vec4(emitColor(lit),alpha);
 }`;
+
+// 硅华一层层薄壳：从池沿往外每一级低一截，级沿弯弯曲曲。着色器里用同一个式子描级沿。
+const stepRun = 2.1, stepRise = .12, steps = 7;
+const wander = (r, a) => 1.6 * Math.sin(a * 3 + r * .11) + .9 * Math.sin(a * 7 + 1.3 - r * .23) + .45 * Math.sin(a * 17 + r * .5);
+function terrace(r, a, pool) {
+  return stepRise * Math.max(0, steps - Math.max(0, Math.floor((r + wander(r, a) - pool - .6) / stepRun) + 1));
+}
+function mound(ground, x, y, pool, apron) {
+  const rings = 130, turns = 144, position = [], index = [];
+  const base = ground.height(x, y);
+  for (let i = 0; i <= rings; i++) {
+    const t = i / rings, r = apron * (t < .75 ? t * (pool + steps * stepRun + 4) / .75 / apron : (pool + steps * stepRun + 4) / apron + (t - .75) * 4 * (1 - (pool + steps * stepRun + 4) / apron));
+    for (let j = 0; j < turns; j++) {
+      const a = j / turns * Math.PI * 2, px = r * Math.cos(a), pz = r * Math.sin(a);
+      position.push(px, ground.height(x + px, y - pz) + .07 + terrace(r, a, pool) - base, pz);
+      if (i) {
+        const k = (i - 1) * turns, n = (j + 1) % turns;
+        index.push(k + j, k + turns + n, k + turns + j, k + j, k + n, k + turns + n);
+      }
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+  g.setIndex(index);
+  g.computeBoundingSphere();
+  return [g, base];
+}
 
 export function disc(ground, x, y, radius) {
   const rings = 26, turns = 72, position = [], index = [];
@@ -177,7 +210,7 @@ export function geyser(scene, ground, climate) {
     vertexShader: `varying vec3 n,pos;void main(){n=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);pos=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
     fragmentShader: airGLSL + `varying vec3 n,pos;void main(){vec3 N=normalize(n),V=normalize(cameraPosition-pos);
  float f=pow(1.-max(0.,dot(N,V)),2.);
- vec3 c=mix(vec3(.05,.30,.40),vec3(.45,.68,.72),f)*(.2+.8*daylight);
+ vec3 c=mix(vec3(.03,.34,.48),vec3(.42,.72,.80),f)*(.2+.8*daylight);
  vec3 ray=reflect(-V,N);ray.y=abs(ray.y);c=mix(c,horizonColor(ray),.1+.5*f);
  gl_FragColor=vec4(emitColor(c),.82);}`,
   }));
@@ -222,7 +255,7 @@ export function geyser(scene, ground, climate) {
     if (next !== key) {
       key = next;
       geysers.forEach(([px, py, , apron], i) => {
-        const [geometry, base] = disc(ground, px, py, apron);
+        const [geometry, base] = mound(ground, px, py, geysers[i][2], apron);
         basins[i].geometry.dispose();
         basins[i].geometry = geometry;
         basins[i].userData.base = base;
@@ -234,11 +267,11 @@ export function geyser(scene, ground, climate) {
     // 喷发后安静一阵，末尾鼓包。
     const t = (climate.u.seconds.value + 3) % period / period;
     phase.value = t;
-    const [px, py] = geysers[0], h = basins[0].userData.base;
+    const [px, py] = geysers[0], h = basins[0].userData.base + stepRise * steps;
     jet.position.set(px - ox, h + .1, oy - py);
     const swell = t > .93 ? Math.sin((t - .93) / .07 * Math.PI / 2) : t < .025 ? 1 - t / .025 : 0;
     bulge.visible = swell > .02;
     bulge.position.set(px - ox, h + .06, oy - py);
-    bulge.scale.set(3.4 * (.55 + .45 * swell), 2.2 * swell, 3.4 * (.55 + .45 * swell));
+    bulge.scale.set(3.8 * (.55 + .45 * swell), 1.7 * swell, 3.8 * (.55 + .45 * swell));
   };
 }

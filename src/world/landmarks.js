@@ -11,7 +11,7 @@ import { farGeometry, loadCar } from '../fleet.js';
 import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
 import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss } from './falls.js';
-import { waterfall, pools, gorge, breakers } from './site-nature.js';
+import { waterfall, gorge, breakers } from './site-nature.js';
 import { basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { fallsGLSL, mistVertex, mistFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
@@ -448,7 +448,7 @@ function* makeSite(s, level, geo, model) {
     yield* relic(m, yield* farGeometry(model));
   } else if (s.kind === 'hotspring') {
     base = elev(0,0);
-  } else if (s.id === 'svartsengi-geothermal-lagoon') pools(m,s,fine);
+  } else if (s.id === 'svartsengi-geothermal-lagoon') { /* 蓝湖在 lagoon.js */ }
   else if (s.type === 'geyser') { /* 间歇泉在 geothermal.js */ }
   else if (s.type === 'rift') { /* 裂谷岩墙在 rift.js */ }
   else if (s.type === 'canyon') gorge(m, s, (u, v) => elev(u, v) - base, fine);
