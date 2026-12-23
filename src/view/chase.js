@@ -50,7 +50,7 @@ export function chaseView(ground, near) {
     camera.position.set(car.x - ox, car.h + car.lift, oy - car.y).add(eye);
     camera.up.copy(up.set(0, 1, 0).applyQuaternion(q));
     camera.lookAt(aim.add(camera.position));
-    return 54 + (opt.fov || 0) * .5;
+    return 54 + (opt.fov || 0) * .5 + (opt.wide || 0);
   }
   return {
     /** 每个物理步：把撞击交给镜头。 */
@@ -73,7 +73,8 @@ export function chaseView(ground, near) {
       rear = !!opt.rear;
       hood = opt.mode === 'hood';
       cam.mode = hood && !rear ? 'hood' : 'chase';
-      o.distance = (rear ? 6 : close ? distance * .74 : distance) + start * 3.6;
+      o.distance = (rear ? 6 : (close ? distance * .74 : distance) * (opt.far || 1)) + start * 3.6;
+      o.shake = opt.shake ?? 1;
       o.height = (rear ? 1.9 : close ? height * .86 : height + (opt.high ? .6 : 0)) + start * 2.2;
       const q = car.body.quaternion;
       Object.assign(pose, { x: car.x - OX, y: car.h + car.lift + spec.cgHeight, z: OY - car.y, qx: q.x, qy: q.y, qz: q.z, qw: q.w });
@@ -109,7 +110,7 @@ export function chaseView(ground, near) {
       camera.position.set(px - ox, ph, oy - py);
       camera.up.set(cam.up[0], cam.up[1], cam.up[2]);
       camera.lookAt(G[0] + OX - ox, G[1] + (opt.aim || 0), G[2] - OY + oy);
-      return cam.fov + (opt.fov || 0);
+      return cam.fov + (opt.fov || 0) + (opt.wide || 0);
     },
   };
 }

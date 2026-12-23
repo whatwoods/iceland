@@ -21,7 +21,7 @@ export class Motion {
   // climate：{ winter, wet }，roadAt：路况读取函数。台架里都可以不给。
   setupMotion({ ground, id, hubs, climate = null, roadAt = null }) {
     Object.assign(this, { ground, id, hubs, climate, km: 0 });
-    this.settings ||= { steeringAssist: true, brakeAssist: true };
+    this.settings ||= { assist: 'easy', brakeAssist: true };
     this.terrain = createTerrain(ground, landSurface, climate, roadAt);
     this.surfaces = [];
     this.centerContact = { nearest: {} };
@@ -47,7 +47,7 @@ export class Motion {
     }
   }
   weather() {
-    const wet = Math.round((this.climate?.wet() || 0) * 20) / 20, level = this.settings.steeringAssist ? 'easy' : 'normal';
+    const wet = Math.round((this.climate?.wet() || 0) * 20) / 20, level = this.settings.assist || 'easy';
     if (wet !== this.wetGrip) writeSurfaces(this.surfaces, this.core.spec, this.setup, { wet: this.wetGrip = wet });
     if (level !== this.level) applyLevel(this.core, this.driver, this.level = level, FEELS.sim);
   }
@@ -176,9 +176,11 @@ export class Motion {
     terrain.begin(this.h, dt, this.heading);
     const gas = this.stall ? 0 : input.gas, brake = input.pilot ? input.brake : Math.max(input.brake, this.brakeHelp());
     driver.options.autoReverse = !input.pilot;
+    // applyLevel 会把它改回自动，所以每步都写。
+    driver.options.gears = input.pilot ? 'auto' : this.settings.gears || 'auto';
     driver.update(dt, input.pilot
       ? { steerAngle: -input.steer * .53, throttle: gas, brake, handbrake: 0, reverse: false }
-      : { steer: input.steer, throttle: gas, brake, handbrake: Number(input.hand) || 0, analogSteer: !!input.analog, analogPedals: !!input.analogPedals });
+      : { steer: input.steer, throttle: gas, brake, handbrake: Number(input.hand) || 0, analogSteer: !!input.analog, analogPedals: !!input.analogPedals, shift: input.shift || 0 });
     this.crawl();
     this.upright();
     core.step(dt);

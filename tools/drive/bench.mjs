@@ -3,7 +3,7 @@ import { cars, motion, plain, run, OX, OY } from './island.mjs';
 const K = 3.6, only = process.argv.slice(2).filter((a) => !a.startsWith('-')), rows = {};
 const make = (id, surface, kmh = 0) => {
   const m = motion(plain(surface), id);
-  m.settings.steeringAssist = true;
+  m.settings.assist = 'easy';
   m.reset(OX, OY, 0);
   m.settle(OX, OY, 0, kmh / K);
   return m;

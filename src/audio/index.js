@@ -32,7 +32,7 @@ const NOTES = {
   click: [370], rewind: [990, 742, 494], count: [440], start: [880], gate: [660, 825], lastLap: [740, 554, 880], finish: [523, 659, 1047], unlock: [392, 494, 659],
 };
 export function createAudio(target) {
-  let ctx = null, n = null, chassis = null, nature = null, motor = null, tunnel = null, volume = 0.65, acc = 0, splashes = 0;
+  let ctx = null, n = null, chassis = null, nature = null, motor = null, tunnel = null, volume = 0.65, acc = 0, level = { engine: 1, tyres: 1, nature: 1, effects: 1 }, splashes = 0;
   const music = createMusic(), near = createNear();
   const engines = createEngineAudio({ context: () => ctx, output: () => (n ? n.engine : null), voices: 3, reach: 120 });
   const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
@@ -44,9 +44,10 @@ export function createAudio(target) {
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 35; hp.connect(comp);
     n.master = gain(MIX.master * volume, hp);
     n.drive = gain(0, n.master); n.engine = gain(MIX.engine, n.drive); n.chassis = gain(MIX.chassis, n.drive);
-    n.room = gain(0, n.master); n.ui = gain(MIX.ui, n.master);
+    n.room = gain(0, n.master); n.ui = gain(MIX.ui * level.effects, n.master);
+    n.wild = gain(level.nature, n.room); n.wildDrive = gain(level.nature, n.drive);
     chassis = createChassis({ context: c, output: n.chassis, surfaces: SURFACES });
-    nature = createNature(c, n.room, n.drive, noise(c, 2.3), noise(c, 3.1, true));
+    nature = createNature(c, n.wild, n.wildDrive, noise(c, 2.3), noise(c, 3.1, true));
     motor = createMotor(c, n.drive);
     tunnel = tunnelReverb(c, n.drive, n.master);
   });
@@ -68,9 +69,9 @@ export function createAudio(target) {
       const t = ctx.currentTime;
       n.drive.gain.setTargetAtTime(on ? MIX.drive : 0, t, on ? 0.2 : 0.06);
       n.room.gain.setTargetAtTime(MIX.room[f.mode], t, 0.2);
-      n.engine.gain.setTargetAtTime(f.stalled ? 0 : MIX.engine, t, 0.08);
-      n.chassis.gain.setTargetAtTime(MIX.chassis, t, 0.05);
-      motor(f.car, on && electric, MIX.motor);
+      n.engine.gain.setTargetAtTime(f.stalled ? 0 : MIX.engine * level.engine, t, 0.08);
+      n.chassis.gain.setTargetAtTime(MIX.chassis * level.tyres, t, 0.05);
+      motor(f.car, on && electric, MIX.motor * level.engine);
       tunnel(on ? f.cover || 0 : 0);
       nature(f, acc);
       acc = 0;
@@ -88,6 +89,13 @@ export function createAudio(target) {
         o.connect(env); o.start(t); o.stop(t + length);
         o.onended = () => { o.disconnect(); env.disconnect(); };
       });
+    },
+    /** 分组音量：engine、tyres、nature、effects，0–1。 */
+    setLevel(key, v) {
+      level[key] = v;
+      if (!n) return;
+      if (key === 'effects') n.ui.gain.setTargetAtTime(MIX.ui * v, ctx.currentTime, 0.05);
+      if (key === 'nature') for (const g of [n.wild, n.wildDrive]) g.gain.setTargetAtTime(v, ctx.currentTime, 0.05);
     },
     race: music.race, setMusicVolume: music.setVolume, suspend,
     setVolume(v) { volume = v; if (n) n.master.gain.setTargetAtTime(MIX.master * v, ctx.currentTime, 0.05); },

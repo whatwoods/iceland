@@ -39,6 +39,7 @@
 - B 站云存档只在离开、暂停、结算时写（平台按整个作品共享调用额度）。
 - 首页在 `src/shell/home.js`，公路之旅在 `src/game/trips.js`。启动带 `?auto/event/at/drive/debug` 跳过首页和开场；`__g.trip()` 取当前公路之旅（改 `route.index` 和车位可快速测终点结算）。
 - 主线是环岛护照（`docs/career.md`）：印记全由存档推算，不另存；改印记数、奖金、赛事后跑 `node tools/career-sim.mjs`。赛事长度用 `node tools/m3-content.mjs --trim` 裁。
+- 设置：默认值和取值在 `src/settings.js`，页面在 `src/shell/settings.js`，生效在 `main.js` 的 `applySetting`；加一项三处都要有，改完跑 `node tools/settings-check.mjs`。键盘动作按 `keyOf(settings, 动作)` 取键，文案里别写死字母。
 - 玩法事件走 `src/game/bus.js`（`on`/`tell`），新系统听事件，别往赛事代码里插。
 - `replaceChildren` 和 `append` 不过滤空值，会把 null 印在画面上；空位传 `''` 或先过滤。
 - 驾驶时的提示一律走 `screen.notify`（排队，一次一条，`src/game/notices.js`）；讲解走 `guide.js` 的 `tips`，新功能要先想好第几分钟露面，改完跑 `node tools/guide-check.mjs`。
