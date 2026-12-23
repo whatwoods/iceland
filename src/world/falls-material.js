@@ -16,9 +16,10 @@ vec3 tilted(vec3 N,float height){
 }
 vec3 slopeTurf(vec3 world,float dist){
  vec2 q=vec2(world.x,-world.z);
+ // 细纹理按模型坐标取样：全岛坐标几十万米，乘上频率以后浮点不够用，草地上会裂出一道道弧纹。
  // 陡面换成竖直投影，不然平面贴图沿坡往下拉成一条条。
- vec3 face=abs(normalize(cross(dFdx(world),dFdy(world))+vec3(0.,1e-9,0.)));
- vec2 st=face.y>.62?q:vec2(face.x>face.z?world.z:world.x,-world.y*1.15);
+ vec3 face=abs(normalize(cross(dFdx(local),dFdy(local))+vec3(0.,1e-9,0.)));
+ vec2 st=face.y>.62?local.xz:vec2(face.x>face.z?local.z:local.x,-local.y*1.15);
  vec3 near=texture(photoGround,vec3(st*.21,3.)).rgb,wide=texture(photoGround,vec3(st*.037+.3,3.)).rgb;
  vec3 turf=mix(near,wide,.35+.3*smoothstep(30.,220.,dist));
  vec3 c=surveyColor(turf,mix(islandColor(q),vec3(.262,.292,.150),.72),.34+.50*smoothstep(10.,220.,dist));
@@ -33,7 +34,7 @@ vec3 slopeTurf(vec3 world,float dist){
 vec3 rockyTurf(vec3 world,inout vec3 N,float grass,float dist){
  vec3 turf=slopeTurf(world,dist);
  if(grass>.99)return turf;
- vec2 q=vec2(world.x,-world.z);
+ vec2 q=local.xz;
  float cover=texture2D(field,q*.027).r+.45*(texture2D(field,q*.13).a-.5)+.3*(texture2D(field,q*.61).b-.5);
  float bare=smoothstep(grass-.16,grass+.16,cover+.22*(texture2D(field,q*1.7).r-.5));
  vec3 grit=texture(photoGround,vec3(q*.19,4.)).rgb;
