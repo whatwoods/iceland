@@ -226,7 +226,7 @@ void main(){
  float lagoonShore=1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.)));
  // 四角都是水、离岸够远：整段地面的取图和混合都不走，直接画水。
  bool lakeOnly=slope<.002&&all(equal(ids,ivec4(1)))&&(altitude<10.||length(xy-vec2(637702.,397165.))>11000.)&&(altitude<.5||lagoonShore<.01)&&length(xy-vec2(474557.9,336455.6))>300.&&length(xy-vec2(296191.56,498726.18))>52.;
- bool openWaterOnly=dryTown<.01&&(lakeOnly||(fringe<-16.&&altitude<1.1&&all(lessThan(ids,ivec4(2)))));
+ bool openWaterOnly=dryTown<.01&&(lakeOnly||(fringe<-7.&&altitude<1.1&&all(lessThan(ids,ivec4(2)))));
  if(openWaterOnly){
   inland=float(lakeOnly);
   if(!reflecting)visibility=localSunlight(local);
