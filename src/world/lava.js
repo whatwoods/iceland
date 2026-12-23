@@ -24,6 +24,16 @@ const reachScale = [.62, .8, 1];
 const solidTall = 1.0;
 const near = {};
 
+// Laugahraun 黑曜岩熔岩舌，三个椭圆加边界起伏，和 mountain-light.js 的 rhyolite() 同一个式子。小于 1 在熔岩上。
+export function obsidian(x, y) {
+  const px = x - 497000, py = y - 387500;
+  if (px < -2100 || px > 300 || py < -1700 || py > 150) return 9;
+  const wx = px + 90 * Math.sin(py * .0093) + 55 * Math.sin(py * .031 + px * .013);
+  const wy = py + 90 * Math.sin(px * .0081 + 1.7) + 55 * Math.sin(px * .027 - py * .017);
+  return Math.min(Math.hypot((wx + 1100) / 760, (wy + 900) / 520), Math.hypot((wx + 560) / 560, (wy + 520) / 260),
+    Math.hypot((wx + 190) / 300, (wy + 270) / 150));
+}
+
 // 半球面加几层起伏，底边埋进地里。rough 越大越像破碎的熔岩块。
 function dome(detail, seed) {
   let g = new T.IcosahedronGeometry(1, detail);
@@ -183,10 +193,12 @@ export function lazyMap(name) {
 function lumpAt(ground, clear, index, i, j) {
   const { spacing, variants } = rings[index], salt = 800 + index * 20;
   const px = (i + .15 + .7 * hash(i, j, salt)) * spacing, py = (j + .15 + .7 * hash(i, j, salt + 1)) * spacing;
-  const lava = mossyLavaAt(px, py);
-  if (lava < .15 + .7 * hash(i, j, salt + 2)) return null;
-  const type = ground.geo.type(px, py);
-  if (type !== 3 && type !== 5 && type !== 6) return null;
+  const flow = obsidian(px, py), glass = flow < 1;
+  if (!glass) {
+    if (mossyLavaAt(px, py) < .15 + .7 * hash(i, j, salt + 2)) return null;
+    const type = ground.geo.type(px, py);
+    if (type !== 3 && type !== 5 && type !== 6) return null;
+  }
   if (ground.geo.base(px, py) < 1.5) return null;
   const west = westLava(px, py);
   // 熔岩舌和塌陷：大尺度上有高有低。
@@ -194,13 +206,15 @@ function lumpAt(ground, clear, index, i, j) {
   // 蓝湖边是发黑的碎熔岩，苔少。
   const lagoon = Math.hypot(px - 330619, py - 379716) < 900;
   // 远处的露岩只剩轮廓，像一块块硬棱大石，不要。
-  const rocky = index < 2 && hash(i, j, salt + 3) < (lagoon ? .8 : (west ? .55 : .13) * (1.5 - swell)) ? 1 : 0;
+  const rocky = (glass || index < 2) && hash(i, j, salt + 3) < (glass ? .88 : lagoon ? .8 : (west ? .55 : .13) * (1.5 - swell)) ? 1 : 0;
   let r = spacing * (.40 + .85 * hash(i, j, salt + 4) ** 2.4) * (.82 + .36 * swell);
   let tall = r * (.20 + .46 * hash(i, j, salt + 5) ** 1.7) * (.55 + .9 * swell) * (rocky ? 1.6 : 1);
   if (rocky) r *= .78;
   if (index === 2) { tall *= .42; r = Math.min(r, spacing * .85); }
   // 中圈格子大、细节少，高出一截的团像硬棱大石，压平。
   if (index === 1) { r = Math.min(r, spacing * .9); tall = Math.min(tall, spacing * .30); }
+  // 黑曜岩舌的前缘堆成一道高坎。
+  if (glass) tall *= 1.15 + 1.5 * Math.max(0, Math.min(1, (flow - .66) / .24));
   const q = ground.roads.nearest(px, py, 24, near);
   if (q) {
     const gap = Math.min(q.d - q.s.half, junctionClearance(ground.roads, q.s, px, py) || Infinity) - r;
@@ -210,13 +224,13 @@ function lumpAt(ground, clear, index, i, j) {
   }
   if (inParking(px, py) || raced(px, py, r) || clear(px, py, r) || inRift(px, py, r) || inLagoon(px, py, r * .6)) return null;
   for (const [hx, hy, w, d] of houses(px, py, 40)) if (Math.hypot(hx - px, hy - py) < (w + d) * .6 + r + 3) return null;
-  return { px, py, r, tall, rocky, west, salt, variants };
+  return { px, py, r, tall, rocky, west, glass, salt, variants };
 }
 
 // 高出地面一截的露岩团挡车 [东, 北, 半径, 高]。只看最里圈，和画质无关。
 export function lavaSolids(ground, clear, x, y, radius) {
   const out = [], { spacing } = rings[0], reach = radius + 2.2;
-  if (mossyLavaAt(x, y) < .1) return out;
+  if (mossyLavaAt(x, y) < .1 && obsidian(x, y) > 1.3) return out;
   for (let j = Math.floor((y - reach) / spacing); j <= Math.floor((y + reach) / spacing); j++)
     for (let i = Math.floor((x - reach) / spacing); i <= Math.floor((x + reach) / spacing); i++) {
       const lump = lumpAt(ground, clear, 0, i, j);
@@ -263,12 +277,12 @@ export function lavaField(root, ground, climate, jobs, clear) {
     return { ring, index, uniforms, meshes, fur, capacity, list: [], cells: new Map(), version: -1, baseX: 0, baseY: 0, key: '', serial: 0 };
   });
 
-  const hit = {}, normal = new T.Vector3(), up = new T.Vector3(0, 1, 0);
+  const normal = new T.Vector3(), up = new T.Vector3(0, 1, 0);
   // 返回 [矩阵, 性状, 变体, 半径, 东, 北]，空格子返回 null。矩阵的水平平移在换批时填。
   function place(layer, i, j, x, y, height) {
     const lump = lumpAt(ground, clear, layer.index, i, j);
     if (!lump) return null;
-    const { px, py, r, tall, rocky, west, salt, variants } = lump;
+    const { px, py, r, tall, rocky, west, glass, salt, variants } = lump;
     const bed = height(px, py, x, y, normal);
     if (normal.y < .86) return null;
     const matrix = new T.Matrix4().compose(
@@ -276,7 +290,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
       new T.Quaternion().setFromUnitVectors(up, normal).multiply(new T.Quaternion().setFromAxisAngle(up, hash(i, j, salt + 6) * 6.28)),
       new T.Vector3(r * (.85 + .4 * hash(i, j, salt + 7)), tall, r * (.75 + .35 * hash(i, j, salt + 8))));
     const tone = hash(i >> 2, j >> 2, salt + 9) * .6 + hash(i, j, salt + 10) * .4;
-    return [matrix, [rocky ? .55 + .4 * hash(i, j, salt + 11) : (west ? .46 : 0), tone, hash(i, j, salt + 12), west ? 1 : Math.hypot(px - 397015, py - 419068) < 900 ? .85 : 0],
+    return [matrix, [rocky ? (glass ? .9 : .55) + .4 * hash(i, j, salt + 11) : (west ? .46 : 0), tone, hash(i, j, salt + 12), glass ? .6 : west ? 1 : Math.hypot(px - 397015, py - 419068) < 900 ? .85 : 0],
       Math.floor(hash(i, j, salt + 13) * variants), r, px, py];
   }
 
@@ -321,7 +335,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
     update(x, y, ox, oy, quality, on, height) {
       tier = quality;
       // 离熔岩区远的地方整层不算。
-      shown = on && [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300]].some(([a, b]) => mossyLavaAt(x + a, y + b) > .15);
+      shown = on && [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300]].some(([a, b]) => mossyLavaAt(x + a, y + b) > .15 || obsidian(x + a, y + b) < 1.1);
       if (!shown) {
         for (const layer of layers) { for (const m of layer.meshes) m.visible = false; for (const [m] of layer.fur) m.visible = false; layer.key = ''; layer.list = []; layer.busy = false; layer.serial++; }
         return;

@@ -84,7 +84,7 @@ void main(){
  float steepness=length(N.xz)/N.y;
  N=hillNormal(N,hill);
  vec3 aerialColor=islandColor(xy);
- float snow=snowField(float(id==9),smoothstep(950.,1220.,altitude),aerialColor,N,frame.x,hill,broad.r,broad.a);
+ float snow=snowField(float(id==9)*(1.-freshAsh(xy)*(1.-winter)),smoothstep(950.,1220.,altitude)*(1.-freshAsh(xy)*(1.-winter)),aerialColor,N,frame.x,hill,broad.r,broad.a);
  snow*=mix(1.,snowBare(coast+14.*(broad.a-.5),altitude),winter);
  bool parking=reynisParking(xy);
  float port=harbourPort(xy);
@@ -160,6 +160,7 @@ void main(){
    float foam=surfFoam(train,coast,reach,coastal.y,groundMeters,broad.r,wind,seconds);
    col=mix(col,illuminate(vec3(.89,.92,.91),max(.2,sun.y),visibility),coastal.x*foam*(1.-harbourCalm(xy))*(1.-smoothstep(1.8,5.,altitude)));
  }
+ if(layer==1)col=stokksnesCheap(col,xy,V,visibility,coast-8.,altitude);
  col=fordWater(col,local,V);
  col*=carContact(local);
  vec3 E=headLight(local,N,.12+.22*winter);
@@ -222,10 +223,11 @@ void main(){
  float lagoonShore=1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.)));
  sandCover=max(sandCover,lagoonShore*(1.-smoothstep(8.,40.,altitude)));
  moss*=1.-sandCover;
- float crest=smoothstep(960.-autumn*350.,1260.-autumn*350.,altitude+macro.r*155.-cliff*165.);
+ // 赫克拉的残雪成条，在 mountain-light 里画，不盖整个雪帽。
+ float crest=smoothstep(960.-autumn*350.,1260.-autumn*350.,altitude+macro.r*155.-cliff*165.)*(1.-freshAsh(xy)*(1.-winter));
  vec2 surveyUV;
  vec3 aerialColor=islandColor(xy,surveyUV);
- float snowCover=snowField(snow,crest,aerialColor,n,frame.x,hill,basin.r,middle.a);
+ float snowCover=snowField(snow*(1.-freshAsh(xy)*(1.-winter)),crest,aerialColor,n,frame.x,hill,basin.r,middle.a);
  snowCover*=mix(1.,snowBare(coast+14.*(middle.a-.5),altitude)*(1.-.9*hot),winter);
  float steep=cliff*(1.-max(ice,snowCover));
  float urban=weight(ids,w,8);

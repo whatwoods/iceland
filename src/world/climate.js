@@ -416,7 +416,7 @@ vec3 haze(vec3 color,vec3 v,float dist,float alt){
   float a=eyeH*.026,b=landH*.026,d=b-a;
   aerosol+=dist*groundMist*(abs(d)<.02?exp(-a):(exp(-a)-exp(-b))/d);
  }
- vec3 tau=molecular*vec3(.0000095,.0000215,.000050)+vec3(aerosol);
+ vec3 tau=molecular*vec3(.0000095,.0000190,.000036)+vec3(aerosol);
  vec3 transmit=exp(-tau);airTransmit=transmit;
  vec3 air=horizonColor(v);
  // 山体几乎完全消失时，与同一条视线的天空汇合，远脊不会留下较亮的纸边。
