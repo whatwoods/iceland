@@ -77,7 +77,7 @@ vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist,float style){
  vec3 strata=TRI(0.,.071,shift);
  vec3 block=TRI(2.,.093,shift.yx);
  vec3 grain=TRI(2.,.41,vec2(.3));
- float g=luma3(strata)/.345,gb=luma3(block)/.112,gn=mix(1.,luma3(grain)/.112,.55*close);
+ float g=luma3(strata)/.345,gb=luma3(block)/.112,gn=mix(1.,luma3(grain)/.112,.8*close);
  vec3 nt=(rockTap(1.,zy*s0+shift).rgb*w.x+rockTap(1.,xy2*s0+shift).rgb*w.z)*2.-1.;
  // 贴图的横轴沿 z 或 x，纵轴向上是法线贴图的绿通道。
  vec3 bump=vec3(nt.x*w.z,nt.y*(w.x+w.z),nt.x*w.x*sign(N.x));bump.x*=sign(N.z);
@@ -85,13 +85,17 @@ vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist,float style){
  // 竖向节理：每层里错开的暗缝，近处再加一道细的。
  float jn=texture2D(field,vec2(along*.071+bed*.29,world.y*.0042+bed*.13)).r;
  float jf=texture2D(field,vec2(along*.23+bed*.61,world.y*.017+bed*.37)).g;
- float joint=(1.-smoothstep(.0,.05,abs(jn-.5)))*(1.-smoothstep(90.,420.,dist))*(1.-w.y);
- float hair=(1.-smoothstep(.0,.035,abs(jf-.48)))*close*(1.-w.y);
+ // 节理走走停停，不是从头划到底的一道。
+ float broken=smoothstep(.30,.62,fine.b+.5*(mid.r-.5));
+ float joint=(1.-smoothstep(.0,.038,abs(jn-.5)))*(1.-smoothstep(90.,420.,dist))*(1.-w.y)*(.3+.7*broken);
+ float hair=(1.-smoothstep(.0,.035,abs(jf-.48)))*close*(1.-w.y)*broken;
+ // 横向的碎裂面，近看把竖纹截开。
+ hair=max(hair,(1.-smoothstep(.0,.03,abs(texture2D(field,vec2(along*.027,world.y*.19+bed*.3)).g-.5)))*close*(1.-w.y));
  vec3 rock=mix(vec3(.170,.165,.152),vec3(.285,.262,.222),smoothstep(.30,.72,tone));
  rock=mix(rock,vec3(.255,.212,.155),smoothstep(.60,.86,mid.g)*.5);
  // 整根整根的岩柱深浅不一，远处看得出竖向。
- rock*=.74+.52*texture2D(field,vec2(along*.034+.19,world.y*.0013+bed*.07)).a;
- if(barren>.5){rock=mix(vec3(.30,.292,.270),vec3(.46,.435,.385),tone);strata=vec3(luma3(strata))*vec3(1.01,1.,.97);joint=max(joint,(1.-smoothstep(.0,.075,abs(jn-.5)))*(1.-smoothstep(120.,520.,dist))*(1.-w.y));}
+ rock*=.78+.44*texture2D(field,vec2(along*.034+.19,world.y*.006+bed*.07)).a;
+ if(barren>.5){rock=mix(vec3(.385,.350,.290),vec3(.575,.525,.435),tone);strata=vec3(luma3(strata))*vec3(1.01,1.,.97);joint=max(joint,(1.-smoothstep(.0,.055,abs(jn-.5)))*(1.-smoothstep(120.,520.,dist))*(1.-w.y)*(.45+.55*broken));}
  rock*=mix(strata/max(.05,luma3(strata)),vec3(1.),.55)*mix(g,gb,.45)*gn;
  rock*=(1.-.50*under)*(1.-.62*joint)*(1.-.30*hair)*(1.+.28*lip);
  // 渗水从上往下挂成竖痕，水雾够得着的地方整片发湿。
