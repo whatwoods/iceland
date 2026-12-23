@@ -1,0 +1,471 @@
+/* 设置。手机：顶上一排斜切标签，下面两栏；电脑：左边一列大标签，中间一栏，右边说明。 */
+.st {
+  position: absolute;
+  inset: 0;
+  background: rgba(21, 19, 15, 0.9);
+}
+.st h2 {
+  white-space: nowrap;
+}
+.st-tabs {
+  display: flex;
+}
+.st-tabs button {
+  background: rgba(255, 255, 255, 0.09);
+  clip-path: var(--cut-s);
+  white-space: nowrap;
+}
+.st-tabs button.on {
+  background: var(--y);
+  color: var(--k);
+}
+.st-body {
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.st-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.st-row small {
+  color: var(--soft);
+}
+.st-seg {
+  display: flex;
+  gap: 0.3rem;
+}
+.st-seg button,
+.st-do,
+.st-key,
+.st-undo {
+  background: rgba(255, 255, 255, 0.12);
+  clip-path: var(--cut-s);
+  white-space: nowrap;
+}
+.st-seg button {
+  flex: 1;
+}
+.st-seg button.on {
+  background: #fff;
+  color: var(--k);
+}
+.st-key.on,
+.st-hold.down {
+  color: var(--k);
+  background: var(--y);
+}
+.st-hold {
+  transition: color 0.1s;
+}
+.st-hold.down {
+  background: linear-gradient(var(--bad), var(--bad)) no-repeat rgba(255, 255, 255, 0.12);
+  background-size: 100% 100%;
+  animation: st-hold 3s linear;
+  color: #fff;
+}
+@keyframes st-hold {
+  from { background-size: 0 100%; }
+}
+.st button:disabled,
+.st input:disabled {
+  opacity: 0.35;
+}
+.st-flip {
+  display: flex;
+  background: rgba(255, 255, 255, 0.12);
+  clip-path: var(--cut-s);
+}
+.st-flip i {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--faint);
+}
+.st-flip[aria-checked='false'] i:first-child {
+  background: rgba(255, 255, 255, 0.3);
+  color: #fff;
+}
+.st-flip[aria-checked='true'] i:last-child {
+  background: var(--y);
+  color: var(--k);
+}
+.st-slide {
+  display: flex;
+  align-items: center;
+}
+.st-slide output {
+  position: static;
+  font-family: var(--num);
+  text-shadow: none;
+  text-align: right;
+  white-space: nowrap;
+}
+.st-slide input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: linear-gradient(var(--y), var(--y)) no-repeat left / var(--v) 0.6rem, linear-gradient(var(--faint), var(--faint)) no-repeat center / 100% 0.6rem;
+  cursor: pointer;
+}
+.st-slide input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 1.4rem;
+  height: 2.8rem;
+  background: #fff;
+  clip-path: polygon(0.5rem 0, 100% 0, calc(100% - 0.5rem) 100%, 0 100%);
+}
+.st-slide input::-moz-range-thumb {
+  width: 1.4rem;
+  height: 2.8rem;
+  border: 0;
+  border-radius: 0;
+  background: #fff;
+}
+.st-credits {
+  display: block;
+  font-family: var(--cjk);
+  color: var(--soft);
+}
+.st-credits a {
+  color: inherit;
+}
+
+/* 手机 */
+body.phone .st header {
+  position: absolute;
+  left: var(--L);
+  top: var(--T);
+}
+body.phone .st h2,
+body.phone .st-tip {
+  display: none;
+}
+body.phone .st-tabs {
+  position: absolute;
+  left: calc(var(--L) + 6rem);
+  right: var(--R);
+  top: var(--T);
+}
+body.phone .st-tabs button {
+  flex: 1;
+  height: 4.4rem;
+  margin-left: -0.3rem;
+  font-size: 1.8rem;
+}
+body.phone .st-body {
+  position: absolute;
+  left: var(--L);
+  right: var(--R);
+  top: calc(var(--T) + 5.2rem);
+  bottom: 0;
+  padding-bottom: calc(var(--B) + 1rem);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 3rem;
+  align-content: start;
+}
+body.phone .st-row {
+  min-height: 6.6rem;
+  align-content: center;
+  padding: 0.6rem 0;
+  font-size: 1.6rem;
+}
+body.phone .st-row small {
+  grid-column: 1 / -1;
+  margin-top: 0.3rem;
+  font-size: 1.25rem;
+}
+body.phone .st-seg {
+  width: 23rem;
+}
+body.phone .st-seg button,
+body.phone .st-do {
+  height: 4.4rem;
+  font-size: 1.5rem;
+}
+body.phone .st-do {
+  padding: 0 2rem;
+}
+body.phone .st-flip {
+  width: 9.6rem;
+  height: 4.4rem;
+  font-size: 1.5rem;
+}
+body.phone .st-slide {
+  width: 23rem;
+  gap: 1rem;
+}
+body.phone .st-slide input {
+  height: 4.4rem;
+}
+body.phone .st-slide output {
+  width: 5.2rem;
+  font-size: 1.5rem;
+}
+.st-head {
+  grid-column: 1 / -1;
+}
+body.phone .st-head {
+  display: flex;
+  align-items: baseline;
+  gap: 1.4rem;
+  padding: 1.2rem 0 0.4rem;
+}
+body.phone .st-head h3 {
+  font-size: 2rem;
+  color: var(--y);
+}
+body.phone .st-head p {
+  font-size: 1.3rem;
+  color: var(--soft);
+}
+.st-undo,
+.st-credits {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+body.phone .st-undo {
+  height: 4.4rem;
+  margin-top: 1.4rem;
+  padding: 0 2.2rem;
+  font-size: 1.5rem;
+}
+body.phone .st-credits {
+  margin-top: 1.4rem;
+  font-size: 1.1rem;
+  line-height: 1.6;
+}
+
+/* 电脑 */
+body.pc .st header {
+  position: absolute;
+  left: 7rem;
+  top: 6rem;
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+}
+body.pc .st h2 {
+  font-size: 7.2rem;
+  line-height: 1;
+}
+body.pc .st-tabs {
+  position: absolute;
+  left: 7rem;
+  top: 19rem;
+  width: 30rem;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+body.pc .st-tabs button {
+  width: 26rem;
+  height: 6.8rem;
+  padding: 0 3rem;
+  font-size: 3rem;
+  text-align: left;
+  clip-path: polygon(1.6rem 0, 100% 0, calc(100% - 1.6rem) 100%, 0 100%);
+  transition: width 0.14s;
+}
+body.pc .st-tabs button.on {
+  width: 30rem;
+}
+body.pc .st-tabs button:hover:not(.on) {
+  background: rgba(255, 255, 255, 0.2);
+}
+body.pc .st-body {
+  position: absolute;
+  left: 43rem;
+  width: 66rem;
+  top: 6rem;
+  bottom: 0;
+  padding-bottom: 6rem;
+}
+body.pc .st-row {
+  height: 6.8rem;
+  padding: 0 1.6rem;
+  font-size: 2.2rem;
+}
+body.pc .st-row:hover,
+body.pc .st-row:focus-within {
+  background: rgba(255, 255, 255, 0.09);
+}
+body.pc .st-row small {
+  display: none;
+}
+body.pc .st-seg {
+  width: 38rem;
+}
+body.pc .st-seg button,
+body.pc .st-do,
+body.pc .st-key {
+  height: 4.4rem;
+  font-size: 1.9rem;
+}
+body.pc .st-do,
+body.pc .st-key {
+  min-width: 15rem;
+  padding: 0 2rem;
+}
+body.pc .st-flip {
+  width: 12rem;
+  height: 4.4rem;
+  font-size: 1.9rem;
+}
+body.pc .st-slide {
+  width: 38rem;
+  gap: 1.6rem;
+}
+body.pc .st-slide input {
+  height: 4.4rem;
+}
+body.pc .st-slide output {
+  width: 8rem;
+  font-size: 2.1rem;
+}
+body.pc .st-head {
+  padding: 2.4rem 1.6rem 1rem;
+}
+body.pc .st-head:first-child {
+  padding-top: 0;
+}
+body.pc .st-head h3 {
+  font-size: 3rem;
+  color: var(--y);
+}
+body.pc .st-head p {
+  margin-top: 0.4rem;
+  font-size: 1.8rem;
+  color: var(--soft);
+}
+body.pc .st-tip {
+  position: absolute;
+  left: 113rem;
+  right: 5rem;
+  top: 19rem;
+  font-size: 2.4rem;
+  line-height: 1.45;
+  color: #fff;
+}
+body.pc .st-tip b {
+  display: block;
+  margin-bottom: 0.8rem;
+  font-size: 3.4rem;
+  color: var(--y);
+}
+body.pc .st-undo {
+  height: 4.8rem;
+  margin: 2.4rem 0 0 1.6rem;
+  padding: 0 2.6rem;
+  font-size: 1.9rem;
+}
+body.pc .st-credits {
+  margin: 3rem 1.6rem;
+  font-size: 1.4rem;
+  line-height: 1.7;
+}
+
+/* 界面开关 */
+.off-map .minimap,
+.off-goal #goal,
+.off-chain #chain,
+.off-board #board,
+.off-sign #toast {
+  display: none !important;
+}
+#fps {
+  position: fixed;
+  left: 50%;
+  bottom: 0.4rem;
+  z-index: 6;
+  font-size: 1.3rem;
+  text-shadow: var(--shade);
+  pointer-events: none;
+}
+
+/* 换挡键 */
+.shifts {
+  display: none;
+}
+body.phone.manual .shifts {
+  position: absolute;
+  right: var(--R);
+  bottom: calc(var(--B) + 15.4rem * var(--pedal, 1));
+  width: calc(16.4rem * var(--pedal, 1));
+  display: flex;
+  gap: 0.4rem;
+  z-index: 5;
+}
+#hud.pad .shifts {
+  display: none !important;
+}
+.shifts button {
+  flex: 1;
+  height: 4.8rem;
+  background: var(--ink-2);
+  clip-path: var(--cut-s);
+}
+.shifts button:active {
+  background: #fff;
+  color: var(--k);
+}
+.shifts svg {
+  width: 2.6rem;
+  height: 2.6rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 踏板大小、深浅、左右手互换 */
+body.phone .pedals {
+  transform: scale(var(--pedal, 1));
+  transform-origin: 100% 100%;
+  opacity: var(--pedal-fade, 1);
+}
+body.phone .shifts {
+  opacity: var(--pedal-fade, 1);
+}
+body.phone #hud:not(.pad) .dial {
+  right: calc(var(--R) + 1.4rem + 16.4rem * var(--pedal, 1));
+}
+body.phone.lefty .pedals {
+  right: auto;
+  left: var(--L);
+  transform-origin: 0 100%;
+}
+body.phone.lefty.manual .shifts {
+  right: auto;
+  left: var(--L);
+}
+body.phone.lefty #hud:not(.pad) .dial {
+  right: auto;
+  left: calc(var(--L) + 1.4rem + 16.4rem * var(--pedal, 1));
+}
+body.phone.lefty .dial {
+  text-align: left;
+}
+body.phone.lefty .dial .side {
+  justify-content: flex-start;
+}
+/* 换挡键占了左上，小地图挪到右边按钮下面 */
+body.phone.lefty .minimap {
+  left: auto;
+  right: var(--R);
+  top: calc(var(--T) + 6.4rem);
+}
+body.phone.lefty #goal {
+  top: var(--T);
+}
+body.phone.lefty #activity {
+  left: auto;
+  right: var(--R);
+}

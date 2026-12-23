@@ -1,3 +1,5 @@
+import { tell } from './bus.js';
+import { deal } from './deal.js';
 export const levelXP = (level) => Math.round(75 * (level - 1) ** 1.93);
 export function levelOf(xp) {
   let level = 1;
@@ -6,13 +8,13 @@ export function levelOf(xp) {
 }
 
 export const payouts = {
-  road: [4600, 320],
-  circuit: [4800, 340],
-  rally: [3900, 300],
-  cross: [4100, 300],
-  expedition: [9200, 700],
-  duel: [4500, 330],
-  showcase: [6200, 450],
+  road: [7000, 320],
+  circuit: [7000, 340],
+  rally: [6500, 300],
+  cross: [6500, 300],
+  expedition: [11000, 520],
+  duel: [7500, 330],
+  showcase: [9000, 450],
   speed: [900, 85],
   zone: [1100, 115],
   drift: [1100, 115],
@@ -57,21 +59,34 @@ export function newProgress(car = 'D') {
     lastDay: '',
     ring: null,
     certificate: null,
+    // 护照（career.js）、车辆熟练（mastery.js）、每周和转盘（week.js）
+    stamps: [],
+    career: {},
+    mastery: {},
+    week: null,
+    spins: 0,
+    prizes: {},
+    // 成就（feats.js）、路遇（roam.js）
+    feats: {},
+    roam: {},
   };
 }
 export function reward(p, money, xp) {
   p.money += Math.round(money);
   p.earned += Math.round(money);
+  const was = levelOf(p.xp);
   p.xp += Math.round(xp);
+  for (let level = was + 1; level <= levelOf(p.xp); level++) tell('level', { p, level });
 }
-export function award(p, kind, multiplier = 1) {
+/** bonus 只加在钱上。 */
+export function award(p, kind, multiplier = 1, bonus = 1) {
   const [money, xp] = payouts[kind];
-  reward(p, money * multiplier, xp * multiplier);
-  return [Math.round(money * multiplier), Math.round(xp * multiplier)];
+  reward(p, money * multiplier * bonus, xp * multiplier);
+  return [Math.round(money * multiplier * bonus), Math.round(xp * multiplier)];
 }
 const goals = [
-  ['km', '行驶', 12, 'km'],
-  ['offKm', '越野', 2, 'km'],
+  ['km', '行驶', 12, '公里'],
+  ['offKm', '越野', 2, '公里'],
   ['jumps', '飞跃', 3, '次'],
   ['races', '完赛', 1, '场'],
   ['near', '擦身', 2, '次'],
@@ -84,25 +99,37 @@ export function dateKey(d = new Date()) {
     String(d.getDate()).padStart(2, '0'),
   ].join('-');
 }
+/** 奖励按“份”写：一场 D 级金牌是一份。第四期的数字都从这里换算，改 payouts 会一起动。 */
+export const share = () => [payouts.road[0] * 1.25, payouts.road[1] * 1.25];
+export const dayShare = 0.2;
+// 每天一件小事。领过的日子按位记在 week.days 里，来回拨钟也只给一次。
 export function dailyBook(p, today = dateKey()) {
+  const day = Math.round(Date.parse(today) / 86400000),
+    last = p.lastDay ? Math.round(Date.parse(p.lastDay) / 86400000) : -Infinity;
+  const paid = (p.week || (p.week = {})).days || (p.week.days = {}),
+    slot = Math.floor(day / 7),
+    bit = 1 << (day - slot * 7);
   if (p.daily?.date !== today) {
-    if (p.lastDay && Date.parse(today) - Date.parse(p.lastDay) > 86400000) p.streak = 0;
-    let seed = Number(today.replace(/-/g, ''));
-    const options = goals.slice(),
-      tasks = [];
-    while (tasks.length < 3) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const [key, name, target, unit] = options.splice(seed % options.length, 1)[0];
-      tasks.push({ key, name, target, unit, start: p[key], done: false });
-    }
-    p.daily = { date: today, tasks, done: false };
+    if (day - last > 1) p.streak = 0;
+    const [key, name, target, unit] = goals[deal(day, goals.length, 'day')];
+    p.daily = { date: today, tasks: [{ key, name, target, unit, start: p[key], done: false }], done: !!(paid[slot] & bit) };
   }
-  for (const t of p.daily.tasks) if (p[t.key] - t.start >= t.target) t.done = true;
-  if (!p.daily.done && p.daily.tasks.every((t) => t.done)) {
+  // 老存档当天还留着三件，只看第一件。
+  p.daily.tasks.length = 1;
+  const task = p.daily.tasks[0];
+  if (p.daily.done || p[task.key] - task.start >= task.target) task.done = true;
+  if (task.done && !p.daily.done) {
     p.daily.done = true;
-    p.streak = Date.parse(today) - Date.parse(p.lastDay) === 86400000 ? p.streak + 1 : 1;
-    p.lastDay = today;
-    reward(p, 2500, 250);
+    if (!(paid[slot] & bit)) {
+      paid[slot] |= bit;
+      if (day > last) {
+        p.streak = day - last === 1 ? p.streak + 1 : 1;
+        p.lastDay = today;
+      }
+      const [money, xp] = share();
+      reward(p, money * dayShare, xp * dayShare);
+      tell('daily', { p, date: today, streak: p.streak, fresh: day > last });
+    }
   }
   return p.daily;
 }
@@ -159,20 +186,25 @@ export function checkBadges(p, sites) {
   }
 }
 
+// 级别越高奖金越多；没跑出更好名次的重复赛给四成。
+export const classPay = { D: 1, C: 1.6, B: 2.4, A: 3.2, S: 4 };
+const again = 0.4;
 export const PHYS = 3;
-export function settleRace(p, event, seconds, place, medal, success) {
-  // 换过物理：旧的用时不和新的比，奖牌和名次留着。
+/** 困难难度的奖金倍数：只算有对手的赛事，计时赛难度不起作用。 */
+export const HARD_PAY = 1.25;
+export function settleRace(p, event, seconds, place, medal, success, rewound = false, hard = false) {
+  // 换过物理：旧的用时不和新的比，奖牌和名次留着。倒过带的用时也不和干净的比。
   const best = p.finishes[event.id],
     time = best?.phys === PHYS ? best.seconds : Infinity,
-    pb = success && seconds < time;
+    pb = success && !rewound && seconds < time;
   if (!success) return { money: 0, xp: 0, unlock: '', pb: false, before: p.xp };
   const before = p.xp;
   p.races++;
   if (place === 1) p.won++;
-  const [money, xp] = award(p, event.special ? 'showcase' : event.type, [0.45, 0.75, 1, 1.25][medal]);
+  const [money, xp] = award(p, event.special ? 'showcase' : event.type, [0.45, 0.75, 1, 1.25][medal] * (classPay[event.class] || 1) * (best && best.medal >= medal ? again : 1), hard ? HARD_PAY : 1);
   p.finishes[event.id] = {
-    seconds: Math.min(time, seconds),
-    phys: PHYS,
+    seconds: rewound ? (time < Infinity ? time : seconds) : Math.min(time, seconds),
+    phys: rewound && time === Infinity ? 0 : PHYS,
     medal: Math.max(best?.medal || 0, medal),
     place: Math.min(best?.place ?? Infinity, place),
   };

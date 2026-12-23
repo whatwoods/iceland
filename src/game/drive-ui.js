@@ -1,5 +1,13 @@
+// 驾驶时盖在画面上的一切：比赛条、连段、倒数、赛前页、结算、领车、倒带。
+import { notices } from './notices.js';
+import { cars } from '../drivetrain.js';
 import { drawRidge } from '../ui/ridge.js';
+import { screen as device } from '../ui/screen.js';
+import { h, num, svg } from '../shell/kit.js';
 import { levelOf, levelXP } from './progress.js';
+import { byId, finale } from './career.js';
+import { stampArt } from '../ui/stamps.js';
+import './locals.css';
 const $ = (id) => document.getElementById(id);
 export const clock = (s) =>
   Math.floor(s / 60) +
@@ -7,78 +15,65 @@ export const clock = (s) =>
   String(Math.floor(s % 60)).padStart(2, '0') +
   '.' +
   String(Math.floor(s * 10) % 10);
-function btn(txt, action, style = 'ghost') {
-  const b = document.createElement('button');
-  b.className = 'btn ' + style;
-  b.textContent = txt;
-  b.onclick = action;
-  return b;
+const short = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+const entrants = (e) => ({ road: 7, circuit: 6, cross: 4, duel: 2 })[e.type] || (['plane', 'horses'].includes(e.special) ? 2 : 1);
+const medalName = ['', '铜牌', '银牌', '金牌'];
+const typeName = { road: '公路赛', circuit: '环道赛', rally: '拉力', cross: '越野赛', expedition: '远征', duel: '对决', showcase: '奇景' };
+const place = ['', '一', '二', '三', '四', '五', '六', '七'];
+/** 赛事名拆两行：地名大，类型小。 */
+export function splitName(name) {
+  const m = /^(.+?)(砂石拉力|公路赛|环道赛|环赛|越野赛|越野|远征|拉力|对决|航线|日落|之夜|沙尘)$/.exec(name);
+  return m ? [m[1], m[2]] : [name, ''];
 }
 export function gameUI(actions) {
-  const hud = $('hud'),
-    layer = document.createElement('div');
-  layer.id = 'journey';
+  const hud = $('hud'), layer = h('div#journey');
   hud.append(layer);
-  layer.innerHTML =
-    '<aside id="chain" hidden><span></span> <b></b><strong></strong><i><em></em></i></aside><div id="activity" class="panel lava" hidden><b></b><span></span></div><section id="entry" class="panel lava" hidden></section><section id="racebar" hidden><div class="panel lava"><strong></strong><small></small></div><div class="panel"><b></b><span></span><canvas class="ridge"></canvas></div><div class="panel gap" hidden><b class="medal"></b><strong></strong></div></section><b id="count" hidden></b><div id="checkpoint" hidden></div><section id="race-result" hidden></section><figure id="freeze" hidden><img/><figcaption></figcaption></figure>';
-  const msg = $('activity'),
-    chain = $('chain'),
-    entry = $('entry'),
-    bar = $('racebar'),
-    result = $('race-result');
-  let timer, lastEntry, drawn, lockTimer, ridge = {};
-  function notify(title, detail = '', seconds = 2) {
+  const msg = h('div#activity', { hidden: true }, h('b'), h('span'));
+  const chain = h('aside#chain', { hidden: true }, h('span'), h('b.num'), h('strong.num'), h('i', null, h('em')));
+  const entry = h('section#entry', { hidden: true });
+  const bar = h('section#racebar', { hidden: true },
+    h('div.rank', null, h('strong.num'), h('small.num')),
+    h('div.run', null, h('div.track', null, h('em'), h('div.dots')), h('div.times', null, h('b.num'), h('div.gap', { hidden: true }, h('b.medal'), h('strong.num')), h('span')), h('canvas.ridge')));
+  const board = h('ol#board', { hidden: true });
+  const count = h('b.num#count', { hidden: true }), check = h('div#checkpoint', { hidden: true }), shout = h('div#shout', { hidden: true }, h('b'), h('span'));
+  const grid = h('section.modal#grid', { hidden: true }), result = h('section.modal#race-result', { hidden: true }), prize = h('section.modal#prize', { hidden: true });
+  const seal = h('section.modal#stamp', { hidden: true }), aim = h('button#goal', { hidden: true, onclick: () => actions.passport() }, h('i', { html: svg('next') }), h('span', null, h('small'), h('b')));
+  const tip = h('div#caption', { hidden: true }), skip = h('button#skip', null, '跳过'), tape = h('div#tape', null, h('b', null, '倒带'), h('span.num'), h('i', null, h('em')));
+  const freeze = h('figure#freeze', { hidden: true }, h('img'), h('figcaption'));
+  layer.append(chain, msg, entry, bar, board, count, check, shout, aim, grid, result, seal, prize, tip, skip, tape, freeze);
+  let shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null;
+
+  const queue = notices((title, detail) => {
     msg.firstChild.textContent = title;
     msg.lastChild.textContent = detail;
+    msg.hidden = true;
+    void msg.offsetWidth;
     msg.hidden = false;
-    clearTimeout(timer);
-    timer = setTimeout(() => (msg.hidden = true), seconds * 1000);
+  }, () => (msg.hidden = true));
+  /** 屏幕中间拍一下的大字。 */
+  function yell(text, detail = '', kind = '') {
+    shout.children[0].textContent = text;
+    shout.children[1].textContent = detail;
+    shout.className = kind;
+    shout.hidden = true;
+    void shout.offsetWidth;
+    shout.hidden = false;
+    clearTimeout(shoutTimer);
+    shoutTimer = setTimeout(() => (shout.hidden = true), 1500);
   }
+  const fact = (value, unit) => h('div', null, h('b.num', null, String(value)), h('span', null, unit));
   function showEntry(e, locked, best) {
     if (e === lastEntry && locked === lockTimer) return;
     lastEntry = e;
     lockTimer = locked;
     entry.hidden = !e;
     if (!e) return;
-    entry.innerHTML =
-      '<div class="race-icon"><svg viewBox="0 0 24 24"><path d="M4 21V4m0 1c4-4 8 4 15 0v9c-7 4-11-4-15 0"/></svg></div><h2></h2><div class="tiers"></div>';
-    entry.querySelector('h2').textContent = e.name;
-    const grade = document.createElement('b');
-    grade.className = 'car-grade grade-' + e.class;
-    grade.textContent = e.class;
-    entry.firstChild.after(grade);
-    const stats = document.createElement('div');
-    stats.className = 'race-stats';
-    const count =
-      { road: 7, circuit: 6, cross: 4, duel: 2 }[e.type] ||
-      (['plane', 'horses'].includes(e.special) ? 2 : 1);
-    for (const [num, unit] of [
-      [(e.length / 1000).toFixed(1), 'km'],
-      [count, ['plane', 'horses'].includes(e.special) ? '参赛' : '辆'],
-      [e.hour === null ? 'Lv. ' + e.level : Math.floor(e.hour) + ':00', e.hour === null ? '等级' : '时刻'],
-    ]) {
-      const cell = document.createElement('div'),
-        b = document.createElement('b'),
-        label = document.createElement('small');
-      b.textContent = num;
-      label.textContent = unit;
-      cell.append(b, label);
-      stats.append(cell);
-    }
-    entry.querySelector('h2').after(stats);
-    const tiers = entry.querySelector('.tiers');
-    for (const [i, t] of e.medals.entries()) {
-      const b = document.createElement('b');
-      b.className = 'medal tier' + i;
-      b.textContent = clock(t);
-      tiers.append(b);
-    }
-    const bestEl = document.createElement('small');
-    bestEl.textContent = best ? 'PB ' + clock(best.seconds) : '';
-    tiers.append(bestEl);
-    const b = btn(locked || '开始', () => actions.start(e), 'primary');
-    b.disabled = !!locked;
-    entry.append(b);
+    const go = h('button.go', { disabled: !!locked || undefined, onclick: () => actions.start(e, false, false, true) }, locked || '进场');
+    entry.replaceChildren(
+      h('h2', null, e.name),
+      h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(entrants(e), '辆车'), fact(short(e.medals[2]), '金牌'), best ? fact(short(best.seconds), best.phys ? '最佳' : '上次') : null),
+      go,
+    );
   }
   function label(el, value) {
     const text = String(value);
@@ -94,119 +89,258 @@ export function gameUI(actions) {
     if (el.children[0].dataset.tier !== aim.tier) {
       el.children[0].dataset.tier = aim.tier;
       el.children[0].className = aim.tier === 'pb' ? 'pb' : 'medal ' + aim.tier;
-      el.children[0].textContent = aim.tier === 'pb' ? 'PB' : '';
+      el.children[0].textContent = aim.tier === 'pb' ? '最佳' : '';
     }
     if (el.children[1].textContent !== text) el.children[1].textContent = text;
     el.classList.toggle('late', d > 0);
   }
+
+  // ===== 赛前 =====
+  function showGrid(r) {
+    const e = r.event, [name, kind] = splitName(e.name), canvas = h('canvas.ridge.wide');
+    const order = r.grid.slice().sort((a, b) => b.meters - a.meters), local = r.ai.find((d) => d.name)?.name, front = order[order.indexOf(r.auto) - 1]?.name;
+    grid.replaceChildren(
+      h('div.slash'),
+      h('div.card', null,
+        h('h2', { style: 'font-size:min(' + (device.pc ? 13 : 7.4) + 'rem,' + ((device.pc ? 46 : 28) / name.length).toFixed(2) + 'rem)' }, name),
+        h('h3', null, kind || typeName[e.type]),
+        h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(r.fieldSize, '辆车'), fact(short(e.medals[2]), '金牌')),
+        canvas,
+        h('div.acts', null, h('button.quit', { onclick: () => actions.leave() }, '不跑了'), h('button.go', { onclick: () => actions.go() }, '出发')),
+      ),
+      r.recall ? h('p.line.recall', null, byId[e.region].host + '：' + r.recall)
+        : h('p.line', null, r.ai.length ? '第' + place[r.rank] + '位发车，' + (front ? front + '在前' : local ? local + '排第' + place[order.findIndex((d) => d.name) + 1] : '追！') : typeName[e.type] + '，和时间赛跑'),
+      r.ai.length ? h('ol.rivals', null, order.map((d, i) => h('li' + (d === r.auto ? '.me' : ''), null, h('i.num', null, String(i + 1)), d === r.auto ? '你　' + cars[actions.car().id].name : d.name ? d.name + '　' + cars[d.model].name : cars[d.model].name))) : '',
+    );
+    gridLine = canvas;
+  }
+
+  // ===== 结算 =====
+  function showResult(r) {
+    const p = actions.progress(), gain = r.reward, lv = levelOf(p.xp), start = levelXP(lv), span = Math.max(1, levelXP(lv + 1) - start);
+    const word = !r.success ? '没跑完' : r.rank === 1 ? '冠军' : '第' + place[r.rank] + '名';
+    const xp = h('i', { style: 'width:' + Math.max(0, ((gain.before - start) / span) * 100) + '%' });
+    const marks = r.marks, part = (v) => 'width:' + Math.min(100, (v / marks.need) * 100).toFixed(0) + '%', bar = marks && h('em', { style: part(marks.have - marks.gain) });
+    const notes = [r.medal ? medalName[r.medal] : null, gain.pb ? '个人最佳' : r.rewound && r.success ? '用过倒带，不计最佳' : null, r.note].filter(Boolean);
+    const next = r.stamp
+      ? h('button.go', { onclick: () => actions.ceremony() }, '盖章')
+      : gain.unlock
+      ? h('button.go', { onclick: () => actions.prize() }, '领车　' + gain.unlock)
+      : r.stop && r.success
+        ? h('button.go', { onclick: () => actions.goNext() }, h('small', null, '下一站'), r.stop.name)
+        : h('button.go', { onclick: () => (r.success ? actions.leave() : actions.start(r.event, true, true)) }, r.success ? '接着开' : '再来');
+    const facts = [['+' + num(gain.money), r.hard ? '克朗　困难 +25%' : '克朗', gain.money], ['+' + num(gain.xp), '经验', gain.xp], r.combo ? [num(r.combo), '最高连段', r.combo] : null].filter(Boolean);
+    result.className = 'modal' + (r.success ? '' : ' lost') + (levelOf(gain.before) < lv ? ' level-up' : '');
+    result.replaceChildren(...[
+      h('h2.word', null, word),
+      h('div.time', null, h('b.num', null, clock(r.elapsed)), notes.length ? h('span', null, notes.join('　')) : null),
+      r.say ? h('p.say', null, r.say) : null,
+      r.success ? h('div.gains', null, facts.map(([v, unit]) => fact(v, unit)), h('div.lv', null, h('b.num', null, String(lv)), h('div.xp-track', null, xp), h('span', null, '级'))) : null,
+      marks ? h('div.marks', null, h('div', null, marks.name + '印记', h('strong.num', null, marks.gain ? '+' + marks.gain : marks.have + '/' + marks.need)), h('i', null, bar)) : null,
+      h('footer', null,
+        r.stamp || gain.unlock ? null : r.success && r.stop ? h('button', { onclick: () => actions.leave() }, '接着开') : r.success ? null : h('button', { onclick: () => actions.leave() }, '不跑了'),
+        r.success && !r.stamp && !gain.unlock ? h('button', { onclick: () => actions.start(r.event, true, true) }, '再来') : null,
+        next),
+    ].filter(Boolean));
+    requestAnimationFrame(() => requestAnimationFrame(() => (xp.style.width = Math.min(100, ((p.xp - start) / span) * 100) + '%')));
+    if (bar) requestAnimationFrame(() => requestAnimationFrame(() => (bar.style.cssText = part(marks.have))));
+    r.shown = true;
+  }
+
+  function showBoard(r) {
+    const now = performance.now();
+    if (now < boardAt) return;
+    boardAt = now + 250;
+    const list = [...r.ai.map((d) => [d.finish ? Infinity : d.meters, d.name || cars[d.model].name]), [r.course.progress, cars[actions.car().id].name, 1]].sort((a, b) => b[0] - a[0]);
+    const mine = r.course.progress, v = Math.max(8, Math.abs(actions.car().speed));
+    while (board.children.length < list.length) board.append(h('li', null, h('i.num'), h('span'), h('b.num')));
+    while (board.children.length > list.length) board.lastChild.remove();
+    list.forEach(([m, name, me], i) => {
+      const [n, who, d] = board.children[i].children;
+      board.children[i].classList.toggle('me', !!me);
+      label(n, i + 1);
+      label(who, name);
+      label(d, me ? '' : m === Infinity ? '已冲线' : (m > mine ? '−' : '+') + (Math.abs(m - mine) / v).toFixed(1));
+    });
+  }
+
   function tick(r, c) {
-    bar.hidden = !r || r.phase === 'result';
-    $('count').hidden = !r || r.phase !== 'countdown';
+    const phase = r?.phase, running = phase === 'running';
+    bar.hidden = !r || phase === 'result' || phase === 'grid';
+    board.hidden = !running || !r.ai.length;
+    document.body.classList.toggle('racing', !!r);
+    document.body.classList.toggle('racing-grid', phase === 'grid');
+    // 加载时画布还没有尺寸，露出来那一帧再画。
+    if (phase === 'grid' && gridLine?.clientWidth) {
+      drawRidge(gridLine, r.course, actions.geo);
+      gridLine = null;
+    }
+    if (grid.hidden !== (phase !== 'grid')) {
+      grid.hidden = phase !== 'grid';
+      if (!grid.hidden) showGrid(r);
+    }
+    const digit = phase === 'countdown' ? Math.min(3, Math.max(1, Math.ceil(r.count))) : 0;
+    if (digit !== counted) {
+      if (digit) {
+        label(count, digit);
+        count.hidden = true;
+        void count.offsetWidth;
+      } else if (running && counted) {
+        if (r.event.leg) yell(r.event.name, byId[r.event.region].host + '在前面　' + r.event.leg + '/8');
+        else yell('出发！');
+        rank = r.rank;
+        closing = false;
+      }
+      counted = digit;
+    }
+    count.hidden = !digit;
     if (r && !bar.hidden) {
-      const [pos, time] = bar.children;
+      const [pos, run] = bar.children, [track, times, line] = run.children;
       label(pos.children[0], r.rank);
       label(pos.children[1], '/' + r.fieldSize);
-      label(time.children[0], clock(r.elapsed));
-      let value = Math.min(r.next + 1, r.checks.length) + ' / ' + r.checks.length;
-      if (r.event.special === 'aurora') value += '　' + Math.round(r.brightness * 100) + '%';
-      if (r.event.special === 'sunset') value += '　☀ ' + r.sunAltitude.toFixed(1) + '°';
-      if (r.event.special === 'horses') {
-        const gap = Math.round(r.rival - r.course.progress);
-        value += '　领头马 ' + (gap >= 0 ? '+' : '−') + Math.abs(gap) + ' m';
+      if (rank !== r.rank) {
+        pos.classList.remove('up', 'down');
+        void pos.offsetWidth;
+        if (rank) pos.classList.add(r.rank < rank ? 'up' : 'down');
+        rank = r.rank;
       }
-      label(time.children[1], value);
-      if (r.phase !== 'countdown') gap(bar.children[2], r.target, r.elapsed, r.course.progress);
-      else bar.children[2].hidden = true;
+      const L = r.course.length;
+      track.firstChild.style.width = Math.min(100, (r.course.progress / L) * 100).toFixed(1) + '%';
+      const dots = track.lastChild;
+      while (dots.children.length < r.ai.length) dots.append(h('i'));
+      while (dots.children.length > r.ai.length) dots.lastChild.remove();
+      r.ai.forEach((d, i) => (dots.children[i].style.left = Math.min(100, (d.meters / L) * 100).toFixed(1) + '%'));
+      label(times.children[0], clock(r.elapsed));
+      let value = r.event.points || r.event.special ? Math.min(r.next + 1, r.checks.length) + '/' + r.checks.length : '';
+      if (r.event.laps > 1) value = '第 ' + Math.min(r.event.laps, Math.floor(r.course.progress / r.course.lapLength) + 1) + '/' + r.event.laps + ' 圈';
+      if (r.event.special === 'aurora') value += '　极光 ' + Math.round(r.brightness * 100) + '%';
+      if (r.event.special === 'sunset') value += '　太阳 ' + r.sunAltitude.toFixed(1) + '°';
+      if (r.event.special === 'horses') {
+        const lead = Math.round(r.rival - r.course.progress);
+        value += '　领头马 ' + (lead >= 0 ? '+' : '−') + Math.abs(lead) + ' 米';
+      }
+      label(times.children[2], value);
+      if (running) gap(times.children[1], r.target, r.elapsed, r.course.progress);
+      else times.children[1].hidden = true;
       // 走出两米才重画。
       const step = Math.floor(r.course.progress / 2);
-      if (ridge.race !== r || ridge.step !== step || ridge.wide !== time.lastChild.clientWidth) {
-        ridge = { race: r, step, wide: time.lastChild.clientWidth };
-        drawRidge(time.lastChild, r.course, actions.geo, r.course.progress, r.checks.slice(0, -1).filter((_, i) => i % Math.ceil(r.checks.length / 16) === 0));
+      if (ridge.race !== r || ridge.step !== step || ridge.wide !== line.clientWidth) {
+        ridge = { race: r, step, wide: line.clientWidth };
+        drawRidge(line, r.course, actions.geo, r.course.progress, r.checks.slice(0, -1).filter((_, i) => i % Math.ceil(r.checks.length / 16) === 0));
       }
-      label($('count'), Math.max(1, Math.ceil(r.count)));
+      if (running && r.closing !== closing) {
+        closing = r.closing;
+        if (closing) yell('最后 ' + Math.round((L - r.course.progress) / 100) * 100 + ' 米', '', 'low');
+      }
+      bar.classList.toggle('closing', r.closing);
+      if (running && r.ai.length && document.body.classList.contains('pc')) showBoard(r);
     }
-    $('checkpoint').hidden = !r || !r.missed;
-    if (r?.missed) {
+    check.hidden = !r || !r.missed || !running;
+    if (!check.hidden) {
       const car = actions.car(),
         dx = r.gate.x - car.x,
         dy = r.gate.y - car.y,
         angle = Math.atan2(dx, dy) - car.heading;
-      const arrow = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][
-        ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8
-      ];
-      $('checkpoint').textContent = arrow + '　检查点　' + Math.ceil(Math.hypot(dx, dy)) + ' m';
+      const arrow = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8];
+      check.textContent = arrow + '　检查点 ' + Math.ceil(Math.hypot(dx, dy)) + ' 米';
     }
-    chain.hidden = !c.points || (!!r && r.phase === 'result');
+    chain.hidden = !c.points || phase === 'result';
     if (!chain.hidden) {
       label(chain.children[0], c.kind);
-      label(chain.children[1], '×' + c.multiplier.toFixed(2));
+      label(chain.children[1], '×' + String(+c.multiplier.toFixed(2)));
       label(chain.children[2], c.points.toLocaleString());
-      chain.lastChild.firstChild.style.width = Math.max(0, (c.timer / 3.5) * 100) + '%';
+      chain.lastChild.firstChild.style.transform = 'scaleX(' + c.life.toFixed(3) + ')';
+      if (hits !== c.hits) {
+        hits = c.hits;
+        chain.className = 'm' + Math.min(4, Math.floor(c.multiplier));
+        chain.classList.toggle('pop', hits % 2 === 0);
+        chain.classList.toggle('pop2', hits % 2 === 1);
+      }
     }
-    result.hidden = !r || r.phase !== 'result';
-    document.body.classList.toggle('racing', !!r);
-    if (result.hidden) {
+    const done = phase === 'result' && r.shown;
+    if (!done) {
+      result.hidden = true;
+      document.body.classList.remove('settled');
       drawn = null;
       return;
     }
     if (r === drawn) return;
     drawn = r;
-    const p = actions.progress(),
-      gain = r.reward;
-    result.innerHTML =
-      '<div class="placing"><strong></strong><span></span></div><h2></h2><div class="panel lava winnings"><section>克朗<b></b></section><section>经验<b></b></section><div class="xp-track"><i></i></div><p></p><footer></footer></div>';
-    result.querySelector('strong').textContent = r.success ? r.rank : '×';
-    result.querySelector('span').textContent = r.success ? ' / ' + r.fieldSize : '未完成';
-    result.querySelector('h2').textContent =
-      clock(r.elapsed) + '　' + ['', '铜', '银', '金'][r.medal] + (gain.pb ? '　PB' : '');
-    const rows = result.querySelectorAll('section b');
-    rows[0].textContent = '+' + gain.money.toLocaleString();
-    rows[1].textContent = '+' + gain.xp + ' XP';
-    const lv = levelOf(p.xp),
-      start = levelXP(lv),
-      span = levelXP(lv + 1) - start;
-    const xpBar = result.querySelector('.xp-track i');
-    xpBar.style.width = Math.max(0, ((gain.before - start) / span) * 100) + '%';
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => (xpBar.style.width = Math.min(100, ((p.xp - start) / span) * 100) + '%')),
-    );
-    const medal = document.createElement('i');
-    medal.className = 'result-medal earned-' + r.medal;
-    if (r.medal) result.querySelector('h2').prepend(medal);
-    result.querySelector('p').textContent = gain.unlock ? '♢　' + gain.unlock : 'Lv. ' + lv;
-    result.querySelector('p').classList.toggle('new-car', !!gain.unlock);
-    result.querySelector('.winnings').classList.toggle('level-up', levelOf(gain.before) < lv);
-    result.querySelector('footer').append(
-      btn('再来一次', () => actions.start(r.event), 'primary'),
-      btn('自由驾驶', () => actions.leave()),
-    );
+    showResult(r);
+    result.hidden = false;
+    document.body.classList.add('settled');
+  }
+  function fly(text, cls) {
+    const el = h('b.' + cls + '.num', null, text);
+    layer.append(el);
+    el.onanimationend = () => el.remove();
   }
   return {
     gap,
-    bank(points) {
-      const el = document.createElement('b');
-      el.className = 'banked';
-      el.textContent = '+' + Math.ceil(points / 22) + ' XP';
-      layer.append(el);
-      el.onanimationend = () => el.remove();
-    },
-    clearNotice() {
-      clearTimeout(timer);
-      msg.hidden = true;
-    },
-    notify,
+    bank: (points) => fly('+' + Math.ceil(points / 22) + ' 经验', 'banked'),
+    broke: (points) => fly('断了　−' + points.toLocaleString(), 'broken'),
+    /** met：和当地人换了前后，喊名字。 */
+    overtake: (r, met) => yell(!met ? '超！' : met.past ? '超过' + met.name : met.name + '过去了', '第' + place[Math.min(7, r.ai.filter((d) => d.finish || d.meters > r.course.progress).length + 1)], !met || met.past ? 'side' : 'side back'),
+    clearNotice: queue.clear,
+    notify: queue.say,
+    tip: queue.tip,
+    notices: queue,
     tick,
     showEntry,
+    caption(text) {
+      tip.hidden = !text;
+      tip.textContent = text;
+    },
+    skip: (f) => (skip.onclick = f),
+    rewind(back, left) {
+      label(tape.children[1], '−' + back.toFixed(1) + ' 秒');
+      tape.lastChild.firstChild.style.transform = 'scaleX(' + (left / Math.max(0.1, left + back)).toFixed(3) + ')';
+    },
+    /** 一直挂着的下一步。 */
+    goal(g) {
+      aim.hidden = !g.name;
+      const [small, big] = aim.lastChild.children;
+      if (small.textContent === g.text && big.textContent === g.name) return;
+      small.textContent = g.text;
+      big.textContent = g.name;
+      aim.classList.remove('fresh');
+      void aim.offsetWidth;
+      aim.classList.add('fresh');
+    },
+    /** 盖章：章砸下来，再报名字和奖励。 */
+    stamp(s, done) {
+      const r = byId[s.id], last = s.id === 'finale', gift = s.car ? cars[s.car].name + (s.money ? '　折 ' + num(s.money) + ' 克朗' : '') : num(s.money) + ' 克朗';
+      const drive = s.car && !s.money;
+      seal.className = 'modal' + (s.silver ? ' silver' : '');
+      seal.replaceChildren(
+        h('div.splash'),
+        h('div.seal', { html: stampArt(s.id) }),
+        h('div.story', null,
+          h('p', null, last ? '八段路，' + clock(s.seconds) : s.silver ? '冬天的章　' + s.count + '/8' : '第 ' + s.count + ' 枚章'),
+          h('h2', null, last ? finale.name : r.name),
+          h('p', null, last ? '一圈跑完，护照合上。' : s.silver ? r.host + '：冬天也拦不住你。' : r.host + '：' + r.done),
+          h('p.award', null, gift)),
+        h('footer', null, h('button.go', { onclick: () => { seal.hidden = true; done(drive); } }, drive ? '领车' : '接着开')),
+      );
+      seal.hidden = false;
+    },
+    /** 新车：名字由车后大字给，这里只放档次和「开走」。 */
+    prize(car, done) {
+      prize.replaceChildren(
+        h('p.got', null, '归你了'),
+        h('footer', null, h('span.cls.' + car.grade.toLowerCase(), null, car.grade), h('button.go', { onclick: () => { prize.hidden = true; done(); } }, '开走')),
+      );
+      prize.hidden = false;
+    },
     freeze(image, name) {
-      const el = $('freeze');
-      el.firstChild.src = image;
-      el.lastChild.textContent = name;
-      el.hidden = false;
+      freeze.firstChild.src = image;
+      freeze.lastChild.textContent = name;
+      freeze.hidden = false;
       return new Promise((resolve) =>
         setTimeout(() => {
-          el.hidden = true;
+          freeze.hidden = true;
           resolve();
-        }, 800),
+        }, 1100),
       );
     },
   };

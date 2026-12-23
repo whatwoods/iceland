@@ -1,0 +1,1214 @@
+/* 本周和转盘。1rem = 设计稿 10 px；先写手机，电脑那套在各段后面。 */
+.wk,
+.wl {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+.wk {
+  background: rgba(21, 19, 15, 0.93);
+}
+.wk h3,
+.wk .wl h2 {
+  margin: 0;
+}
+.wk ol,
+.wl ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wk .btn {
+  height: 4.6rem;
+  font-size: 1.9rem;
+}
+.wk .cls {
+  flex: none;
+}
+
+/* ===== 左边：季节 ===== */
+.wk-slab {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--L) + 28rem);
+  background: var(--y);
+  color: var(--k);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 7rem) 100%, 0 100%);
+}
+.wk-slab .icon-btn {
+  position: absolute;
+  left: var(--L);
+  top: var(--T);
+  color: #fff;
+  background: var(--k);
+}
+.wk-slab .left {
+  position: absolute;
+  left: calc(var(--L) + 7.6rem);
+  top: calc(var(--T) + 0.3rem);
+  line-height: 1.1;
+}
+.wk-slab .left span {
+  display: block;
+  font-size: 1.3rem;
+}
+.wk-slab .left b {
+  font-size: 2.2rem;
+}
+.wk-slab > strong {
+  position: absolute;
+  left: calc(var(--L) + 1rem);
+  top: calc(var(--T) + 4rem);
+  font-size: 17rem;
+  line-height: 1;
+}
+.wk-slab > img {
+  position: absolute;
+  left: calc(var(--L) - 2.6rem);
+  bottom: calc(var(--B) + 8rem);
+  width: 23rem;
+  filter: drop-shadow(0 0.8rem 0.7rem rgba(21, 19, 15, 0.45));
+}
+.wk-slab > img.in {
+  animation: wk-drive 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes wk-drive {
+  from { transform: translateX(-26rem); }
+}
+.wk-slab .want {
+  position: absolute;
+  left: var(--L);
+  bottom: calc(var(--B) + 5rem);
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  white-space: nowrap;
+  font-size: 1.9rem;
+}
+.wk-slab .want span {
+  font-size: 1.5rem;
+}
+.wk-slab .follow {
+  position: absolute;
+  left: var(--L);
+  bottom: calc(var(--B) - 0.6rem);
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  height: 4.4rem;
+  font-size: 1.6rem;
+}
+.wk-slab .follow i {
+  width: 3.8rem;
+  height: 2rem;
+  background: rgba(21, 19, 15, 0.3);
+  clip-path: polygon(0.5rem 0, 100% 0, calc(100% - 0.5rem) 100%, 0 100%);
+}
+.wk-slab .follow i::after {
+  content: '';
+  display: block;
+  width: 1.9rem;
+  height: 100%;
+  background: rgba(21, 19, 15, 0.5);
+  clip-path: inherit;
+  transition: transform 0.15s;
+}
+.wk-slab .follow[aria-checked='true'] i::after {
+  background: var(--k);
+  transform: translateX(1.9rem);
+}
+.swatch {
+  --f: linear-gradient(115deg, rgba(255, 255, 255, 0.34), transparent 45%);
+  flex: none;
+  width: 4rem;
+  height: 2.2rem;
+  clip-path: polygon(0.7rem 0, 100% 0, calc(100% - 0.7rem) 100%, 0 100%);
+  background:
+    var(--f),
+    linear-gradient(90deg, transparent calc(var(--a) - 5%), #dcdcdc 0, #dcdcdc calc(var(--a) + 5%), transparent 0, transparent calc(var(--b) - 5%), #dcdcdc 0, #dcdcdc calc(var(--b) + 5%), transparent 0),
+    var(--c);
+}
+.swatch.f1 {
+  --f: linear-gradient(115deg, rgba(255, 255, 255, 0.7), transparent 30%, transparent 66%, rgba(255, 255, 255, 0.35));
+}
+.swatch.f2 {
+  --f: linear-gradient(transparent, transparent);
+}
+.swatch.plain {
+  background: var(--f), var(--c);
+}
+
+/* ===== 右边 ===== */
+.wk-main {
+  position: absolute;
+  left: calc(var(--L) + 26.6rem);
+  right: var(--R);
+  top: var(--T);
+  bottom: var(--B);
+  display: flex;
+  flex-direction: column;
+}
+.wk-track {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.8rem;
+  height: 7.2rem;
+  padding-left: 1.6rem;
+}
+.wk-track .sum {
+  flex: none;
+  line-height: 1;
+}
+.wk-track .sum b {
+  font-size: 4.4rem;
+}
+.wk-track .sum span {
+  margin-left: 0.5rem;
+  font-size: 1.4rem;
+  color: var(--soft);
+}
+.wk-track .rail {
+  position: relative;
+  flex: 1;
+  height: 1.2rem;
+  margin: 0.4rem 4rem 0 0;
+  background: var(--faint);
+  transform: skewX(-14deg);
+}
+.wk-track .rail em {
+  display: block;
+  height: 100%;
+  background: var(--y);
+  transition: width 0.4s;
+}
+.gift {
+  position: absolute;
+  top: -0.4rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 5.6rem;
+  padding-top: 2.2rem;
+  white-space: nowrap;
+  color: #fff;
+  transform: skewX(14deg);
+  font-size: 1.4rem;
+}
+.gift::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0.5rem;
+  height: 2rem;
+  background: #fff;
+  transform: skewX(-14deg);
+}
+.gift b {
+  font-size: 1.6rem;
+  line-height: 1;
+}
+.gift span {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+  color: var(--soft);
+}
+.gift .swatch {
+  width: 2.6rem;
+  height: 1.4rem;
+}
+.gift.got::before {
+  background: var(--y);
+}
+.gift.ready span {
+  padding: 0.4rem 1.4rem;
+  font-size: 1.7rem;
+  color: var(--k);
+  background: var(--y);
+  clip-path: var(--cut-s);
+  animation: wk-nudge 1.1s infinite;
+}
+.gift.ready b {
+  display: none;
+}
+@keyframes wk-nudge {
+  50% { transform: translateY(-0.3rem); }
+}
+
+/* 每一块 */
+.wk-block {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wk-block > .cap {
+  display: none;
+}
+.wk-block .top {
+  display: flex;
+  align-items: baseline;
+  gap: 1.2rem;
+  min-width: 0;
+}
+.wk-block h3 {
+  flex: none;
+  font-size: 2.8rem;
+  line-height: 1.1;
+}
+.wk-block .top p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.5rem;
+  color: var(--soft);
+}
+.wk-block .act {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2rem;
+  margin-top: auto;
+}
+.wk-block .act p {
+  font-size: 1.5rem;
+  white-space: nowrap;
+}
+.pay {
+  color: var(--y);
+}
+.stages button,
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  width: 100%;
+  text-align: left;
+  white-space: nowrap;
+}
+.stages button > span,
+.steps li > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stages em {
+  color: var(--soft);
+}
+.stages strong {
+  text-align: right;
+}
+.table li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  white-space: nowrap;
+}
+.table span {
+  flex: 1;
+}
+.table .me {
+  background: var(--y);
+  color: var(--k);
+}
+.tick {
+  flex: none;
+  width: 2.2rem;
+  height: 2.2rem;
+  border: 0.2rem solid var(--faint);
+  transform: skewX(-10deg);
+}
+.tick.on {
+  border-color: var(--y);
+  background: var(--y);
+  color: var(--k);
+}
+.tick .ico {
+  width: 100%;
+  height: 100%;
+  stroke-width: 3.4;
+}
+.steps li {
+  color: var(--soft);
+}
+.steps .now {
+  color: #fff;
+}
+.steps .now .tick {
+  border-color: #fff;
+}
+.spots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+.trap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.1);
+  clip-path: var(--cut);
+}
+.trap + .trap {
+  margin-left: -0.6rem;
+}
+.trap strong {
+  line-height: 1;
+}
+.trap .go {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: auto;
+}
+.trap .go .ico {
+  width: 1.8rem;
+  height: 1.8rem;
+}
+.trap.done {
+  color: var(--soft);
+}
+.trap.done .ico {
+  stroke: var(--y);
+}
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+}
+.meter i {
+  flex: 1;
+  height: 1.2rem;
+  background: var(--faint);
+  transform: skewX(-14deg);
+}
+.meter em {
+  display: block;
+  height: 100%;
+  background: var(--y);
+}
+.b-trip canvas.ridge {
+  height: 5.4rem;
+  margin: auto 0 0;
+}
+body.pc .b-trip canvas.ridge {
+  height: 4rem;
+}
+.week-dots {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.week-dots i {
+  width: 2.2rem;
+  height: 1.4rem;
+  background: var(--faint);
+  transform: skewX(-14deg);
+}
+.week-dots .on {
+  background: var(--y);
+}
+.week-dots span {
+  margin-left: 0.8rem;
+  font-size: 1.5rem;
+}
+.tickets {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+}
+.tickets b {
+  color: var(--y);
+  line-height: 1;
+}
+
+/* 手机：一次一件 */
+body.phone .wk-block {
+  flex: 1;
+  min-height: 0;
+}
+body.phone .wk-block:not(.b-main) .top {
+  padding-left: 1.2rem;
+}
+body.phone .wk-block .act {
+  padding-left: 0.4rem;
+}
+body.phone .b-main {
+  display: grid;
+  grid-template: auto 1fr auto / minmax(0, 1fr) 15.4rem;
+  column-gap: 1.6rem;
+}
+body.phone .b-main .top {
+  padding-left: 0.8rem;
+}
+body.phone .b-main .table {
+  grid-area: 1 / 2 / 3 / 3;
+}
+body.phone .b-main .act {
+  grid-column: 1 / 3;
+}
+body.phone .stages {
+  align-self: center;
+  margin-left: 0.2rem;
+}
+body.phone .stages button {
+  height: 3.2rem;
+  padding: 0 0.6rem;
+  font-size: 1.6rem;
+}
+body.phone .stages .now {
+  background: rgba(255, 255, 255, 0.14);
+}
+body.phone .table li {
+  height: 2.2rem;
+  padding: 0 1rem;
+  font-size: 1.5rem;
+}
+body.phone .steps {
+  margin: auto 0 auto 0.8rem;
+}
+body.phone .steps li {
+  height: 3rem;
+  font-size: 1.8rem;
+}
+body.phone .spots {
+  flex: 1;
+  margin: 1rem 0;
+}
+body.phone .trap {
+  padding: 1.2rem 1.6rem 1rem 2.2rem;
+  font-size: 1.7rem;
+}
+body.phone .trap strong {
+  margin-top: 0.8rem;
+  font-size: 4rem;
+}
+body.phone .trap small {
+  margin-left: 0.4rem;
+  font-size: 1.5rem;
+}
+body.phone .wk-block .facts {
+  margin: auto 0 auto 1rem;
+}
+body.phone .meter,
+body.phone .week-dots {
+  margin: auto 0 0 1rem;
+}
+body.phone .meter b {
+  font-size: 2.4rem;
+}
+body.phone .tickets {
+  margin: auto 0 auto 1rem;
+  font-size: 2rem;
+}
+body.phone .tickets b {
+  font-size: 7rem;
+}
+.wk-tabs {
+  display: flex;
+  margin-top: 1rem;
+}
+.wk-tabs button {
+  position: relative;
+  flex: 1;
+  height: 4.4rem;
+  font-size: 1.8rem;
+  background: rgba(255, 255, 255, 0.12);
+  clip-path: var(--cut-s);
+}
+.wk-tabs button + button {
+  margin-left: -0.3rem;
+}
+.wk-tabs .on {
+  background: #fff;
+  color: var(--k);
+}
+.wk-tabs b {
+  margin-left: 0.4rem;
+  color: var(--y);
+}
+.wk-tabs .on b {
+  color: inherit;
+}
+.wk-tabs i {
+  position: absolute;
+  right: 1.2rem;
+  top: 0.7rem;
+  width: 0.7rem;
+  height: 0.7rem;
+  background: var(--y);
+  transform: skewX(-14deg);
+}
+
+/* 电脑：六块摊开 */
+body.pc .wk-slab {
+  width: 50rem;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 13rem) 100%, 0 100%);
+}
+body.pc .wk-slab .icon-btn {
+  min-width: 7.6rem;
+  height: 5.6rem;
+}
+body.pc .wk-slab .left {
+  left: calc(var(--L) + 9.6rem);
+  top: calc(var(--T) - 0.2rem);
+}
+body.pc .wk-slab .left span {
+  font-size: 1.8rem;
+}
+body.pc .wk-slab .left b {
+  font-size: 3.4rem;
+}
+body.pc .wk-slab > strong {
+  left: calc(var(--L) - 0.6rem);
+  top: 13rem;
+  font-size: 34rem;
+}
+body.pc .wk-slab > img {
+  left: 0.4rem;
+  bottom: 23.5rem;
+  width: 43rem;
+}
+body.pc .wk-slab .want {
+  bottom: 15rem;
+  gap: 1.2rem;
+  font-size: 3.4rem;
+}
+body.pc .wk-slab .want span {
+  font-size: 2rem;
+}
+body.pc .wk-slab .want .swatch {
+  width: 6.4rem;
+  height: 3.4rem;
+}
+body.pc .wk-slab .follow {
+  bottom: var(--B);
+  gap: 1.2rem;
+  height: 5rem;
+  font-size: 2rem;
+}
+body.pc .wk-main {
+  left: 46.6rem;
+}
+body.pc .wk-track {
+  gap: 3rem;
+  height: 12.6rem;
+  padding-left: 4rem;
+}
+body.pc .wk-track .sum b {
+  font-size: 8.6rem;
+}
+body.pc .wk-track .sum span {
+  font-size: 2.2rem;
+}
+body.pc .wk-track .rail {
+  height: 1.8rem;
+  margin: 1.6rem 7rem 0 0;
+}
+body.pc .gift {
+  padding-top: 3.2rem;
+  font-size: 2rem;
+}
+body.pc .gift::before {
+  height: 2.6rem;
+}
+body.pc .gift b {
+  font-size: 2.4rem;
+}
+body.pc .gift.ready span {
+  font-size: 2.2rem;
+}
+body.pc .wk-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 37fr) minmax(0, 28fr) / repeat(20, minmax(0, 1fr));
+  gap: 1.2rem;
+}
+body.pc .wk-block {
+  padding: 1.6rem 2rem 1.8rem;
+  background: var(--ink);
+  border-top: 0.3rem solid var(--faint);
+}
+body.pc .wk-block.first {
+  border-top-color: var(--y);
+}
+body.pc .wk-block > .cap {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  height: 2.8rem;
+  margin-bottom: 0.6rem;
+  white-space: nowrap;
+  font-size: 1.8rem;
+  color: var(--soft);
+}
+body.pc .wk-block > .cap em {
+  padding: 0.2rem 1.6rem;
+  font-size: 1.7rem;
+  color: var(--k);
+  background: var(--y);
+  clip-path: var(--cut-s);
+}
+body.pc .b-main { grid-column: span 12; }
+body.pc .b-list { grid-column: span 8; }
+body.pc .b-spot { grid-column: span 7; }
+body.pc .b-trip { grid-column: span 5; }
+body.pc .b-day,
+body.pc .b-wheel { grid-column: span 4; }
+body.pc .wk-block h3 {
+  font-size: 3.6rem;
+}
+body.pc .wk-block .top p {
+  font-size: 1.9rem;
+}
+body.pc .wk-block .act p {
+  font-size: 1.9rem;
+}
+body.pc .b-main {
+  display: grid;
+  grid-template: auto auto 1fr auto / minmax(0, 1fr) 17.6rem;
+  column-gap: 2.4rem;
+}
+body.pc .b-main > .cap,
+body.pc .b-main .act {
+  grid-column: 1 / 3;
+}
+body.pc .b-main .table {
+  grid-area: 2 / 2 / 4 / 3;
+}
+body.pc .stages {
+  align-self: center;
+}
+body.pc .stages button {
+  height: 5rem;
+  padding: 0 1rem;
+  font-size: 2rem;
+}
+body.pc .stages button:hover:not(:disabled),
+body.pc .stages .now {
+  background: rgba(255, 255, 255, 0.12);
+}
+body.pc .stages strong {
+  width: 3.6rem;
+}
+body.pc .table li {
+  height: 3.3rem;
+  padding: 0 1.2rem;
+  font-size: 1.9rem;
+}
+body.pc .steps {
+  margin: auto 0;
+}
+body.pc .steps li {
+  height: 4.4rem;
+  font-size: 2rem;
+}
+body.pc .wk-block .btn {
+  height: 5.4rem;
+  font-size: 2.1rem;
+}
+/* 窄的三块标题和说明上下排 */
+body.pc .b-trip .top,
+body.pc .b-day .top,
+body.pc .b-wheel .top {
+  display: block;
+}
+body.pc .b-trip h3,
+body.pc .b-day h3,
+body.pc .b-wheel h3 {
+  font-size: 3rem;
+}
+body.pc .b-trip .top p,
+body.pc .b-day .top p,
+body.pc .b-wheel .top p {
+  font-size: 1.6rem;
+}
+body.pc .b-trip .act p,
+body.pc .b-day .act p,
+body.pc .b-wheel .act p {
+  font-size: 1.6rem;
+}
+body.pc .b-day.first > .cap b {
+  display: none;
+}
+body.pc .b-wheel .act p {
+  white-space: normal;
+}
+body.pc .b-day .btn,
+body.pc .b-wheel .btn {
+  padding: 0 1.8rem;
+}
+body.pc .spots {
+  flex: 1;
+  margin-top: 1.2rem;
+}
+body.pc .trap {
+  padding: 1.4rem 1rem 1.2rem 2rem;
+  font-size: 1.9rem;
+}
+body.pc .trap:hover {
+  color: var(--k);
+  background: var(--y);
+}
+body.pc .trap strong {
+  margin-top: 0.8rem;
+  font-size: 4.2rem;
+}
+body.pc .trap small {
+  margin-left: 0.3rem;
+  font-size: 1.5rem;
+}
+body.pc .wk-block .facts {
+  margin: auto 0;
+}
+body.pc .meter,
+body.pc .week-dots {
+  margin-top: auto;
+}
+body.pc .meter b {
+  font-size: 2rem;
+}
+body.pc .week-dots {
+  flex-wrap: wrap;
+}
+body.pc .week-dots i {
+  width: 1.3rem;
+  margin-right: -0.1rem;
+}
+body.pc .week-dots span {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1.6rem;
+}
+body.pc .tickets {
+  margin: auto 0;
+  font-size: 2.2rem;
+}
+body.pc .tickets b {
+  font-size: 7.4rem;
+}
+
+/* ===== 收礼物 ===== */
+.wk-got {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(21, 19, 15, 0.6);
+}
+.wk-got .card {
+  padding: 2.2rem 5.4rem 2.4rem 6.4rem;
+  background: var(--y);
+  color: var(--k);
+  clip-path: polygon(5rem 0, 100% 0, calc(100% - 5rem) 100%, 0 100%);
+  animation: wk-slam 0.32s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes wk-slam {
+  from { opacity: 0; transform: scale(1.5); }
+}
+.wk .wk-got h2 {
+  font-size: 6rem;
+  line-height: 1.05;
+}
+.wk-got p {
+  font-size: 2rem;
+}
+.wk-got .facts {
+  margin: 1.4rem 0 1.8rem;
+}
+.wk-got .btn {
+  background: rgba(21, 19, 15, 0.16);
+}
+.wk-got .btn.primary {
+  background: var(--k);
+  color: #fff;
+}
+body.pc .wk .wk-got h2 {
+  font-size: 11rem;
+}
+body.pc .wk-got p {
+  font-size: 3rem;
+}
+body.pc .wk-got .facts {
+  margin: 2.4rem 0 3rem;
+}
+body.pc .wk-got .btn {
+  height: 6.4rem;
+  font-size: 2.6rem;
+}
+
+/* ===== 转盘 ===== */
+.wl {
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  padding: var(--T) 0 var(--B);
+  background: #15130f;
+}
+.wl-top {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+  padding: 0 var(--R) 0 var(--L);
+}
+.wl-top .icon-btn {
+  background: rgba(255, 255, 255, 0.14);
+}
+.wk .wl h2 {
+  font-size: 2.8rem;
+}
+.wl .have {
+  margin-left: 0.6rem;
+  font-size: 1.6rem;
+}
+.wl .have b {
+  margin-right: 0.5rem;
+  font-size: 2.8rem;
+  color: var(--y);
+}
+.wl-stage {
+  position: relative;
+  flex: none;
+  height: 15.4rem;
+  margin: 1rem 0 0;
+  overflow: hidden;
+}
+.reel {
+  --s: 2.4rem;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.reel.r0 { clip-path: polygon(0 0, calc(33.4% + var(--s)) 0, calc(33.4% - var(--s)) 100%, 0 100%); }
+.reel.r1 { clip-path: polygon(calc(33.4% + var(--s)) 0, calc(66.6% + var(--s)) 0, calc(66.6% - var(--s)) 100%, calc(33.4% - var(--s)) 100%); }
+.reel.r2 { clip-path: polygon(calc(66.6% + var(--s)) 0, 100% 0, 100% 100%, calc(66.6% - var(--s)) 100%); }
+.run .reel.r0 { clip-path: polygon(0 0, calc(33.4% + var(--s) - 0.5rem) 0, calc(33.4% - var(--s) - 0.5rem) 100%, 0 100%); }
+.run .reel.r1 { clip-path: polygon(calc(33.4% + var(--s) + 0.5rem) 0, calc(66.6% + var(--s) - 0.5rem) 0, calc(66.6% - var(--s) - 0.5rem) 100%, calc(33.4% - var(--s) + 0.5rem) 100%); }
+.run .reel.r2 { clip-path: polygon(calc(66.6% + var(--s) + 0.5rem) 0, 100% 0, 100% 100%, calc(66.6% - var(--s) + 0.5rem) 100%); }
+.strip {
+  height: 100%;
+  will-change: transform;
+}
+.reel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+}
+.reel.lock::after {
+  animation: wl-flash 0.3s;
+}
+@keyframes wl-flash {
+  from { opacity: 0.85; }
+}
+.wl-stage.hit {
+  animation: wl-shake 0.22s;
+}
+@keyframes wl-shake {
+  25% { transform: translateY(0.7rem); }
+  60% { transform: translateY(-0.4rem); }
+}
+.bn {
+  --w: min(calc((100vw - 26rem) / var(--n)), 11.6rem);
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 1.6rem;
+  height: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  color: #fff;
+  background: #37322a;
+}
+.bn b,
+.bn span {
+  position: relative;
+  line-height: 15.4rem;
+}
+.bn b {
+  font-size: var(--w);
+}
+.bn span {
+  font-size: 2.6rem;
+}
+.bn .cls {
+  display: inline-block;
+  font-size: 0.8em;
+  line-height: 1.3;
+}
+.bn.large {
+  color: var(--k);
+  background: #fff;
+}
+.bn.livery {
+  color: var(--k);
+  background: var(--c);
+}
+.bn.livery.dark {
+  color: #fff;
+}
+.bn.car {
+  color: var(--k);
+  background: var(--y);
+}
+/* 车身上那种条纹，横着贯穿整条。 */
+.bn .band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9%;
+  height: 11%;
+  background: linear-gradient(#dcdcdc 38%, transparent 0, transparent 62%, #dcdcdc 0);
+}
+.bn .band.one {
+  height: 5%;
+  background: #dcdcdc;
+}
+.wl-stage.done {
+  animation: wl-land 0.3s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+@keyframes wl-land {
+  from { transform: scale(1.06); }
+}
+.wl-stage .shot {
+  position: absolute;
+  right: calc(var(--R) - 1rem);
+  bottom: 0;
+  height: 96%;
+  filter: drop-shadow(0 0.8rem 0.8rem rgba(0, 0, 0, 0.5));
+  animation: wl-park 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes wl-park {
+  from { transform: translateX(60rem); }
+}
+.wl-stage.with .bn {
+  justify-content: flex-start;
+  padding-left: calc(var(--L) + 1rem);
+}
+.wl-stage.with .bn span {
+  position: absolute;
+  left: calc(var(--L) + 1.4rem);
+  top: 0.8rem;
+  line-height: 1.2;
+}
+.wl-say {
+  height: 3rem;
+  padding: 0.5rem var(--R) 0 var(--L);
+  font-size: 1.8rem;
+}
+.wl-low {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 2rem;
+  padding: 0 var(--R) 0 var(--L);
+}
+.wl-info {
+  flex: 1;
+  min-width: 0;
+}
+.wl-info nav {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+.wl-info nav button {
+  height: 4.4rem;
+  padding: 0 1.4rem 0 0;
+  font-size: 1.7rem;
+  color: var(--soft);
+}
+.wl-info nav .on {
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-color: var(--y);
+  text-decoration-thickness: 0.3rem;
+  text-underline-offset: 0.6rem;
+}
+.wl-info nav span {
+  margin-left: auto;
+  font-size: 1.5rem;
+  color: var(--y);
+}
+.wl-info small {
+  display: block;
+  margin-top: 0.4rem;
+  font: 1.1rem/1.4 var(--cjk);
+  color: var(--soft);
+}
+.wl-odds {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.1rem 1.6rem;
+}
+.wl-odds li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  white-space: nowrap;
+  font-size: 1.4rem;
+}
+.wl-closet {
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.wl-closet button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 4.4rem;
+  padding: 0 1rem 0 0;
+  white-space: nowrap;
+  font-size: 1.6rem;
+}
+.wl-closet .on span {
+  color: var(--y);
+}
+.wl-closet .none {
+  line-height: 4.4rem;
+  color: var(--soft);
+}
+.wl-go {
+  flex: none;
+  display: flex;
+}
+.wl-go .btn {
+  height: 5.8rem;
+  font-size: 2.4rem;
+}
+.wl-go .primary {
+  min-width: 17rem;
+}
+body.pc .wk .wl h2 {
+  font-size: 5.4rem;
+}
+body.pc .wl-top .icon-btn {
+  min-width: 7.6rem;
+  height: 5.6rem;
+}
+body.pc .wl .have {
+  margin-left: auto;
+  font-size: 2.4rem;
+}
+body.pc .wl .have b {
+  font-size: 5.4rem;
+}
+body.pc .wl-stage {
+  height: 47rem;
+  margin-top: 2.4rem;
+}
+body.pc .reel {
+  --s: 5.4rem;
+}
+body.pc .bn {
+  --w: min(calc((100vw - 40rem) / var(--n)), 27rem);
+  gap: 3rem;
+}
+body.pc .bn b,
+body.pc .bn span {
+  line-height: 47rem;
+}
+body.pc .bn span {
+  font-size: 4.6rem;
+}
+body.pc .bn .cls {
+  font-size: 0.8em;
+  line-height: 1.3;
+}
+body.pc .wl-stage.with .bn span {
+  top: 2.4rem;
+  line-height: 1.2;
+}
+body.pc .wl-say {
+  height: 6.4rem;
+  padding-top: 1.4rem;
+  font-size: 2.8rem;
+}
+body.pc .wl-low {
+  gap: 5rem;
+}
+body.pc .wl-info nav button {
+  height: 5rem;
+  padding-right: 2.4rem;
+  font-size: 2.2rem;
+}
+body.pc .wl-info nav button:hover {
+  color: #fff;
+}
+body.pc .wl-info nav span {
+  font-size: 2rem;
+}
+body.pc .wl-info small {
+  margin-top: 0.8rem;
+  font-size: 1.4rem;
+}
+body.pc .wl-odds {
+  gap: 0.4rem 3.6rem;
+}
+body.pc .wl-odds li {
+  font-size: 2rem;
+  line-height: 1.7;
+}
+body.pc .wl-closet {
+  flex-wrap: wrap;
+  gap: 0 1.6rem;
+  max-height: 10rem;
+  overflow: auto;
+}
+body.pc .wl-closet button {
+  font-size: 2rem;
+}
+body.pc .wl-go .btn {
+  height: 8.6rem;
+  font-size: 3.4rem;
+}
+body.pc .wl-go .primary {
+  min-width: 28rem;
+}
+
+/* 车库涂装页里拿到的整套排在普通颜色前面。手机两排横着划，电脑竖着滚。 */
+.gr-colors.kept {
+  overflow: auto;
+  scrollbar-width: none;
+}
+body.phone .gr-colors.kept {
+  grid-template: 4.4rem 4.4rem / none;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+}
+body.phone .gr-colors.kept .sw {
+  width: 5.2rem;
+}
+.gr-colors .set {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  height: 4.4rem;
+  padding: 0 1.4rem 0 1rem;
+  clip-path: var(--cut-s);
+  white-space: nowrap;
+  font-size: 1.6rem;
+}
+.gr-colors .set.on {
+  background: #fff;
+  color: var(--k);
+}
+body.pc .gr-colors.kept {
+  max-height: 39rem;
+}
+body.pc .gr-colors .set {
+  grid-column: span 2;
+  height: 5.4rem;
+  font-size: 2rem;
+}

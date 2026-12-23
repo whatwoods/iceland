@@ -3,10 +3,10 @@ import { coursePoint } from './course.js';
 import { follow } from '../world/navigation.js';
 
 // 碰撞盒取半宽、半长，后视镜不算
-const bounds = {};
+export const bounds = {};
 for (const [id, c] of Object.entries(garage)) bounds[id] = { width: c.width * .46, length: c.length * .5 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const entrants = {
+export const entrants = {
   D: ['C', 'box', 'D', 'open', 'camper', 'pickup'],
   C: ['awd', 'pickup', 'box', 'open', 'C', 'coupe'],
   B: ['awd', 'B', 'coupe', 'awd', 'box', 'C'],
@@ -63,6 +63,12 @@ function overlapsTraffic(driver, pose, traffic, manualCar) {
 
 export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   if (d.finish) return;
+  // 几台车在窄弯或交叉口互相让死了：停过四秒的先不管别的对手，开出去再说。
+  if (d.stopped > 4) d.loose = 3;
+  if (d.loose > 0) {
+    d.loose -= dt;
+    traffic = traffic.filter((v) => v === manualCar);
+  }
   const { course, event } = race;
   const q = coursePoint(course, d.meters, d.q),
     far = coursePoint(course, d.meters + Math.max(15, d.speed * 1.25), d.far);
@@ -163,6 +169,14 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
 }
 export class Race {
   /** 放回上一个检查点，计时不停。 */
+  /** 倒带之后重新对准下一个检查点。 */
+  aim() {
+    if (this.next < this.checks.length) this.gate = coursePoint(this.course, this.checks[this.next]);
+  }
+  /** 冲线后的慢镜头里对手接着往前开。 */
+  coast(dt) {
+    for (const d of this.ai) advanceDriver(d, this, dt, null, this.grid, this.auto);
+  }
   rescue(car) {
     const route = this.course, meters = this.next ? this.checks[this.next - 1] : 0, safe = coursePoint(route, meters);
     car.reset?.(safe.x, safe.y, Math.atan2(safe.ux, safe.uy));
@@ -178,11 +192,16 @@ export class Race {
     ghost = null,
     playerModel = { A: 'gt', S: 'super' }[grade] || grade,
   ) {
+    const size = { road: 6, circuit: 5, cross: 3, duel: 1 }[event.type] || 0;
     this.event = event;
     this.course = course;
     this.elapsed = 0;
     this.count = 3;
+    // grid：赛前镜头，按下出发才开始倒数。
     this.phase = 'countdown';
+    this.rewound = false;
+    this.closing = false;
+    this.lastProgress = 0;
     this.next = 0;
     this.missed = 0;
     this.rank = 1;
@@ -192,8 +211,9 @@ export class Race {
     this.ghost = ghost;
     this.trace = { step: 2, points: [0, 0] };
     this.score = 0;
+    // 开赛时定下来，途中改设置不算。
+    this.hard = setting === 'hard' && size > 0;
     this.strength = event.special ? 1 : { D: 0.73, C: 0.88, B: 1, A: 1.12, S: 1.2 }[grade] || 1;
-    const size = { road: 6, circuit: 5, cross: 3, duel: 1 }[event.type] || 0;
     const playerSlot = Math.floor((size + 1) * 0.65);
     const grid = (slot) => (Math.floor(size / 2) - Math.floor(slot / 2)) * 8 + (slot % 2 ? 0 : 2);
     const place = (d, slot, model) => {
@@ -210,7 +230,7 @@ export class Race {
     this.ai = Array.from({ length: size }, (_, i) => {
       const factor =
         (0.98 + (i % 2) * 0.008 + Math.floor(i / 2) * 0.024) * (difficulty[setting] || difficulty.normal);
-      return place(driver(i, 0, factor), i < playerSlot ? i : i + 1, entrants[event.class][i]);
+      return place(driver(i, 0, factor), i < playerSlot ? i : i + 1, event.rivals?.[i] || entrants[event.class][i]);
     });
     this.chase = event.special === 'horses' || event.special === 'plane';
     this.fieldSize = size + (this.chase ? 2 : 1);
@@ -244,7 +264,7 @@ export class Race {
     this.sunAltitude = 13;
   }
   step(dt, car, { autopilot = false, field, combo = 0 } = {}) {
-    if (this.phase === 'result') return;
+    if (this.phase === 'result' || this.phase === 'grid') return;
     if (this.phase === 'countdown') {
       this.count -= dt;
       if (this.count > 0) return;
@@ -287,6 +307,7 @@ export class Race {
     this.elapsed += dt;
     const offset = follow(route, car.x, car.y);
     const progress = route.progress;
+    if (!this.closing && route.length - progress < Math.min(800, route.length * 0.2)) this.closing = true;
     this.rank = 1;
     for (const d of this.ai) if (d.finish || d.meters > progress + 1) this.rank++;
     if (e.type === 'rally' && this.trace.points.length / 2 <= this.elapsed / this.trace.step) {

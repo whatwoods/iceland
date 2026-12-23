@@ -1,0 +1,33 @@
+// 设置的逻辑检查：默认值、老存档换算、坏值、改键互换、页面上每一项都有默认值也都有人用。
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { around, defaults, fresh, goodSettings, keyNames, keyOf, rebind } from '../src/settings.js';
+
+assert.deepEqual(goodSettings(null), fresh());
+assert.equal(goodSettings({ steeringAssist: false }).assist, 'normal');
+assert.equal(goodSettings({ steeringAssist: true }).assist, 'easy');
+assert.equal(goodSettings({ steeringAssist: false, assist: 'raw' }).assist, 'raw');
+assert.equal(goodSettings({ rumble: false }).rumblePower, 0);
+assert.equal(goodSettings({ rumble: true }).rumblePower, 1);
+const bad = goodSettings({ quality: '超高', volume: 9, tilt: 'yes', keys: { gas: 'Escape', hand: '<b>' }, fov: NaN, camera: 'near' });
+assert.deepEqual(bad, { ...fresh(), camera: 'near' });
+const a = goodSettings({ volume: .2, music: 0, difficulty: 'hard', tilt: true });
+assert.deepEqual(goodSettings(JSON.parse(JSON.stringify(a))), a);
+assert.equal(new Set(Object.values(keyNames)).size, Object.keys(keyNames).length);
+const s = fresh();
+assert(rebind(s, 'hand', 'KeyR'));
+assert.equal(keyOf(s, 'hand'), 'KeyR');
+assert.equal(keyOf(s, 'rewind'), 'Space', '原来的动作换到让出来的键');
+assert(!rebind(s, 'gas', 'Escape') && !rebind(s, 'gas', 'ArrowUp'));
+assert(!rebind(s, 'gas', 'ControlLeft') && rebind(s, 'gas', 'KeyF'));
+assert(rebind(s, 'gas', 'KeyW'));
+assert(rebind(s, 'gas', 'ShiftLeft') && rebind(s, 'gas', 'KeyW'));
+assert.deepEqual(goodSettings(s).keys, s.keys);
+assert.deepEqual(goodSettings({ keys: { gas: 'KeyZ', brake: 'KeyZ' } }).keys, {}, '撞键退回默认');
+assert.deepEqual(fresh().keys, {});
+assert.deepEqual([around(0, .5, 2), around(.5, .5, 2), around(1, .5, 2)], [.5, 1, 2]);
+const page = fs.readFileSync('src/shell/settings.js', 'utf8'), listed = [...page.matchAll(/(?:seg|slide|flip)\('(\w+)'/g)].map((m) => m[1]);
+assert.deepEqual([...listed, 'keys'].sort(), Object.keys(defaults).sort(), '页面和默认值一一对应');
+const used = ['src/main.js', 'src/ui.js', 'src/ui/minimap.js', 'src/input/drive-input.js', 'src/drive/motion.js', 'src/shell/drive-menus.js', 'src/game/journey.js'].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+for (const k of Object.keys(defaults)) assert(new RegExp('\\.' + k + '\\b|\'' + k + '\'|\\b' + k + ': true').test(used), k + ' 没人用');
+console.log('设置检查全部通过，' + listed.length + ' 项设置，' + Object.keys(keyNames).length + ' 个键位');

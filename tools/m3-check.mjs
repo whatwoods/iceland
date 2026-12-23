@@ -177,7 +177,7 @@ assert.equal(badges.length, 30);
 const journal = newProgress();
 for (const day of ['2026-11-21', '2026-11-22']) {
   const tasks = dailyBook(journal, day).tasks;
-  assert.equal(new Set(tasks.map((t) => t.key)).size, 3);
+  assert.equal(tasks.length, 1);
   for (const t of tasks) journal[t.key] += t.target;
   assert(dailyBook(journal, day).done);
   const paid = journal.money;

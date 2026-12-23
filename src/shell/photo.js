@@ -82,7 +82,7 @@ async function compose(url) {
   return c.toDataURL('image/jpeg', 0.9);
 }
 
-export function photo({ camera, back }) {
+export function photo({ camera, taken, back }) {
   const root = h('section.overlay.shell.photo#photo', { hidden: true });
   const pad = h('div.photo-pad');
   const zoom = h('input.photo-zoom', { type: 'range', min: 2.5, max: 16, step: 0.1, 'aria-label': '远近' });
@@ -176,6 +176,7 @@ export function photo({ camera, back }) {
         ),
       );
       viewer.hidden = false;
+      taken();
     } finally {
       busy = false;
       setTimeout(() => root.classList.remove('flash'), 180);
