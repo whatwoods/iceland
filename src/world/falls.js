@@ -686,16 +686,16 @@ export function gullfoss(m, s, fine, groundAt) {
   }, { drop: middle - floor, fine, throwOut: 6, spread: .03, silt: .25, volume: 1.5, width: 3 });
   // 缝底和向下游拐出去的水。
   reach(m, fine, [[0, -68, 90], [23, -68, 90]], floor, [(x) => lip(x) - 1, (x) => lip(x) + 22]);
-  reach(m, fine, [[20, 52, 90], [90, 66, 102], [190, 84, 124]], floor - .2);
+  reach(m, fine, [[20, 52, 90], [55, 58, 96], [86, 66, 104]], floor - .2);
   boil(m, -2, 8, 60, 8, floor + .6, fine);
   // 缝的对壁、两端和瀑唇下的崖面是同一条折线。
   const out = (x, z, y, ox, oz, skirt = 1) => [x, z, y, ox, oz, 0, skirt];
   cliff(m, groundAt, [
-    out(108, 165, 24, 82, 168), out(86, 90, 25, 58, 94), out(66, 42, 25, 40, 50), out(52, 24, 24.5, 42, 52),
+    out(86, 90, 25, 58, 94), out(66, 42, 25, 40, 50), out(52, 24, 24.5, 42, 52),
     out(30, 22.5, 24, 28, 52), out(0, 21, 23.6, 0, 52), out(-30, 20, 24, -30, 52), out(-56, 19, 26, -60, 50),
     out(-69, 8, 30, -100, 12), out(-64, -4, middle + 1, -84, -16), out(-42, -5, middle - .6, -42, -16, 0),
     out(0, -3, middle - .6, 0, -14, 0), out(40, 0, middle - .6, 40, -12, 0), out(68, 2, middle, 70, -12, 0),
-    out(84, 12, 30, 112, 2), out(98, 42, 33, 130, 36), out(116, 95, 32, 150, 92), out(134, 165, 26, 166, 160),
+    out(84, 12, 30, 112, 2), out(98, 42, 33, 130, 36), out(112, 90, 32, 146, 86),
   ], { fine, seed: 79, fall: 12, wall: 87, ledge: .9, scale: .55, hump: 0, plunge: 8, capTint: [1, .6, 0] });
   // 瀑唇上劈开水流的黑石墩。
   for (const [x, z, rx, rz, y, seed, base] of [[-16, lip(-16) - 3, 6, 4, middle + 2.6, 51, middle - 6],

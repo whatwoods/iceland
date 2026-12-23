@@ -43,7 +43,7 @@ block = ss(-90, -74, u) * (1 - ss(46, 58, u)) * ss(23, 29, v) * (1 - ss(125, 175
 new = np.where(block > 0, h + (np.maximum(h, base + 21) - h) * block, new)
 # 横缝和出水沟。
 exit_x = 69 + np.clip(v - 24, 0, None) * .22
-slot = ((u > -62) & (u < 86) & (v > -4) & (v < 23)) | ((np.abs(u - exit_x) < 13) & (v >= 20) & (v < 170))
+slot = ((u > -62) & (u < 86) & (v > -4) & (v < 23)) | ((np.abs(u - exit_x) < 13) & (v >= 20) & (v < 84))
 new = np.where(slot, np.minimum(new, base - 3.2), new)
 out = np.round(new * 10).astype(int)
 img[:, :, 0], img[:, :, 1] = out // 256, out % 256
