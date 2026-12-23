@@ -576,6 +576,8 @@ export function svartifoss(m, s, fine, groundAt) {
   // 悬挑段的下沿：瀑布两侧高、往外越压越低。
   const hang = (u) => h * (.46 + .16 * fbm(u * 7, 9)) + 2 * ease(10, 2, Math.abs(at(u)[0]));
   const jut = (u) => 1.5 + 1.9 * (fbm(u * 13, 2) * .5 + .5);
+  // 挑檐的下缘分成几段拱。
+  const arc = (u) => Math.sqrt(Math.max(0, 1 - (((u * 5.3 + .35 * fbm(u * 5, 21)) % 1) * 2 - 1) ** 2));
   for (let i = 0; i < n; i++) {
     const u = (i + .5) / n, [x, z, nx, nz] = at(u), foot = groundAt(x, z) - 2;
     const top = rim(u), turn = Math.atan2(nz, nx) + Math.PI / 6 + .5 * (noise(i, 31) - .5);
@@ -587,13 +589,24 @@ export function svartifoss(m, s, fine, groundAt) {
     // 下段退在里面，上段挑出两排。
     column(m, x - nx * 2.1, z - nz * 2.1, r, foot, Math.min(top, hang(u) + 1.5), nx, nz, turn, tone(0).map((c) => c * 1.05), false);
     const out = jut(u) + .8 * noise(i, 34);
-    const low = hang(u) + 4.5 * (noise(bundle, 35) - .5) + 3.4 * (noise(i, 48) - .5) ** 3 * 4 + 1.6 * (noise(i, 49) - .5);
+    const low = hang(u) + 4.5 * (noise(bundle, 35) - .5) + 3.4 * (noise(i, 48) - .5) ** 3 * 4 + 1.6 * (noise(i, 49) - .5) +
+      5.5 * (arc(u) - .55) * ease(3, 8, Math.abs(x));
     const mid = mix(low, top, .42 + .2 * noise(i, 36));
     if (top - low > 1.5 && Math.abs(x) > 2.4) {
-      column(m, x + nx * (out - 1), z + nz * (out - 1), r, mid - .5, top - .4 * noise(i, 37), nx, nz, turn, tone(1), false);
-      column(m, x + nx * out * .72, z + nz * out * .72, r * .94, low, mid + .4, nx, nz, turn, tone(2), true);
-      if (i % 2) column(m, x + nx * out * 1.25, z + nz * out * 1.25, r * .9, low + 1.1 + 3 * noise(i, 38), mid - .3 + noise(i, 39), nx, nz, turn, tone(3), true);
+      column(m, x + nx * (out - 1), z + nz * (out - 1), r, mid - .5, top - .4 * noise(i, 37), nx, nz, turn, tone(1).map((c) => c * .72), false);
+      column(m, x + nx * out * .72, z + nz * out * .72, r * .94, low, mid + .4, nx, nz, turn, tone(2).map((c) => c * .9), true);
+      if (i % 2) column(m, x + nx * out * 1.25, z + nz * out * 1.25, r * .9, low + 1.1 + 3 * noise(i, 38), mid - .3 + noise(i, 39), nx, nz, turn, tone(3).map((c) => c * .85), true);
     }
+  }
+  // 最上面一层向外挑的短柱檐：长短参差，下缘拱成一段段弧，颜色更黑。
+  for (let i = 0; i < Math.floor(n * 1.6); i++) {
+    const u = (i + .5) / Math.floor(n * 1.6), [x, z, nx, nz] = at(u);
+    if (Math.abs(x) < 2.6 || u < .08 || u > .92) continue;
+    const top = rim(u) - .25 - .5 * noise(i, 39), arch = arc(u);
+    const low = top - (7.2 - 4.6 * arch + 2.4 * (noise(i, 40) - .5) + (noise(i, 51) > .86 ? 1.8 : 0)) * ease(2.6, 6, Math.abs(x));
+    const out = jut(u) + 1 + .55 * noise(i, 52) + .9 * (1 - arch), turn = Math.atan2(nz, nx) + Math.PI / 6 + .6 * (noise(i, 53) - .5);
+    const g = .10 + .09 * noise(i, 54) ** 2, warm = noise(i, 55) ** 3;
+    column(m, x + nx * out, z + nz * out, pitch * (.42 + .2 * noise(i, 56)), Math.min(low, top - .8), top, nx, nz, turn, [g * (1 + .3 * warm), g * (1 + .1 * warm), g], true);
   }
   m.grid(fine ? 150 : 44, 8, (u, v) => {
     const [x, z, nx, nz] = at(.01 + .98 * u), foot = groundAt(x, z) - 2, low = hang(u) + 1, top = rim(u) - .9;
@@ -606,7 +619,7 @@ export function svartifoss(m, s, fine, groundAt) {
     const [x, z, nx, nz] = at(u), back = 13 * v * v;
     const lump = .9 * fbm(u * 41, v * 5 + 3) + .45 * fbm(u * 113, v * 11);
     // 前沿盖住挑出来的柱头。
-    const front = mix(jut(u) + 1, -.4, ease(.12, .55, v)) - back;
+    const front = mix(jut(u) + 2.3, -.4, ease(.12, .55, v)) - back;
     const px = x + nx * front, pz = z + nz * front;
     const crest = rim(u) + (2.6 + 1.3 * fbm(u * 9, 13)) * Math.sin(Math.min(1, v * 1.35) * Math.PI / 2) * ease(1.5, 7, Math.abs(x));
     const y = v === 0 ? rim(u) - .7 - 1.2 * Math.max(0, fbm(u * 37, 17)) * ease(2, 6, Math.abs(x)) : mix(crest + lump, groundAt(px, pz) - .4, ease(.62, 1, v));
@@ -616,7 +629,14 @@ export function svartifoss(m, s, fine, groundAt) {
   // 两侧和崖顶的桦树灌丛：一丛是几百片朝向随机的小叶。
   const leaf = [0x4c6422, 0x61782a, 0x768a32, 0x8c9a3c];
   const shrub = (cx, cy, cz, rx, ry, seed, tones = leaf) => {
-    const count = fine ? Math.round(330 * rx) : Math.round(60 * rx), size = fine ? .13 : .32;
+    const count = fine ? Math.round(300 * rx) : Math.round(60 * rx), size = fine ? .145 : .34;
+    // 叶丛里垫一团暗绿的芯，看过去不透底。
+    if (tones === leaf) for (let k = 0; k < (fine ? 70 * rx : 0); k++) {
+      const a = noise(seed + k, 67) * 6.283, q = .6 * noise(seed + k, 68) ** .5, c = noise(seed + k, 69) * 1.3 - .7;
+      const px = cx + Math.cos(a) * q * rx, py = cy + c * ry * .8, pz = cz + Math.sin(a) * q * rx;
+      const ax = Math.cos(a * 3) * size * 1.3, az = Math.sin(a * 3) * size * 1.3;
+      m.grid(1, 1, (i, j) => [px + (i - .5) * ax - (j - .5) * az, py + (j - .5) * size * 2.4, pz + (i - .5) * az + (j - .5) * ax], 0x34431a, 10);
+    }
     for (let k = 0; k < count; k++) {
       const a = noise(seed + k, 61) * Math.PI * 2, c = noise(seed + k, 62) * 2 - 1, d = .45 + .55 * noise(seed + k, 63) ** .4;
       const q = Math.sqrt(1 - c * c) * d;
@@ -640,6 +660,12 @@ export function svartifoss(m, s, fine, groundAt) {
     const x = side * (8 + 3 * ease(0, 30, z) + noise(i, 72) ** 1.5 * 12 - (side > 0 ? 2 : 0)) - z * .14;
     const rx = .9 + noise(i, 73) * 1.5, ry = rx * (.7 + .4 * noise(i, 74));
     shrub(x, groundAt(x, z) + ry * .75, z, rx, ry, 1000 + i * 977);
+  }
+  // 溪两边靠前的矮灌，把近处的坡填满。
+  for (let i = 0; i < (fine ? 34 : 12); i++) {
+    const side = i % 2 ? 1 : -1, z = 8 + noise(i, 78) * 34, x = side * (6.5 + noise(i, 79) * 9) - z * .14 + 1.5 * side;
+    const rx = .6 + noise(i, 80) * .9;
+    shrub(x, groundAt(x, z) + rx * .4, z, rx, rx * .7, 210000 + i * 977);
   }
   for (let i = 0; i < (fine ? 46 : 16); i++) {
     const u = .08 + .84 * noise(i, 75), v = .22 + .4 * noise(i, 76), [x, y, z] = turf(u, v);
