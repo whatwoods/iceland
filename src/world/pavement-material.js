@@ -384,11 +384,6 @@ void main(){
     Nd=normalize(round_-slope*(.11/max(abs(det),1e-9))*(1.-smoothstep(30.,90.,dist)));
     if(v.x<.37&&abs(N.y)<.9){c=vec3(.40,.39,.36)*(.9+.2*chips);Nd=N;round_=N;}
   }
-  // 人行道和路缘石上也积雪，踩实处露一点灰。
-  if(v.z<-.5&&N.y>.6){
-    float walk_=winter*smoothstep(.02,.35,roadWx.y)*(.62+.3*smoothstep(.35,.65,aggregate.a+.3*(shoulder-.5)));
-    cover_=walk_;c=mix(c,vec3(.74,.78,.83),walk_);
-  }
   if(v.z>3.5&&v.z<4.5){
     // 隧道口上面的草坡，冬天按同一个雪量变白，草尖零星戳出来。
     c=mix(vec3(.24,.255,.155),vec3(.415,.41,.28),repair)*(.78+.32*chips);
@@ -405,6 +400,11 @@ void main(){
     vec3 pit=textureGrad(photoGround,vec3(face?vec2(v.y,local.y)*.9:p*.9+fract(origin*.9),11.),gx*.9,gy*.9).rgb;
     c=mix(vec3(.47,.465,.45),vec3(.57,.56,.53),.5*chips+.5*cast_)*(.72+.80*pit.g)*seam;
     Nd=N;
+  }
+  // 人行道上积雪，踩实处露一点灰；路缘石立面留着。
+  if((v.z<-.5 && v.z>-5.) || (v.z>-.4 && v.z<0. && lat>1.)){
+    float walk_=N.y<.5?0.:winter*smoothstep(.02,.35,roadWx.y)*(.80+.14*smoothstep(.15,.85,shoulder+.4*(repair-.5)));
+    cover_=walk_;c=mix(c,vec3(.74,.78,.83)*(.87+.26*chips),walk_);
   }
   if(abs(v.z)>5.){
     float ahead=v.y-routeAt;

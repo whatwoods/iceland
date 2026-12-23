@@ -263,7 +263,7 @@ void main(){
  turf=turfTone(xy,colony,bed.z,max(vec2(0.),vec2(bed.w,-bed.w)),cover.w,near,dry);
  float grow=length(instanceMatrix[1].xyz)*(.72+.5*seed)*(species==5?1.:.78+.44*colony);
  float grassy=species<3?1.:0.;
- grow*=mix(1.,.30,cover.w*grassy)*mix(1.,species==5?.8:species==6?.74:.55,winter)*mix(1.,.93,wetness);
+ grow*=mix(1.,.30,cover.w*grassy)*mix(1.,species==5?.8:species==6?.74:.42,winter)*mix(1.,.93,wetness);
  vec2 size=frond[species]*vec2(grow*(species<3?1.+2.4*cover.w:1.),grow)*(species==1&&cover.w>.3?.7:1.)*fade;
  vec3 blade;
  if(tuft.w<.5){
@@ -348,8 +348,8 @@ void main(){
    if(kind==3)bloom=mix(bloom,c,autumn*.7);
    c=bloom;
  }
- if(kind!=5&&kind!=6)c=mix(c,vec3(.55,.45,.27)*shade,winter*.8);
- else if(kind==6)c=mix(c,vec3(.27,.22,.18)*shade,winter*.8);
+ if(kind!=5&&kind!=6)c=mix(c,vec3(.70,.58,.35)*max(shade,.85),winter*.8);
+ else if(kind==6)c=mix(c,vec3(.42,.34,.25)*max(shade,.85),winter*.8);
  // 雪埋住根部、梢上挂一点，露出来的是枯黄草尖。
  float frosted=winter*max(.45*smoothstep(.55,.95,high+.25*(t.r-.5)),1.-smoothstep(.10,.55,high));
  c=mix(c,vec3(.80,.84,.88),frosted);
@@ -363,7 +363,7 @@ void main(){
  c+=c*vec3(.30,.34,.05)*through*high*light.y*daylight;
  vec3 lampBase=c;moonDiffuse=.55;
  c=illuminate(c,diffuse,light.y);
- c=mix(c,snowLight(lampBase,c,vec3(0.,1.,0.),light.y,1.),frosted);
+ c=mix(c,snowLight(lampBase,c,vec3(0.,1.,0.),light.y,1.),max(frosted,.65*winter));
  vec3 E=headLight(pos,vec3(0.,1.,0.),.7);
  c=haze(c,-V,length(pos-cameraPosition),pos.y);
  gl_FragColor=vec4(finishColor(c,toScene(lampBase)*E*airTransmit),1.);
