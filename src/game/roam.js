@@ -13,11 +13,14 @@ import { follow as track } from '../world/navigation.js';
 import { spaced } from './prizes.js';
 import { bump, sizeOf, wayAhead } from './roam-road.js';
 import { scenes } from './roam-scenes.js';
+import { firstTime } from './guide.js';
 import { fill, hosts, kinds, lines, people } from './roam-text.js';
 
 // ===== 数字都在这里 =====
 /** 秒：开营后头一回、两次之间最短最长、比赛传送之后先清静多久。 */
 export const EVERY = { first: 150, min: 330, max: 570, rest: 60, after: 25 };
+/** 进区路十来分钟没有别的事，来得勤：上路多久来第一件、一件收场后隔多久、离营地多近就不来了（米）。 */
+export const TOUR = { first: 20, gap: 45, clear: 2000 };
 /** 约二十次一回罕见的；连着三十次没有就一定给。 */
 export const RARE = { p: 1 / 20, sure: 30, pay: 2 };
 /** 奖励按“份”算（一份是一场 D 级金牌，约三分钟）。车级高的多给，比赛事涨得慢。 */
@@ -26,6 +29,10 @@ export const payOf = (kind, k, grade, rare) => {
   const units = PAY[kind] * k * classPay[grade] ** 0.5 * (rare ? RARE.pay : 1), [money, xp] = share();
   return [Math.round((money * units) / 100) * 100, Math.round(xp * units)];
 };
+// 一分钟只有两条提示：来了和结果一定要说，托你带什么次之，路上的闲话有空才说。
+const weight = { hail: 3, rare: 3, seen: 3, sun: 3, bow: 3, aurora: 3, red: 3, sand: 3, snow: 3, tall: 3, lose: 3, cake: 2, eggs: 2, soup: 2, word: 2 };
+const said = (key) => ({ rank: weight[key] || 1, life: weight[key] === 3 ? 12 : weight[key] ? 6 : 3, key: 'roam', scene: true });
+const how = '跟上、停下就算答应，不理就过去了';
 const ease = { easy: 0.9, normal: 0.98, hard: 1.05 };
 
 /** 这会儿能来哪几种，返回 [种类, 份量]。c：季节、天气、天亮不亮（0–1）、太阳高度、极光、天气区。 */
@@ -60,11 +67,11 @@ export function roamLog(p) {
 
 /**
  * api：chip（小条）、roads、ground、env、car()、settings()、traffic()、route()、setNav、chime、rock、staged()、save、say(标题, 一句, 秒)、
- * sites、camps、progress()、rnd（测试用）。
+ * sites、camps、progress()、tour() 是不是正在进区路上、rnd（测试用）。
  */
 export function roam(api) {
   const { roads, ground, env } = api, rnd = api.rnd || Math.random, chip = api.chip;
-  let scene = null, rest = EVERY.rest, retry = 0, last = null, carId = '', mine = null, tape = [], clock = 0, tapeAt = 0, crowded = false, skip = [], book = null;
+  let scene = null, rest = EVERY.rest, retry = 0, last = null, carId = '', mine = null, tape = [], clock = 0, tapeAt = 0, crowded = false, skip = [], book = null, touring = false, soon = 0;
   const touch = { nearest: {} };
   const land = {
     roads,
@@ -104,10 +111,17 @@ export function roam(api) {
       top: (SPECS[c.id][1] / 3.6) * (power / rivalStrength(c.id, {})) * (ease[api.settings().difficulty] || ease.normal),
       car: api.car, list: api.traffic, chime: api.chime,
       // 主线的提示在排队时，闲聊就不说了。
-      say: (k, key, data, seconds = 3) => (crowded && ['talk', 'fast', 'slow'].includes(key)) || api.say(w.who, line(w, k, key, data)[0], seconds),
+      say(k, key, data, seconds = 3) {
+        if (crowded && ['talk', 'fast', 'slow'].includes(key)) return;
+        const [text] = line(w, k, key, data);
+        // 头一回碰上，邀请和怎么答应并成一条说。
+        if (weight[key] === 3 && firstTime(api.progress(), 'roam')) api.say(w.who + '：' + text, how, seconds + 2, null, said(key));
+        else api.say(w.who, text, seconds, null, said(key));
+      },
       note(title, k, key, seconds = 4.5) {
         const [text, own] = line(w, k, key);
-        api.say(title, own ? byId[area].host + '：' + text : text, seconds);
+        const first = weight[key] === 3 && firstTime(api.progress(), 'roam');
+        api.say(first ? title + '：' + text : title, first ? how : own ? byId[area].host + '：' + text : text, seconds + (first ? 2 : 0), null, said(key));
       },
       /** 玩家没在导航才借用路面的引导带。 */
       guide(route) {
@@ -124,6 +138,7 @@ export function roam(api) {
   };
   function clear() {
     if (scene) dropGuide();
+    if (scene) soon = TOUR.gap;
     scene = null;
     tape = [];
     chip(null);
@@ -186,7 +201,7 @@ export function roam(api) {
     if (xp) reward(p, money, xp);
     const [text, own] = line(w, kind, out.key, out.fill), alone = kind === 'light' || kind === 'front';
     const who = out.who || (alone ? (own ? byId[w.host].host : '') : w.who);
-    api.say(out.title + (money ? '　+' + spaced(money) + ' 克朗' : ''), (who ? who + '：' : '') + text, 4.5);
+    api.say(out.title + (money ? '　+' + spaced(money) + ' 克朗' : ''), (who ? who + '：' : '') + text, 4.5, null, { rank: 3, life: 30, key: 'roam', scene: true });
     if (out.success) api.chime('medal', rare ? 3 : 2);
     dropGuide();
     tape = [];
@@ -249,6 +264,13 @@ export function roam(api) {
     }
     last = [c.x, c.y];
     carId = c.id;
+    // 刚上进区路：不用等传送以后那一分钟。
+    const tour = !!api.tour?.();
+    if (tour && !touring) {
+      rest = 0;
+      soon = TOUR.first;
+    }
+    touring = tour;
     if (scene) {
       clock += dt;
       locate(c);
@@ -271,15 +293,16 @@ export function roam(api) {
     if (p.intro < 5) return;
     const r = openRoam(p), v = Math.abs(c.speed);
     // 主线刚说完话、刚过完挑战：先让开一会儿。
-    rest = busy ? Math.max(rest, EVERY.after) : Math.max(0, rest - dt);
+    rest = busy ? Math.max(rest, tour ? 5 : EVERY.after) : Math.max(0, rest - dt);
     if (v < 3) return;
     r.wait = Math.max(0, r.wait - dt);
-    if (scene || r.wait || rest || (retry -= dt) > 0) return;
+    if (!scene) soon = Math.max(0, soon - dt);
+    if (scene || (tour ? soon : r.wait) || rest || (retry -= dt) > 0) return;
     retry = 1.6;
     const s = c.hit?.s, nav = api.route();
     if (!s || v < 7 || s.edge.street || s.edge.attr[5] || busy) return;
     // 快到导航的地方不来；掉头开、不在路线上也不来。
-    if (nav && (nav.length - nav.progress < 3600 || !nav.segments.has(s))) return;
+    if (nav && (nav.length - nav.progress < (tour ? TOUR.clear : 3600) || !nav.segments.has(s))) return;
     raise();
   }
   // 羊圈是木栏杆，车开不进去。
@@ -303,8 +326,8 @@ export function roam(api) {
     step, raise, clear,
     get scene() { return scene; },
     get engaged() { return !!scene?.s.engaged && !scene.s.result; },
-    /** 头一回碰上、已经看得见：该讲一句了。 */
-    get fresh() { return !!scene?.s.seen || scene?.s.phase === 'hail'; },
+    /** 台上有事、还没结果：别的提示先让一让。 */
+    get onstage() { return !!scene && !scene.s.result && scene.s.phase !== 'ignored'; },
     /** 天气每帧算完以后，把路遇的风沙、天光叠上去；不动存着的天气。 */
     sky() { if (scene?.sky) scene.sky(env.u, mix); },
     /** 倒带：back 是倒回了几秒。done 表示从这里接着开。 */

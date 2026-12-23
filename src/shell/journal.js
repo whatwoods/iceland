@@ -59,7 +59,11 @@ export function journal({ actions, progress, sites, content, percent, back, star
     const cap = content().events.find((e) => e.id === r.cap), camp = content().camps.find((c) => c.id === r.id), race = actions.racing();
     const lock = actions.eligible(cap), goal = actions.goal(), mine = goal.region === r.id ? goal : null;
     const acts = [];
-    if (!open) {
+    if (goal.kind === 'intro' && mine) {
+      // 第一场还没跑：别的都还没开，就去跑它。
+      acts.push(h('button.go', { disabled: race || undefined, onclick: () => leaveTo(() => startEvent(goal.event)) }, '去跑'));
+      acts.push(h('button', { onclick: () => leaveTo(() => navigate(goal.start)) }, '导航'));
+    } else if (!open) {
       const way = arrivalOf(r.id);
       if (way && p.camps.length) {
         acts.push(h('button.go', { disabled: race || undefined, onclick: () => leaveTo(() => startTrip(way)) }, '开进去'));
@@ -82,7 +86,7 @@ export function journal({ actions, progress, sites, content, percent, back, star
       h('h2', null, r.name),
       h('p.host', null, r.host + '，' + r.job),
       score(p, r.id) ? h('p.duel', null, score(p, r.id)) : null,
-      h('p.says', null, on ? r.done : m.ready ? r.open : open ? r.hi : '从十五公里外开进去，或者抄近路到门口'),
+      h('p.says', null, on ? r.done : m.ready ? r.open : open ? r.hi : goal.kind === 'intro' ? '先跑第一场，再去开营地' : arrivalOf(r.id) && p.camps.length ? '从十五公里外开进去，或者抄近路到门口' : '开到营地，这一章就开张'),
       on ? null : h('div.pp-bar', null, h('i', null, h('em', { style: 'width:' + Math.min(100, (m.have / m.need) * 100).toFixed(0) + '%' })), h('b.num', null, m.have + '/' + m.need), h('span', null, '印记')),
       h('ul', null,
         line('赛事', m.race, '完赛 1　银 2　金 3'),
@@ -90,19 +94,22 @@ export function journal({ actions, progress, sites, content, percent, back, star
         line('发现', m.seen, '景点温泉 1　遗车 2'),
         line('公路', m.road, '公路之旅 5　进区 2')),
       h('p.prize', null, h('small', null, on ? '已领' : '盖章送'), prizeName(r)),
-      mine && !m.ready && open && mine.start ? h('p.next', null, h('small', null, '最近'), mine.name) : m.ready && !on ? h('p.next', null, h('small', null, '压轴'), cap.name) : null,
+      mine && !m.ready && (open || goal.kind === 'intro') && mine.start ? h('p.next', null, h('small', null, '下一步'), mine.name) : m.ready && !on ? h('p.next', null, h('small', null, '压轴'), cap.name) : null,
       h('footer', null, acts),
     );
   }
   function ending(p) {
-    const done = stamped(p, 'finale');
+    const done = stamped(p, 'finale'), goal = actions.goal(), next = done && goal.event ? goal : null, race = actions.racing();
     fill(slab, 
       h('div.pp-count', null, h('strong.num', null, '8'), h('span', null, '/8 枚章')),
       h('h2', null, finale.name),
       h('p.says', null, done ? '一圈跑完了。' : '八段路，一口气，回到首都。'),
+      next ? h('p.next', null, h('small', null, next.text), next.name) : null,
       p.career.finale ? h('p.next', null, h('small', null, '最佳'), clock(p.career.finale)) : null,
       h('p.prize', null, h('small', null, done ? '已领' : '跑完送'), cars[finale.prize].name),
-      h('footer', null, h('button.go', { disabled: actions.racing() || undefined, onclick: () => leaveTo(startFinale) }, done ? '再跑一圈' : '出发')),
+      h('footer', null,
+        next ? h('button.go', { disabled: race || undefined, onclick: () => leaveTo(() => startEvent(next.event)) }, '去跑') : null,
+        h('button' + (next ? '' : '.go'), { disabled: race || undefined, onclick: () => leaveTo(startFinale) }, done ? '再跑一圈' : '出发')),
     );
   }
 

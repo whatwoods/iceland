@@ -31,6 +31,8 @@ const falls = ['seljalandsfoss', 'skogafoss', 'gullfoss', 'svartifoss', 'hengifo
 const relics = locations.filter((s) => s.kind === 'relic').map((s) => s.id);
 const shows = content.events.filter((e) => e.special && 'DCB'.includes(e.class)).map((e) => e.id);
 const elite = content.events.filter((e) => 'AS'.includes(e.class)).map((e) => e.id);
+/** 车库两枚的三档：三台、过半、全部，跟着车单走。拿到过的档记在存档里，车多了也不收回。 */
+const fleet = Object.keys(cars).length, garage = [3, Math.round((fleet * 4) / 7), fleet];
 const twoWheel = ['C', 'open', 'camper', 'coupe', 'gt'];
 
 const sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -82,7 +84,7 @@ export const feats = [
 
   row('skill', 'chain', '一口气', '一串连段到 {n} 分', '中间一口气都没换。', [800, 4000, 12000], (p) => p.topChain, { unit: '分', title: '停不下来' }),
   row('skill', 'star', '满天星', '路边挑战攒 {n} 颗星', '星星大多在路边，不在天上。', [10, 90, 360], stars, { unit: '颗', title: '满天星' }),
-  row('skill', 'jump', '四轮离地', '飞起来 {n} 次', '落地的时候，记得吸口气。', [5, 40, 150], (p) => p.jumps, { unit: '次' }),
+  row('skill', 'jump', '四轮离地', '飞起来 {n} 次，离地半秒才算', '落地的时候，记得吸口气。', [5, 40, 150], (p) => p.jumps, { unit: '次' }),
   row('skill', 'far', '飞远一点', '在飞跃点飞出 {n} 米', '海鹦看了看你，没说话。', [9, 20, 45], farthest, { unit: '米' }),
   row('skill', 'top', '踩到底', '开到 {n} 公里时速', '羊在你后面，已经是一个点了。', [130, 190, 260], count('top'), { unit: '公里/时' }),
   row('skill', 'drift', '横着走', '一串里漂移 {n} 次', '车头朝着山，人朝着海。', [5, 12, 25], count('drift'), { unit: '次' }),
@@ -102,10 +104,10 @@ export const feats = [
   row('view', 'bath', '雪中汤', '冬天把车停在温泉边，坐一会儿', '头发结冰了，水里的你不想起来。', [1], flag('bath')),
   row('view', 'sand', '眯着眼', '沙尘里开 3 公里', '车洗了，又没完全洗。', [3], count('sand'), { unit: '公里' }),
 
-  row('car', 'own', '钥匙', '车库里有 {n} 台车', '哪把开哪台来着。', [3, 8, 14], (p) => p.owned.length, { unit: '台', title: '十四把钥匙' }),
+  row('car', 'own', '钥匙', '车库里有 {n} 台车', '哪把开哪台来着。', garage, (p) => p.owned.length, { unit: '台', title: '全套钥匙' }),
   row('car', 'relic', '荒原遗车', '找到 {n} 台遗车', '锈是真的，还能开也是真的。', [1, 6, 12], seen(relics), { unit: '台' }),
   row('car', 'old', '老伙计', '一台车陪你开 {n} 公里', '座椅已经是你的形状了。', [100, 400, 1200], oldest, { unit: '公里', title: '念旧的' }),
-  row('car', 'all', '谁都能赢', '用 {n} 台不同的车赢过比赛', '不是车的问题。也不是你的问题。', [3, 8, 14], size('winners'), { unit: '台' }),
+  row('car', 'all', '谁都能赢', '用 {n} 台不同的车赢过比赛', '不是车的问题。也不是你的问题。', garage, size('winners'), { unit: '台' }),
   row('car', 'lit', '熟能生巧', '点亮 {n} 格天赋', '它现在知道你要干什么。', [1, 12, 40], lit, { unit: '格' }),
   row('car', 'coat', '衣柜', '攒 {n} 套独有涂装', '车比人会穿。', [2, 8, 20], (p) => p.prizes?.liveries?.length || 0, { unit: '套' }),
   row('car', 'rich', '克朗', '一共挣到 {n} 克朗', '够买不少热狗。', [100000, 1000000, 4000000], (p) => p.earned, { unit: '克朗' }),
