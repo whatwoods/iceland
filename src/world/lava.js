@@ -1,3 +1,4 @@
+import { snowLightGLSL } from './frozen-ground.js';
 import * as T from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { airGLSL, shadowGLSL } from './climate.js';
@@ -101,7 +102,7 @@ vec3 mossTone(vec4 wear,float patchy,float tone){
  moss=mix(moss,vec3(.500,.482,.412),smoothstep(.62,.88,patchy)*.7);
  return moss*vec3(1.0,1.01,.99)*mix(vec3(1.),vec3(1.12,.86,.60),autumn*.6);
 }`;
-const fragmentShader = airGLSL + shadowGLSL + localSunlightGLSL + mossGLSL + `
+const fragmentShader = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + mossGLSL + `
 uniform sampler2D mossMap,rockMap;uniform float cameraRange,ditherPhase,shell;
 varying vec3 pos,norm,body;varying vec4 trait;varying float above;
 void main(){
@@ -143,7 +144,9 @@ void main(){
  // 只在缝里压暗。
  float crevice=smoothstep(-.20,.48,above+(wear.a-.5)*.45);
  c*=mix(.30,1.,crevice);
- c=mix(c,vec3(.82,.86,.91),winter*smoothstep(.12,.55,N.y+.35*(wear.r-.5)+.2*above));
+ vec3 flatN=N;
+ float snowed=winter*smoothstep(.12,.55,N.y+.35*(wear.r-.5)+.2*above);
+ c=mix(c,vec3(.82,.86,.91),snowed);
  c*=1.-wetness*.28*(1.-winter);
  // 团脚的法线并向地面，和底下连成一片。
  N=normalize(mix(vec3(0.,1.,0.),N,.35+.65*smoothstep(-.15,.45,above)));
@@ -164,6 +167,7 @@ void main(){
  float rim=1.-max(0.,dot(N,V));
  lit+=lit*rim*rim*(shell>0.?.35:.75)*cover*(1.-winter);
  vec3 E=headLight(pos,N,.05);
+ lit=mix(lit,snowLight(vec3(.93,.925,.91),lit,normalize(mix(flatN,N,.12)),visibility,1.),snowed);
  lit=haze(lit,-V,dist,pos.y);
  gl_FragColor=vec4(finishColor(lit,toScene(lampBase)*E*airTransmit),1.);
 }`;

@@ -1,3 +1,4 @@
+import { snowLightGLSL } from './frozen-ground.js';
 import * as T from 'three';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -48,7 +49,7 @@ attribute float shade;
 varying vec3 pos,body;varying float tint;
 void main(){body=position;tint=shade;vec4 w=modelMatrix*vec4(position,1.);pos=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
 
-const fragment = airGLSL + shadowGLSL + localSunlightGLSL + `
+const fragment = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + `
 uniform float kind;uniform sampler2D rockMap;
 varying vec3 pos,body;varying float tint;
 void main(){
@@ -90,7 +91,9 @@ void main(){
    c=mix(vec3(.085,.135,.030),vec3(.215,.270,.060),tint)*(.65+.7*fine.a);
    c*=mix(vec3(1.),vec3(1.5,1.,.5),autumn*.8);
  }
- c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.55,.85,N.y)*(kind>2.5?0.:1.));
+ vec3 flatN=N;
+ float snowed=winter*smoothstep(.55,.85,N.y)*(kind>2.5?0.:1.);
+ c=mix(c,vec3(.80,.84,.88),snowed);
  c*=1.-wetness*.3*(1.-winter);
  vec3 q=dFdx(pos),s=dFdy(pos),bump=cross(s,N)*dFdx(relief)+cross(N,q)*dFdy(relief);
  float area=dot(q,cross(s,N));
@@ -98,6 +101,7 @@ void main(){
  float visibility=castVisibility(pos)*localSunlight(pos);
  vec3 lit=illuminate(c,max(0.,dot(N,sun)),visibility)*mix(.82,1.06,clamp(N.y*.5+.6,0.,1.));
  vec3 V=normalize(cameraPosition-pos);
+ lit=mix(lit,snowLight(vec3(.93,.925,.91),lit,normalize(mix(flatN,N,.12)),visibility,1.),snowed);
  lit=haze(lit,-V,dist,pos.y);
  gl_FragColor=vec4(finishColor(lit,toScene(c)*headLight(pos,N,.05)*airTransmit),1.);
 }`;

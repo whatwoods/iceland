@@ -1,3 +1,4 @@
+import { snowLightGLSL } from './frozen-ground.js';
 import * as T from 'three';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -6,7 +7,7 @@ import { noise } from './site-mesh.js';
 // 米湖南岸 Skútustaðagígar 假火山口：一圈圈隆起的环形丘，丘顶和外坡露黑红火山渣，口内外是矮草。
 const centre = [590974, 565134];
 
-const fragment = airGLSL + shadowGLSL + localSunlightGLSL + `
+const fragment = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + `
 varying vec3 pos,norm,body;varying float ring,height,around;
 void main(){
  vec3 N=normalize(norm);
@@ -42,7 +43,9 @@ void main(){
  float crest=1.-smoothstep(.012,.028,abs(ring-.975+.012*(wide.a-.5)));
  c=mix(c,vec3(.430,.360,.260)*(.75+.5*fine.r),crest);
  c*=1.-.30*(1.-smoothstep(.02,.07,abs(ring-.90)));
- c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.55,.90,N.y+.3*(mid.r-.5)));
+ vec3 flatN=N;
+ float snowed=winter*smoothstep(.55,.90,N.y+.3*(mid.r-.5));
+ c=mix(c,vec3(.80,.84,.88),snowed);
  float relief=fine.a*.10+mid.a*.08+gully*.25*bare;
  vec3 q=dFdx(pos),s=dFdy(pos),bump=cross(s,N)*dFdx(relief)+cross(N,q)*dFdy(relief);
  float area=dot(q,cross(s,N));
@@ -50,6 +53,7 @@ void main(){
  float visibility=castVisibility(pos)*localSunlight(pos);
  vec3 lit=illuminate(c,max(0.,dot(N,sun)),visibility);
  vec3 V=normalize(cameraPosition-pos);
+ lit=mix(lit,snowLight(vec3(.93,.925,.91),lit,normalize(mix(flatN,N,.12)),visibility,1.),snowed);
  lit=haze(lit,-V,dist,pos.y);
  gl_FragColor=vec4(finishColor(lit,toScene(c)*headLight(pos,N,.08)*airTransmit),1.);
 }`;
@@ -150,7 +154,7 @@ vec4 w=modelMatrix*vec4(position,1.);pos=w.xyz;gl_Position=projectionMatrix*view
   const gravel = new T.ShaderMaterial({
     uniforms: climate.u,
     vertexShader: `varying vec3 pos;void main(){vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);pos=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
-    fragmentShader: airGLSL + shadowGLSL + localSunlightGLSL + `varying vec3 pos;void main(){
+    fragmentShader: airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + `varying vec3 pos;void main(){
  vec3 N=normalize(cross(dFdx(pos),dFdy(pos)));
  if(dot(N,cameraPosition-pos)<0.)N=-N;
  float n=texture2D(field,pos.xz*.31+pos.y*.7).a,k=texture2D(field,pos.xz*.83).b;
