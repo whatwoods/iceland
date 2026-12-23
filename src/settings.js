@@ -11,7 +11,7 @@ export const defaults = {
   touchSteer: 0.5, padSize: 'normal', padFade: 1, lefty: false, tilt: false, tiltSpeed: 0.5, vibrate: false,
   padSteer: 'normal', padDead: 0.25, rumblePower: 1, keys: {},
   // 界面
-  unit: 'km', mapTurn: 'car', showMap: true, showGoal: true, showBend: true, showSign: true, showChain: true, showBoard: true, showFps: false,
+  unit: 'km', mapTurn: 'car', showMap: true, showGoal: true, showBend: true, showSign: true, showChain: true, showBoard: true, perf: 'off',
   // 声音
   volume: 0.65, engine: 1, tyres: 1, nature: 1, effects: 1, music: 0.55,
 };
@@ -27,6 +27,7 @@ const choices = {
   padSteer: ['gentle', 'normal', 'quick'],
   unit: ['km', 'mile'],
   mapTurn: ['car', 'north'],
+  perf: ['off', 'simple', 'detail'],
 };
 /** 能改的键。方向键一直能用，Esc 一直是暂停。 */
 export const keyNames = {

@@ -14,7 +14,6 @@ export function driveMenus({ $, icon, settings, show, shell, journey }) {
     on('lefty', s.lefty);
     root.setProperty('--pedal', { small: 0.86, normal: 1, big: 1.18 }[s.padSize]);
     root.setProperty('--pedal-fade', 0.15 + 0.85 * s.padFade);
-    $('#fps').hidden = !s.showFps;
     $('.dial .u').textContent = speedUnit(s)[1];
     $('.gas').hidden = s.autoGas;
     $('.pedals').classList.toggle('auto', !!s.autoGas);

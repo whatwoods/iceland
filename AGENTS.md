@@ -25,6 +25,7 @@
 - 草簇改颜色后要和裸地对色：同一机位有草、没草各拍一张，框内比值应在 0.94–1.06（`meadow-cards.js` 的 `away`）。
 - 石头的位置只由 `rocks.js` 的 `solidRocks` 给，画面和碰撞同一份；野外赛的赛道两侧十米自动不放。
 - 雷克雅内斯苔藓熔岩的范围有两份：`projection.js` 的 `westLava` 和 `volcanic-ground.js` 的 `mossyLava`，改一处必改另一处。
+- 性能面板在 `src/ui/perf.js`，设置「界面」里分关、简单、详细三档；详细档检测 WebGPU 是否可用。只显示，不上传。
 - 改了界面文字要重跑 `tools/fonts.py` 裁字体（用法在脚本开头），否则缺字会掉回系统字体。
 - 样式用 rem（1rem = 设计稿 10 px），手机规则写 `body.phone`，电脑写 `body.pc`；强调色用 `var(--y)`，画布里用 `theme.y`。
 - 赛前镜头只在 `game.start(e, 直达, 重来, true)` 时放；`?event` 和测试直接倒数。测首页用 `?home`，否则新存档会先放开场。
