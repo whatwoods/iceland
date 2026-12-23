@@ -140,6 +140,8 @@ for (const e of data.events) {
     verify(skilled.finished && !skilled.stuck && !skilled.recovery, '赛事未完成或折返 ' + e.id);
     note(e, skilled.rank===1 && skilled.medal===3, '熟练参照夺冠拿金 ' + e.id);
     verify(!skilled.playerOverlaps, '玩家车身重叠 ' + e.id);
+    // 慢车容易在折角处挤成一团，也要查。
+    verify(novice.finished && !novice.stuck && !novice.overlaps && !novice.playerOverlaps, '慢速参照堵死或重叠 ' + e.id);
     if (['road','circuit','cross'].includes(e.type)) verify(skilled.packed, '缺少并排车群 '+e.id);
     if (skilled.min !== null) note(e, e.medals[2] <= skilled.min, '金牌慢于最快对手 '+e.id);
     verify(!skilled.overlaps, 'AI 车身重叠 ' + e.id);

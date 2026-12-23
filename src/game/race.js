@@ -68,19 +68,41 @@ export function bodyOverlap(a, b) {
 }
 function overlapsTraffic(driver, pose, traffic, manualCar) {
   for (const other of traffic)
-    if (other !== driver && other !== manualCar && other.pose && !other.finish && bodyOverlap(pose, other.pose)) return true;
-  return false;
+    if (other !== driver && other !== manualCar && other.pose && !other.finish && bodyOverlap(pose, other.pose)) return other;
+  return null;
+}
+/** 并排到了折角，谁先转都会扫到对方。排在后面的那台倒一点，让前面的先过。 */
+const BACK = 2; // 米每秒
+const behindOf = (a, b) => (a.meters < b.meters || (a.meters === b.meters && a.index > b.index) ? a : b);
+function backOff(d, course, bodies, manualCar, dt) {
+  d.yield -= dt;
+  d.speed = 0;
+  d.stopped += dt;
+  d.maxStopped = Math.max(d.maxStopped, d.stopped);
+  const meters = Math.max(0, d.meters - BACK * dt), pose = coursePoint(course, meters, d.nextPose);
+  pose.bounds = bounds[d.model];
+  pose.x += pose.uy * d.lane;
+  pose.y -= pose.ux * d.lane;
+  const other = overlapsTraffic(d, pose, bodies, manualCar);
+  // 后面还有车挡着，就让它也往后倒。
+  if (other) return void (behindOf(d, other) === other && (other.yield = 0.5));
+  d.meters = meters;
+  d.previous = d.pose;
+  d.nextPose = d.pose;
+  d.pose = pose;
 }
 
 export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   if (d.finish) return;
-  // 几台车在窄弯或交叉口互相让死了：停过四秒的先不管别的对手，开出去再说。
+  // 几台车在窄弯或交叉口互相让死了：停过四秒的先不排队、不礼让，开出去再说；车身照样不许压到别人。
+  const bodies = traffic;
   if (d.stopped > 4) d.loose = 3;
   if (d.loose > 0) {
     d.loose -= dt;
     traffic = traffic.filter((v) => v === manualCar);
   }
   const { course, event } = race;
+  if (d.yield > 0) return backOff(d, course, bodies, manualCar, dt);
   const q = coursePoint(course, d.meters, d.q),
     far = coursePoint(course, d.meters + Math.max(15, d.speed * 1.25), d.far);
   const angle = Math.acos(clamp(q.ux * far.ux + q.uy * far.uy, -1, 1));
@@ -161,19 +183,21 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   pose.x += pose.uy * d.lane;
   pose.y -= pose.ux * d.lane;
   // 环赛交叉口和窄弯要按车身间距让行，单纯比较赛道里程会漏掉另一圈的车。
-  if (d.pose && !d.finish && overlapsTraffic(d, pose, traffic, manualCar)) {
+  if (d.pose && !d.finish && overlapsTraffic(d, pose, bodies, manualCar)) {
     const center = coursePoint(course, d.meters, d.center);
     let clear = false;
     for (const side of [previousLane, -width, width, 0]) {
       pose.x = center.x + pose.uy * side;
       pose.y = center.y - pose.ux * side;
-      if (!overlapsTraffic(d, pose, traffic, manualCar)) {
+      if (!overlapsTraffic(d, pose, bodies, manualCar)) {
         d.lane = side;
         clear = true;
         break;
       }
     }
     if (!clear) {
+      const other = d.stopped > 1 && overlapsTraffic(d, pose, bodies, manualCar);
+      if (other) behindOf(d, other).yield = 0.5;
       d.meters -= delta;
       d.speed = 0;
       Object.assign(pose, d.pose);
