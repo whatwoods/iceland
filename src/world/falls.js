@@ -209,6 +209,22 @@ export function skogafoss(m, s, fine, groundAt) {
   ]);
   const { face } = cliff(m, groundAt, [...left, ...right], { fine, seed: 11, wall: 88, ledge: .7 });
   apron(m, face, groundAt, { from: .03, to: .97, height: 9, reach: 15, clear: 24, seed: 9, fine });
+  // 水帘两侧和坡腰露出的岩头：一簇簇平卧的黑褐岩块，每块贴着自己那一处崖面。
+  const atX = (x) => {
+    let best = 0, near = 1e9;
+    for (let i = 0; i <= 300; i++) { const q = face(i / 300, .6), d = Math.abs(q[0] - x) + Math.max(0, q[2] - 80); if (d < near) { near = d; best = i / 300; } }
+    return best;
+  };
+  for (const [x, v, wide, tall, seed] of [[-19, .86, 6, 9, 1], [-21, .6, 4, 8, 2], [-28, .76, 10, 9, 3], [19.5, .9, 5, 8, 4], [21, .62, 4, 9, 5],
+    [28, .82, 9, 7, 6], [-41, .55, 12, 7, 7], [43, .42, 10, 6, 8], [-20, .34, 5, 6, 9]]) {
+    const u0 = atX(x);
+    for (let k = 0; k < (fine ? 60 : 10); k++) {
+      const q = face(u0 + (noise(seed * 97 + k, 51) - .5) * wide / 300, v + (noise(seed * 97 + k, 52) - .5) * tall / 60), c = q[7];
+      const r = .5 + .9 * noise(seed * 97 + k, 53) ** 2, g = .17 + .16 * noise(seed * 97 + k, 54), out = r * .5 + .9 * noise(seed * 97 + k, 55) ** 2;
+      chunk(m, q[0] + c.nx * out, q[1], q[2] + c.nz * out, r, r * (1.6 + 2 * noise(seed * 97 + k, 56)),
+        Math.atan2(c.nx, -c.nz), (noise(seed * 97 + k, 57) - .5) * .35, noise(seed * 97 + k, 58) * 6.283, [g * 1.1, g, g * .82]);
+    }
+  }
   // 落水到路口这一段是灰色卵石滩。
   m.grid(fine ? 40 : 14, fine ? 60 : 24, (u, v) => {
     const z = -1 + v * 170, half = mix(30, 44, ease(0, 40, z)) * (1 + .22 * fbm(z * .06, u < .5 ? 3 : 8)) * (1 - .55 * ease(110, 170, z));
