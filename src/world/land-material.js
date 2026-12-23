@@ -381,7 +381,7 @@ void main(){
    vec3 stone=texture(photoGround,vec3(xy*.64,skBank>.01?9.:2.)).rgb*vec3(.72,.74,.73);
    // 塞里亚兰崖前是草地，碎石只在水潭和小路边。
    float meadowed=(1.-skBank)*smoothstep(27.,44.,length(xy-vec2(450974.4,346034.6))+16.*(middle.r-.5)+9.*(stones.a-.5));
-   if(meadowed>.01)stone=mix(stone,surveyColor(texture(photoGround,vec3(xy*.29,3.)).rgb,vec3(.285,.335,.175),.34+.53*medium),meadowed);
+   if(meadowed>.01)stone=mix(stone,surveyColor(texture(photoGround,vec3(xy*.29,3.)).rgb,vec3(.375,.455,.185),.34+.53*medium),meadowed);
    col=mix(col,illuminate(stone,diffuse,visibility),apron*(1.-snowCover));
    inland*=1.-apron;
  }

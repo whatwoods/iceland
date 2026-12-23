@@ -249,7 +249,7 @@ void main(){vec2 q=sprite;float fall=step(.5,strength);
  // 瀑布的水雾是薄纱：中心也不实，向外长长地淡掉，再被细纹撕出丝缕。
  float body=max(0.,1.-dot(q,q));
  float cloudy=mix(smoothstep(.22,.82,grain*.6+curl*.4),smoothstep(.24,.80,.5*grain+.5*wisp),fall);
- float a=body*body*mix(1.,body*(1.-.45*body),fall)*cloudy*sin(age*3.14159)*mix(.38,.30*strength,fall)*nearFade;
+ float a=body*body*mix(1.,body*(1.-.45*body),fall)*cloudy*sin(age*3.14159)*mix(.38,.21*strength,fall)*nearFade;
  if(a<.004)discard;
  // 虹在反日点外 42 度，和观者的位置有关，不贴在水雾上。
  float mu=dot(normalize(-eyeP),normalize(eyeSun)),deg=degrees(acos(clamp(mu,-1.,1.)));

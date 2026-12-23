@@ -303,6 +303,8 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           else if (exposed > .22 && !worked) { cover[1] = value < .82 ? plant.heath : plant.shrub; cover[2] = Math.min(.82, .16 + .78*exposed); }
           if (worked) { cover[0] = value < .3 ? plant.panicle : plant.grass; cover[1] = plant.grass; cover[3] = .02 + .98*cutHay(px, py); }
           size = (.86 + .30*value)*(1 - .34*exposed);
+          // 瀑布前的草地按牧草的亮黄绿。
+          if (inFallsMeadow(px, py)) cover[3] = .85;
         } else if (dense) kind = 1;
         if (Math.hypot(px - 600700, py - 573300) < 700 && (kind === 0 || value < .9)) continue;
         if (kind < 0 || !flat && kind === 0) continue;

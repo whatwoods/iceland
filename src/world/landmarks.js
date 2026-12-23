@@ -158,6 +158,7 @@ function siteMaterial(env) {
           float bank=min(st.x,1.-st.x);
           seen.rgb=creekWater(world,view,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,bank),.08+.42*exp(-abs(local.z)*(local.z<0.?.12:.035))*(c.r>.8?1.:smoothstep(-.05,.28,c.b)),c.r>.8?1.:0.,sunshine,range);
           seen.a=smoothstep(0.,.06,bank);
+          if(c.r>.3 && c.r<.5) seen.a=smoothstep(0.,.3,bank+.22*(texture2D(field,local.xz*.19).r-.5))*smoothstep(0.,.06,st.y)*smoothstep(0.,.02,bank);
         }else if(level<90.){
           vec3 plain=norm;
           if(abs(level-86.)<.5){
