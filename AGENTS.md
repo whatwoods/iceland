@@ -7,7 +7,8 @@
 - 1:1 真实冰岛地形 + 真实路网（OSM、哥白尼 DEM、WorldCover），开放世界，要「地平线那种体验」（只取结构，不照搬名字和外观）。
 - 分工：我规划、写任务书（`docs/tasks/`）、验收；Astra 做主线。用户离开期间全权推进，落地后汇报。界面外壳（`src/shell/`、`ui.js`、`ui.css`）由我亲手做。
 - 全局只做横屏（2026-12-21），不写竖屏样式；body 恒有 `landscape` 类，竖屏只显示 `#rotate` 提示。
-- 界面风格「路牌与等高线」：玄武岩黑、冰川白、熔岩橙、路牌蓝、铜银金（样张 `docs/ui/`）。
+- 界面风格「疾风」（2026-12-23）：得意黑巨字、墨黑斜切、强调色跟车漆走；手机和电脑各设计一套，不是放大（样张 `docs/ui/v2/`，规则见 GDD「界面」）。对齐地平线的节奏，不用该系列的商标、图标、音乐或界面素材。
+- 倒带不限次数，奖牌照拿，用过倒带的用时不算个人最佳。
 - 目标平台是 B 站 Toy，压缩后包体上限 50 MB（2026-12-22）。小红书的 10 MB 和文件类型限制不再管；`release/iceland-ring.zip` 是最后一版小红书包。
 - 音乐先用半岛环线的海岸曲。
 - 14 台车全用车模库的真车，已获授权，不署名（2026-12-22）。
@@ -23,6 +24,9 @@
 - 草簇改颜色后要和裸地对色：同一机位有草、没草各拍一张，框内比值应在 0.94–1.06（`meadow-cards.js` 的 `away`）。
 - 石头的位置只由 `rocks.js` 的 `solidRocks` 给，画面和碰撞同一份；野外赛的赛道两侧十米自动不放。
 - 雷克雅内斯苔藓熔岩的范围有两份：`projection.js` 的 `westLava` 和 `volcanic-ground.js` 的 `mossyLava`，改一处必改另一处。
+- 改了界面文字要重跑 `tools/fonts.py` 裁字体（用法在脚本开头），否则缺字会掉回系统字体。
+- 样式用 rem（1rem = 设计稿 10 px），手机规则写 `body.phone`，电脑写 `body.pc`；强调色用 `var(--y)`，画布里用 `theme.y`。
+- 赛前镜头只在 `game.start(e, 直达, 重来, true)` 时放；`?event` 和测试直接倒数。测首页用 `?home`，否则新存档会先放开场。
 - 截图看画面用 `tools/look.mjs`（容器里是软件渲染，帧时不作数）。
 - 验收测量：`pnpm exec vite preview --port 5352`，再 `WAIT=8000 node tools/cdp.mjs "http://localhost:5352/?auto&quality=精致[&at=lat,lon,heading]" tools/realtime.js`，过滤掉 three 警告再看。5356 的 vite preview 只听 [::1]，脚本设 `LONGROAD_HOST=localhost`；5351 常被占，用 `LONGROAD_PORT=5354`。
 - Astra 的沙箱里 Chrome 起不了 Metal，M3 实测由我跑。Astra 改代码时开发页会不停刷新，测试改用 `vite build --mode m3 --outDir <scratch>` 加静态服务器。
@@ -32,5 +36,5 @@
 - 物理换代时把 `src/game/progress.js` 的 `PHYS` 加一：旧用时不再当个人最佳，旧幽灵不加载，奖牌留着。
 - 建筑占地会按路面往后收（`settlement-data.js` 的 `offRoad`），画面和碰撞读同一份；新加房屋走 `houses()`，别另存一份。
 - B 站云存档只在离开、暂停、结算时写（平台按整个作品共享调用额度）。
-- 首页在 `src/shell/home.js`，公路之旅在 `src/game/trips.js`。启动带 `?auto/event/at/drive/debug` 跳过首页；`__g.trip()` 取当前公路之旅（改 `route.index` 和车位可快速测终点结算）。
+- 首页在 `src/shell/home.js`，公路之旅在 `src/game/trips.js`。启动带 `?auto/event/at/drive/debug` 跳过首页和开场；`__g.trip()` 取当前公路之旅（改 `route.index` 和车位可快速测终点结算）。
 - 等用户的事列在 GDD 末节（真机预览、上传、排行榜、赞赏、封面简介）。

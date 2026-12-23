@@ -1239,3 +1239,9 @@ body.pc .opt {
 body.pc .opt .seg button {
   font-size: 1.9rem;
 }
+body.pc .hp header {
+  top: var(--T);
+}
+.settings a {
+  color: inherit;
+}
