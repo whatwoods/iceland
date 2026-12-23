@@ -25,6 +25,12 @@ float mossyLava(vec2 p){
     1.-smoothstep(.85,1.15,length((p-vec2(326000.,392500.))/vec2(4500.,3500.))));
   return max(west*(1.-town),max(thing,laki));
 }
+// 蓝湖背后的山是黑褐色的火山岩和枯草，不是牧场绿。
+void lagoonHills(inout vec3 color,vec2 point,float bare,float speck){
+  float near=(1.-smoothstep(2600.,4200.,length(point-vec2(330619.,379716.))))*bare;
+  if(near<.002)return;
+  color=mix(color,vec3(.255,.190,.125)*(.45+1.9*dot(color,vec3(.3,.6,.1)))*(.75+.5*speck),near*.8);
+}
 void silicaSinter(inout vec3 color,inout float relief,vec2 point,vec4 blocks,vec4 fines,float bare){
   vec2 toGeysir=point-vec2(437133.,424148.),toStrokkur=point-vec2(437072.,424038.);
   if(max(abs(toGeysir.x),abs(toGeysir.y))>170.)return;

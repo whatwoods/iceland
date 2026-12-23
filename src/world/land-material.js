@@ -101,6 +101,7 @@ void main(){
  ${meadowLowTerrain}
  volcanicLow(dry,xy,altitude,N,d,id,(1.-snow)*(1.-mossHabitat)*float(layer!=1&&layer<7),broad);
  hillsideCover(dry,hill,N,altitude,steepness,(1.-snow)*(1.-sea)*float(id!=2),d,broad,texture(field,groundMeters*.013+fract(origin*.013)));
+ lagoonHills(dry,xy,(1.-snow)*(1.-sea)*float(id!=2),broad.a);
  dry*=mix(vec3(1.),massifTone(altitude,steepness,d),(1.-snow)*(1.-sea)*float(id!=2));
  vec4 lowResponse=vec4(.5,.5,.78,1.);
  float surge=sin(seconds*.85+.45*sin(xy.x*.02));
@@ -344,6 +345,7 @@ void main(){
  rockOutcrops(col,n,xy,altitude,frame.x,slope,hillCover*(1.-steep*.55),turf,dist,macro);
  plainRelief(col,n,xy,slope,hillCover*(1.-steep),dist,stones);
  hillsideCover(col,hill,n,altitude,steepness,hillCover+rhyolite*.35*bare,dist,macro,stones);
+ lagoonHills(col,xy,bare*(1.-sea)*(1.-carpark),stones.a);
   col*=mix(vec3(1.),massifTone(altitude,steepness,dist),bare*float(id!=2));
  frozenLand(col,n,xy,snowCover,ice,dist,hill);
  col=mix(col,fallsAutumn(desertGravel(col,xy,uvLocal,dist,slope,altitude),xy,slope,altitude,winter),(1.-max(sea,inland))*(1.-snowCover));
