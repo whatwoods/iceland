@@ -1,7 +1,8 @@
 // 自动驾驶用真物理跑完整场赛事，看奖牌和名次。水平：.55 新手，.8 普通，1 熟练。
-// node tools/drive/race.mjs <水平> [i/n 分片] [赛事号,赛事号]
+// node tools/drive/race.mjs <水平> [i/n 分片] [赛事号,赛事号] [车号] [改装 JSON]：指定车和改装时，对手强度按改装后的车级给。
 import { world, motion, events, Race, buildCourse, coursePoint, STEP } from './island.mjs';
-const [skill = '0.8', part = '0/1', only = ''] = process.argv.slice(2);
+const [skill = '0.8', part = '0/1', only = '', carId = '', fitted = '{}'] = process.argv.slice(2), setup = JSON.parse(fitted);
+const { gradeOf, rivalStrength } = await import('../../src/drive/parts.js');
 const [pi, pn] = part.split('/').map(Number), sk = +skill, w = await world(), { ground } = w;
 const wrap = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 const wild = ['cross', 'rally', 'expedition'];
@@ -11,9 +12,12 @@ let k = -1;
 for (const e of events.events) {
   if (e.special || (only && !only.split(',').includes(e.id))) continue;
   if (++k % pn !== pi) continue;
-  const id = pick(e), course = buildCourse(ground.roads, e), race = new Race(e, course, e.class), start = coursePoint(course, 0);
+  const id = carId || pick(e), course = buildCourse(ground.roads, e), race = new Race(e, course, carId ? gradeOf(id, setup) : e.class), start = coursePoint(course, 0);
+  if (carId) race.strength = rivalStrength(id, setup);
   await w.focus(start.x, start.y);
-  const m = motion(ground, id), reset = m.reset.bind(m);
+  const m = motion(ground, id);
+  m.build(setup);
+  const reset = m.reset.bind(m);
   let resets = 0;
   m.reset = (...a) => { if (race.phase === 'running') resets++; reset(...a); };
   reset(start.x, start.y, Math.atan2(start.ux, start.uy));

@@ -5,7 +5,7 @@
 // find      { p, item, kind }                  景点、温泉、遗车、道路调查
 // camp      { p, id }                          营地开张
 // road      { p, item }                        走完一条命名道路
-// trip      { p, trip, seconds, medal, car }   公路之旅到终点
+// trip      { p, trip, seconds, medal, car, money } 公路之旅到终点
 // level     { p, level }                       旅人升级，每升一级发一次
 // stamp     { p, id }                          护照盖章
 const heard = new Map();

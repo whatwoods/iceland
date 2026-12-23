@@ -10,6 +10,9 @@ import { Race } from './race.js';
 import { Challenges, Combo, challengeNames } from './activities.js';
 import { nextBend, target } from '../world/advice.js';
 import { SPECS } from '../drive/specs.js';
+import { entryGrade, PARTS, rivalStrength } from '../drive/parts.js';
+import { fitPart, resetTune, slide, useSet } from './workshop.js';
+import { light, listen, perks, raceBonus } from './mastery.js';
 import { award, dailyBook, checkBadges, settleRace, dateKey, PHYS } from './progress.js';
 import { on, tell } from './bus.js';
 import { byId, capitalOf, chart, lockOf, marks, nextGoal, pace, seasonOpen, silver, stamp, stamped, won } from './career.js';
@@ -19,6 +22,8 @@ import { storePostcard } from './album.js';
 import { theme } from '../ui/theme.js';
 import { ringStep } from './ring.js';
 import { certificateCanvas, sendImage } from '../share.js';
+import { num } from '../shell/kit.js';
+import { bondTag } from '../shell/bond.js';
 
 const sites = locations.map((s) => ({
   ...s,
@@ -69,6 +74,7 @@ export function journey(api) {
     go,
     goNext,
     prize: (id) => api.prize(id),
+    chime: (...args) => api.chime(...args),
     goal,
     hop,
     passport: () => api.passport(),
@@ -77,6 +83,15 @@ export function journey(api) {
     eligible,
     equip,
     fit,
+    slide: (id, key, v) => rework(id, () => slide(p, id, key, v)),
+    resetTune: (id) => rework(id, () => resetTune(p, id)),
+    useSet: (id, name) => rework(id, () => useSet(p, id, name)),
+    light(id, node) {
+      if (!nearCamp) throw Error('请到营地');
+      const lit = light(p, id, node);
+      api.save();
+      return lit;
+    },
     time: env.setTime,
     climate: env.read,
     season(s) {
@@ -126,6 +141,8 @@ export function journey(api) {
     combo.banked = screen.bank;
     combo.broken = screen.broke;
     combo.overtook = () => race && screen.overtake(race);
+    // 只有一次机会的才说一声，撞什么都不断的车不用每下都报。
+    combo.kept = (n) => n >= combo.perks.guard && screen.notify('扛住了', '连段还在', 1.4);
     challenges = new Challenges(p, screen.notify);
     dailyBook(p);
     previousKm = api.car().km;
@@ -148,7 +165,7 @@ export function journey(api) {
     if (!e.intro && !p.camps.includes(e.region)) return '营地尚未开张';
     const shut = lockOf(p, e);
     if (shut) return shut;
-    if ('DCBAS'.indexOf(cars[api.car().id].grade) < 'DCBAS'.indexOf(e.class)) return e.class + ' 级以上';
+    if ('DCBAS'.indexOf(entryGrade(api.car().id, p.setup[api.car().id])) < 'DCBAS'.indexOf(e.class)) return e.class + ' 级以上';
     return '';
   }
   /** show：先放赛前镜头和赛事页，按出发才倒数。 */
@@ -161,6 +178,7 @@ export function journey(api) {
     raceTime = lastCount = 0;
     const course = buildCourse(roads, e);
     race = new Race(e, course, api.car().spec.grade, api.settings().difficulty, p.finishes[e.id]?.phys === PHYS ? p.ghosts[e.id] : null, api.car().id);
+    if (!e.special) race.strength = rivalStrength(api.car().id, p.setup[api.car().id]);
     if (e.special !== 'aurora' && !e.leg) race.target = target(course, e.medals, p.finishes[e.id], race.ghost);
     if (again) race.count = 1.5;
     if (show) race.phase = 'grid';
@@ -279,7 +297,7 @@ export function journey(api) {
     const price = p.owned.includes(id) ? 0 : cars[id].price;
     if (price && ['box', 'camper', 'coupe', 'classic', 'C'].includes(id))
       throw Error(id === 'C' ? '首赛夺冠后解锁' : '荒原遗车');
-    if (p.money < price) throw Error('克朗不足');
+    if (p.money < price) throw Error('还差 ' + num(price - p.money) + ' 克朗');
     busy = true;
     try {
       await api.switchCar(id);
@@ -291,10 +309,19 @@ export function journey(api) {
       busy = false;
     }
   }
-  function fit(key, value) {
-    if (!nearCamp) return;
-    const id = api.car().id,
-      setup = p.setup[id] || (p.setup[id] = {});
+  // 改完存下；改的是正开着的这台就马上装上去。
+  function rework(id, change) {
+    if (!nearCamp) throw Error('请到营地');
+    const out = change();
+    if (api.car().id === id) api.car().customize(p.setup[id]);
+    api.save();
+    return out;
+  }
+  function fit(key, value, id = api.car().id) {
+    if (PARTS[key]) return rework(id, () => fitPart(p, id, key, value));
+    if (!nearCamp || !p.owned.includes(id)) return;
+    const setup = p.setup[id] || (p.setup[id] = {}),
+      current = api.car().id === id;
     if (key === 'vintage') {
       if (!p.liveries.includes(id)) return;
       const i = relics.findIndex(s => relicModels.get(s.id) === id);
@@ -305,19 +332,13 @@ export function journey(api) {
           : { finish: 0, stripe: 0, color: null },
       );
       setup.vintage = value;
-      api.car().customize(setup);
+      if (current) api.car().customize(setup);
       api.save();
       return;
     }
     if (['color', 'finish', 'stripe'].includes(key)) setup.vintage = 0;
-    const parts = setup.parts || (setup.parts = {});
-    const owned = parts[key] || (parts[key] = [0, setup[key] || 0]);
-    const cost = ['tyres', 'power', 'lift'].includes(key) && !owned.includes(value) ? value * 4000 : 0;
-    if (p.money < cost) throw Error('克朗不足');
-    p.money -= cost;
-    if (!owned.includes(value)) owned.push(value);
     setup[key] = value;
-    api.car().customize(setup);
+    if (current) api.car().customize(setup);
     api.save();
   }
   function findLocal(car) {
@@ -452,6 +473,7 @@ export function journey(api) {
     if (!race || race.phase === 'running') {
       const route = api.route();
       combo.top = SPECS[car.id][1] / 3.6;
+      combo.perks = perks(p, car.id);
       if (++looks % 6 === 0) ahead = route && speed > 11 ? nextBend(route, route.progress || 0, 75) : null;
       combo.step(dt, car, p, near, api.others(), !!race, ahead);
     }
@@ -501,6 +523,7 @@ export function journey(api) {
         r.combo = combo.best || 0;
         const first = !p.finishes[r.event.id], area = r.event.region, was = marks(p, area).have;
         r.reward = settleRace(p, r.event, r.elapsed, r.rank, r.medal, r.success, r.rewound);
+        raceBonus(p, r, r.reward, perks(p, car.id));
         const cap = capitalOf(r.event);
         if (cap && won(r)) r.stamp = stamp(p, cap.id);
         else if (r.event.winter && won(r)) r.stamp = silver(p, area);
@@ -539,6 +562,8 @@ export function journey(api) {
   }
   chart(content.events, content.challenges, sites);
   init(p);
+  const tag = bondTag();
+  listen({ car: () => api.car().id, onGain: tag.gain, onBonus: tag.pay });
   return {
     goal,
     step,
@@ -584,12 +609,12 @@ export function journey(api) {
         !race &&
         p.intro >= 5 &&
         survey.driven(hit.s.edge, hit.s.along + hit.t * hit.s.len) &&
-        p.money >= 250
+        (p.money >= 250 || !!perks(p, api.car().id).travel)
       );
     },
     travelRoad(hit) {
       if (!this.availableRoad(hit)) return false;
-      p.money -= 250;
+      if (!perks(p, api.car().id).travel) p.money -= 250;
       p.ring = null;
       return true;
     },
