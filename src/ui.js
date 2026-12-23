@@ -1,4 +1,6 @@
 import { screen as device } from './ui/screen.js';
+import { speedUnit } from './settings.js';
+import { settingsPage } from './shell/settings.js';
 import { reliefMap } from './ui/relief-map.js';
 import { nextBend } from './world/advice.js';
 import { decodeLine } from './world/line-codec.js';
@@ -73,6 +75,8 @@ export function drivingUI({
   startTrip,
   startFinale,
   replayOpening,
+  resetSettings,
+  wipeSave,
   navTo,
   runActions,
   others,
@@ -98,39 +102,6 @@ export function drivingUI({
     times = new Map();
   const signDistances = townSigns(roads),
     bits = () => visited();
-  const options = [
-    [
-      'quality',
-      '画质',
-      [
-        ['auto', '自动'],
-        ['low', '流畅'],
-        ['mid', '均衡'],
-        ['high', '精致'],
-      ],
-    ],
-    [
-      'camera',
-      '镜头',
-      [
-        ['chase', '追尾远'],
-        ['near', '追尾近'],
-        ['hood', '车头'],
-        ['cockpit', '车内'],
-      ],
-    ],
-    ['difficulty','赛事难度',[['easy','简单'],['normal','普通'],['hard','困难 奖金+25%']]],
-    ['steeringAssist', '转向辅助'],
-    ['brakeAssist', '弯前刹车'],
-    ['autoGas', '自动油门'],
-    ['tilt', '重力转向'],
-    ['vibrate', '手机震动'],
-    ['padSteer', '手柄转向', [['gentle', '平稳'], ['normal', '标准'], ['quick', '灵敏']]],
-    ['rumble', '手柄震动'],
-    ['volume', '音效'],
-    ['music', '音乐'],
-    ['opening', '开场', () => replayOpening()],
-  ];
   const selected = (e) => Boolean(bits()[e.id >> 3] & (1 << e.id % 8));
   function edge(ctx, e, spacing) {
     const first = e.segs[0];
@@ -240,7 +211,7 @@ export function drivingUI({
     arrow(ctx, w / 2 + (o.x - cx) * k, h / 2 - (o.y - cy) * k, o.heading);
     $('#discovery').textContent=(journey()?.percent || 0).toFixed(1)+'%';
   }
-  const minimap = createMinimap({ canvas: $('#mini'), geo, roads, jobs, car, route, journey, selected });
+  const minimap = createMinimap({ canvas: $('#mini'), geo, roads, jobs, car, route, journey, selected, settings });
   function fillSign(el, c) {
     const hit = roads.nearest(c.x, c.y, 14);
     el.querySelector('.shield').textContent = hit?.s.edge.attr[0] || '';
@@ -252,14 +223,14 @@ export function drivingUI({
   const arrows = ['M32 54V26a9 9 0 0 1 18 0V42M41 33L50 42L59 33', 'M22 54V29H47M36 18L47 29L36 40', 'M22 54V37Q22 26 45 23M35 12L47 22L36 34', 'M24 54V40Q24 28 42 18M28 14L44 16L41 32', 'M27 54V40Q27 28 39 16M25 18L40 14L44 29'];
   function bend(c) {
     const nav = route(), run = journey()?.race, el = $('#bend');
-    const n = nav && Math.abs(c.speed) > 8 && (!run || (run.phase === 'running' && !run.missed)) ? nextBend(nav, nav.progress || 0, Math.abs(c.speed)) : null;
+    const n = settings().showBend && nav && Math.abs(c.speed) > 8 && (!run || (run.phase === 'running' && !run.missed)) ? nextBend(nav, nav.progress || 0, Math.abs(c.speed)) : null;
     el.hidden = !n;
     document.body.classList.toggle('bending', !!n);
     if (!n) return;
     const shape = [20, 35, 60, 100].filter((r) => n.radius > r).length, path = el.querySelector('path');
     path.setAttribute('d', arrows[shape]);
     path.setAttribute('transform', n.dir < 0 ? 'translate(64 0) scale(-1 1)' : '');
-    el.children[1].textContent = Math.round((n.speed * 3.6) / 5) * 5;
+    el.children[1].textContent = Math.round((n.speed * speedUnit(settings())[0]) / 5) * 5;
     el.children[2].textContent = Math.ceil(n.at / 10) * 10 + ' 米';
     el.classList.toggle('late', Math.abs(c.speed) ** 2 > n.speed ** 2 + 2 * 6 * n.at);
   }
@@ -340,7 +311,8 @@ export function drivingUI({
       sync.tiles(runActions());
       $('.tiles .go')?.focus({ preventScroll: true });
     }
-    if (name === 'settings') sync();
+    if (name === 'settings') options.render();
+    else options.close();
     changeScreen(name);
     return name;
   }
@@ -356,7 +328,7 @@ export function drivingUI({
   $('.hb').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M10 16V8h3a2.2 2.2 0 0 1 0 4.500h-3"/></svg>';
   for (const b of document.querySelectorAll('.back')) {
     b.innerHTML = icon('back');
-    b.onclick = () => show(screen === 'map' ? mapParent : screen === 'settings' ? settingsParent : 'pause');
+    b.onclick = () => show(screen === 'map' ? mapParent : 'pause');
   }
   $('#camera-button').onclick = () => {
     const modes = ['chase', 'near', 'hood', 'cockpit'];
@@ -412,7 +384,11 @@ export function drivingUI({
       }
     },
   });
-  const sync = shellUI.driveMenus({ $, icon, options, settings, changeSetting, show, journey, shell });
+  const sync = shellUI.driveMenus({ $, icon, settings, show, journey, shell });
+  const options = settingsPage({
+    root: $('#settings'), settings, change: changeSetting, reset: resetSettings, wipe: wipeSave, replay: replayOpening,
+    racing: () => !!journey()?.race, back: () => show(settingsParent),
+  });
   const fingers = new Map();
   let tap = false;
   function at(x, y) {
@@ -486,9 +462,13 @@ export function drivingUI({
     else if (screen === 'map') show(mapParent);
     else show(screen === 'drive' ? 'pause' : 'drive');
   }
-  addEventListener('keydown', (e) => e.code === 'Escape' && back());
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') back();
+    if (screen === 'settings' && !e.repeat && (e.code === 'KeyQ' || e.code === 'KeyE')) options.page(e.code === 'KeyE' ? 1 : -1);
+  });
   return {
     show,
+    page: (dir) => screen === 'settings' && options.page(dir),
     sync,
     back,
     clearSign,
@@ -515,7 +495,7 @@ export function drivingUI({
         else el.textContent = value;
       };
       const u = engine.electric ? Math.max(0, t.throttle || 0) : Math.max(0, Math.min(1, (t.rpm / engine.redline - .12) / .88));
-      put('speed', $('#speed'), Math.round(Math.abs(c.speed) * 3.6));
+      put('speed', $('#speed'), Math.round(Math.abs(c.speed) * speedUnit(settings())[0]));
       put('rev', $('.rev'), Math.round(100 * u));
       put('hot', $('.dial'), !engine.electric && u > .9);
       put('gear', $('.gear'), c.speed < -.5 ? 'R' : engine.electric ? 'D' : Math.max(1, t.gear));

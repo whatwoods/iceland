@@ -69,6 +69,8 @@ import { opening } from './game/opening.js';
 import { finaleRun } from './game/finale.js';
 import { marks, stamp, stamped } from './game/career.js';
 import { flushSave, initStore, trustSave, writeSave, validate, fresh } from './store.js';
+import { around as spread, fresh as freshSettings, keyOf } from './settings.js';
+import { keyText } from './shell/settings.js';
 import { buzz, initHost, keepScreen } from './host.js';
 import { createAudio } from './audio/index.js';
 import { updateLamps } from './world/lamps.js';
@@ -164,7 +166,8 @@ async function startGame() {
   const deviceProfile = deviceTier(renderer.getContext());
   let profile =
     forcedTier(params.get('quality')) || (settings.quality === 'auto' ? deviceProfile : settings.quality);
-  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio) * profiles[profile].scale);
+  const sharpness = () => Math.min(1.5, devicePixelRatio) * profiles[profile].scale * { low: 0.75, normal: 1, high: 1.25 }[settings.sharp];
+  renderer.setPixelRatio(sharpness());
   renderer.outputColorSpace = T.SRGBColorSpace;
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(61, 1, 0.22, 62000);
@@ -285,13 +288,13 @@ async function startGame() {
   const tiltReading = (e) => {
     const a = window.screen.orientation?.angle ?? window.orientation ?? 90,
       v = a === 270 || a === -90 ? -(e.beta || 0) : e.beta || 0;
-    gyro = Math.max(-1, Math.min(1, v / 30));
+    gyro = Math.max(-1, Math.min(1, (v / 30) * spread(settings.tiltSpeed, 0.5, 2)));
   };
   function gyroChange({ z }) {
     const now = performance.now(),
       dt = Math.min(0.25, (now - gyroAt) / 1000);
     gyroAt = now;
-    gyro = Math.max(-1, Math.min(1, gyro * Math.exp(-dt * 0.08) - z * dt * 1.9));
+    gyro = Math.max(-1, Math.min(1, gyro * Math.exp(-dt * 0.08) - z * dt * 1.9 * spread(settings.tiltSpeed, 0.5, 2)));
   }
   function tiltControl() {
     const mt = window.xhs?.miniTool,
@@ -541,7 +544,7 @@ async function startGame() {
       }
       driveFov = film.blend(camera, chase.update(camera, car, ox, oy, dt, {
         mode: mode === 'cockpit' && !car.inside ? 'hood' : mode, snap, turn, look: cam.orbit, tilt: cam.tilt, rear: cam.rear,
-        count: race?.phase === 'countdown', high: !!race?.ai.length, fov: special === 'plane' ? 14 : 0,
+        count: race?.phase === 'countdown', high: !!race?.ai.length, wide: (settings.fov - 0.5) * 24, far: spread(settings.cameraFar, 0.8, 1.35), shake: settings.shake, fov: special === 'plane' ? 14 : 0,
         aim: special === 'plane' ? 11 * Math.min(.55, 28 / Math.max(20, race.rival - race.course.progress + 9)) : 0,
       }), dt);
     }
@@ -808,7 +811,7 @@ async function startGame() {
       document.body.classList.remove('touring');
     }
     nav = value;
-    road.navigate(value);
+    road.navigate(settings.guideLine ? value : null);
   }
   function navigate(hit) {
     if (drive || game?.race) throw Error('赛事或预设路线正在运行');
@@ -890,7 +893,6 @@ async function startGame() {
     camera() {
       const modes = ['chase', 'near', 'hood', 'cockpit'];
       changeSetting('camera', modes[(modes.indexOf(settings.camera) + 1) % 4]);
-      ui.sync();
     },
   };
   function runActions() {
@@ -927,23 +929,47 @@ async function startGame() {
     if (!boot && tier === 'high') reflections.prepare(sites.materials, camera);
     land.lowDetail(tier === 'low');
     car.setLowDetail(tier === 'low');
-    renderer.setPixelRatio(Math.min(1.5, devicePixelRatio) * profiles[profile].scale);
+    renderer.setPixelRatio(sharpness());
     post.setTier(postTier(tier));
     resize();
   }
-  function changeSetting(key, value) {
-    settings[key] = value;
+  /** 一项设置怎么生效；读存档时逐项再走一遍。 */
+  function applySetting(key) {
+    const value = settings[key];
     if (key === 'quality') {
       profile =
         (restoreSettings && forcedTier(params.get('quality'))) || (value === 'auto' ? deviceProfile : value);
       adaptive.reset();
-      resolution(profile);
     }
+    if (key === 'quality' || key === 'sharp') resolution(profile);
     if (key === 'camera') view(value);
     if (key === 'volume') audio?.setVolume(value);
     if (key === 'music') audio?.setMusicVolume?.(value);
+    if (['engine', 'tyres', 'nature', 'effects'].includes(key)) audio?.setLevel(key, value);
     if (key === 'tilt') tiltControl();
+    if (key in effects) effects[key] = value;
+    if (key === 'brightness') canvas.style.filter = value === 0.5 ? '' : 'brightness(' + spread(value, 0.7, 1.4).toFixed(2) + ')';
+    if (key === 'guideLine') road.navigate(value ? nav : null);
+  }
+  function changeSetting(key, value) {
+    settings[key] = value;
+    applySetting(key);
+    ui?.sync();
     if (!restoreSettings) save();
+  }
+  const applyAll = () => {
+    restoreSettings = true;
+    try {
+      for (const k of Object.keys(settings)) applySetting(k);
+    } finally {
+      restoreSettings = false;
+    }
+    ui?.sync();
+  };
+  function resetSettings() {
+    Object.assign(settings, freshSettings());
+    applyAll();
+    save();
   }
   async function switchCar(target,request=routeRequest) {
     if (target !== id) {
@@ -989,13 +1015,7 @@ async function startGame() {
     visited = Uint8Array.from(atob(next.visited), (s) => s.charCodeAt(0));
     if (next.at) teleport(...next.at);
     else place(snapRoad(roads, ...project(...airport)));
-    restoreSettings = true;
-    try {
-      for (const k of ['quality', 'camera', 'volume', 'tilt', 'music']) changeSetting(k, settings[k]);
-    } finally {
-      restoreSettings = false;
-    }
-    ui.sync();
+    applyAll();
     ui.show('drive');
     return save();
   }
@@ -1045,6 +1065,8 @@ async function startGame() {
     startTrip,
     startFinale: finaleShow,
     replayOpening: openingShow,
+    resetSettings,
+    wipeSave: async () => { const kept = settings; await load({ ...fresh(edgeCount), settings: kept }); flushSave(); openingShow(); },
     runActions,
     others: nearCars,
     changeScreen(name) {
@@ -1378,7 +1400,8 @@ async function startGame() {
     intro = opening({
       roads, film, events: game.content.events,
       car: () => car,
-      input: () => input.state.kind,
+      // 键位和左右手都能改，提示跟着说。
+      words: (t) => ((input.state.kind === 'touch' && settings.lefty && t.lefty) || t[input.state.kind]).replace(/\{(\w+)\}/g, (_, act) => keyText(keyOf(settings, act))),
       touched() {
         const u = input.read();
         return u.gas > 0.1 || u.brake > 0.1 || u.hand > 0.1 || Math.abs(u.steer) > 0.12;
@@ -1445,6 +1468,7 @@ async function startGame() {
     },
     back: () => ui.back(),
     start: () => ui.screen === 'pause' && ui.show('drive'),
+    page: (dir) => ui.page(dir),
   };
   const menuPad = createMenuPad(menu);
   // 键盘走菜单：方向键移，回车定。
@@ -1465,9 +1489,22 @@ async function startGame() {
     if (driving) menuPad.idle();
     else menuPad.poll(pad, now);
     if (feel.selectGamepad(pad)) haptics.reset();
-    feel.flush(now, pad, driving && !transferring && (pad ? settings.rumble : settings.vibrate) ? 1 : 0);
+    feel.flush(now, pad, driving && !transferring && pad ? settings.rumblePower : settings.vibrate ? 1 : 0);
   }
+  // 帧数上限：按固定节拍排下一帧，屏幕是 144 赫兹时平均下来也是 60。
+  let frameDue = 0, fpsAt = 0, fpsCount = 0;
   function tick(now) {
+    if (settings.frameCap !== 'max') {
+      const beat = 1000 / +settings.frameCap;
+      if (now < frameDue - 2) return void requestAnimationFrame(tick);
+      frameDue = Math.max(frameDue + beat, now);
+    }
+    fpsCount++;
+    if (now - fpsAt > 500) {
+      if (settings.showFps) document.getElementById('fps').textContent = Math.round((fpsCount * 1000) / (now - fpsAt)) + ' 帧';
+      fpsAt = now;
+      fpsCount = 0;
+    }
     dtMs = previous ? now - previous : 0;
     previous = now;
     const dt = Math.min(0.09, dtMs / 1000);
@@ -1519,6 +1556,7 @@ async function startGame() {
             : auto
               ? { ...car.automatic(), pilot: true }
               : user;
+      if (command === user) user.shift = input.shift();
       if (over) game.race.coast(STEP);
       if (!game.race || over || (game.race.phase === 'running' && !auto)) {
         car.step(STEP, !game.race && (drive || auto) ? life.assist(car, command) : command);
@@ -1660,6 +1698,7 @@ async function startGame() {
       if (
         !transferring &&
         settings.quality === 'auto' &&
+        settings.frameCap !== '30' &&
         !forcedTier(params.get('quality')) &&
         dtMs > 0 &&
         ui.screen === 'drive'
@@ -1779,6 +1818,8 @@ async function startGame() {
   audio?.race(!!game.race);
   audio?.setVolume(settings.volume);
   audio?.setMusicVolume?.(settings.music ?? 0.55);
+  for (const k of ['engine', 'tyres', 'nature', 'effects']) audio?.setLevel(k, settings[k]);
+  for (const k of ['brightness', 'tilt', ...Object.keys(effects)]) applySetting(k);
   window.__g = {
     stats,
     renderer,

@@ -1,7 +1,7 @@
 import { theme } from './theme.js';
 // 小地图：北朝上的底图离屏分帧画好，每帧只转一次贴上去，跟得上车头。
 const SIDE = 1500, BASE = 112;
-export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, selected }) {
+export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, selected, settings }) {
   const dpr = Math.min(2, devicePixelRatio || 1), ctx = canvas.getContext('2d');
   let base = null, spare = null, pending = false, scale = 0.15, CSS = 0, size = 0, seenAt = 0;
   // 手机小、电脑大，跟着样式走。
@@ -86,7 +86,8 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
     ctx.fillStyle = '#1b1a16';
     ctx.fillRect(0, 0, size, size);
     ctx.translate(mid, mid);
-    ctx.rotate(-c.heading);
+    const north = settings().mapTurn === 'north';
+    if (!north) ctx.rotate(-c.heading);
     if (base) {
       const w = SIDE * m;
       ctx.drawImage(base.el, (base.x - c.x) * m - w / 2, (c.y - base.y) * m - w / 2, w, w);
@@ -116,6 +117,7 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
     }
     journey()?.markers(ctx, k, c.x, c.y, r);
     ctx.setTransform(dpr, 0, 0, dpr, mid, mid);
+    if (north) ctx.rotate(c.heading);
     ctx.beginPath();
     ctx.moveTo(0, -8); ctx.lineTo(6, 7); ctx.lineTo(0, 4); ctx.lineTo(-6, 7);
     ctx.closePath();

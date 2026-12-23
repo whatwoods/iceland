@@ -10,17 +10,17 @@ const scenes = [
   {
     car: 'super', name: '斯卡塔菲尔', event: 'sunset', from: 40, run: 1750, speed: 27,
     climate: ['autumn', 'clear', 18.5], bearing: 160,
-    tips: [{ touch: '右手踩油门　左手按住滑动转向', key: 'W 油门　A D 转向', pad: 'RT 油门　左摇杆转向' }],
+    tips: [{ touch: '右手踩油门　左手按住滑动转向', lefty: '左手踩油门　右手按住滑动转向', key: '{gas} 油门　{left} {right} 转向', pad: 'RT 油门　左摇杆转向' }],
   },
   {
     car: 'awd', name: '黛提瀑布', event: 'rally-07', from: 3740, run: 1000, speed: 15,
     climate: ['winter', 'clear', 12.6], bearing: 145,
-    tips: [{ touch: '入弯点一下手刹　车尾甩过去', key: '入弯点空格　车尾甩过去', pad: '入弯点 A　车尾甩过去' }],
+    tips: [{ touch: '入弯点一下手刹　车尾甩过去', key: '入弯点{hand}　车尾甩过去', pad: '入弯点 A　车尾甩过去' }],
   },
   {
     car: 'box', name: '索斯莫克', points: [[63.6783, -19.7985], [63.6852, -19.6777]], from: 0, run: 800, speed: 9,
     climate: ['summer', 'cloudy', 17.5], bearing: 140,
-    tips: [{ touch: '开砸了　按住右上角倒带', key: '开砸了　按住 R 倒带', pad: '开砸了　按住 LB 倒带' }],
+    tips: [{ touch: '开砸了　按住右上角倒带', key: '开砸了　按住 {rewind} 倒带', pad: '开砸了　按住 LB 倒带' }],
   },
 ];
 const MOST = 52;
@@ -66,7 +66,7 @@ export function opening(api) {
           mine = false;
           api.auto(false);
         }
-        if (!said && time > 3.4) { said = true; api.caption(s.tips[0][api.input()]); }
+        if (!said && time > 3.4) { said = true; api.caption(api.words(s.tips[0])); }
         if (time > 12) api.caption('');
         if (nav.progress >= s.from + s.run || time > MOST) resolve();
       };
