@@ -68,6 +68,7 @@ export function drivingUI({
   journey,
   photo,
   startEvent,
+  takeCar,
   startTrip,
   replayOpening,
   navTo,
@@ -382,6 +383,7 @@ export function drivingUI({
     fillSign,
     openShell: (name) => shell.open(name, 'home'),
     startEvent,
+    takeCar,
     startTrip,
     navTo: (xy) => {
       try {

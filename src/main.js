@@ -1018,12 +1018,27 @@ async function startGame() {
       place(hit);
       save();
     },
-    startEvent(e, direct = false) {
+    startEvent(e, direct = false, plan = null) {
       if (game.race) game.leave();
       routeRequest++;
       setNav(null);
       ui.show('drive');
-      if (!game.start(e, direct, false, true)) ui.show('home');
+      if (!game.start(e, direct, false, true, plan)) ui.show('home');
+    },
+    // 本周活动换车：不用回营地。
+    async takeCar(target) {
+      if (game.race) game.leave();
+      if (target === id) return;
+      curtain.show(cars[target].name);
+      curtain.held = true;
+      try {
+        await switchCar(target);
+        car.customize(game.progress.setup[target]);
+        save();
+      } finally {
+        curtain.held = false;
+        if (!transferring) curtain.hide();
+      }
     },
     startTrip,
     replayOpening: openingShow,

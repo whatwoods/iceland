@@ -3,6 +3,7 @@ export { home } from './home.js';
 // 界面外壳：车库、旅人手记、相册三页，以及地图上的地点图标、筛选和卡片
 import { snapRoad } from '../world/navigation.js';
 import { levelOf } from '../game/progress.js';
+import { tell } from '../game/bus.js';
 import { garage } from './garage.js';
 import { journal } from './journal.js';
 import { album } from './album.js';
@@ -79,7 +80,7 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
       ...ctx,
       sites: () => g().sites,
     }),
-    photo: photo({ camera, back }),
+    photo: photo({ camera, back, taken: () => tell('photo', { p: progress(), car: getCar().id, x: getCar().x, y: getCar().y }) }),
   };
 
   function open(name, from = 'pause') {

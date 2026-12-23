@@ -20,7 +20,10 @@ const catalogue = [
 export const colors = [
   0x465447, 0xb23f26, 0xe1dacc, 0x202428, 0x8c9b9d, 0x364f70, 0x186b75, 0xd69f35, 0x77475e, 0xa6b4a1,
   0x784e39, 0xb4c8d4,
+  // 往后是独有色：只跟着涂装给（liveries.js）。下标存在存档里，只能往后加。
+  0x1d9c68, 0x59b9e0, 0xe4561b, 0x6a48b4, 0x14204a, 0xe6cb1e, 0x8c1222, 0xe48a90, 0xf3f5f4, 0x9c872c,
 ];
+export const freeColors = 12;
 export const finishes = ['金属', '珠光', '哑光'];
 export const cars = {};
 for (const [id, name, grade, price, paint, clearance, wade] of catalogue)

@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { showCar } from '../car-looks.js';
 import { carGeometry, loadCar } from '../fleet.js';
 import { cars, colors, finishes, tune } from '../drivetrain.js';
+import { colorOpen } from '../game/liveries.js';
 import { h, svg, num, grade, iconButton, kr } from './kit.js';
 
 // 0–100 km/h、极速、柏油和松软路面的侧向加速度（g）。台架写出：node tools/drive/bench.mjs --sheet
@@ -291,7 +292,7 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
           'div.swatches',
           null,
           colors.map((col, i) =>
-            h('button.sw' + ((cur.color ?? -1) === i || (cur.color == null && col === c.paint) ? '.on' : ''), {
+            colorOpen(p, i) && h('button.sw' + ((cur.color ?? -1) === i || (cur.color == null && col === c.paint) ? '.on' : ''), {
               style: 'background:#' + col.toString(16).padStart(6, '0'),
               'aria-label': 'color ' + i,
               onclick: () => fit('color', i),

@@ -1,4 +1,5 @@
 import { tell } from './bus.js';
+import { deal } from './deal.js';
 export const levelXP = (level) => Math.round(75 * (level - 1) ** 1.93);
 export function levelOf(xp) {
   let level = 1;
@@ -94,25 +95,37 @@ export function dateKey(d = new Date()) {
     String(d.getDate()).padStart(2, '0'),
   ].join('-');
 }
+/** 奖励按“份”写：一场 D 级金牌是一份。第四期的数字都从这里换算，改 payouts 会一起动。 */
+export const share = () => [payouts.road[0] * 1.25, payouts.road[1] * 1.25];
+export const dayShare = 0.2;
+// 每天一件小事。领过的日子按位记在 week.days 里，来回拨钟也只给一次。
 export function dailyBook(p, today = dateKey()) {
+  const day = Math.round(Date.parse(today) / 86400000),
+    last = p.lastDay ? Math.round(Date.parse(p.lastDay) / 86400000) : -Infinity;
+  const paid = (p.week || (p.week = {})).days || (p.week.days = {}),
+    slot = Math.floor(day / 7),
+    bit = 1 << (day - slot * 7);
   if (p.daily?.date !== today) {
-    if (p.lastDay && Date.parse(today) - Date.parse(p.lastDay) > 86400000) p.streak = 0;
-    let seed = Number(today.replace(/-/g, ''));
-    const options = goals.slice(),
-      tasks = [];
-    while (tasks.length < 3) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const [key, name, target, unit] = options.splice(seed % options.length, 1)[0];
-      tasks.push({ key, name, target, unit, start: p[key], done: false });
-    }
-    p.daily = { date: today, tasks, done: false };
+    if (day - last > 1) p.streak = 0;
+    const [key, name, target, unit] = goals[deal(day, goals.length, 'day')];
+    p.daily = { date: today, tasks: [{ key, name, target, unit, start: p[key], done: false }], done: !!(paid[slot] & bit) };
   }
-  for (const t of p.daily.tasks) if (p[t.key] - t.start >= t.target) t.done = true;
-  if (!p.daily.done && p.daily.tasks.every((t) => t.done)) {
+  // 老存档当天还留着三件，只看第一件。
+  p.daily.tasks.length = 1;
+  const task = p.daily.tasks[0];
+  if (p.daily.done || p[task.key] - task.start >= task.target) task.done = true;
+  if (task.done && !p.daily.done) {
     p.daily.done = true;
-    p.streak = Date.parse(today) - Date.parse(p.lastDay) === 86400000 ? p.streak + 1 : 1;
-    p.lastDay = today;
-    reward(p, 2500, 250);
+    if (!(paid[slot] & bit)) {
+      paid[slot] |= bit;
+      if (day > last) {
+        p.streak = day - last === 1 ? p.streak + 1 : 1;
+        p.lastDay = today;
+      }
+      const [money, xp] = share();
+      reward(p, money * dayShare, xp * dayShare);
+      tell('daily', { p, date: today, streak: p.streak, fresh: day > last });
+    }
   }
   return p.daily;
 }
