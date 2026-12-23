@@ -1088,3 +1088,8 @@ body.pc #bond,
 body.pc #bond-pay {
   font-size: 2rem;
 }
+/* 手机右边有车速和转速条，提示往左让 */
+body.phone #bond,
+body.phone #bond-pay {
+  left: 42%;
+}
