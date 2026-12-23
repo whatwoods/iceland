@@ -1,83 +1,91 @@
-// 相册：40 张景点明信片，未拍到的只留编号；点开看大图，可保存或发笔记
+// 相册：四十张景点明信片。左边写选中的那张，右边是墙；没去过的只有名字，点了能导航过去。
 import { albumImage } from '../game/album.js';
+import { regions, byId } from '../game/career.js';
 import { sendImage } from '../share.js';
 import { h, iconButton } from './kit.js';
+import './album.css';
 
-const regions = ['capital', 'golden', 'south', 'southeast', 'eastfjords', 'north', 'snaefellsnes', 'highlands'];
+const order = regions.map((r) => r.id);
 
-export function album({ progress, sites, back }) {
-  const root = h('section.overlay.shell.album#album', { hidden: true });
-  const page = h('div.page');
-  const viewer = h('figure.viewer', { hidden: true });
-  root.append(page, viewer);
+export function album({ progress, sites, back, navigate }) {
+  const root = h('section.overlay.shell#album', { hidden: true });
+  const slab = h('aside.pp-slab'), wall = h('div.al-wall'), viewer = h('figure.viewer', { hidden: true });
+  root.append(slab, iconButton('back', '返回', () => close(), '.al-back'), wall, viewer);
   document.body.append(root);
-  const urls = [];
+  const urls = [], pictures = new Map();
+  let picked = null, cells = new Map();
 
-  function blobURL(blob) {
-    const u = URL.createObjectURL(blob);
-    urls.push(u);
-    return u;
-  }
-
-  async function render() {
-    const p = progress(),
-      list = sites()
-        .filter((s) => s.kind === 'sight')
-        .sort((a, b) => regions.indexOf(a.region) - regions.indexOf(b.region));
-    const got = list.filter((s) => p.discoveries.includes(s.id)).length;
-    const grid = h('div.cards');
-    page.replaceChildren(
-      h('header.j-head', null, iconButton('back', '返回', close), h('b.chip.num', null, got + ' / ' + list.length)),
-      grid,
-    );
-    let n = 0;
-    for (const s of list) {
-      n++;
-      const have = p.discoveries.includes(s.id);
-      const card = h('button.card' + (have ? '' : '.empty'), { disabled: !have || undefined });
-      card.append(have ? h('img', { alt: '' }) : h('span.no.num', null, String(n).padStart(2, '0')));
-      card.append(h('span.cap', null, have ? s.name_zh : ''));
-      grid.append(card);
-      if (have)
-        albumImage(s.id)
-          .then((blob) => {
-            if (!blob) return;
-            const u = blobURL(blob);
-            card.querySelector('img').src = u;
-            card.onclick = () => openViewer(u, s.name_zh, blob);
-          })
-          .catch(() => {});
+  function render() {
+    const p = progress(), have = (s) => p.discoveries.includes(s.id);
+    const list = sites().filter((s) => s.kind === 'sight').sort((a, b) => order.indexOf(a.region) - order.indexOf(b.region));
+    const got = list.filter(have);
+    cells = new Map();
+    wall.replaceChildren();
+    for (const id of order) {
+      const mine = list.filter((s) => s.region === id);
+      wall.append(h('h3', null, byId[id].name, h('span.num', null, mine.filter(have).length + '/' + mine.length)));
+      const row = h('div.al-row');
+      for (const s of mine) {
+        const cell = h('button.al-card' + (have(s) ? '' : '.empty'), { onclick: () => pick(s, true) }, have(s) ? h('img', { alt: '' }) : null, h('b', null, s.name_zh));
+        cells.set(s.id, cell);
+        row.append(cell);
+        if (have(s))
+          albumImage(s.id).then((blob) => {
+            if (!blob || root.hidden) return;
+            const url = URL.createObjectURL(blob);
+            urls.push(url);
+            pictures.set(s.id, { url, blob });
+            cell.firstChild.src = url;
+            if (picked === s) pick(s);
+          }).catch(() => {});
+      }
+      wall.append(row);
     }
+    const first = got.at(-1) || list[0];
+    slab.dataset.count = got.length;
+    pick(first);
   }
-
-  function openViewer(url, name, blob) {
+  function pick(s, tapped) {
+    const again = tapped && picked === s, shot = pictures.get(s.id), got = progress().discoveries.includes(s.id);
+    picked = s;
+    for (const [id, el] of cells) el.classList.toggle('pick', id === s.id);
+    if (again && shot) return enlarge(s, shot);
+    slab.replaceChildren(
+      h('div.pp-count', null, h('strong.num', null, slab.dataset.count), h('span', null, '/' + cells.size + ' 张')),
+      shot ? h('button.al-shot', { 'aria-label': '放大', onclick: () => enlarge(s, shot) }, h('img', { src: shot.url, alt: '' })) : h('div.al-shot.none', null, got ? '照片不在这台设备上' : '还没拍到'),
+      h('h2', null, s.name_zh),
+      h('p.host', null, byId[s.region].name),
+      h('footer', null,
+        shot ? h('button.go', { onclick: () => save(shot.blob) }, '保存') : null,
+        h('button' + (shot ? '' : '.go'), { onclick: () => { close(true); navigate(s.start); } }, '导航')),
+    );
+    for (const el of [...slab.querySelector('footer').childNodes]) if (el.nodeType === 3) el.remove();
+  }
+  function save(blob) {
+    const r = new FileReader();
+    r.onload = () => sendImage(r.result);
+    r.readAsDataURL(blob);
+  }
+  function enlarge(s, shot) {
     viewer.replaceChildren(
-      h('img', { src: url, alt: '' }),
-      h('figcaption', null, name),
-      h(
-        'div.v-btns',
-        null,
-        iconButton('close', '关闭', () => (viewer.hidden = true)),
-        iconButton('share', '保存', () => {
-          const r = new FileReader();
-          r.onload = () => sendImage(r.result);
-          r.readAsDataURL(blob);
-        }),
-      ),
+      h('img', { src: shot.url, alt: '' }),
+      h('figcaption', null, s.name_zh),
+      h('div.v-btns', null, iconButton('close', '关闭', () => (viewer.hidden = true)), iconButton('share', '保存', () => save(shot.blob))),
     );
     viewer.hidden = false;
   }
-
   function open() {
     root.hidden = false;
     viewer.hidden = true;
     render();
+    wall.scrollTop = 0;
   }
   function close(silent) {
     if (root.hidden) return;
     root.hidden = true;
     for (const u of urls.splice(0)) URL.revokeObjectURL(u);
-    page.replaceChildren();
+    pictures.clear();
+    wall.replaceChildren();
     if (silent !== true) back();
   }
   return { root, open, close };

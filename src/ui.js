@@ -1,3 +1,4 @@
+import { screen as device } from './ui/screen.js';
 import { reliefMap } from './ui/relief-map.js';
 import { nextBend } from './world/advice.js';
 import { decodeLine } from './world/line-codec.js';
@@ -191,13 +192,23 @@ export function drivingUI({
     ctx.strokeStyle = theme.y;
     ctx.stroke();
   }
+  /** 地图移到这里，放大到能看清一个区。 */
+  function look(x, y) {
+    zoom = 4;
+    cx = x - (device.pc ? 210 * device.unit : 0) / (zoom * baseScale);
+    cy = y;
+    card(null);
+    refresh = true;
+  }
   function map() {
     refresh = false;
-    const w = (chart.width = innerWidth),
-      h = (chart.height = innerHeight),
+    const w = innerWidth, h = innerHeight, dense = Math.min(2, devicePixelRatio || 1),
       ctx = chart.getContext('2d'),
       k = zoom * baseScale,
       o = car();
+    chart.width = Math.round(w * dense);
+    chart.height = Math.round(h * dense);
+    ctx.scale(dense, dense);
     ctx.fillStyle = '#0b1217';
     ctx.fillRect(0, 0, w, h);
     ctx.save();
@@ -215,7 +226,7 @@ export function drivingUI({
     ctx.stroke();
     ctx.lineWidth = 3 / k;
     routeLine(ctx);
-    if (shell) shell.map.draw(ctx, k);
+    if (shell) shell.map.draw(ctx, k, zoom);
     else journey()?.markers(ctx, k, cx, cy, Infinity);
     if (selection) {
       ctx.beginPath();
@@ -314,10 +325,13 @@ export function drivingUI({
       cx = geo.x + geo.w * 100;
       cy = geo.y + geo.h * 100;
       zoom = 1;
-      baseScale = Math.min(innerWidth / (geo.w * 200), innerHeight / (geo.h * 200)) * 0.97;
+      // 电脑左边有一栏，岛往右让。
+      const pane = device.pc ? 430 * device.unit : 0;
+      baseScale = Math.min((innerWidth - pane) / (geo.w * 200), innerHeight / (geo.h * 200)) * 0.95;
+      cx -= pane / 2 / baseScale;
       card(null);
       shell?.map.card(null);
-      shell?.map.chrome(() => (refresh = true));
+      shell?.map.chrome(() => (refresh = true), look);
       map();
     }
     if (name === 'pause') {

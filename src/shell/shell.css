@@ -300,7 +300,6 @@ body.opaque #hud {
 }
 
 /* ===== 旅人手记 ===== */
-#journal,
 #album {
   background: #1b1814;
   backdrop-filter: none;
