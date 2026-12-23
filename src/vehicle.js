@@ -60,8 +60,8 @@ export class Vehicle extends Motion {
             // 坐在车里时，身边的板件照不到天空
             env*=1.-inside*.93*(1.-smoothstep(.9,1.6,length(vViewPosition)));
             // 隧道里反射的是暗洞壁和顶上一排灯。
-            vec3 tunnelLamp=vec3(1.,.66,.32)*tunnel.x*(.25+.75*tunnel.y);
-            env=mix(env,vec3(.012,.008,.005)+tunnelLamp*smoothstep(.80,.97,reflected.y),tunnel.x);
+            vec3 tunnelLamp=vec3(1.,.87,.66)*tunnel.x*(.25+.75*tunnel.y);
+            env=mix(env,vec3(.010,.010,.010)+tunnelLamp*smoothstep(.80,.97,reflected.y),tunnel.x);
             float grazing=pow(1.-max(0.,dot(normalize(vViewPosition),normal)),3.);
             float fleck=texture2D(field,panel.xz*12.+panel.xy*6.).b;
             ${glass ? `
@@ -205,7 +205,7 @@ export class Vehicle extends Motion {
           }else if(panelKind==5.){
             light=base*(.018+daylight*(.035+.064*up+.023*direct));
           }
-          gl_FragColor=vec4(light*mix(vec3(1.),vec3(.45,.33,.2),tunnel.x)+emission,alpha);
+          gl_FragColor=vec4(light*mix(vec3(1.),vec3(.42,.39,.34),tunnel.x)+emission,alpha);
           #include <colorspace_fragment>
           }`;
       };

@@ -217,7 +217,7 @@ export function objects(scene, ground, jobs, climate) {
       .map(([kind, limit]) => [kind, roofGeometry(kind), roofPaint, limit]),
     ['box', box, fittingMaterial(climate), 6000],
     ['fence', box, new T.MeshLambertMaterial(), 3600],
-    ['tunnelLamp', box, new T.MeshBasicMaterial({color:0xffd27a}), 320],
+    ['tunnelLamp', box, new T.MeshBasicMaterial({color:0xffedc9}), 320],
     ['board', board, mat, 256],
     ['warn', plateBoard, plateMat, 96],
   ]) {

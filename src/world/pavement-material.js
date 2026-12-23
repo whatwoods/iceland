@@ -375,13 +375,18 @@ void main(){
     float cross_=dot(local.xz+fract(origin*.125)*8.,vec2(-along_.z,along_.x));
     vec2 q=vec2(v.y,v.x),top=vec2(v.y,cross_);
     float crown=smoothstep(3.7,4.6,v.x);
-    float lumps=mix(texture2D(field,q*.23).a,texture2D(field,top*.23).a,crown);
-    float grit=mix(texture2D(field,q*.83+.37).r,texture2D(field,top*.83+.37).r,crown);
-    float relief_=.35*lumps+.65*grit;
-    float wet_=smoothstep(.55,.82,texture2D(field,vec2(v.y*.19,v.x*.021)+.6).r);
-    c=mix(vec3(.31,.29,.265),vec3(.42,.40,.36),smoothstep(.25,.75,relief_))*(.9+.2*chips)*(1.-.28*wet_);
+    // 喷浆混凝土：灰底上细碎的颗粒，零散的水渍和返白。
+    float lumps=mix(texture2D(field,q*.31).a,texture2D(field,top*.31).a,crown);
+    float grit=mix(texture2D(field,q*1.7+.37).b,texture2D(field,top*1.7+.37).b,crown);
+    float fine_=mix(texture2D(field,q*.93+.11).r,texture2D(field,top*.93+.11).r,crown);
+    float relief_=.25*lumps+.45*fine_+.30*grit;
+    float damp_=mix(texture2D(field,q*vec2(.071,.13)+.6).r,texture2D(field,top*vec2(.071,.13)+.6).r,crown);
+    float wet_=smoothstep(.56,.70,damp_+.22*(fine_-.5));
+    float lime=smoothstep(.66,.82,texture2D(field,q*vec2(.19,.11)+.23).a+.3*(fine_-.5))*(1.-crown);
+    c=mix(vec3(.325,.33,.33),vec3(.455,.455,.445),smoothstep(.22,.78,relief_))*(.93+.14*chips)*(1.-.24*wet_);
+    c=mix(c,vec3(.55,.55,.53),lime*.18);
     vec3 slope=sg*(dFdx(relief_)*r1+dFdy(relief_)*r2);
-    Nd=normalize(round_-slope*(.11/max(abs(det),1e-9))*(1.-smoothstep(30.,90.,dist)));
+    Nd=normalize(round_-slope*(.075/max(abs(det),1e-9))*(1.-smoothstep(30.,90.,dist)));
     if(v.x<.37&&abs(N.y)<.9){c=vec3(.40,.39,.36)*(.9+.2*chips);Nd=N;round_=N;}
   }
   if(v.z>3.5&&v.z<4.5){
@@ -433,21 +438,22 @@ void main(){
   if(tunnel){
     // 顶灯按实际里程每 12 米一盏。洞口越远，外光越弱。
     float lampDistance=mod(v.y+6.,12.)-6.;
-    vec3 fixedLight=vec3(.18,.162,.145),lit;
+    vec3 fixedLight=vec3(.22,.224,.224),lit;
     if(tunnelFloor){
-      fixedLight=vec3(.12,.11,.10)+vec3(.95,.72,.44)*exp(-lampDistance*lampDistance*.13);
-      lit=c*fixedLight;
+      fixedLight=vec3(.14,.14,.142)+vec3(.76,.74,.69)*exp(-lampDistance*lampDistance*.13);
+      // 洞里路面照片纹理偏黄，按灰沥青压饱和。
+      lit=mix(vec3(dot(c,vec3(.26,.56,.18))),c,.35)*fixedLight;
     }else{
       // 灯在洞顶中线上；洞壁法线朝里，水平分量指向中线。
       for(int i=-1;i<=1;i++){
         float dz=lampDistance+12.*float(i);
         vec3 to=-along_*dz+vec3(round_.x*3.9,4.8-v.x,round_.z*3.9);
         float d2=dot(to,to);
-        fixedLight+=vec3(1.30,.96,.58)*(.18+.82*max(0.,dot(Nd,to*inversesqrt(d2+.01))))/(1.+.085*d2);
+        fixedLight+=vec3(1.12,1.02,.85)*(.18+.82*max(0.,dot(Nd,to*inversesqrt(d2+.01))))/(1.+.085*d2);
       }
       lit=c*fixedLight;
       // 灯罩周围一圈暖光晕。
-      lit+=vec3(.55,.36,.14)*exp(-lampDistance*lampDistance*.8-(4.98-v.x)*(4.98-v.x)*40.);
+      lit+=vec3(.40,.34,.23)*exp(-lampDistance*lampDistance*.8-(4.98-v.x)*(4.98-v.x)*40.);
       // 墙上每 8 米一片反光片。
       float tag=(1.-smoothstep(.05,.05+fwidth(v.x),abs(v.x-.92)))*(1.-smoothstep(.09,.09+fwidth(v.y),abs(mod(v.y,8.)-4.)));
       lit=mix(lit,vec3(1.,.86,.52)*(.62+.38*exp(-dist*.02)),tag*(1.-smoothstep(150.,260.,dist)));

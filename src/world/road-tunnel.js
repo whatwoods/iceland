@@ -1,5 +1,5 @@
 // 隧道里的光：顶灯每 12 米一盏，路面和洞壁在材质里按里程直接算；
-// 这里把车旁的四盏灯写进近处灯表，并压低洞里的天光和日光，让车身也落在暖黄灯下。
+// 这里把车旁的四盏灯写进近处灯表，并压低洞里的天光和日光，让车身也落在淡暖白的灯下。
 export const TUNNEL_SPACING = 12;
 
 export function tunnelLighting(climate, light, ambient) {
@@ -28,7 +28,7 @@ export function tunnelLighting(climate, light, ambient) {
     for (let i = 0; i < 4; i++) {
       const d = (first + i) * TUNNEL_SPACING - station;
       u.lampP.value[i].set(x + ux * d - ox, car.h + 4.6, oy - y - uy * d, 1 / 196);
-      u.lampC.value[i].set(17 * depth, 11 * depth, 5.2 * depth, 0);
+      u.lampC.value[i].set(14.5 * depth, 12.6 * depth, 9.6 * depth, 0);
     }
     u.lampN.value = 4;
   };
