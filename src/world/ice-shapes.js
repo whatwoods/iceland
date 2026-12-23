@@ -111,7 +111,8 @@ const recipes = [
 export function* iceShapeSteps(kind, detail) {
   const positions = [], cavity = [], index = [];
   let seed = 101 + kind * 19;
-  for (const part of recipes[kind]) {
+  // 最粗一档是碎冰，只取主体那一块。
+  for (const part of detail < 2 ? recipes[kind].slice(0, 1) : recipes[kind]) {
     const { center = [0, 0, 0], size = [1, 1, 1], planes, rough, pit, flute, notch, pitScale = 5.5, sharp } = part;
     const start = positions.length / 3;
     const ball = yield* sphere(Math.max(detail > 2 ? 2 : detail, Math.round(detail * Math.max(.45, size[0]))));
