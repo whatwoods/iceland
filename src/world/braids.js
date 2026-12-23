@@ -114,9 +114,11 @@ export function braidDepth(x, y, cover, height, code) {
 
 /** 片元用。要求前面已有 photoResponse、mapByte、gridOrigin、hydroSize。 */
 export const braidGLSL = `
+const vec2 braidWay[${heading}]=vec2[${heading}](${Array.from({ length: heading }, (_, k) => { const a = k * 2 * Math.PI / heading - Math.PI; return `vec2(${Math.cos(a).toFixed(9)},${Math.sin(a).toFixed(9)})`; }).join(',')});
 vec3 braidCell(vec2 q,float code,vec2 dx,vec2 dy){
- float a=(mod(floor((mod(code,128.)-1.)*${heading}./126.+.5),${heading}.))*${(2 * Math.PI / heading).toFixed(7)}-3.14159265;
- mat2 M=mat2(cos(a),-sin(a),sin(a),cos(a));
+ // 方向查表：显卡的 cos、sin 只准到千分之几度，乘上几十公里的坐标会差出好几米，和物理对不上。
+ vec2 r=braidWay[int(mod(floor((mod(code,128.)-1.)*${heading}./126.+.5),${heading}.))];
+ mat2 M=mat2(r.x,-r.y,r.y,r.x);
  const vec2 k=1./vec2(${along}.,${across}.);
  return textureGrad(photoResponse,vec3(M*q*k,${braidLayer}.),M*dx*k,M*dy*k).rgb;
 }
