@@ -540,9 +540,10 @@ void main(){
      // 退潮后的湿沙像一层薄镜，越靠水边越亮。
      float sheen=coastal.x*smoothstep(-.4,.6,fringe-reach)*(1.-smoothstep(reach+1.5,reach+9.+6.*clods.a,fringe))*(1.-smoothstep(1.6,4.,altitude))*(1.-snowCover);
      if(sheen>.01)col=mix(col,horizonColor(waveMirror(V,normalize(vec3(0.,1.,0.)+.05*vec3(middle.r-.5,0.,clods.a-.5)),.004)),sheen*(.06+.80*pow(1.-clamp(V.y,0.,1.),3.5)));
-     float foam=surfFoam(train,fringe,reach,coastal.y,uvLocal,.6*middle.r+.4*macro.r,wind,seconds);
+     // 迪霍拉里岬角下是深水：浪带会绕着小岛画同心圆，去掉。
+     float foam=surfFoam(train,fringe,reach,coastal.y,uvLocal,.6*middle.r+.4*macro.r,wind,seconds)*(1.-dyrIslet);
      float breaker=smoothstep(-106.,-64.,coast)*(1.-smoothstep(-8.,3.,coast));
-     float face=breaker*coastal.x*coastal.y*train.y*smoothstep(-.28,.79,cos(train.x-.58))*(1.-foam);
+     float face=(1.-dyrIslet)*breaker*coastal.x*coastal.y*train.y*smoothstep(-.28,.79,cos(train.x-.58))*(1.-foam);
      float faceLight=clamp(1.-facet.y,0.,1.)*(.65+.35*dot(-V.xz,sun.xz));
      col=mix(col,mix(vec3(.040,.125,.140),vec3(.13,.36,.31),faceLight)*(.24+.76*daylight),face*.77);
      col=mix(col,illuminate(vec3(.91,.94,.92),max(.2,sun.y),visibility),foam*coastal.x*(1.-calm)*(1.-smoothstep(2.,6.,altitude)));
