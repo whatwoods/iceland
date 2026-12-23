@@ -7,13 +7,13 @@ export function levelOf(xp) {
 }
 
 export const payouts = {
-  road: [4600, 320],
-  circuit: [4800, 340],
-  rally: [3900, 300],
-  cross: [4100, 300],
-  expedition: [9200, 700],
-  duel: [4500, 330],
-  showcase: [6200, 450],
+  road: [7000, 320],
+  circuit: [7000, 340],
+  rally: [6500, 300],
+  cross: [6500, 300],
+  expedition: [11000, 520],
+  duel: [7500, 330],
+  showcase: [9000, 450],
   speed: [900, 85],
   zone: [1100, 115],
   drift: [1100, 115],
@@ -169,6 +169,9 @@ export function checkBadges(p, sites) {
   }
 }
 
+// 级别越高奖金越多；没跑出更好名次的重复赛给四成。
+export const classPay = { D: 1, C: 1.6, B: 2.4, A: 3.2, S: 4 };
+const again = 0.4;
 export const PHYS = 3;
 export function settleRace(p, event, seconds, place, medal, success, rewound = false) {
   // 换过物理：旧的用时不和新的比，奖牌和名次留着。倒过带的用时也不和干净的比。
@@ -179,7 +182,7 @@ export function settleRace(p, event, seconds, place, medal, success, rewound = f
   const before = p.xp;
   p.races++;
   if (place === 1) p.won++;
-  const [money, xp] = award(p, event.special ? 'showcase' : event.type, [0.45, 0.75, 1, 1.25][medal]);
+  const [money, xp] = award(p, event.special ? 'showcase' : event.type, [0.45, 0.75, 1, 1.25][medal] * (classPay[event.class] || 1) * (best && best.medal >= medal ? again : 1));
   p.finishes[event.id] = {
     seconds: rewound ? (time < Infinity ? time : seconds) : Math.min(time, seconds),
     phys: rewound && time === Infinity ? 0 : PHYS,

@@ -1,0 +1,696 @@
+/* 环岛护照、盖章、驾驶时的下一步 */
+#journal {
+  background: #1b1814;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  overflow: hidden;
+}
+#journal [hidden] {
+  display: none;
+}
+.pp-slab {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(30rem + var(--L));
+  padding: calc(var(--T) + 0.2rem) 6rem var(--B) calc(var(--L) + 0.4rem);
+  display: flex;
+  flex-direction: column;
+  background: var(--y);
+  color: var(--k);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 6rem) 100%, 0 100%);
+}
+#journal header {
+  position: absolute;
+  z-index: 2;
+  top: var(--T);
+  left: calc(31.4rem + var(--L));
+  right: var(--R);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+#journal header .icon-btn {
+  order: 2;
+  margin-left: auto;
+}
+.pp-tabs button {
+  height: 4.4rem;
+  padding: 0 2rem;
+  font-size: 2.2rem;
+  color: var(--soft);
+}
+.pp-tabs button.on {
+  color: var(--y);
+}
+.pp-count {
+  display: flex;
+  align-items: flex-end;
+  line-height: 0.8;
+}
+.pp-count strong {
+  font-size: 6.6rem;
+  line-height: 0.8;
+}
+.pp-count span {
+  font-size: 1.9rem;
+  line-height: 1;
+  margin-left: 0.6rem;
+}
+.pp-slab h2 {
+  margin: 1rem 0 0;
+  font-size: 3.4rem;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+.pp-slab p {
+  margin: 0;
+}
+.pp-slab .host {
+  font-size: 1.3rem;
+  opacity: 0.7;
+}
+.pp-slab .says {
+  margin-top: 0.4rem;
+  font-size: 1.6rem;
+  line-height: 1.25;
+}
+.pp-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
+  font-size: 1.3rem;
+}
+.pp-bar i {
+  flex: 1;
+  height: 1rem;
+  background: rgba(21, 19, 15, 0.2);
+  clip-path: polygon(0.5rem 0, 100% 0, calc(100% - 0.5rem) 100%, 0 100%);
+}
+.pp-bar em {
+  display: block;
+  height: 100%;
+  background: var(--k);
+}
+.pp-bar b {
+  font-size: 1.9rem;
+}
+.pp-slab ul {
+  display: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pp-slab .prize,
+.pp-slab .next {
+  margin-top: 0.7rem;
+  font-size: 1.8rem;
+  line-height: 1.1;
+}
+.pp-slab .next + footer,
+.pp-slab .prize + footer {
+  margin-top: auto;
+}
+.pp-slab p small {
+  margin-right: 0.8rem;
+  font-size: 1.3rem;
+  opacity: 0.65;
+}
+.pp-slab footer {
+  display: flex;
+  margin-top: auto;
+}
+.pp-slab footer button {
+  height: 5rem;
+  padding: 0 1.8rem;
+  font-size: 1.8rem;
+  white-space: nowrap;
+  background: rgba(21, 19, 15, 0.16);
+  clip-path: var(--cut);
+}
+.pp-slab footer .go {
+  background: var(--k);
+  color: var(--y);
+  font-size: 2.2rem;
+  padding: 0 2.4rem;
+}
+.pp-slab footer .go:disabled {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 1.6rem;
+}
+.pp-slab footer button + button {
+  margin-left: -0.5rem;
+}
+.pp-grid {
+  position: absolute;
+  top: calc(var(--T) + 5.6rem);
+  bottom: calc(var(--B) - 0.4rem);
+  left: calc(28.6rem + var(--L));
+  right: var(--R);
+  display: grid;
+  grid-template: 1fr 1fr / repeat(4, 1fr);
+  gap: 0.8rem 0.4rem;
+}
+.pp-cell {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--soft);
+  animation: rise 0.3s calc(var(--i) * 30ms) both;
+}
+.pp-cell > span {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+.stamp-art {
+  height: 100%;
+  max-width: 100%;
+  fill: none;
+  stroke: currentColor;
+  overflow: visible;
+}
+.stamp-art .plate {
+  stroke: none;
+}
+.stamp-art .rim {
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+  opacity: 0.55;
+}
+.stamp-art .ink {
+  stroke-width: 2.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
+.stamp-art.on .plate {
+  fill: var(--y);
+}
+.stamp-art.on .rim {
+  stroke-dasharray: none;
+  opacity: 1;
+}
+.stamp-art.on .ink {
+  stroke-width: 3.2;
+  opacity: 1;
+}
+.stamp-art.on {
+  color: var(--k);
+}
+.pp-cell b {
+  font-size: 1.6rem;
+  line-height: 1.5;
+}
+.pp-cell.on {
+  color: var(--paper);
+}
+.pp-cell.on .stamp-art {
+  transform: rotate(-4deg);
+}
+.pp-cell.far {
+  color: var(--faint);
+}
+.pp-cell.far b {
+  color: var(--soft);
+}
+.pp-cell.pick b {
+  color: var(--y);
+}
+.pp-cell.pick:not(.on) .rim {
+  stroke: var(--y);
+  opacity: 1;
+}
+.pp-cell > i {
+  width: 6.4rem;
+  height: 0.5rem;
+  background: var(--line);
+}
+.pp-cell > i em {
+  display: block;
+  height: 100%;
+  background: var(--y);
+}
+.pp-cell.on b {
+  margin-bottom: 0.5rem;
+}
+.pp-log {
+  position: absolute;
+  top: calc(var(--T) + 5.4rem);
+  bottom: 0;
+  left: calc(30.6rem + var(--L));
+  right: var(--R);
+  overflow: auto;
+  padding: 0.4rem 0 var(--B);
+  -webkit-overflow-scrolling: touch;
+}
+.pp-stats {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 1.2rem 1rem;
+}
+.pp-stats b {
+  display: block;
+  font-size: 2.8rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.pp-stats small {
+  font-size: 1.4rem;
+  color: var(--soft);
+}
+.pp-stats span {
+  font-size: 1.3rem;
+  color: var(--soft);
+}
+.pp-log h3 {
+  margin: 1.8rem 0 0.8rem;
+  font-size: 2rem;
+}
+.pp-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.3rem;
+}
+.pp-badges span {
+  padding: 0.6rem 1.6rem;
+  font-size: 1.4rem;
+  color: var(--faint);
+  background: rgba(255, 255, 255, 0.05);
+  clip-path: var(--cut-s);
+}
+.pp-badges .on {
+  background: var(--y);
+  color: var(--k);
+}
+.pp-camp {
+  margin-top: 1rem;
+}
+.pp-camp h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.9rem;
+}
+.pp-camp .hour {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.pp-camp input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--k);
+}
+.pp-camp .hour b {
+  font-size: 1.9rem;
+}
+.pp-camp .seg {
+  margin-top: 0.6rem;
+  background: rgba(21, 19, 15, 0.16);
+}
+.pp-camp .seg button {
+  color: var(--k);
+}
+.pp-camp .seg .on {
+  background: var(--k);
+  color: var(--y);
+}
+.pp-camp .seg small {
+  display: block;
+  font-size: 1.1rem;
+}
+.pp-camp .seg :disabled {
+  opacity: 0.5;
+}
+
+/* 电脑：三倍地方，明细全摊开 */
+body.pc .pp-slab {
+  width: calc(46rem + var(--L));
+  padding: 6rem 11rem 5rem calc(var(--L) + 0.6rem);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 11rem) 100%, 0 100%);
+}
+body.pc .pp-count strong {
+  font-size: 15rem;
+}
+body.pc .pp-count span {
+  font-size: 3rem;
+}
+body.pc .pp-slab h2 {
+  margin-top: 2.6rem;
+  font-size: 5.6rem;
+}
+body.pc .pp-slab .host {
+  margin-top: 0.4rem;
+  font-size: 1.8rem;
+}
+body.pc .pp-slab .says {
+  margin-top: 1.2rem;
+  font-size: 2.3rem;
+}
+body.pc .pp-bar {
+  margin-top: 2.2rem;
+  font-size: 1.7rem;
+}
+body.pc .pp-bar i {
+  height: 1.6rem;
+}
+body.pc .pp-bar b {
+  font-size: 2.8rem;
+}
+body.pc .pp-slab ul {
+  display: block;
+  margin-top: 1.8rem;
+}
+body.pc .pp-slab li {
+  display: flex;
+  align-items: baseline;
+  padding: 0.7rem 0;
+  font-size: 2rem;
+  border-top: 1px solid rgba(21, 19, 15, 0.22);
+}
+body.pc .pp-slab li small {
+  flex: 1;
+  margin-left: 1.2rem;
+  font-size: 1.4rem;
+  opacity: 0.65;
+}
+body.pc .pp-slab li b {
+  font-size: 2.4rem;
+}
+body.pc .pp-slab .prize,
+body.pc .pp-slab .next {
+  margin-top: 1.6rem;
+  font-size: 2.6rem;
+}
+body.pc .pp-slab p small {
+  font-size: 1.6rem;
+}
+body.pc .pp-slab footer button {
+  height: 6.4rem;
+  padding: 0 2.8rem;
+  font-size: 2.2rem;
+}
+body.pc .pp-slab footer .go {
+  font-size: 2.8rem;
+  padding: 0 3.6rem;
+}
+body.pc #journal header {
+  top: 4.4rem;
+  left: calc(50rem + var(--L));
+}
+body.pc .pp-tabs button {
+  height: 5.4rem;
+  font-size: 3.2rem;
+}
+body.pc .pp-grid {
+  top: 14rem;
+  bottom: 7rem;
+  left: calc(43rem + var(--L));
+  gap: 3rem 0.6rem;
+}
+body.pc .pp-cell > span {
+  max-height: 19rem;
+}
+body.pc .pp-cell b {
+  font-size: 2.4rem;
+}
+body.pc .pp-cell > i {
+  width: 11rem;
+  height: 0.7rem;
+}
+body.pc .pp-cell:hover b,
+body.pc .pp-cell:focus-visible b {
+  color: var(--y);
+}
+body.pc .pp-log {
+  top: 14rem;
+  left: calc(48rem + var(--L));
+}
+body.pc .pp-stats {
+  gap: 3.4rem 2rem;
+}
+body.pc .pp-stats b {
+  font-size: 5rem;
+}
+body.pc .pp-stats small {
+  font-size: 2rem;
+}
+body.pc .pp-stats span {
+  font-size: 1.8rem;
+}
+body.pc .pp-log h3 {
+  margin: 5rem 0 1.6rem;
+  font-size: 3rem;
+}
+body.pc .pp-badges {
+  gap: 1rem 0.4rem;
+}
+body.pc .pp-badges span {
+  padding: 1rem 2.2rem;
+  font-size: 1.9rem;
+}
+
+/* ===== 驾驶：下一步 ===== */
+#goal {
+  top: var(--T);
+  left: var(--L);
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  height: 4.8rem;
+  padding: 0 2.4rem 0 0;
+  background: var(--ink-2);
+  clip-path: var(--cut);
+  white-space: nowrap;
+  text-align: left;
+  pointer-events: auto;
+}
+#goal[hidden] {
+  display: none;
+}
+#goal > i {
+  align-self: stretch;
+  width: 4.4rem;
+  display: grid;
+  place-content: center;
+  background: var(--y);
+  color: var(--k);
+  font-size: 2rem;
+  font-style: normal;
+  clip-path: polygon(1.4rem 0, 100% 0, calc(100% - 1.4rem) 100%, 0 100%);
+}
+#goal small {
+  display: block;
+  font-size: 1.2rem;
+  line-height: 1.2;
+  color: var(--soft);
+}
+#goal b {
+  display: block;
+  font-size: 1.7rem;
+  line-height: 1.15;
+}
+#goal.fresh {
+  animation: goal 0.7s;
+}
+@keyframes goal {
+  0% { transform: translateX(-3rem); opacity: 0; }
+  40% { transform: translateX(0.6rem); opacity: 1; background: var(--y); }
+}
+.racing #goal,
+.opening #goal,
+.touring #goal,
+.film #goal {
+  display: none;
+}
+body.pc #goal {
+  height: 6.4rem;
+  padding-right: 3rem;
+}
+body.pc #goal i {
+  width: 6rem;
+  font-size: 2.8rem;
+}
+body.pc #goal small {
+  font-size: 1.5rem;
+}
+body.pc #goal b {
+  font-size: 2.3rem;
+}
+
+/* ===== 盖章 ===== */
+#stamp .seal {
+  position: absolute;
+  right: calc(var(--R) + 1rem);
+  top: 5%;
+  height: 56%;
+  color: var(--k);
+  transform: rotate(-9deg);
+  animation: slam 0.5s 0.55s cubic-bezier(0.5, 0, 0.9, 0.4) both;
+}
+#stamp .seal svg {
+  height: 100%;
+}
+@keyframes slam {
+  from { transform: rotate(6deg) scale(3.4); opacity: 0; }
+  30% { opacity: 1; }
+}
+#stamp .splash {
+  position: absolute;
+  inset: 0;
+  background: var(--y);
+  opacity: 0;
+  animation: splash 0.45s 1.03s;
+}
+@keyframes splash {
+  0% { opacity: 0.85; }
+}
+#stamp .story {
+  position: absolute;
+  left: var(--L);
+  bottom: var(--B);
+  max-width: 52%;
+  text-shadow: var(--shade);
+  animation: rise 0.4s 1.2s both;
+}
+#stamp h2 {
+  margin: 0;
+  font-size: 6.4rem;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+#stamp p {
+  margin: 0.4rem 0 0;
+  font-size: 2rem;
+}
+#stamp .gift {
+  font-size: 2.6rem;
+  color: var(--y);
+}
+#stamp footer {
+  animation-delay: 1.5s;
+}
+body.pc #stamp .seal {
+  right: 12rem;
+  height: 52%;
+}
+body.pc #stamp h2 {
+  font-size: 12rem;
+}
+body.pc #stamp p {
+  font-size: 3rem;
+}
+body.pc #stamp .gift {
+  font-size: 4rem;
+}
+/* 结算里的印记 */
+#race-result .marks {
+  position: absolute;
+  right: var(--R);
+  top: calc(var(--T) + 0.4rem);
+  width: 26rem;
+  padding: 0.8rem 2.4rem 1rem;
+  background: var(--ink);
+  clip-path: var(--cut);
+  animation: rise 0.35s 0.9s both;
+}
+#race-result .marks > div {
+  display: flex;
+  align-items: baseline;
+  font-size: 1.6rem;
+}
+#race-result .marks strong {
+  margin-left: auto;
+  font-size: 2.4rem;
+  color: var(--y);
+}
+#race-result .marks > i {
+  display: block;
+  height: 0.8rem;
+  margin-top: 0.4rem;
+  background: var(--line);
+}
+#race-result .marks em {
+  display: block;
+  height: 100%;
+  background: var(--y);
+  transition: width 0.8s 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+body.pc #race-result .marks {
+  width: 40rem;
+  padding: 1.4rem 3.4rem 1.8rem;
+  top: 4rem;
+}
+body.pc #race-result .marks > div {
+  font-size: 2.2rem;
+}
+body.pc #race-result .marks strong {
+  font-size: 3.6rem;
+}
+body.pc #race-result .marks > i {
+  height: 1.2rem;
+}
+/* 首页：章数和下一步 */
+.home-goal {
+  display: flex;
+  align-items: center;
+  height: 4.4rem;
+  margin-left: 1.6rem;
+  font-size: 1.6rem;
+  background: var(--ink);
+  clip-path: var(--cut-s);
+  white-space: nowrap;
+}
+.home-goal b {
+  align-self: stretch;
+  display: grid;
+  place-content: center;
+  padding: 0 1.4rem 0 1.8rem;
+  background: var(--y);
+  color: var(--k);
+  font-size: 1.9rem;
+}
+.home-goal span {
+  padding: 0 2rem 0 1rem;
+}
+body.pc .home-goal {
+  height: 5.2rem;
+  font-size: 2rem;
+}
+#stamp.silver {
+  --y: #cfe3f2;
+}
+.home-goal em {
+  margin-right: 0.8rem;
+  font-style: normal;
+  color: var(--soft);
+}
+.home-goal em:last-child {
+  color: inherit;
+}
+body.phone .home-goal em:not(:last-child) {
+  display: none;
+}
+body.phone .home-goal span {
+  max-width: 17rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.phone #goal {
+  top: calc(var(--T) + 13rem);
+}
+#goal .ico {
+  width: 2.2rem;
+  height: 2.2rem;
+  stroke: currentColor;
+}
+.pp-slab .kr small {
+  color: inherit;
+}
+.pp-cell.cold {
+  --y: #cfe3f2;
+}

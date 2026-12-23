@@ -69,6 +69,7 @@ export function drivingUI({
   photo,
   startEvent,
   startTrip,
+  startFinale,
   replayOpening,
   navTo,
   runActions,
@@ -365,6 +366,8 @@ export function drivingUI({
     getCar: car,
     roads,
     selectNav: (hit) => selectNav(hit),
+    startEvent,
+    startFinale,
     travelRoad: (hit) => {
       travel(hit);
       show('drive');
@@ -473,6 +476,7 @@ export function drivingUI({
     back,
     clearSign,
     openPhoto: () => shell.open('photo'),
+    openShell: (name, from) => shell.open(name, from),
     get screen() {
       return screen;
     },

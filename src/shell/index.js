@@ -2,7 +2,6 @@ export { driveMenus } from './drive-menus.js';
 export { home } from './home.js';
 // 界面外壳：车库、旅人手记、相册三页，以及地图上的地点图标、筛选和卡片
 import { snapRoad } from '../world/navigation.js';
-import { levelOf } from '../game/progress.js';
 import { garage } from './garage.js';
 import { journal } from './journal.js';
 import { album } from './album.js';
@@ -32,7 +31,7 @@ const filterKeys = [
   ['camp', 'camp'],
 ];
 
-export function createShell({ journey, getCar, roads, selectNav, travelRoad, show, camera }) {
+export function createShell({ journey, getCar, roads, selectNav, startEvent, startFinale, travelRoad, show, camera }) {
   const g = () => journey();
   const actions = () => g().actions;
   const progress = () => g().progress;
@@ -74,6 +73,12 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
       sites: () => g().sites,
       content: () => g().content,
       percent: () => g().percent,
+      startEvent,
+      startFinale,
+      navigate(xy) {
+        selectNav(snapRoad(roads, ...xy));
+        show('drive');
+      },
     }),
     album: album({
       ...ctx,
@@ -271,7 +276,8 @@ export function createShell({ journey, getCar, roads, selectNav, travelRoad, sho
       const f = p.finishes[o.id],
         m = f?.medal || 0;
       sub = [grade(o.class), medal(m >= 3 ? 'g' : 'off'), medal(m >= 2 ? 's' : 'off'), medal(m >= 1 ? 'b' : 'off')];
-      if (levelOf(p.xp) < o.level) sub.push(h('span.lock.num', { html: svg('lock') + 'Lv.' + o.level }));
+      const shut = g().eligible(o);
+      if (shut) sub.push(h('span.lock', null, shut));
       stats = [
         [(o.length / 1000).toFixed(1), '公里', 'road'],
         [dist.toFixed(1), '公里', 'pin'],

@@ -222,7 +222,7 @@ export class Race {
     this.ai = Array.from({ length: size }, (_, i) => {
       const factor =
         (0.98 + (i % 2) * 0.008 + Math.floor(i / 2) * 0.024) * (difficulty[setting] || difficulty.normal);
-      return place(driver(i, 0, factor), i < playerSlot ? i : i + 1, entrants[event.class][i]);
+      return place(driver(i, 0, factor), i < playerSlot ? i : i + 1, event.rivals?.[i] || entrants[event.class][i]);
     });
     this.chase = event.special === 'horses' || event.special === 'plane';
     this.fieldSize = size + (this.chase ? 2 : 1);
