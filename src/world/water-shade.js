@@ -97,7 +97,7 @@ vec3 shoreMirror(vec3 env,vec3 V,vec2 tilt,float rough,float dist,float level){
  vec2 toward=normalize(vec2(V.x,-V.z)+1e-4);
  float jitter=.3*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
  for(int i=0;i<3;i++){
-   vec3 Q=reflect(-V,waveNormal(tilt*.8+(float(i)-1.+.7*jitter)*.62*spread*toward));Q.y=max(.004+.018*smoothstep(700.,2600.,dist),Q.y);
+   vec3 Q=reflect(-V,waveNormal(tilt*.8+(float(i)-1.+.7*jitter)*.62*spread*toward));Q.y=max(.004+.018*smoothstep(120.,900.,dist),Q.y);
    vec4 uv=mirrorMatrix*vec4(vec3(local.x,mirrorHeight,local.z)+Q*max(min(240.,40.+dist),dist*.5),1.);
    vec2 st=uv.xy/max(uv.w,.01)*.5+.5;
    vec2 border=smoothstep(vec2(-.10,0.),vec2(0.,.05),st)*(1.-smoothstep(vec2(1.,.95),vec2(1.10,1.),st));

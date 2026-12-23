@@ -70,6 +70,6 @@ vec3 stokksnesFilm(vec3 color,vec2 p,vec3 V,float sand,float visibility,float fr
  color=mix(color,color*.6,water);
  color=sqrt(mix(color*color,mirror*mirror,water*fres+.30*area*(1.-water)*fres));
  color+=glitterTone()*visibility*sunGlitter(V,sun,waves.tilt,rough+.0008)*water;
- return mix(color,illuminate(vec3(.80,.83,.83),.6,visibility),stokksnesFoam(q)*area*.8);
+ return mix(color,illuminate(vec3(.80,.83,.83),.6,visibility),stokksnesFoam(q)*area*.8*(1.-smoothstep(120.,360.,dist)));
 }
 `;

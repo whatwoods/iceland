@@ -171,7 +171,7 @@ void main(){
      col=mix(col,illuminate(mix(vec3(.205,.240,.105)*(.7+.6*broad.r),barGravel(broad.r,grit,.5,max(0.,waterEdge)),w.silt),max(0.,sun.y),visibility),max(bars,1.-smoothstep(.5,.62,cover))*mix(.75,.90,w.silt)*(1.-snow));
    }
    bool rolling=w.sea>.5&&surfZone>0.&&coast>-190.;
-   vec3 water=shadeWater(col,w,xy,V,d,visibility,rolling?surfFoam(surf)*surfZone:0.,rolling?surf.broken*exp(-surf.age/7.):0.,vec2(0.),broad);
+   vec3 water=shadeWater(col,w,xy,V,d,visibility,rolling?surfFoam(surf)*surfZone:0.,rolling?surfBubbles(surf)*surfZone:0.,vec2(0.),broad);
    if(lake>.01&&winter>.01)water=frozenWater(water,xy,V,w.flow,1.,w.channel,d,visibility);
    col=mix(col,water,lake>.01?smoothstep(.35,.65,lake):sea);
  }
@@ -442,7 +442,7 @@ void main(){
    bool rolling=w.sea>.01&&surfZone>0.&&fringe>-190.;
    vec2 lean=vec2(0.);float foam=0.,bubbles=0.,face=0.;
    if(rolling){
-     foam=surfFoam(surf)*surfZone;bubbles=surf.broken*exp(-surf.age/6.)+.7*surf.brokenLast*exp(-(surf.age+swellT)/6.);
+     foam=surfFoam(surf)*surfZone;bubbles=surfBubbles(surf)*surfZone;
      // 浪坡按解析式给法线，和顶点抬起来的是同一个函数，粗网格上也有陡坡。
      float c=sqrt(.6*surf.offshore+1.),grain=.5+.7*fwidth(fringe);
      Surf ahead=surf;ahead.age+=1./c;ahead.ahead-=1./c;
