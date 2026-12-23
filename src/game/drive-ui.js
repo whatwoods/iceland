@@ -129,7 +129,7 @@ export function gameUI(actions) {
       : r.stop && r.success
         ? h('button.go', { onclick: () => actions.goNext() }, h('small', null, '下一站'), r.stop.name)
         : h('button.go', { onclick: () => (r.success ? actions.leave() : actions.start(r.event, true, true)) }, r.success ? '接着开' : '再来');
-    const facts = [['+' + num(gain.money), '克朗', gain.money], ['+' + num(gain.xp), '经验', gain.xp], r.combo ? [num(r.combo), '最高连段', r.combo] : null].filter(Boolean);
+    const facts = [['+' + num(gain.money), r.hard ? '克朗　困难 +25%' : '克朗', gain.money], ['+' + num(gain.xp), '经验', gain.xp], r.combo ? [num(r.combo), '最高连段', r.combo] : null].filter(Boolean);
     result.className = 'modal' + (r.success ? '' : ' lost') + (levelOf(gain.before) < lv ? ' level-up' : '');
     result.replaceChildren(...[
       h('h2.word', null, word),
