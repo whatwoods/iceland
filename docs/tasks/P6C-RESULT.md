@@ -26,8 +26,8 @@
 
 **看图改过的**：车停路肩原来右轮悬空，改成只挑平的、陡处压边线停；沙墙像布褶，重画噪声；雪墙被夕阳照成沙色，收掉橙色；红极光几乎全绿，改红；彩虹太浓，压淡；跟车时玩家被车流挡住就跟丢，现在车流让路、领路的车会等；鸡蛋停着也掉，改成停车不算。
 
-**公用文件**：`journey.js`（`step` 里一次调用，`learn` 一项）、`guide.js`（一条讲解）、`journal.js`（旅途页一行）、`main.js`（接线、画面、声音、`__g.roam`）。`src/world/`、`src/core/` 没动。
+**公用文件**：`journey.js`（`step` 里一次调用，`learn` 一项）、`guide.js`（一条讲解）、`journal.js`（旅途页一行；原来的徽章已随成就系统搬走）、`main.js`（接线、画面、声音、`__g.roam`）。`src/world/`、`src/core/` 没动。
 
-**检查**：`roam-check`（20 小时）、`locals-check` 1231 项、`guide-check`、`week-check`、`p3-check` 534 项、`career-sim`、`settings-check` 全过。
+**检查**：`roam-check`（20 小时）、`locals-check` 1231 项、`guide-check`、`week-check`、`p3-check` 534 项、`career-sim`、`settings-check`、`feats-check` 4103 项，合并成就系统后重跑全过。包体多约 76 KB（未压缩代码）。
 
 **要用户定**：`T` 里的快慢和侧风力度、奖励份额、间隔、对手跑到玩家车极速七成二是否合适。台词有新字，合并后要重跑 `tools/fonts.py`。

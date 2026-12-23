@@ -13,7 +13,7 @@ import { SPECS } from '../drive/specs.js';
 import { entryGrade, PARTS, rivalStrength } from '../drive/parts.js';
 import { fitPart, resetTune, slide, useSet } from './workshop.js';
 import { light, listen, readyNodes, perks, raceBonus } from './mastery.js';
-import { award, dailyBook, checkBadges, settleRace, dateKey, PHYS } from './progress.js';
+import { award, dailyBook, settleRace, dateKey, PHYS } from './progress.js';
 import { on, tell } from './bus.js';
 import { byId, capitalOf, chart, lockOf, marks, nextGoal, pace, seasonOpen, silver, stamp, stamped, won } from './career.js';
 import { spaced } from './prizes.js';
@@ -29,6 +29,9 @@ import { certificateCanvas, sendImage } from '../share.js';
 import { num } from '../shell/kit.js';
 import { bondTag } from '../shell/bond.js';
 import { passing, recall, seat } from './locals.js';
+import { check as checkFeats, recorder } from './feats.js';
+import { featTag } from '../shell/feats.js';
+import { habitatCorners } from '../world/woodland.js';
 
 const sites = locations.map((s) => ({
   ...s,
@@ -168,6 +171,15 @@ export function journey(api) {
   on('challenge', (d) => check(d.item.region));
   on('find', (d) => check(d.item.region));
   on('trip', (d) => check(d.trip.region));
+  // 成就：每步记车上的几个数，每秒在自由驾驶时结一次账。
+  const woods = new Float32Array(16);
+  const feats = recorder({
+    car: api.car, season: env.season, hour: env.hour, weather: () => env.read().weather,
+    sun: () => env.u.sun.value.y, curtain: () => env.u.curtain.value, rain: () => env.u.rain.value, sand: () => env.u.sand.value, wind: () => env.u.wind.value, flakes: () => env.u.flakes.value,
+    view: () => api.settings().camera,
+    forest: (x, y) => (habitatCorners(x, y, woods), woods[1] + woods[2] + woods[3] > 0.6),
+  });
+  const honour = featTag({ progress: () => p, chime: (...args) => api.chime(...args), say: (...args) => screen.notify(...args) });
   const learn = { roam: () => api.onRoad(), talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
   function saySteps() {
     if (race || api.quiet() || !steps.length) return;
@@ -189,6 +201,7 @@ export function journey(api) {
     combo.kept = (n) => n >= combo.perks.guard && screen.notify('扛住了', '连段还在', 1.4);
     challenges = new Challenges(p, screen.notify);
     dailyBook(p);
+    feats.enter(p);
     previousKm = api.car().km;
     race = null;
     api.raceMix(false);
@@ -533,6 +546,7 @@ export function journey(api) {
     if (!car.hit) p.offKm += km;
     if (car.water > 0.04 && !wet) p.water++;
     wet = car.water > 0.04;
+    feats.step(dt, p, race);
     const speed = Math.abs(car.speed);
     roadTimer += dt;
     if (roadTimer >= 0.16) {
@@ -637,7 +651,8 @@ export function journey(api) {
       nextAward = seconds + 1;
       dailyBook(p);
       weekTick(p, car);
-      checkBadges(p, sites);
+      checkFeats(p);
+      honour.tell();
       saySteps();
       if (!race && !api.quiet() && !screen.notices.waiting) guide(p, learn, screen.tip);
       screen.goal(goal());
