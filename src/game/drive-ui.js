@@ -118,7 +118,7 @@ export function gameUI(actions) {
     const word = !r.success ? '没跑完' : r.rank === 1 ? '冠军' : '第' + place[r.rank] + '名';
     const xp = h('i', { style: 'width:' + Math.max(0, ((gain.before - start) / span) * 100) + '%' });
     const marks = r.marks, part = (v) => 'width:' + Math.min(100, (v / marks.need) * 100).toFixed(0) + '%', bar = marks && h('em', { style: part(marks.have - marks.gain) });
-    const notes = [r.medal ? medalName[r.medal] : null, gain.pb ? '个人最佳' : r.rewound && r.success ? '用过倒带，不计最佳' : null].filter(Boolean);
+    const notes = [r.medal ? medalName[r.medal] : null, gain.pb ? '个人最佳' : r.rewound && r.success ? '用过倒带，不计最佳' : null, r.note].filter(Boolean);
     const next = r.stamp
       ? h('button.go', { onclick: () => actions.ceremony() }, '盖章')
       : gain.unlock

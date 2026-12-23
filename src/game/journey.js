@@ -16,6 +16,8 @@ import { light, listen, perks, raceBonus } from './mastery.js';
 import { award, dailyBook, checkBadges, settleRace, dateKey, PHYS } from './progress.js';
 import { on, tell } from './bus.js';
 import { byId, capitalOf, chart, lockOf, marks, nextGoal, pace, seasonOpen, silver, stamp, stamped, won } from './career.js';
+import { spaced } from './prizes.js';
+import { roamSeason, thisWeek, weekTick } from './week.js';
 import { RoadSurvey } from './road-survey.js';
 import { gameUI } from './drive-ui.js';
 import { storePostcard } from './album.js';
@@ -51,6 +53,7 @@ export function journey(api) {
     warmId = '',
     warmTime = 0,
     previousKm = 0,
+    seenWeek = null,
     roadTimer = 0,
     wet = false,
     looks = 0,
@@ -70,7 +73,11 @@ export function journey(api) {
     camp: () => nearCamp,
     campName: (id) => content.camps.find((c) => c.id === id)?.name,
     start,
-    leave,
+    // 回到驾驶画面，场景里的名次大字才会收掉。
+    leave() {
+      leave();
+      api.driveUI();
+    },
     go,
     goNext,
     prize: (id) => api.prize(id),
@@ -97,6 +104,35 @@ export function journey(api) {
     season(s) {
       if (!seasonOpen(p, s)) throw Error('章数不够');
       env.setSeason(s);
+      // 自己选的季节说了算，不再跟本周走。
+      Object.assign(thisWeek(p), { own: s, follow: false });
+      api.save();
+    },
+    /** 自由驾驶跟不跟本周的季节。 */
+    followWeek(yes) {
+      const w = thisWeek(p);
+      w.follow = yes;
+      if (!race) env.setSeason(roamSeason(p) || w.own);
+      api.save();
+    },
+    save: api.save,
+    chime: api.chime,
+    /** 喷一套独有涂装，不用回营地；不说哪台就是正在开的车。 */
+    wear({ color, finish, stripe }, id = api.car().id) {
+      const setup = Object.assign(p.setup[id] || (p.setup[id] = {}), { color, finish, stripe, vintage: 0 });
+      if (api.car().id === id) api.car().customize(setup);
+      api.save();
+    },
+    /** 把车放到挑战前面四百米，车头朝着它。 */
+    approach(c) {
+      if (race) leave();
+      const hit = snapRoad(roads, ...c.start), gap = (d) => { const [x, y] = roads.ahead(hit, d, 40); return Math.hypot(x - c.end[0], y - c.end[1]); };
+      const dir = c.length && gap(-1) < gap(1) ? -1 : 1, [x, y, ux, uy] = roads.ahead(hit, -dir, 400);
+      p.ring = null;
+      api.setNav(null);
+      api.place([x, y], Math.atan2(-ux, -uy));
+      api.navigate(snapRoad(roads, ...c.end));
+      api.driveUI();
       api.save();
     },
     travel(id) {
@@ -115,6 +151,8 @@ export function journey(api) {
     },
   };
   const screen = gameUI(actions);
+  // 比赛里做成的写在结算页上，不再弹。
+  on('week', (e) => race || screen.notify('本周 +' + e.points + ' 分', e.name + (e.money ? '　+' + spaced(e.money) + ' 克朗' : ''), 3));
   // 印记到了半程、攒满，说一声并发小奖。比赛里的留到结算后再说。
   let steps = [];
   const check = (region) => {
@@ -160,6 +198,15 @@ export function journey(api) {
       env.setSeason(p.climate.season);
       env.setTime(p.climate.hour);
     }
+    seenWeek = null;
+    freshSeason();
+  }
+  // 换周后第一次停下来（开机、回首页）才换季，不在开车时突然变。
+  function freshSeason() {
+    const s = roamSeason(p), key = thisWeek(p).i + (s || '');
+    if (race || key === seenWeek) return;
+    seenWeek = key;
+    if (s && env.season() !== s) env.setSeason(s);
   }
   function eligible(e) {
     if (!e.intro && !p.camps.includes(e.region)) return '营地尚未开张';
@@ -168,10 +215,12 @@ export function journey(api) {
     if ('DCBAS'.indexOf(entryGrade(api.car().id, p.setup[api.car().id])) < 'DCBAS'.indexOf(e.class)) return e.class + ' 级以上';
     return '';
   }
-  /** show：先放赛前镜头和赛事页，按出发才倒数。 */
-  function start(e, direct = false, again = false, show = false) {
+  /** show：先放赛前镜头和赛事页，按出发才倒数。plan：本周活动定的天气季节，重来时沿用。 */
+  function start(e, direct = false, again = false, show = false, plan = null) {
     if (typeof e === 'string') e = content.events.find((v) => v.id === e);
     if (!e || (!direct && eligible(e))) return false;
+    if (again && race?.event === e) plan = race.plan;
+    const sky = plan?.sky;
     if (race?.event.leg && !e.leg) api.finaleLeft();
     if (restoreWeather) restoreWeather();
     restoreWeather = env.checkpoint();
@@ -180,16 +229,20 @@ export function journey(api) {
     race = new Race(e, course, api.car().spec.grade, api.settings().difficulty, p.finishes[e.id]?.phys === PHYS ? p.ghosts[e.id] : null, api.car().id);
     if (!e.special) race.strength = rivalStrength(api.car().id, p.setup[api.car().id]);
     if (e.special !== 'aurora' && !e.leg) race.target = target(course, e.medals, p.finishes[e.id], race.ghost);
+    race.plan = plan;
+    if (sky) race.strength *= sky.pace;
     if (again) race.count = 1.5;
     if (show) race.phase = 'grid';
     api.raceStarted(race);
     api.raceMix(true);
+    // 平常的赛事不受本周季节影响，按玩家自己选的来。
+    const own = roamSeason(p) ? thisWeek(p).own : env.season(), base = sky ? sky.season : own === 'winter' ? 'summer' : own;
     if (e.special === 'aurora') env.setSeason('winter');
     else if (e.winter) env.setSeason('winter');
-    else if (env.season() === 'winter') env.setSeason('summer');
+    else if (env.season() !== base) env.setSeason(base);
     if (e.special === 'sunset') env.setSeason('autumn');
-    if (e.weather) env.setWeather(e.weather);
-    if (e.hour !== null) env.setTime(e.hour);
+    if (sky?.weather || e.weather) env.setWeather(sky?.weather || e.weather);
+    if (sky || e.hour !== null) env.setTime(sky ? sky.hour : e.hour);
     const q = race.auto.pose;
     api.place([q.x, q.y], Math.atan2(q.ux, q.uy));
     api.setNav(course);
@@ -268,9 +321,15 @@ export function journey(api) {
     return true;
   }
   function goNext() {
+    if (race?.follow) {
+      const { event, plan } = race.follow;
+      leave();
+      return start(event, true, false, true, plan);
+    }
     const stop = nextStop();
     leave();
     if (stop) api.navigate(snapRoad(roads, ...stop.start));
+    api.driveUI();
   }
   function leave() {
     if (!race) return;
@@ -529,7 +588,7 @@ export function journey(api) {
         else if (r.event.winter && won(r)) r.stamp = silver(p, area);
         r.marks = stamped(p, area) || !r.success ? null : { gain: marks(p, area).have - was, ...marks(p, area), name: byId[area].name };
         tell('race', { p, race: r, reward: r.reward, car: car.id, first });
-        r.stop = nextStop();
+        r.stop = r.follow || nextStop();
         api.raceDone(r);
         if (r.event.type === 'rally' && r.reward.pb) p.ghosts[r.event.id] = r.trace;
         // 今日赛事：只记当天成绩
@@ -555,6 +614,7 @@ export function journey(api) {
     if (seconds >= nextAward) {
       nextAward = seconds + 1;
       dailyBook(p);
+      weekTick(p, car);
       checkBadges(p, sites);
       saySteps();
       screen.goal(goal());
@@ -572,6 +632,7 @@ export function journey(api) {
     goNext,
     nextStop,
     leave,
+    freshSeason,
     screen,
     actions,
     init,

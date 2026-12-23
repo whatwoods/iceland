@@ -1,13 +1,15 @@
 // 车库：左边整块强调色，车压在巨字车名前；底边一条十四台；右边一块板，分性能、改装、天赋、涂装。
 // 手机改装先选件再选档；电脑六件一次摆开。不在营地只能看。
-import { cars, colors, finishes } from '../drivetrain.js';
+import { cars, colors, finishes, freeColors } from '../drivetrain.js';
 import { gradeAt, nextBand, PARTS, SCORE, SETS, SLIDES } from '../drive/parts.js';
 import { activeSet, canTune, figures, priceOf } from '../game/workshop.js';
 import { bond, LAST_NEEDS, LINES, nextNode, nodeState, readyNodes, tree } from '../game/mastery.js';
 import { regions } from '../game/career.js';
+import { liveries, wearing } from '../game/liveries.js';
 import { relicModels } from '../game/discovery-models.js';
 import { accentOf } from '../ui/theme.js';
 import { onScreen, screen } from '../ui/screen.js';
+import { swatch as sample } from './wheel.js';
 import { turntable } from './turntable.js';
 import { h, svg, num, grade, iconButton } from './kit.js';
 import locations from '../../docs/data/landmarks.json' with { type: 'json' };
@@ -336,12 +338,29 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
       tint();
       stage.show(id, { ...setupOf(), ...look });
     };
-    const mine = colors.indexOf(c.paint);
+    // 独有涂装：整套一起喷。看别的车时只是预览。
+    const wear = (l) => {
+      if (edit) {
+        actions.wear(l, id);
+        look = null;
+      } else look = { ...look, color: l.color, finish: l.finish, stripe: l.stripe };
+      render();
+      tint();
+      stage.show(id, { ...setupOf(), ...look });
+    };
+    const kept = liveries.filter((l) => p.prizes?.liveries?.includes(l.id)), basic = colors.slice(0, freeColors);
+    const mine = basic.indexOf(c.paint);
     // 手机这页已经排满：底下那颗按钮并到漆面那排。
     const go = !edit && !screen.pc ? footer(() => []).find((el) => el.matches('.btn')) : null;
     const swatch = (col, v, on) => h('button.sw' + (on ? '.on' : ''), { 'data-k': 'color' + v, 'aria-label': v === null ? '出厂色' : '颜色 ' + (v + 1), style: '--c:#' + col.toString(16).padStart(6, '0'), onclick: () => paint('color', v) });
+    const box = h('div.gr-colors' + (kept.length ? '.kept' : ''), null,
+      kept.map((l) => h('button.set' + (wearing(setup, l) ? '.on' : ''), { 'data-k': l.id, 'aria-label': l.name, onclick: () => wear(l) }, sample(l), h('span', null, l.name))),
+      mine < 0 ? swatch(c.paint, null, setup.color == null) : null,
+      basic.map((col, i) => swatch(col, i, setup.color === i || (setup.color == null && mine === i))));
+    // 多了会滚，选中的那块要看得见。
+    requestAnimationFrame(() => box.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
     return [
-      h('div.gr-colors', null, mine < 0 ? swatch(c.paint, null, setup.color == null) : null, colors.map((col, i) => swatch(col, i, setup.color === i || (setup.color == null && mine === i)))),
+      box,
       h('div.gr-pair', null, seg(finishes.map((f, i) => [i, f]), setup.finish || 0, (v) => paint('finish', v), 'finish'),
         p.liveries.includes(id) ? seg([[0, '新漆'], [1, '旧款']], setup.vintage || 0, (v) => paint('vintage', v), 'vintage', !edit) : null,
         go),

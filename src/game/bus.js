@@ -8,6 +8,9 @@
 // trip      { p, trip, seconds, medal, car, money } 公路之旅到终点
 // level     { p, level }                       旅人升级，每升一级发一次
 // stamp     { p, id }                          护照盖章
+// photo     { p, car, x, y }                   拍照模式按下快门
+// daily     { p, date, streak, fresh }         今天的小事做完（fresh：不是拨钟回来补的）
+// week      { p, name, points, money }         本周活动做成一件（week.js 发，驾驶画面提示用）
 const heard = new Map();
 export function on(kind, fn) {
   if (!heard.has(kind)) heard.set(kind, new Set());
