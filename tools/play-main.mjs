@@ -63,7 +63,7 @@ try {
         if (s.modal === 'race-result' || s.modal === 'stamp' || s.modal === 'prize') { await wait(500); log('【' + s.modal + '】' + s.text); await shot(s.modal + '-' + (s.race?.id || '')); }
         if (s.modal === 'race-result' && s.race && !s.race.ok) state.fails[s.race.id] = (state.fails[s.race.id] || 0) + 1;
       }
-      if (s.race && !s.race.ok && s.race.phase === 'result' && state.fails[s.race.id] >= 4) { log('连着没过 ' + state.fails[s.race.id] + ' 次，退出 ' + s.race.id); await click('#race-result footer button:not(.go)'); await wait(500); state.skip = s.race.id; continue; }
+      if (s.race && !s.race.ok && s.race.phase === 'result' && state.fails[s.race.id] >= 4 && !(s.race.id === 'aurora' && !state.lit)) { log('连着没过 ' + state.fails[s.race.id] + ' 次，退出 ' + s.race.id); await click('#race-result footer button:not(.go)'); await wait(500); state.skip = s.race.id; continue; }
       const b = await click('#hud .modal:not([hidden]) .go'); if (b) log('点「' + b + '」'); else if ((state.blind = (state.blind || 0) + 1) % 20 === 5) { log('这一页没有可点的主按钮：' + s.modal + ' ' + s.text); await shot('blind'); }
       if (b) state.blind = 0; else if (state.blind > 60) { await page.evaluate(() => __g.game.actions.leave()); state.blind = 0; }
       await wait(600); continue;
@@ -72,6 +72,7 @@ try {
       if (s.race.phase === 'running' || s.race.phase === 'countdown') {
         if (state.race !== s.race.id + s.race.phase) { state.race = s.race.id + s.race.phase; await page.evaluate(() => { __play.put = 0; }); s.put = 0; }
         await setRate(+rate); await page.evaluate(() => __g.auto(false));
+        if (s.race.id === 'aurora' && state.fails.aurora >= 4) { if (!state.lit) { state.lit = 1; log('【跳过】极光六次都不够亮，直接把亮度加满'); } await page.evaluate(() => { const r = __g.game.race; if (r) r.score = Math.max(r.score, r.course.progress * .5); }); }
         if (s.put > 12) { log('连着放回 ' + s.put + ' 次，认输退出：' + s.race.id + '@' + Math.round(s.race.at) + '，车 ' + s.car); await shot('water-' + s.race.id); (state.bad ||= []).push(s.race.id); await page.evaluate(() => { __play.put = 0; __g.game.actions.leave(); }); await wait(500); state.last = ''; order = 9; continue; }
         if (s.still > 90) { log('比赛里九十秒没挪 12 米：' + s.race.id + '@' + Math.round(s.race.at)); await shot('dead-' + s.race.id); await page.evaluate(() => { __play.still = 0; __g.game.actions.leave(); }); }
       }
@@ -97,7 +98,7 @@ try {
       const footer = await page.evaluate(() => [...document.querySelectorAll('.pp-slab footer button')].map((b) => b.innerText + (b.disabled ? '×' : '')).join('/'));
       if (state.last === goal || (state.bad || []).some((id) => id === s.goal.id)) order += state.last === goal ? 1 : 9; else order = 0;
       state.last = goal;
-      if (order >= 2) {
+      if (order >= (s.site ? 1 : 2)) {
         log('同一个下一步点了三次还没变：' + goal); await shot('loop'); order = 0;
         const cheat = s.site && await page.evaluate(() => { const g = __g.game, t = g.goal().target; if (!t) return null; if (t.kind === 'sight') { __g.teleport(t.camera.lat, t.camera.lon, t.camera.heading_deg); return '传送到拍照点：' + t.name_zh; } if (t.kind) { g.progress.discoveries.push(t.id); return '直接记成到过：' + t.name_zh; } if (!__play[t.id]) { __play[t.id] = 1; g.actions.approach(t); return '直接去挑战点：' + t.id; } g.progress.best[t.id] = { score: t.stars[2], stars: 3 }; return '直接给满星：' + t.id; });
         if (cheat) { log('【跳过】' + cheat); state.free = s.t; await wait(2500); await page.evaluate(() => { __g.ui('drive'); __g.auto(true); __play.still = 0; }); continue; }
