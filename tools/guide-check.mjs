@@ -11,7 +11,7 @@ const sites = JSON.parse(fs.readFileSync(new URL('../docs/data/landmarks.json', 
 chart(data.events, data.challenges, sites);
 const plain = data.events.filter((e) => !e.special), x = { talent: () => true, score: () => 10, next: () => 'golden' };
 const race = (p, n) => plain.slice(0, n).forEach((e) => (p.finishes[e.id] = { medal: 2, place: 2, seconds: 300 }));
-const keys = ['garage', 'events', 'week', 'trips', 'ring'], shown = (p) => keys.filter((k) => opened(p, k)).join();
+const keys = ['garage', 'events', 'week', 'trips'], shown = (p) => keys.filter((k) => opened(p, k)).join();
 const told = (p) => { const out = []; for (let i = 0; i < 20; i++) guide(p, x, (t) => out.push(t)); return out; };
 
 const p = newProgress();

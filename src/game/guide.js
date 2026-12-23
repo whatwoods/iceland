@@ -12,7 +12,6 @@ const gates = {
   events: (p) => p.intro >= 5,
   week: (p) => p.intro >= 5 && deeds(p) >= 6,
   trips: (p) => p.intro >= 5 && deeds(p) >= 8,
-  ring: (p) => p.intro >= 5 && (p.stamps.length > 0 || deeds(p) >= 12),
 };
 export const opened = (p, key) => !gates[key] || gates[key](p);
 
@@ -30,7 +29,7 @@ const tips = [
   { id: 'eliteS', late: true, when: (p) => stampCount(p) >= classNeeds.S, say: () => ['S 级名路开了', '最后四场，留给最快的车'] },
 ];
 const seenOf = (p) => {
-  if (!p.career.seen) p.career.seen = p.intro >= 5 && (deeds(p) >= 14 || p.stamps.length > 0 || levelOf(p.xp) >= 15) ? [...tips.filter((t) => !t.late).map((t) => t.id), 'roam', 'new:garage', 'new:events', 'new:week', 'new:trips', 'new:ring'] : [];
+  if (!p.career.seen) p.career.seen = p.intro >= 5 && (deeds(p) >= 14 || p.stamps.length > 0 || levelOf(p.xp) >= 15) ? [...tips.filter((t) => !t.late).map((t) => t.id), 'roam', 'new:garage', 'new:events', 'new:week', 'new:trips'] : [];
   return p.career.seen;
 };
 /** 不归这里排队、别处自己说的（路遇头一回）：没讲过就记下并返回 true。 */
