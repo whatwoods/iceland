@@ -616,7 +616,7 @@ export function journey(api) {
         }
         r.combo = combo.best || 0;
         const first = !p.finishes[r.event.id], area = r.event.region, was = marks(p, area).have;
-        r.reward = settleRace(p, r.event, r.elapsed, r.rank, r.medal, r.success, r.rewound);
+        r.reward = settleRace(p, r.event, r.elapsed, r.rank, r.medal, r.success, r.rewound, r.hard);
         raceBonus(p, r, r.reward, perks(p, car.id));
         const cap = capitalOf(r.event);
         if (cap && won(r)) r.stamp = stamp(p, cap.id);

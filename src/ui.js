@@ -119,7 +119,7 @@ export function drivingUI({
         ['cockpit', '车内'],
       ],
     ],
-    ['difficulty','赛事难度',[['easy','简单'],['normal','普通'],['hard','困难']]],
+    ['difficulty','赛事难度',[['easy','简单'],['normal','普通'],['hard','困难 奖金+25%']]],
     ['steeringAssist', '转向辅助'],
     ['brakeAssist', '弯前刹车'],
     ['autoGas', '自动油门'],

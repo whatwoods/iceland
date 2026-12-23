@@ -192,6 +192,7 @@ export class Race {
     ghost = null,
     playerModel = { A: 'gt', S: 'super' }[grade] || grade,
   ) {
+    const size = { road: 6, circuit: 5, cross: 3, duel: 1 }[event.type] || 0;
     this.event = event;
     this.course = course;
     this.elapsed = 0;
@@ -210,8 +211,9 @@ export class Race {
     this.ghost = ghost;
     this.trace = { step: 2, points: [0, 0] };
     this.score = 0;
+    // 开赛时定下来，途中改设置不算。
+    this.hard = setting === 'hard' && size > 0;
     this.strength = event.special ? 1 : { D: 0.73, C: 0.88, B: 1, A: 1.12, S: 1.2 }[grade] || 1;
-    const size = { road: 6, circuit: 5, cross: 3, duel: 1 }[event.type] || 0;
     const playerSlot = Math.floor((size + 1) * 0.65);
     const grid = (slot) => (Math.floor(size / 2) - Math.floor(slot / 2)) * 8 + (slot % 2 ? 0 : 2);
     const place = (d, slot, model) => {
