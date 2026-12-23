@@ -254,7 +254,7 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
         return h('li' + (on ? '.on' : '') + (aim.region === r.id ? '.aim' : ''), null, h('button', { onclick: () => look?.(...centers().get(r.id)) },
           h('i', { html: stampArt(r.id, on) }), h('b', null, r.name), h('span.num', null, on ? '' : m.have + '/' + m.need)));
       })),
-      aim.start ? h('button.go', { onclick: () => { if (aim.arrival) return startTrip(aim.arrival); selectNav(snapRoad(roads, ...aim.start)); show('drive'); } }, h('small', null, aim.text), aim.name) : '',
+      aim.start ? h('button.go', { onclick: () => { if (aim.arrival) return startTrip(aim.arrival); if (aim.target && !aim.event && actions().dropIn(aim.target)) return; selectNav(snapRoad(roads, ...aim.start)); show('drive'); } }, h('small', null, aim.text), aim.name) : '',
     );
     topbar.replaceChildren(levelRing(p.xp, 36), kr(p.money));
     chips.replaceChildren(
@@ -309,18 +309,21 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
         h('span.num', null, '0'),
       );
     else if (kind !== 'relic' && kind !== 'camp') {
-      const ok = g().availableRoad(hit);
+      // 开了营地的区，挑战和景点没去过也能直接去；别处还是只能去开过的路。
+      const open = kind !== 'event' && p.camps.includes(o.region), fare = open ? actions().fare(o) : null;
+      const ok = open ? fare !== null && p.money >= fare : g().availableRoad(hit);
       warp = h(
         'button.btn.primary',
         {
           disabled: !ok || undefined,
           onclick: () => {
             card(null);
-            travelRoad(hit);
+            if (open) actions().dropIn(o);
+            else travelRoad(hit);
           },
         },
         h('span', { html: svg('warp') }),
-        h('span.num', null, perks(p, c.id).travel ? '0' : '250'),
+        h('span.num', null, open ? String(fare ?? 250) : perks(p, c.id).travel ? '0' : '250'),
       );
     }
     let icon = 'pin',

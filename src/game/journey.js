@@ -7,6 +7,7 @@ import { nearBuildings, buildingHit } from '../world/objects.js';
 import { cars } from '../drivetrain.js';
 import { buildCourse, coursePoint } from './course.js';
 import { Race } from './race.js';
+import { FARE, dropAt } from './drop.js';
 import { Challenges, Combo, challengeNames } from './activities.js';
 import { nextBend, target } from '../world/advice.js';
 import { SPECS } from '../drive/specs.js';
@@ -140,17 +141,29 @@ export function journey(api) {
       if (api.car().id === id) api.car().customize(setup);
       api.save();
     },
-    /** 把车放到挑战前面四百米，车头朝着它。 */
-    approach(c) {
+    /** 把车放到挑战或景点前面一小段路上，车头朝着它。 */
+    approach(o) {
       if (race) leave();
-      const hit = snapRoad(roads, ...c.start), gap = (d) => { const [x, y] = roads.ahead(hit, d, 40); return Math.hypot(x - c.end[0], y - c.end[1]); };
-      const dir = c.length && gap(-1) < gap(1) ? -1 : 1, [x, y, ux, uy] = roads.ahead(hit, -dir, 400);
+      const q = dropAt(roads, o);
       p.ring = null;
       api.setNav(null);
-      api.place([x, y], Math.atan2(-ux, -uy));
-      api.navigate(snapRoad(roads, ...c.end));
+      api.place([q.x, q.y], q.angle);
+      api.setNav(q.way);
       api.driveUI();
       api.save();
+    },
+    /** 能不能直接去，要多少钱：开了营地的区才行，下一步免费，自己另选的收车费。去不了返回 null。 */
+    fare(o) {
+      if (race || p.intro < 5 || !p.camps.includes(o.region)) return null;
+      return goal().target?.id === o.id || perks(p, api.car().id).travel ? 0 : FARE;
+    },
+    dropIn(o) {
+      const cost = actions.fare(o);
+      if (cost === null || p.money < cost) return false;
+      p.money -= cost;
+      if (!stamped(p, o.region)) aimAt(p, o.region, o.id);
+      actions.approach(o);
+      return true;
     },
     travel(id) {
       const c = content.camps.find((c) => c.id === id);

@@ -80,7 +80,8 @@ export function journal({ actions, progress, sites, content, percent, back, star
       }
     } else if (mine?.start) {
       if (mine.event) acts.push(h('button.go', { disabled: race || undefined, onclick: () => leaveTo(() => startEvent(mine.event)) }, '去跑'));
-      acts.push(h('button' + (mine.event ? '' : '.go'), { onclick: () => leaveTo(() => navigate(mine.start)) }, '导航'));
+      else if (mine.target) acts.push(h('button.go', { disabled: race || undefined, onclick: () => leaveTo(() => actions.dropIn(mine.target)) }, '直接去'));
+      acts.push(h('button' + (acts.length ? '' : '.go'), { onclick: () => leaveTo(() => navigate(mine.start)) }, '导航'));
     }
     fill(slab, 
       h('div.pp-count', null, h('strong.num', null, String(count)), h('span', null, '/8 枚章')),
