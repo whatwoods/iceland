@@ -65,8 +65,10 @@ export const stampCount = (p) => regions.filter((r) => p.stamps.includes(r.id)).
 export const secondOpen = (p) => stamped(p, 'finale');
 export const second = (p) => p.career.second || [];
 export const winterCap = (event) => ({ ...event, id: event.id + '-winter', class: 'A', winter: true, medals: event.medals.map((s) => Math.round(s * 0.92)) });
-/** 压轴拿第一；没有对手的计时类要银牌。 */
-export const won = (race) => race.success && (race.fieldSize > 1 || race.ai?.length ? race.rank === 1 : race.medal >= 2);
+/** 没有对手的计时类压轴：铜牌就行（第七期重算过牌线，现在的铜牌和原来的银牌差不多快）；极光跑完就行。 */
+const PASS = 1;
+/** 压轴拿第一；没有对手的看 PASS。 */
+export const won = (race) => race.success && (race.fieldSize > 1 || race.ai?.length ? race.rank === 1 : race.medal >= PASS);
 
 // 级别和季节由章数开；老存档等级够的照旧。
 export const classNeeds = { D: 0, C: 1, B: 3, A: 5, S: 8 };

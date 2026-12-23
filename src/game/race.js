@@ -2,11 +2,20 @@ import garage from '../generated/garage.js';
 import { coursePoint } from './course.js';
 import { follow } from '../world/navigation.js';
 import { COUNT, crew, cutLine, lead, push, wish } from './elite.js';
+import { aim, paceOf, pull, slowFirst, tempo } from './rivals.js';
 
 // 碰撞盒取半宽、半长，后视镜不算
 export const bounds = {};
 for (const [id, c] of Object.entries(garage)) bounds[id] = { width: c.width * .46, length: c.length * .5 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** 极光：跑完就是铜牌，全程平均亮度到这两条线是银牌、金牌。 */
+export const GLOW = [0.15, 0.25];
+/** 玩家离自己前后几米以内就让出一条道。 */
+const ROOM = 8;
+/** 熔岩第一次封路在多少米：新手车要先跑起来。 */
+const FIRST = 330;
+/** 熔岩封口给的余量，秒：第一道是从静止开过去的，多给一点；再往后水平 0.45 靠右也刚好赶得上。 */
+const GRACE = [12, 10];
 export const entrants = {
   D: ['C', 'box', 'D', 'open', 'camper', 'pickup'],
   C: ['awd', 'pickup', 'box', 'open', 'C', 'coupe'],
@@ -14,6 +23,7 @@ export const entrants = {
   A: ['gt', 'buggy', 'ev', 'coupe', 'awd', 'B'],
   S: ['super', 'classic', 'gt', 'ev', 'buggy', 'awd'],
 };
+// 终章八段和名路的底数；普通赛事的对手在 rivals.js。
 const pace = { road: 31, circuit: 25, rally: 25, cross: 23, expedition: 23, duel: 30, showcase: 27 };
 const difficulty = { easy: 0.79, normal: 0.93, hard: 1.06 };
 export function driver(index, grid, speedFactor = 1) {
@@ -81,6 +91,7 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   );
   // 高级赛的对手照这条路的建议车速开，提前刹车；出局的靠边停下。
   if (event.elite) target = d.out ? 0 : wish(d, race);
+  else if (!event.leg) target = aim(d, race);
   const sign = d.preference;
   const apex = coursePoint(course, d.meters + Math.max(5, d.speed * 0.34), d.apex);
   const entry = q.uy * far.ux - q.ux * far.uy;
@@ -105,6 +116,10 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   if (d.meters < 75 && !narrowTurn) newLane = d.preference * width * 0.84;
   if (event.special === 'lava' && race.closures[race.barrier] - d.meters < 65) newLane = width * 0.9;
   if (d.out) newLane = width;
+  // 玩家就在旁边或者正从后面上来：往空的一边靠，别蹭着走。
+  const me = race.auto, near = me.meters - d.meters;
+  if (d !== me && !event.elite && !event.leg && near > -(ROOM + Math.max(0, me.speed - d.speed)) && near < ROOM && Math.abs(me.lane - newLane) < 2.5)
+    newLane = d.lane >= me.lane ? width : -width;
   d.targetLane = newLane;
   for (const other of traffic) {
     if (other !== d && !other.finish && Math.abs(other.meters - d.meters) < 8 && Math.abs(other.lane - newLane) < 2.05) {
@@ -132,7 +147,7 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   }
   const previousLane = d.lane;
   d.lane += clamp(d.targetLane - d.lane, -dt * 3.5, dt * 3.5);
-  d.speed += clamp(target - d.speed, -dt * 9, dt * (event.elite ? push(d, target) : 5.7 + d.factor));
+  d.speed += clamp(target - d.speed, -dt * 9, dt * (event.elite ? push(d, target) : event.leg ? 5.7 + d.factor : pull(d, race)));
   let delta = d.speed * dt;
   if (ahead && ahead.meters > d.meters && (narrowTurn || Math.abs(ahead.lane - d.lane) < 2.05)) {
     delta = Math.min(delta, Math.max(0, ahead.meters - d.meters - (narrowTurn ? 10 : 6)));
@@ -174,7 +189,25 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   d.maxStopped = Math.max(d.maxStopped, d.stopped);
 }
 export class Race {
-  /** 放回上一个检查点，计时不停。 */
+  /** 杯赛限车：不合规矩的对手换成同级里合适的车，不够就再往低一级找，尽量不重样。 */
+  only(fits) {
+    const pool = [...new Set([...entrants[this.event.class], ...entrants.C, ...entrants.B, ...entrants.D])].filter(fits);
+    if (!pool.length) return;
+    for (const d of this.ai) {
+      if (fits(d.model)) continue;
+      const times = (id) => this.ai.filter((o) => o.model === id).length;
+      d.model = pool.reduce((a, b) => (times(b) < times(a) ? b : a));
+      d.pose.bounds = bounds[d.model];
+    }
+  }
+  /** 普通赛事的对手整体开多快。 */
+  get tempo() {
+    return tempo(this.strength, this.level, this.event.class) * this.calm;
+  }
+  /** 极光：到这里为止的平均亮度。 */
+  get glow() {
+    return this.score / Math.max(1, this.lastProgress);
+  }
   /** 倒带之后重新对准下一个检查点。 */
   aim() {
     if (this.next < this.checks.length) this.gate = coursePoint(this.course, this.checks[this.next]);
@@ -231,6 +264,9 @@ export class Race {
     this.score = 0;
     // 开赛时定下来，途中改设置不算。
     this.hard = setting === 'hard' && size > 0;
+    this.level = setting;
+    /** 本周天气让对手慢多少（week.js 的 pace）。 */
+    this.calm = 1;
     this.strength = event.special ? 1 : { D: 0.73, C: 0.88, B: 1, A: 1.12, S: 1.2 }[grade] || 1;
     const playerSlot = Math.floor((size + 1) * 0.65);
     const grid = (slot) => (Math.floor(size / 2) - Math.floor(slot / 2)) * 8 + (slot % 2 ? 0 : 2);
@@ -245,10 +281,11 @@ export class Race {
       d.pose.y -= d.pose.ux * d.lane;
       return d;
     };
+    const models = event.rivals || slowFirst(entrants[event.class].slice(0, size));
     this.ai = Array.from({ length: size }, (_, i) => {
-      const factor =
+      const factor = !event.elite && !event.leg ? paceOf(event, i, setting) :
         (0.98 + (i % 2) * 0.008 + Math.floor(i / 2) * 0.024) * (difficulty[setting] || difficulty.normal);
-      return place(driver(i, 0, factor), i < playerSlot ? i : i + 1, event.rivals?.[i] || entrants[event.class][i]);
+      return place(driver(i, 0, factor), i < playerSlot ? i : i + 1, models[i]);
     });
     this.chase = event.special === 'horses' || event.special === 'plane';
     this.fieldSize = size + (this.chase ? 2 : 1);
@@ -274,8 +311,9 @@ export class Race {
     this.rival = this.chase ? (event.special === 'plane' ? 99 : 23) : 0;
     this.radius = event.points ? 45 : 17;
     this.barrier = 0;
+    this.flow = 14;
     this.closures = [];
-    for (let at = 88; at < course.length - 15; at += 430) this.closures.push(at);
+    for (let at = FIRST; at < course.length - 15; at += 430) this.closures.push(at);
     this.closesAt = 0;
     this.lavaFill = 0;
     this.lavaFront = 13;
@@ -419,8 +457,8 @@ export class Race {
     }
     if (e.special === 'lava' && this.barrier < this.closures.length) {
       const gap = this.closures[this.barrier] - progress;
-      if (!this.closesAt && gap < 175) this.closesAt = this.elapsed + 5 + Math.max(0, gap) / 19;
-      this.lavaFill = this.closesAt ? clamp(1 - (this.closesAt - this.elapsed) / 14, 0, 1) : 0;
+      if (!this.closesAt && gap < 175) this.closesAt = this.elapsed + (this.flow = GRACE[Math.min(this.barrier, 1)] + Math.max(0, gap) / 19);
+      this.lavaFill = this.closesAt ? clamp(1 - (this.closesAt - this.elapsed) / this.flow, 0, 1) : 0;
       this.lavaFront = 13 - this.lavaFill * 20;
       if (gap < -6) {
         this.barrier++;
@@ -454,9 +492,11 @@ export class Race {
       if (!lost) this.rank = 1 + this.ai.filter((d) => d.finish && d.finish < this.elapsed).length;
       this.phase = 'result';
       this.dropout = lost && e.rule === 'out';
-      this.success = !lost && (e.special !== 'aurora' || this.score / route.length >= 0.28);
+      this.success = !lost;
       if (e.intro && this.rank > 1) this.success = false;
-      this.medal = this.success ? e.medals.filter((n) => this.elapsed <= n).length : 0;
+      this.medal = !this.success ? 0
+        : e.special === 'aurora' ? 1 + GLOW.filter((n) => this.glow >= n).length
+        : e.medals.filter((n) => this.elapsed <= n).length;
     }
     this.prev = { x: car.x, y: car.y };
   }

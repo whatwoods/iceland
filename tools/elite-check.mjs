@@ -140,8 +140,9 @@ for (const e of elite) {
 {
   const base = JSON.parse(fs.readFileSync(new URL('../docs/data/week-base.json', import.meta.url))), weeks = base.weeks || base;
   let bad = 0, n = 0;
+  // 拍照点会跟着地标微调，坐标不算进指纹。
   for (const [i, v] of Object.entries(weeks)) {
-    const w = weekOf(+i), hash = createHash('sha1').update(JSON.stringify([w, Object.keys(cars).map((id) => listOf(w, id))])).digest('hex').slice(0, 16);
+    const now = weekOf(+i), w = { ...now, sight: { id: now.sight.id, name: now.sight.name } }, hash = createHash('sha1').update(JSON.stringify([w, Object.keys(cars).map((id) => listOf(w, id))])).digest('hex').slice(0, 16);
     n++;
     if (hash !== v.at(-1)) bad++;
   }

@@ -27,10 +27,11 @@ for (const [who, style] of Object.entries(players)) {
   const p = newProgress();
   open(p);
   let time = 5, seed = 7, feat = 0;
-  // 成就：里程、腾空这些按开了多久折算，和真存档一样结账。
+  // 成就：里程、腾空这些按开了多久折算，和真存档一样结账。每小时的数取自第七期试玩的存档（967 公里约十六小时）：
+  // 路外 11 公里、擦身不到 1 次；飞起来当时记了 66 次，滞空半秒以上的约占八分之一（越野赛每小时 25 次，路上 3 次）。
   const honour = () => {
     const h = time / 60, m = p.money;
-    Object.assign(p, { km: h * 55, offKm: h * 5, water: Math.floor(h * 4), jumps: Math.floor(h * 6), near: Math.floor(h * 12), topChain: Math.min(9000, h * 1200) });
+    Object.assign(p, { km: h * 55, offKm: h * 11, water: Math.floor(h * 8), jumps: Math.floor(h * 8), near: Math.floor(h), topChain: Math.min(14000, 6000 + h * 700) });
     check(p);
     feat += p.money - m;
   };

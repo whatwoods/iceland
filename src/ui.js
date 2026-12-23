@@ -209,7 +209,6 @@ export function drivingUI({
     }
     ctx.restore();
     arrow(ctx, w / 2 + (o.x - cx) * k, h / 2 - (o.y - cy) * k, o.heading);
-    $('#discovery').textContent=(journey()?.percent || 0).toFixed(1)+'%';
   }
   const minimap = createMinimap({ canvas: $('#mini'), geo, roads, jobs, car, route, journey, selected, settings });
   function fillSign(el, c) {

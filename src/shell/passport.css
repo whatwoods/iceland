@@ -272,6 +272,47 @@
   margin: 1.8rem 0 0.8rem;
   font-size: 2rem;
 }
+.pp-ring {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  margin-top: 1.8rem;
+}
+.pp-ring svg {
+  width: 24rem;
+  flex: none;
+}
+.pp-ring h3 {
+  margin: 0;
+}
+.pp-ring p {
+  margin: 0.6rem 0 1.2rem;
+  font-size: 1.6rem;
+  color: var(--soft);
+}
+.pp-ring button {
+  height: 4.4rem;
+  padding: 0 2.4rem;
+  font-size: 1.7rem;
+  background: rgba(255, 255, 255, 0.12);
+  clip-path: var(--cut-s);
+}
+body.pc .pp-ring {
+  gap: 5rem;
+  margin-top: 5rem;
+}
+body.pc .pp-ring svg {
+  width: 46rem;
+}
+body.pc .pp-ring p {
+  margin: 1.2rem 0 2.4rem;
+  font-size: 2.4rem;
+}
+body.pc .pp-ring button {
+  height: 6rem;
+  padding: 0 3.6rem;
+  font-size: 2.3rem;
+}
 .pp-camp {
   margin-top: 1rem;
 }

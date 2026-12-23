@@ -10,6 +10,7 @@
 - 界面风格「疾风」（2026-12-23）：得意黑巨字、墨黑斜切、强调色跟车漆走；手机和电脑各设计一套，不是放大（样张 `docs/ui/v2/`，规则见 GDD「界面」）。对齐地平线的节奏，不用该系列的商标、图标、音乐或界面素材。
 - 倒带不限次数，奖牌照拿，用过倒带的用时不算个人最佳。
 - 目标平台是 B 站 Toy，压缩后包体上限 50 MB（2026-12-22）。小红书的 10 MB 和文件类型限制不再管；`release/iceland-ring.zip` 是最后一版小红书包。
+- 车库按 32 台设计，现有 14 台是 demo，具体车型后定（2026-12-23）；口径见 `docs/garage.md`，代码里别写死台数。
 - 音乐先用半岛环线的海岸曲。
 - 14 台车全用车模库的真车，已获授权，不署名（2026-12-22）。
 - 路面引导带固定用蓝色，不跟强调色走：蓝、黄、红表示车速是否过快（2026-12-23）。
@@ -45,4 +46,6 @@
 - 玩法事件走 `src/game/bus.js`（`on`/`tell`），新系统听事件，别往赛事代码里插。
 - `replaceChildren` 和 `append` 不过滤空值，会把 null 印在画面上；空位传 `''` 或先过滤。
 - 驾驶时的提示一律走 `screen.notify`（排队，一次一条，`src/game/notices.js`）；讲解走 `guide.js` 的 `tips`，新功能要先想好第几分钟露面，改完跑 `node tools/guide-check.mjs`。
+- 挪了景点、温泉或改了路网，跑 `node tools/arrive-check.mjs --write` 重写 `src/generated/stops.js`；「下一步」的规则在 `src/game/next.js`，改完跑 `tools/next-check.mjs`；路上弹的话每条都带分量（`rank`），一分钟最多两条，查 `tools/notice-check.mjs`、`tools/pace-check.mjs`。
+- 普通赛事的对手系数在 `src/game/rivals.js`（没有追赶）；改系数、赛道或车的手感后跑 `node tools/race-tune.mjs rivals|all` 重写配速和牌线，再跑 `node tools/race-check.mjs`。挪赛道要给赛事的 `rev` 加一，旧用时才会作废。赛事数据重新生成后先 `race-lines.mjs` 再 `race-tune.mjs all`。
 - 等用户的事列在 GDD 末节（真机预览、上传、排行榜、赞赏、封面简介）。

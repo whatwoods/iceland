@@ -15,6 +15,9 @@ const roads = new Roads();
 for (const _ of roads.build(graph)) {
 }
 // 用车库等级和实赛步长定标，金牌截止时间同时受最快对手到线时刻约束。
+// 这里算的牌线只是草稿。写完 events.js 以后要接着跑：
+//   node tools/race-lines.mjs（五场越野绕开深水和房子），再 node tools/race-tune.mjs all（牌线和对手配速，约十分钟）。
+process.on('exit', (code) => { if (!code) console.log('接着跑 node tools/race-lines.mjs，再跑 node tools/race-tune.mjs all'); });
 function tune(event) {
   function reference(factor) {
     const course = buildCourse(roads, event), race = new Race(event, course, event.class), car = {};

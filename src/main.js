@@ -1168,7 +1168,7 @@ async function startGame() {
     const now = marks(game.progress, area).have;
     audio?.chime('finish');
     if (r.medal) audio?.chime('medal', r.medal, 0.54);
-    game.screen.notify(run.t.name + '  ' + clock(run.time), [['', '铜牌', '银牌', '金牌'][r.medal], '+' + r.money.toLocaleString('en').replaceAll(',', ' ') + ' 克朗', stamped(game.progress, area) || now === was ? '' : '印记 +' + (now - was)].filter(Boolean).join('　'), 4);
+    game.screen.notify(run.t.name + '  ' + clock(run.time), [['', '铜牌', '银牌', '金牌'][r.medal], '+' + r.money.toLocaleString('en').replaceAll(',', ' ') + ' 克朗', stamped(game.progress, area) || now === was ? '' : '印记 +' + (now - was)].filter(Boolean).join('　'), 4, null, { rank: 3 });
     save();
   }
   function finishDrive(reason) {
@@ -1256,7 +1256,8 @@ async function startGame() {
     others: nearCars,
     quiet: () => !!intro,
     roam: (...args) => roadside.step(...args),
-    onRoad: () => roadside.fresh,
+    onRoad: () => roadside.onstage,
+    touring: () => !!tripRun?.t.arrive,
     raceStarted(race) {
       rewind.clear();
       finale = 0;
@@ -1340,7 +1341,9 @@ async function startGame() {
     route: () => nav,
     chime: (...args) => audio?.chime(...args),
     rock: (x, y) => detail.rock(x, y),
-    staged: () => !!(tripRun || last || intro || drive || film.on || ui.screen === 'home'),
+    // 进区路上照常来事，公路之旅不来。
+    staged: () => !!((tripRun && !tripRun.t.arrive) || last || intro || drive || film.on || ui.screen === 'home'),
+    tour: () => !!tripRun?.t.arrive,
     say: (...args) => game.screen.notify(...args),
     chip: roamChip(() => document.querySelector('#hud')),
     sites: game.sites,

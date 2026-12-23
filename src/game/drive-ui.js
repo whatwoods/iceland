@@ -9,6 +9,7 @@ import { byId, finale } from './career.js';
 import { stampArt } from '../ui/stamps.js';
 import { alive, isElite, last as lastOne } from './elite.js';
 import { barText, fillFinish, fillGrid, lineMarks, resultExtra, verdict } from './elite-ui.js';
+import { glowBar, goldOf } from './aurora-ui.js';
 import './locals.css';
 const $ = (id) => document.getElementById(id);
 export const clock = (s) =>
@@ -42,7 +43,8 @@ export function gameUI(actions) {
   const seal = h('section.modal#stamp', { hidden: true }), aim = h('button#goal', { hidden: true, onclick: () => actions.passport() }, h('i', { html: svg('next') }), h('span', null, h('small'), h('b')));
   const tip = h('div#caption', { hidden: true }), skip = h('button#skip', null, '跳过'), tape = h('div#tape', null, h('b', null, '倒带'), h('span.num'), h('i', null, h('em')));
   const freeze = h('figure#freeze', { hidden: true }, h('img'), h('figcaption'));
-  layer.append(chain, msg, entry, bar, board, count, check, shout, aim, grid, result, seal, prize, tip, skip, tape, freeze);
+  const glow = glowBar();
+  layer.append(glow.root, chain, msg, entry, bar, board, count, check, shout, aim, grid, result, seal, prize, tip, skip, tape, freeze);
   let shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null, cuts;
 
   const queue = notices((title, detail) => {
@@ -73,7 +75,7 @@ export function gameUI(actions) {
     const go = h('button.go', { disabled: !!locked || undefined, onclick: () => actions.start(e, false, false, true) }, locked || '进场');
     entry.replaceChildren(
       h('h2', null, e.name),
-      h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(entrants(e), '辆车'), fact(short(e.medals[2]), '金牌'), best ? fact(short(best.seconds), best.phys ? '最佳' : '上次') : null),
+      h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(entrants(e), '辆车'), fact(goldOf(e) || short(e.medals[2]), '金牌'), best ? fact(short(best.seconds), best.phys ? '最佳' : '上次') : null),
       go,
     );
   }
@@ -108,7 +110,7 @@ export function gameUI(actions) {
       h('div.card', null,
         h('h2', { style: 'font-size:min(' + (device.pc ? 13 : 7.4) + 'rem,' + ((device.pc ? 46 : 28) / name.length).toFixed(2) + 'rem)' }, name),
         h('h3', null, kind || typeName[e.type]),
-        h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(r.fieldSize, '辆车'), fact(short(e.medals[2]), '金牌')),
+        h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(r.fieldSize, '辆车'), fact(goldOf(e) || short(e.medals[2]), '金牌')),
         canvas,
         h('div.acts', null, h('button.quit', { onclick: () => actions.leave() }, '不跑了'), h('button.go', { onclick: () => actions.go() }, '出发')),
       ),
@@ -123,17 +125,18 @@ export function gameUI(actions) {
   function showResult(r) {
     const p = actions.progress(), gain = r.reward, lv = levelOf(p.xp), start = levelXP(lv), span = Math.max(1, levelXP(lv + 1) - start);
     const elite = isElite(r.event) ? verdict(r) : null;
-    const word = elite ? elite.word : !r.success ? '没跑完' : r.rank === 1 ? '冠军' : '第' + place[r.rank] + '名';
+    const home = r.next === r.checks.length; // 跑到了终点，只是名次不够
+    const word = elite ? elite.word : !r.success && !home ? '没跑完' : r.rank === 1 ? '冠军' : '第' + place[r.rank] + '名';
     const xp = h('i', { style: 'width:' + Math.max(0, ((gain.before - start) / span) * 100) + '%' });
     const marks = r.marks, part = (v) => 'width:' + Math.min(100, (v / marks.need) * 100).toFixed(0) + '%', bar = marks && h('em', { style: part(marks.have - marks.gain) });
-    const notes = [r.medal ? medalName[r.medal] : null, gain.pb ? '个人最佳' : r.rewound && r.success ? '用过倒带，不计最佳' : null, r.note, elite?.note].filter(Boolean);
+    const notes = [r.medal ? medalName[r.medal] : null, gain.pb ? '个人最佳' : r.rewound && r.success ? '用过倒带，不计最佳' : null, r.note, elite?.note, home && !r.success && r.event.intro ? '第一名才领车' : null].filter(Boolean);
     const again = elite && !elite.got;
     const next = r.stamp
       ? h('button.go', { onclick: () => actions.ceremony() }, elite ? '收尾' : '盖章')
       : gain.unlock
       ? h('button.go', { onclick: () => actions.prize() }, '领车　' + gain.unlock)
       : r.stop && r.success
-        ? h('button.go', { onclick: () => actions.goNext() }, h('small', null, '下一站'), r.stop.name)
+        ? h('button.go', { onclick: () => actions.goNext() }, h('small', null, r.stop.far ? '直接去' : '下一站'), r.stop.name)
         : h('button.go', { onclick: () => (r.success && !again ? actions.leave() : actions.start(r.event, true, true)) }, r.success && !again ? '接着开' : '再来');
     const facts = [['+' + num(gain.money), r.hard ? '克朗　困难 +25%' : '克朗', gain.money], ['+' + num(gain.xp), '经验', gain.xp], r.combo ? [num(r.combo), '最高连段', r.combo] : null].filter(Boolean);
     result.className = 'modal' + (r.success ? '' : ' lost') + (levelOf(gain.before) < lv ? ' level-up' : '') + (elite ? ' elite' + (elite.got ? ' got' : '') + (r.event.class === 'S' ? ' s' : '') : '');
@@ -143,7 +146,8 @@ export function gameUI(actions) {
       h('div.time', null, h('b.num', null, clock(r.elapsed)), notes.length ? h('span', null, notes.join('　')) : null),
       r.say ? h('p.say', null, r.say) : null,
       r.success ? h('div.gains', null, facts.map(([v, unit]) => fact(v, unit)), h('div.lv', null, h('b.num', null, String(lv)), h('div.xp-track', null, xp), h('span', null, '级'))) : null,
-      marks ? h('div.marks', null, h('div', null, marks.name + '印记', h('strong.num', null, marks.gain ? '+' + marks.gain : marks.have + '/' + marks.need)), h('i', null, bar)) : null,
+      r.feats ? h('p.feat-line', null, h('small', null, '成就'), r.feats.names.slice(0, 2).join('、') + (r.feats.names.length > 2 ? '等 ' + r.feats.names.length + ' 枚' : ''), h('b.num', null, '+' + num(r.feats.money))) : null,
+      marks ? h('div.marks', null, h('div', null, marks.name + (marks.step ? (marks.step.step === 2 ? '　压轴开了' : '　印记过半') + '　+' + num(marks.step.money) : '印记'), h('strong.num', null, marks.gain ? '+' + marks.gain : marks.have + '/' + marks.need)), h('i', null, bar)) : null,
       h('footer', null,
         r.stamp || gain.unlock ? null : r.success && (r.stop || again) ? h('button', { onclick: () => actions.leave() }, '接着开') : r.success ? null : h('button', { onclick: () => actions.leave() }, '不跑了'),
         r.success && !r.stamp && !gain.unlock && (r.stop || !again) ? h('button', { onclick: () => actions.start(r.event, true, true) }, '再来') : null,
@@ -175,6 +179,7 @@ export function gameUI(actions) {
     const phase = r?.phase, running = phase === 'running';
     bar.hidden = !r || phase === 'result' || phase === 'grid';
     board.hidden = !running || !r.ai.length;
+    glow.tick(r);
     document.body.classList.toggle('racing', !!r);
     document.body.classList.toggle('racing-grid', phase === 'grid');
     // 加载时画布还没有尺寸，露出来那一帧再画。
@@ -229,7 +234,6 @@ export function gameUI(actions) {
       label(times.children[0], clock(r.elapsed));
       let value = r.event.points || r.event.special ? Math.min(r.next + 1, r.checks.length) + '/' + r.checks.length : '';
       if (r.event.laps > 1) value = '第 ' + Math.min(r.event.laps, Math.floor(r.course.progress / r.course.lapLength) + 1) + '/' + r.event.laps + ' 圈';
-      if (r.event.special === 'aurora') value += '　极光 ' + Math.round(r.brightness * 100) + '%';
       if (r.event.special === 'sunset') value += '　太阳 ' + r.sunAltitude.toFixed(1) + '°';
       if (r.event.special === 'horses') {
         const lead = Math.round(r.rival - r.course.progress);
