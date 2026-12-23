@@ -1,3 +1,4 @@
+import { gradeOf, liftBy, scoreOf } from './drive/parts.js';
 // geo.type 十类地表 → 台面下标，表在 src/drive/surfaces.js。
 export const landSurface = [2, 2, 5, 4, 2, 3, 3, 3, 0, 5];
 
@@ -33,8 +34,14 @@ export function carId(value) {
   if (Object.prototype.hasOwnProperty.call(cars, value)) return value;
   return { rental: 'D', rally: 'C', jeep: 'B', d: 'D', c: 'C', b: 'B' }[String(value).toLowerCase()] || 'D';
 }
-// 升高改装把底盘和涉水深度一起抬上去，其余改装在 src/drive/specs.js。
-export function tune(id, { lift = 0 } = {}) {
-  const base = cars[id];
-  return { ...base, wade: base.wade + 0.14 * lift, clearance: base.clearance + 0.055 * lift };
+// 升高改装把底盘和涉水深度一起抬上去；车级按改装后的性能分算。其余改装在 src/drive/parts.js。
+export function tune(id, setup = {}) {
+  const base = cars[id], up = liftBy(setup.lift);
+  return {
+    ...base,
+    grade: gradeOf(id, setup),
+    score: scoreOf(id, setup),
+    wade: base.wade + (up > 0 ? 0.14 * setup.lift : up),
+    clearance: base.clearance + up,
+  };
 }
