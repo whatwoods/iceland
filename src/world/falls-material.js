@@ -229,32 +229,83 @@ vec3 creekWater(vec3 world,vec3 V,vec2 flow,float depth,float froth,float silt,f
 }
 `;
 
-export const mistVertex = `uniform float seconds,wind;uniform vec3 sun;attribute vec3 sprayInfo,sprayOrigin;
-varying float age,seed,strength,nearFade;varying vec2 sprite;varying vec3 eyeP,eyeSun;
-void main(){seed=sprayInfo.x;strength=sprayInfo.z;float r=sprayInfo.y,fall=step(.5,strength);
- age=fract(seed*7.31+seconds*mix(.14,.11+.06*seed,fall));
- vec3 drift=mix(vec3(age*age*(wind+.19)*r,age*r*.60,sin(seed*86.)*r*.24*age),
-   vec3((wind*.55+.05)*r*age*age+.35*r*(seed-.5)*age,r*(.10+.62*age-.28*age*age),r*.42*sin(seed*86.)*age),fall);
+// 温泉和间歇泉的蒸汽是一团团面向镜头的片。
+export const mistVertex = `uniform float seconds,wind;attribute vec3 sprayInfo,sprayOrigin;
+varying float age,seed,nearFade;varying vec2 sprite;
+void main(){seed=sprayInfo.x;float r=sprayInfo.y;
+ age=fract(seed*7.31+seconds*.14);
+ vec3 drift=vec3(age*age*(wind+.19)*r,age*r*.60,sin(seed*86.)*r*.24*age);
  vec4 eye=modelViewMatrix*vec4(sprayOrigin+drift,1.);
- nearFade=smoothstep(.4,mix(8.,20.,fall),-eye.z);sprite=position.xy*2.;
- eye.xy+=position.xy*vec2(1.47,1.)*r*(.84+.67*age);eyeP=eye.xyz;eyeSun=mat3(viewMatrix)*sun;
+ nearFade=smoothstep(.4,8.,-eye.z);sprite=position.xy*2.;
+ eye.xy+=position.xy*vec2(1.47,1.)*r*(.84+.67*age);
  gl_Position=projectionMatrix*eye;}`;
 
-export const mistFragment = `uniform sampler2D field;uniform float daylight,cloud,gold,seconds;
-varying float age,seed,strength,nearFade;varying vec2 sprite;varying vec3 eyeP,eyeSun;
-void main(){vec2 q=sprite;float fall=step(.5,strength);
- float grain=texture2D(field,q*mix(.28,.075,fall)+vec2(seed*3.,age*.16+seed)).r,curl=texture2D(field,q*mix(.67,.13,fall)+vec2(age*.20,seed*5.)).a;
+export const mistFragment = `uniform sampler2D field;uniform float daylight,seconds;
+varying float age,seed,nearFade;varying vec2 sprite;
+void main(){vec2 q=sprite;
+ float grain=texture2D(field,q*.28+vec2(seed*3.,age*.16+seed)).r,curl=texture2D(field,q*.67+vec2(age*.20,seed*5.)).a;
  float wisp=texture2D(field,sprite*vec2(.19,.11)+vec2(seed*7.,-seconds*.02-age*.3)).r;
- q+=mix(.22,.34,fall)*(vec2(grain,wisp)-.5)*2.;
- // 瀑布的水雾是薄纱：中心也不实，向外长长地淡掉，再被细纹撕出丝缕。
+ q+=.22*(vec2(grain,wisp)-.5)*2.;
  float body=max(0.,1.-dot(q,q));
- float cloudy=mix(smoothstep(.22,.82,grain*.6+curl*.4),smoothstep(.24,.80,.5*grain+.5*wisp),fall);
- float a=body*body*mix(1.,body*(1.-.45*body),fall)*cloudy*sin(age*3.14159)*mix(.38,.21*strength,fall)*nearFade;
+ float a=body*body*smoothstep(.22,.82,grain*.6+curl*.4)*sin(age*3.14159)*.38*nearFade;
  if(a<.004)discard;
+ vec3 mist=vec3(.965,.95,.925)*(.80+.18*grain)*(.14+.86*daylight);
+ gl_FragColor=vec4(emitColor(mist),a);}`;
+
+// 瀑布的水雾是一整片体积：从落点贴着水面铺开，往下游和下风侧越拉越长、越薄。
+// 一个瀑布只画一个盒子的背面，沿视线在盒子里积分，所以没有一团团的圆片，填充也只有一层。
+export const plumeVertex = `attribute vec4 plumeAt,plumeShape;attribute vec2 plumeAxis;
+varying vec3 ray,rayFrom;varying vec4 shape;varying vec3 axisU,axisZ;
+void main(){
+ shape=plumeShape;axisU=vec3(plumeAxis.x,0.,-plumeAxis.y);axisZ=vec3(plumeAxis.y,0.,plumeAxis.x);
+ // shape：落点处半宽、下游长度、高、浓度。
+ vec3 local=vec3(position.x*shape.x*2.2,position.y*shape.z*2.4,mix(-shape.z*.7,shape.y*1.5,position.z));
+ vec3 origin=(modelMatrix*vec4(plumeAt.xyz,1.)).xyz;
+ vec3 world=origin+axisU*local.x+vec3(0.,local.y,0.)+axisZ*local.z;
+ vec3 eye=cameraPosition-origin;
+ rayFrom=vec3(dot(eye,axisU),eye.y,dot(eye,axisZ));
+ ray=vec3(dot(world-cameraPosition,axisU),world.y-cameraPosition.y,dot(world-cameraPosition,axisZ));
+ gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+}`;
+
+export const plumeFragment = `uniform sampler2D field;uniform float daylight,cloud,gold,seconds,wind;uniform vec3 sun;
+uniform mat4 projectionMatrix;
+varying vec3 ray,rayFrom;varying vec4 shape;varying vec3 axisU,axisZ;
+void main(){
+ vec3 dir=normalize(ray),safe=mix(dir,vec3(1e-4),vec3(lessThan(abs(dir),vec3(1e-4))));
+ float W=shape.x,L=shape.y,H=shape.z;
+ vec3 low=vec3(-W*2.2,0.,-H*.7),high=vec3(W*2.2,H*2.4,L*1.5);
+ vec3 ta=(low-rayFrom)/safe,tb=(high-rayFrom)/safe,tmin=min(ta,tb),tmax=max(ta,tb);
+ float enter=max(max(tmin.x,tmin.y),max(tmin.z,.8)),leave=min(min(tmax.x,tmax.y),tmax.z);
+ if(leave<=enter)discard;
+ float ds=(leave-enter)/12.;
+ float t=enter+ds*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+ float total=0.,first=-1.,skew=(.10+.55*wind)*.6,scale=1./max(5.,H*1.7);
+ for(int i=0;i<12;i++,t+=ds){
+   vec3 q=rayFrom+dir*t;
+   float run=clamp(q.z/L,0.,1.5),across=abs(q.x-skew*max(0.,q.z))/(W*(1.+.7*run));
+   float top=H*(1.-.62*min(1.,run)),up=max(0.,q.y)/max(.5,top);
+   // 紧贴落水处最浓，向下游指数变薄，盒子的边界前就淡到零。
+   float d=smoothstep(-H*.65,H*.15,q.z)*exp(-2.1*run)*(1.-smoothstep(1.1,1.5,run))
+     *(1.-smoothstep(.45,1.45,across))*exp(-1.7*up*up)*(1.-smoothstep(1.5,2.3,up));
+   if(d<.004)continue;
+   vec2 flow=vec2(q.x*.75+q.y*.3,q.z*.3-q.y*.55-seconds*(1.1+H*.045))*scale*1.35;
+   float n=texture2D(field,flow).r*.62+texture2D(field,vec2(q.x*.9-q.z*.15,q.y*1.5-seconds*2.1)*scale*1.9+.37).a*.38;
+   // 噪声从外缘往里啃：浓处连成一片，稀处撕成丝缕。
+   d=max(0.,d*(.20+2.2*n*n*1.5)-(1.-n)*.34);
+   if(d>0.&&first<0.)first=t;
+   total+=d*ds;
+ }
+ float a=(1.-exp(-total*shape.w*2.1/max(4.,H)))*.82*smoothstep(0.,7.,enter+ds*3.);
+ if(a<.006||first<0.)discard;
+ vec3 world=cameraPosition+(axisU*dir.x+vec3(0.,dir.y,0.)+axisZ*dir.z)*first;
+ vec4 clip=projectionMatrix*viewMatrix*vec4(world,1.);
+ gl_FragDepth=clip.z/clip.w*.5+.5;
+ vec3 view=normalize(world-cameraPosition);
  // 虹在反日点外 42 度，和观者的位置有关，不贴在水雾上。
- float mu=dot(normalize(-eyeP),normalize(eyeSun)),deg=degrees(acos(clamp(mu,-1.,1.)));
+ float deg=degrees(acos(clamp(dot(view,-sun),-1.,1.)));
  vec3 band=exp(-(vec3(42.1,41.2,40.2)-deg)*(vec3(42.1,41.2,40.2)-deg)*1.1);
- float bow=.55*fall*(1.-smoothstep(.45,.85,cloud))*daylight;
- vec3 lightTone=mix(vec3(.965,.95,.925),vec3(1.02,.86,.70),gold);
- vec3 mist=lightTone*mix(.80+.18*grain,1.04+.06*grain,fall)*(.14+.86*daylight)+band*bow*.24;
- gl_FragColor=vec4(emitColor(mist),min(1.,a*(1.+bow*.35*max(band.g,max(band.r,band.b)))));}`;
+ float bow=.55*(1.-smoothstep(.45,.85,cloud))*daylight;
+ vec3 tone=mix(vec3(.935,.925,.905),vec3(1.0,.85,.70),gold)*(.14+.86*daylight)+band*bow*.10;
+ gl_FragColor=vec4(emitColor(tone),a);
+}`;

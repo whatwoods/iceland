@@ -13,7 +13,7 @@ import { architecture, architectureSurface, churchMaterial, plaza } from './site
 import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss, gullfoss } from './falls.js';
 import { gorge, breakers } from './site-nature.js';
 import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
-import { fallsGLSL, mistVertex, mistFragment } from './falls-material.js';
+import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
 import { fleetAt } from './harbour-boats.js';
 import { heroSurface } from './hero-material.js';
@@ -618,17 +618,42 @@ function* makeSite(s, level, geo, model) {
   }
   return { geometry: g, base };
 }
-// 各瀑布水雾的宽度、纵深、颗粒大小（按落差）和浓度。
+// 各瀑布水雾：落点处的宽、向下游的长、离落点前移多少、雾头高度、浓度（米）。
 const sprays = {
-  skogafoss: { width: 66, depth: 36, out: 6, size: .2, count: 130, strength: .75 },
-  seljalandsfoss: { width: 34, depth: 22, out: 5, size: .105, count: 100, strength: .6, rise: .055 },
-  gullfoss: { width: 112, depth: 13, out: 7, size: .34, count: 170, strength: .85, rise: .42 },
-  kirkjufellsfoss: { width: 16, depth: 4, out: -2, size: .3, count: 18, strength: .45 },
-  svartifoss: { width: 9, depth: 7, out: -8, size: .17, count: 36, strength: .6, rise: .07 },
-  hengifoss: { width: 30, depth: 16, out: -8, size: .14, count: 30, strength: .7 },
-  dettifoss: { width: 108, depth: 150, out: 4, size: .42, count: 280, strength: .78, rise: .30 },
-  godafoss: { width: 40, depth: 16, out: -18, size: .34, count: 70, strength: .6 },
+  skogafoss: { width: 42, length: 52, out: 4, height: 22, strength: 1 },
+  seljalandsfoss: { width: 18, length: 32, out: 4, height: 13, strength: .85 },
+  gullfoss: { width: 112, length: 16, out: 9, height: 13, strength: 1 },
+  kirkjufellsfoss: { width: 17, length: 10, out: -1, height: 2.6, strength: .7 },
+  svartifoss: { width: 6, length: 10, out: -8, height: 4, strength: .7 },
+  hengifoss: { width: 16, length: 18, out: -8, height: 10, strength: .7 },
+  dettifoss: { width: 104, length: 150, out: 6, height: 24, strength: .9 },
+  godafoss: { width: 44, length: 26, out: -19, height: 5.5, strength: .75 },
 };
+function plumeGeometry(env) {
+  const g = new T.InstancedBufferGeometry(), size = 8;
+  // x 在 -1..1，y 和 z 在 0..1。
+  g.setAttribute('position', new T.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0, -1, 0, 1, 1, 0, 1, 1, 1, 1, -1, 1, 1], 3));
+  g.setIndex([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5]);
+  const at = new T.InstancedBufferAttribute(new Float32Array(size * 4), 4);
+  const shape = new T.InstancedBufferAttribute(new Float32Array(size * 4), 4);
+  const axis = new T.InstancedBufferAttribute(new Float32Array(size * 2), 2);
+  g.setAttribute('plumeAt', at);
+  g.setAttribute('plumeShape', shape);
+  g.setAttribute('plumeAxis', axis);
+  g.instanceCount = 0;
+  const mat = new T.ShaderMaterial({
+    uniforms: env.u,
+    transparent: true,
+    depthWrite: false,
+    side: T.BackSide,
+    vertexShader: plumeVertex,
+    fragmentShader: outputGLSL + plumeFragment,
+  });
+  const mesh = new T.Mesh(g, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 10;
+  return { mesh, at, shape, axis };
+}
 const decorated = sites.filter(
   (s) =>
     // 教会山直接用实测高程，冰河湖的冰由 ice-shapes.js 现算，都不放地标模型
@@ -641,13 +666,14 @@ function relicLevel(distance, current) {
 export function landmarks(scene, geo, env, jobs) {
   const material = siteMaterial(env),
     root = new T.Group(),
-    mist = mistGeometry(env);
+    mist = mistGeometry(env),
+    plume = plumeGeometry(env);
   const water = material.clone();
   water.uniforms = material.uniforms;
   water.transparent = true;
   water.depthWrite = false;
   water.forceSinglePass = true;
-  scene.add(root, mist.mesh);
+  scene.add(root, mist.mesh, plume.mesh);
   let pending = 0;
   const pool = new Map();
   let last = '',
@@ -667,9 +693,10 @@ export function landmarks(scene, geo, env, jobs) {
     },
     update(x, y, ox, oy, tier, active) {
       material.uniforms.siteOrigin.value.set(ox, oy);
-      root.visible = mist.mesh.visible = active;
+      root.visible = mist.mesh.visible = plume.mesh.visible = active;
       root.position.set(-ox, 0, oy);
       mist.mesh.position.copy(root.position);
+      plume.mesh.position.copy(root.position);
       const key = [Math.floor(x / 150), Math.floor(y / 150), tier, geo.version].join(',');
       if (key === last) {
         let changed = false;
@@ -805,31 +832,31 @@ export function landmarks(scene, geo, env, jobs) {
           }
           pool.delete(s);
         }
-      let k = 0;
+      let k = 0, falls = 0;
       for (const s of wanted) {
         const fall = s.type === 'waterfall';
         if (!fall && s.kind !== 'hotspring' && s.type !== 'geyser' && s.id !== 'svartsengi-geothermal-lagoon')
           continue;
         const h = s.size.height_m;
-        const spray = fall && { width: Math.min(150, s.size.width_m) * .9, depth: h * .22, out: h * .12, rise: .10, size: .40, count: 40, strength: .8, ...sprays[s.id] };
-        const base = fall
-          ? Math.min(geo.base(s.x, s.y), geo.base(s.x + s.sn * (h * 0.9 + 6), s.y - s.cs * (h * 0.9 + 6)))
-          : geo.base(s.x, s.y);
-        for (let i = 0; i < (fall ? spray.count : 22) && k < mist.pos.count; i++, k++) {
-          // 瀑布的水雾向落点聚拢，越往外越稀。
-          const spread = noise(i) - 0.5;
-          const a = spread * (fall ? spray.width * (.35 + 1.3 * Math.abs(spread)) : s.size.width_m * .23);
-          const z = fall ? spray.out + noise(i, 2) ** 1.6 * spray.depth : noise(i, 2) * Math.max(1, s.size.width_m * .37);
-          // 近水面密，越高越稀。
-          const low = noise(i, 3) ** 2;
-          const size = fall ? Math.max(2.4, h * (.6 + .8 * noise(i, 7)) * spray.size) : 1.35 + noise(i, 6) * 2.2;
-          // 雾团整个托在水面以上，免得下半截被水面齐齐切掉。
-          mist.pos.setXYZ(k, s.x + s.cs * a + s.sn * z, base + (fall ? low * h * spray.rise * 3 + size * .4 : .5), -s.y - s.sn * a + s.cs * z);
-          mist.seeds.setXYZ(k, noise(i, 4),
-            size,
-            fall ? .5 + (spray.strength - .5) * (1 - .55 * low) : 0);
+        if (fall) {
+          if (falls >= plume.at.count) continue;
+          const spray = { width: Math.min(150, s.size.width_m) * .9, length: h * .5, out: h * .12, height: h * .2, strength: .8, ...sprays[s.id] };
+          const base = Math.min(geo.base(s.x, s.y), geo.base(s.x + s.sn * (h * 0.9 + 6), s.y - s.cs * (h * 0.9 + 6)));
+          plume.at.setXYZW(falls, s.x + s.sn * spray.out, base + .3, -s.y + s.cs * spray.out, 0);
+          plume.shape.setXYZW(falls, spray.width / 2, spray.length, spray.height, spray.strength);
+          plume.axis.setXY(falls++, s.cs, s.sn);
+          continue;
+        }
+        const base = geo.base(s.x, s.y);
+        for (let i = 0; i < 22 && k < mist.pos.count; i++, k++) {
+          const a = (noise(i) - .5) * s.size.width_m * .23;
+          const z = noise(i, 2) * Math.max(1, s.size.width_m * .37);
+          mist.pos.setXYZ(k, s.x + s.cs * a + s.sn * z, base + .5, -s.y - s.sn * a + s.cs * z);
+          mist.seeds.setXYZ(k, noise(i, 4), 1.35 + noise(i, 6) * 2.2, 0);
         }
       }
+      plume.mesh.geometry.instanceCount = falls;
+      plume.at.needsUpdate = plume.shape.needsUpdate = plume.axis.needsUpdate = true;
       mist.mesh.geometry.instanceCount = k;
       mist.pos.needsUpdate = mist.seeds.needsUpdate = true;
     },
