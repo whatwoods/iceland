@@ -192,6 +192,8 @@ function siteMaterial(env) {
           float lace=sampleCell(waterAtlas,vec2(1,0),local.xz*.11-normalize(local.xz-vec2(0.,4.))*seconds*.09).g;
           seen=vec4(illuminate(vec3(.945,.925,.885)*(.82+.2*lace),.6,sunshine),
             smoothstep(st.y*st.y*1.05,st.y*st.y*1.05+.45,.30+.45*lace+.45*churn));
+        }else if(level>95.5){
+          seen=rapidsWater(st.xy,c,norm,view,sunshine);
         }else if(level>94.5){
           vec2 away=local.xz-vec2(0.,-14.);
           seen.rgb=creekWater(world,view,normalize(away),2.6,.5*exp(-length(away)*.085),0.,sunshine,range);
@@ -299,28 +301,6 @@ function siteMaterial(env) {
         vec3 rapids=sampleCell(waterAtlas,vec2(1,0),local.xz*vec2(.083,.054)+vec2(grain*.87,-seconds*.11));
         color=kind==7.?mix(vec3(.50,.60,.58),vec3(.94,.96,.93),rapids.g):mix(vec3(.13,.22,.23),rapids*.77,smoothstep(.34,.82,rapids.g));
       }
-      if(kind==18.){
-        float drop=c.g;
-        vec2 plane=vec2(local.x,local.z-local.y);
-        vec2 flow=plane*vec2(.07,.034)-vec2(0.,seconds*.13);
-        vec2 warp=texture2D(field,plane*.029-vec2(0.,seconds*.041)).rg-.5;
-        warp+=texture2D(field,plane*.011+.4).ba-.5;
-        float white=sampleCell(waterAtlas,vec2(1,0),flow+warp*.16).g;
-        float filament=sampleCell(waterAtlas,vec2(1,0),flow*.46+vec2(.21,-seconds*.027)).g;
-        // 冰川河急流整片翻白，大块泡沫斑顺流铺开。
-        float patchy=texture2D(field,plane*vec2(.012,.0055)-vec2(0.,seconds*.018)).a;
-        float bubbles=smoothstep(-.05,.80,.42*white+.24*filament+.55*(patchy-.38));
-        if(drop>.001){
-          float streak=sampleCell(waterAtlas,vec2(1),flow*vec2(1.2,.58)+warp*.042).g;
-          float low=1.-smoothstep(2.,17.,local.y);
-          bubbles=mix(bubbles,.10+.64*streak+.14*white+.14*low,drop);
-        }
-        vec3 bed=sampleCell(waterAtlas,vec2(0),local.xz*.64+warp*.03);
-        vec3 water=mix(vec3(.40,.39,.31)*(.7+.6*bed.g),vec3(dot(horizonColor(view),vec3(.27,.61,.12)))*vec3(.66,.66,.60),.22+.45*fres);
-        color=mix(water,vec3(.86,.85,.79),bubbles);
-        // 离坎远的上游退成和高程水面一样的浑水。
-        color=mix(color,vec3(.45,.445,.39)*(.9+.2*patchy),c.b*.85);
-      }
       if(kind==46.){
         float jet=sampleCell(waterAtlas,vec2(1),vec2(local.x*.18,local.y*.069+seconds*.56)).g;
         float torn=texture2D(field,vec2(local.x*.09,local.y*.13+seconds*.25)).r;
@@ -358,7 +338,7 @@ function siteMaterial(env) {
         lit=mix(bath,skyColor(reflection,sunshine),.13+.3*fres)*(.41+.59*daylight)+.018*wave;
       }
       if(kind==49.)lit=mix(vec3(.19,.14,.10),vec3(.55,.46,.34),texture(photoGround,vec3(local.xz*1.1,2.)).g)*(.8+.4*grain)*(.43+.57*daylight);
-      if(kind==18. || kind==44.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
+      if(kind==44.)lit=color*(.20+.80*daylight)*(.85+.12*sunshine*max(0.,dot(norm,sun)));
       if(kind>4.5&&kind<6.5)lit+=color*.13*(1.-daylight);
       // 白教堂墙背光时也该是白的：补一层天光和雪地、路面的反光。
       if(kind==28. || kind==72. || (kind>=63. && kind<67.))lit+=color*.24*daylight;
@@ -622,7 +602,7 @@ function* makeSite(s, level, geo, model) {
 const sprays = {
   skogafoss: { width: 42, length: 52, out: 4, height: 22, strength: 1 },
   seljalandsfoss: { width: 18, length: 32, out: 4, height: 13, strength: .85 },
-  gullfoss: { width: 112, length: 16, out: 9, height: 13, strength: 1 },
+  gullfoss: { width: 108, length: 14, out: 11, height: 9.5, strength: .8 },
   kirkjufellsfoss: { width: 17, length: 10, out: -1, height: 2.6, strength: .7 },
   svartifoss: { width: 6, length: 10, out: -8, height: 4, strength: .7 },
   hengifoss: { width: 16, length: 18, out: -8, height: 10, strength: .7 },

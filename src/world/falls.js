@@ -654,28 +654,41 @@ export function svartifoss(m, s, fine, groundAt) {
   }
 }
 
-// 河道一段：沿 z 的若干断面 [z, 左岸, 右岸]，两岸线性过渡。颜色的绿分量是落差处的拉丝程度。
-function reach(m, fine, rows, level, ends, calm) {
+// 急流一段：沿 z 的若干断面 [z, 左岸, 右岸]，水面从 level 起顺着几道不齐的小坎一级级跌下去。
+// steps 是 [坎的位置(x), 落差]；顶点色的绿分量是翻白的程度，蓝分量是退成缓水的程度。
+function rapids(m, fine, rows, level, steps, ends, calm) {
   const at = (v) => {
     const t = v * (rows.length - 1), j = Math.min(rows.length - 2, Math.floor(t)), k = t - j;
     return rows[j].map((value, i) => mix(value, rows[j + 1][i], k));
   };
-  m.grid(fine ? 48 : 18, (rows.length - 1) * (fine ? 10 : 4), (u, v) => {
+  const point = (u, v) => {
     const [z, left, right] = at(v), edge = (.5 - u) * 2;
-    const x = mix(left, right, u) + Math.max(0, Math.abs(edge) - .8) * 40 * fbm(v * 23, edge > 0 ? 3 : 7);
+    // 两岸进进出出，咬着岸石走。
+    const x = mix(left, right, u) + ease(.72, 1, Math.abs(edge)) * (9 * fbm(v * 17, edge > 0 ? 3 : 7) + 3 * fbm(v * 61, edge > 0 ? 9 : 4));
     const zz = ends ? mix(ends[0](x), ends[1](x), v) : z;
-    return [x, level + .3 * fbm(x * .11, zz * .09) + .15 * Math.sin(x * .47 + zz * .21), zz];
-  }, (u, v) => [0, 0, calm ? calm(v) : 0], 18);
+    let y = level + .55 * fbm(x * .13, zz * .11) + .25 * fbm(x * .41, zz * .37), foam = 0;
+    for (const [where, drop] of steps) {
+      const past = zz - where(x);
+      y -= drop * ease(0, 2.4, past);
+      foam = Math.max(foam, ease(-1, .8, past) * (1 - ease(3, 13, past)));
+    }
+    return [x, y, zz, foam];
+  };
+  m.grid(fine ? 96 : 30, fine ? (rows.length - 1) * 26 : (rows.length - 1) * 8, (u, v) => point(u, v).slice(0, 3),
+    (u, v) => [0, point(u, v)[3], calm ? calm(v) : 0], 96);
 }
 
 // 上层一道斜坎，下层横着跌进窄缝：水从视线里消失，缝口起雾。高程里的缝和对面台地见 tools/heroes/carve_gullfoss.py。
 export function gullfoss(m, s, fine, groundAt) {
   const top = 31, middle = 20, floor = .8;
-  const step = (x) => -52 + .38 * x + 3 * fbm(x * .06, 3);
-  const lip = (x) => .06 * x + 2.2 * fbm(x * .05, 9) + .8 * fbm(x * .2, 2);
-  reach(m, fine, [[-240, -130, 40], [-150, -112, 48], [-95, -96, 62], [-52, -74, 68]], top,
-    [(x) => -240 + .1 * x, step], (v) => 1 - ease(.45, .97, v));
-  reach(m, fine, [[-52, -74, 66], [0, -64, 64]], middle, [(x) => step(x) + 2, lip]);
+  const step = (x) => -52 + .38 * x + 9 * fbm(x * .045, 3) + 3 * fbm(x * .16, 4);
+  const lip = (x) => .06 * x + 1.2 + 5 * fbm(x * .05, 9) + 1.8 * fbm(x * .2, 2);
+  // 上游两道矮坎，中间一段两道；末端正好落到两级瀑唇的高度。
+  const ridge = (z0, slant, seed) => (x) => z0 + slant * x + 6 * fbm(x * .045, seed) + 2.5 * fbm(x * .17, seed + 1);
+  rapids(m, fine, [[-190, -124, 42], [-150, -112, 48], [-95, -96, 62], [-52, -74, 68]], top + 3.4,
+    [[ridge(-118, .28, 11), 1.6], [ridge(-84, .36, 13), 1.8]], [(x) => -190 + .1 * x, step], (v) => 1 - ease(.05, .55, v));
+  rapids(m, fine, [[-52, -74, 66], [-26, -70, 66], [0, -64, 64]], middle + 2.4,
+    [[ridge(-36, .3, 17), 1.2], [ridge(-17, .14, 19), 1.2]], [(x) => step(x) + 2, lip]);
   sheet(m, (u) => {
     const x = mix(-74, 68, u);
     return [x, top, step(x)];
@@ -685,8 +698,8 @@ export function gullfoss(m, s, fine, groundAt) {
     return [x, middle + .05, lip(x)];
   }, { drop: middle - floor, fine, throwOut: 6, spread: .03, silt: .25, volume: 1.5, width: 3 });
   // 缝底和向下游拐出去的水。
-  reach(m, fine, [[0, -68, 90], [23, -68, 90]], floor, [(x) => lip(x) - 1, (x) => lip(x) + 22]);
-  reach(m, fine, [[20, 52, 90], [55, 58, 96], [86, 66, 104]], floor - .2);
+  rapids(m, fine, [[0, -68, 90], [23, -68, 90]], floor, [], [(x) => lip(x) - 1, (x) => lip(x) + 22]);
+  rapids(m, fine, [[20, 52, 90], [55, 58, 96], [86, 66, 104]], floor - .2, []);
   boil(m, -2, 8, 60, 8, floor + .6, fine);
   // 缝的对壁、两端和瀑唇下的崖面是同一条折线。
   const out = (x, z, y, ox, oz, skirt = 1) => [x, z, y, ox, oz, 0, skirt];
@@ -702,6 +715,14 @@ export function gullfoss(m, s, fine, groundAt) {
     [-7, lip(-7) - 6, 3, 2.5, middle + 1.4, 53, middle - 4], [18, step(18) - 2, 4, 3, top + 1.6, 57, middle - 1],
     [-44, step(-44) - 1, 3, 2.6, top + 1, 59, middle - 1]]) crag(m, groundAt, fine, x, z, rx, rz, y, seed, .25, base);
   if (fine) trail(m, groundAt, [[-97, 92], [-90, 52], [-76, 36], [-52, 30], [-10, 31], [28, 33], [46, 42], [52, 70], [62, 120]], { width: 3, rail: 1 });
+  // 两级瀑唇上和两岸水边咬进来的岩头。
+  for (let i = 0; i < 26; i++) {
+    const upper = i % 2, x = upper ? -70 + noise(i, 87) * 130 : -60 + noise(i, 87) * 120, side = i % 6 < 2;
+    const at = side ? (i % 12 < 6 ? -66 : 63) + 4 * noise(i, 88) : x;
+    const z = side ? -48 + noise(i, 89) * 44 : (upper ? step(x) : lip(x)) - 1.5;
+    const y = (upper && !side ? top : middle) + .4 + 1.3 * noise(i, 90) ** 2, r = side ? 2.2 + 2 * noise(i, 91) : .9 + 1.8 * noise(i, 91) ** 2;
+    crag(m, groundAt, fine, at, z, r, r * (.7 + .5 * noise(i, 92)), y, i * 5 + 61, .2, y - 5);
+  }
   // 缝口两岸的落石。
   for (let i = 0; i < (fine ? 420 : 90); i++) {
     const far = i % 3 > 0, x = -60 + noise(i, 81) * 108;
