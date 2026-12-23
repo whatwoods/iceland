@@ -1,0 +1,622 @@
+/* 成就：护照里那一页、路上拿到时那一下、首页的称号 */
+.ft-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  overflow: visible;
+  --m: #6a655c;
+  --d: #2a2620;
+}
+.ft-art .ft-plate {
+  fill: rgba(255, 255, 255, 0.055);
+}
+.ft-art .ft-rim {
+  stroke: rgba(255, 255, 255, 0.2);
+  stroke-width: 1.6;
+}
+.ft-art .ft-ink {
+  stroke: rgba(255, 255, 255, 0.5);
+  stroke-width: 6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.ft-art.t1 { --m: var(--bronze); }
+.ft-art.t2 { --m: var(--silver); }
+.ft-art.t3 { --m: var(--gold); }
+.ft-art.one { --m: var(--y); }
+.ft-art:is(.t1, .t2, .t3, .one) .ft-plate {
+  fill: var(--m);
+}
+.ft-art:is(.t1, .t2, .t3, .one) .ft-rim {
+  stroke: var(--k);
+  opacity: 0.45;
+}
+.ft-art:is(.t1, .t2, .t3, .one) .ft-ink {
+  stroke: var(--k);
+  stroke-width: 7;
+}
+.ft-art.hid .ft-drift {
+  fill: rgba(255, 255, 255, 0.16);
+}
+.ft-art.hid .ft-flakes {
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+/* ===== 成就页：手机 ===== */
+.pp-tabs button {
+  position: relative;
+}
+.ft-dot {
+  position: absolute;
+  top: 0.8rem;
+  right: 1rem;
+  width: 0.8rem;
+  height: 0.8rem;
+  background: var(--bad);
+  transform: skewX(-12deg);
+}
+.ft-page {
+  position: absolute;
+  top: calc(var(--T) + 4.8rem);
+  bottom: calc(var(--B) - 0.6rem);
+  left: calc(29.6rem + var(--L));
+  right: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ft-nav {
+  flex: none;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-right: var(--R);
+}
+.ft-nav::-webkit-scrollbar,
+.ft-wall::-webkit-scrollbar {
+  display: none;
+}
+.ft-nav button {
+  flex: none;
+  height: 4.4rem;
+  padding: 0 1.3rem;
+  font-size: 1.7rem;
+  white-space: nowrap;
+  color: var(--soft);
+}
+.ft-nav small {
+  margin-left: 0.4rem;
+  font-size: 1.3rem;
+  opacity: 0.7;
+}
+.ft-nav .on {
+  background: var(--y);
+  color: var(--k);
+  clip-path: var(--cut-s);
+}
+.ft-wall {
+  flex: 1;
+  min-height: 0;
+  margin-top: 0.8rem;
+  padding-right: var(--R);
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: 11.2rem;
+  gap: 0.6rem 0.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.ft-card {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--soft);
+}
+.ft-card .ft-pic {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: 1;
+  max-width: 100%;
+}
+.ft-card b {
+  max-width: 100%;
+  margin-top: 0.3rem;
+  font-size: 1.5rem;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.ft-card.got {
+  color: var(--paper);
+}
+.ft-card.pick b {
+  color: var(--y);
+}
+.ft-card.pick .ft-rim {
+  stroke: var(--y);
+  stroke-width: 3.4;
+  opacity: 1;
+}
+.ft-card.pick.got .ft-rim {
+  stroke: #fff;
+}
+.ft-card.hid b {
+  color: var(--soft);
+}
+.ft-card p {
+  display: none;
+}
+.ft-card u {
+  position: absolute;
+  top: 0;
+  right: 0.6rem;
+  padding: 0 0.8rem;
+  font-size: 1.3rem;
+  text-decoration: none;
+  background: var(--bad);
+  color: var(--k);
+  clip-path: var(--cut-s);
+}
+.ft-bar {
+  flex: none;
+  width: 7rem;
+  height: 0.5rem;
+  background: var(--line);
+}
+.ft-bar em {
+  display: block;
+  height: 100%;
+  background: var(--y);
+}
+.ft-pips {
+  flex: none;
+  display: flex;
+  gap: 0.2rem;
+  height: 0.5rem;
+}
+.ft-pips i {
+  width: 1.6rem;
+  background: var(--line);
+  transform: skewX(-12deg);
+}
+.ft-pips .t1 { background: var(--bronze); }
+.ft-pips .t2 { background: var(--silver); }
+.ft-pips .t3 { background: var(--gold); }
+.ft-pips .one { background: var(--y); }
+.ft-wall.names {
+  grid-template: none / 1fr 1fr;
+  grid-auto-flow: row;
+  grid-auto-rows: 5.2rem;
+  align-content: start;
+  overflow: hidden auto;
+}
+.ft-title {
+  min-width: 0;
+  padding: 0 1.6rem 0 1.8rem;
+  text-align: left;
+  color: var(--faint);
+  background: rgba(255, 255, 255, 0.05);
+  clip-path: var(--cut-s);
+}
+.ft-title b {
+  display: block;
+  font-size: 1.9rem;
+  line-height: 1.15;
+}
+.ft-title span {
+  display: block;
+  overflow: hidden;
+  font-size: 1.2rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--soft);
+}
+.ft-title.own {
+  color: var(--paper);
+  background: rgba(255, 255, 255, 0.13);
+}
+.ft-title.on,
+.ft-title.on span {
+  color: var(--k);
+}
+.ft-title.on {
+  background: var(--y);
+}
+/* 左边那块 */
+.ft-slab .pp-count strong {
+  font-size: 4.4rem;
+}
+.ft-slab .pp-count span {
+  font-size: 1.6rem;
+}
+.ft-big {
+  display: none;
+}
+.pp-slab.ft-slab h2 {
+  margin-top: 1.6rem;
+}
+.ft-tier {
+  margin-left: 0.8rem;
+  padding: 0.1rem 1.2rem;
+  font-size: 1.6rem;
+  vertical-align: 0.5rem;
+  background: var(--k);
+  color: var(--gold);
+  clip-path: var(--cut-s);
+}
+.ft-tier.t1 { color: var(--bronze); }
+.ft-tier.t2 { color: var(--silver); }
+.ft-slab .ft-say {
+  margin-top: 0.8rem;
+  font-size: 1.5rem;
+  line-height: 1.3;
+  opacity: 0.72;
+}
+.ft-slab .ft-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.6rem;
+  margin-top: 0.4rem;
+  font-size: 1.8rem;
+}
+.ft-more span {
+  display: flex;
+  align-items: center;
+}
+.ft-more .swatch {
+  margin-right: 0.6rem;
+}
+
+/* ===== 成就页：电脑 ===== */
+body.pc .ft-page {
+  top: 11.4rem;
+  bottom: 0;
+  left: calc(47rem + var(--L));
+}
+body.pc .ft-nav button {
+  height: 5rem;
+  padding: 0 1.8rem;
+  font-size: 2.1rem;
+}
+body.pc .ft-nav small {
+  font-size: 1.6rem;
+}
+body.pc .ft-nav button:hover:not(.on) {
+  color: var(--y);
+}
+body.pc .ft-wall {
+  margin-top: 1.8rem;
+  padding: 0 var(--R) 5rem 0;
+  grid-template: none / repeat(4, minmax(0, 1fr));
+  grid-auto-flow: row;
+  grid-auto-rows: 22.4rem;
+  align-content: start;
+  gap: 2rem 1.2rem;
+  overflow: hidden auto;
+}
+body.pc .ft-card b {
+  margin-top: 0.8rem;
+  font-size: 2.2rem;
+}
+body.pc .ft-card p {
+  display: block;
+  margin: 0;
+  font-size: 1.5rem;
+  line-height: 1.25;
+  color: var(--soft);
+  text-align: center;
+}
+body.pc .ft-card {
+  justify-content: flex-start;
+}
+body.pc .ft-card .ft-pic {
+  flex: none;
+  height: 15.4rem;
+}
+body.pc .ft-card:hover b,
+body.pc .ft-card:focus-visible b {
+  color: var(--y);
+}
+body.pc .ft-bar {
+  width: 11rem;
+  height: 0.7rem;
+}
+body.pc .ft-pips {
+  height: 0.7rem;
+}
+body.pc .ft-pips i {
+  width: 2.6rem;
+}
+body.pc .ft-card u {
+  right: 2rem;
+  font-size: 1.7rem;
+}
+body.pc .ft-wall.names {
+  grid-template: none / repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 7.6rem;
+  gap: 1rem 0.6rem;
+}
+body.pc .ft-title b {
+  font-size: 2.6rem;
+}
+body.pc .ft-title span {
+  font-size: 1.5rem;
+}
+body.pc .ft-title:hover {
+  outline: none;
+  color: var(--y);
+}
+body.pc .ft-title.on:hover {
+  color: var(--k);
+}
+body.pc .ft-slab .pp-count strong {
+  font-size: 9rem;
+}
+body.pc .ft-slab .pp-count span {
+  font-size: 2.6rem;
+}
+body.pc .ft-big {
+  display: block;
+  width: 20rem;
+  height: 20rem;
+  margin: 4rem 0 0 -0.6rem;
+  color: var(--k);
+}
+/* 强调色的底上，没拿到的牌子改用墨色 */
+.ft-big .ft-art:is(.off, .hid) .ft-plate {
+  fill: rgba(21, 19, 15, 0.14);
+}
+.ft-big .off .ft-rim,
+.ft-big .off .ft-ink {
+  stroke: var(--k);
+  opacity: 0.6;
+}
+.ft-big .hid .ft-drift {
+  fill: rgba(255, 255, 255, 0.5);
+}
+.ft-big .hid .ft-flakes {
+  stroke: #fff;
+}
+.ft-big .ft-art.one {
+  --m: #fff;
+}
+body.pc .ft-tier {
+  font-size: 2.2rem;
+  vertical-align: 1rem;
+}
+body.pc .ft-slab .ft-say {
+  margin-top: 1.4rem;
+  font-size: 2rem;
+}
+body.pc .ft-slab .ft-more {
+  margin-top: 0.8rem;
+  font-size: 2.4rem;
+}
+
+/* ===== 路上拿到时 ===== */
+#feat {
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  text-shadow: none;
+}
+#feat[hidden] {
+  display: none;
+}
+#feat .ft-word small {
+  display: block;
+  font-size: 1.3rem;
+  line-height: 1.2;
+}
+#feat .ft-word b {
+  display: block;
+  line-height: 1.1;
+}
+#feat .ft-word span {
+  display: block;
+  font-size: 1.4rem;
+  line-height: 1.3;
+}
+#feat.small {
+  left: calc(var(--L) - 0.4rem);
+  bottom: var(--B);
+  padding: 0.6rem 2.8rem 0.6rem 6.8rem;
+  animation: ft-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+#feat.small::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 2.6rem;
+  background: var(--k);
+  clip-path: var(--cut);
+}
+#feat.small .ft-pic {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6.4rem;
+  height: 6.4rem;
+  margin-top: -3.2rem;
+  animation: ft-stamp 0.34s 0.14s both;
+}
+#feat.small b {
+  font-size: 2.2rem;
+}
+#feat.small .ft-word small {
+  color: var(--ftc, var(--y));
+}
+#feat.t1 { --ftc: var(--bronze); }
+#feat.t2 { --ftc: var(--silver); }
+#feat.t3 { --ftc: var(--gold); }
+#feat.small .ft-word span {
+  color: var(--soft);
+}
+#feat.small .ft-gain {
+  margin-left: 1.8rem;
+  color: var(--ftc, var(--y));
+}
+#feat.small strong {
+  font-size: 2.2rem;
+}
+/* 隆重的：天上横着一条，路面让开 */
+#feat.big {
+  left: 47%;
+  top: var(--T);
+  height: 8.6rem;
+  padding: 0 3.6rem 0 11.4rem;
+  color: var(--k);
+  transform: translateX(-50%);
+  animation: ft-big 0.4s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+#feat.big::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 4.4rem;
+  background: var(--ftc, var(--y));
+  clip-path: polygon(2.4rem 0, 100% 0, calc(100% - 2.4rem) 100%, 0 100%);
+}
+#feat.big .ft-pic {
+  position: absolute;
+  left: 0;
+  top: -0.7rem;
+  width: 10rem;
+  height: 10rem;
+  animation: ft-stamp 0.4s 0.26s both;
+}
+#feat.big .ft-art {
+  --m: var(--k) !important;
+}
+#feat.big .ft-art .ft-rim,
+#feat.big .ft-art .ft-ink {
+  stroke: var(--ftc, var(--y));
+  opacity: 1;
+}
+#feat.big .ft-word b {
+  font-size: 3.2rem;
+}
+#feat.big .ft-gain {
+  margin-left: 2.2rem;
+  padding-left: 1.6rem;
+  border-left: 2px solid rgba(21, 19, 15, 0.3);
+}
+#feat.big .ft-gain > * {
+  display: flex;
+  align-items: center;
+  font-size: 1.5rem;
+  line-height: 1.45;
+}
+#feat.big .ft-gain b,
+#feat.big .ft-gain strong {
+  font-size: 1.9rem;
+}
+#feat.big .ft-gain b {
+  margin-left: 0.5rem;
+}
+#feat.small .ft-gain span {
+  display: none;
+}
+@keyframes ft-in {
+  from { transform: translateX(-3rem); opacity: 0; }
+}
+@keyframes ft-big {
+  from { transform: translate(-50%, -110%); }
+}
+@keyframes ft-stamp {
+  from { transform: scale(1.7) rotate(12deg); opacity: 0; }
+}
+body.pc #feat.small {
+  bottom: calc(var(--B) + 24rem);
+  padding: 1rem 4rem 1rem 9.6rem;
+}
+body.pc #feat.small::before {
+  left: 4rem;
+}
+body.pc #feat.small .ft-pic {
+  width: 9.4rem;
+  height: 9.4rem;
+  margin-top: -4.7rem;
+}
+body.pc #feat .ft-word small {
+  font-size: 1.7rem;
+}
+body.pc #feat .ft-word span {
+  font-size: 1.9rem;
+}
+body.pc #feat.small b,
+body.pc #feat.small strong {
+  font-size: 3rem;
+}
+body.pc #feat.big {
+  left: 50%;
+  top: 10.8rem;
+  height: 14rem;
+  padding: 0 6rem 0 18rem;
+}
+body.pc #feat.big::before {
+  left: 7rem;
+}
+body.pc #feat.big .ft-pic {
+  top: -1.4rem;
+  width: 16.8rem;
+  height: 16.8rem;
+}
+body.pc #feat.big .ft-word b {
+  font-size: 5.4rem;
+}
+body.pc #feat.big .ft-gain {
+  margin-left: 3.6rem;
+  padding-left: 2.6rem;
+}
+body.pc #feat.big .ft-gain > * {
+  font-size: 2.1rem;
+}
+body.pc #feat.big .ft-gain b,
+body.pc #feat.big .ft-gain strong {
+  font-size: 2.8rem;
+}
+
+/* ===== 首页的称号、车库里没拿到的涂装 ===== */
+.home-id .ft-name {
+  margin-left: 0.3rem;
+  padding-left: 0.9rem;
+  font-size: 1.6rem;
+  border-left: 2px solid rgba(21, 19, 15, 0.35);
+  white-space: nowrap;
+}
+body.pc .home-id .ft-name {
+  font-size: 2.3rem;
+}
+.gr-colors .ft-away {
+  color: var(--soft);
+  text-align: left;
+}
+.gr-colors .ft-away small {
+  display: block;
+  font-size: 1.2rem;
+  line-height: 1.1;
+}
+body.pc .gr-colors .ft-away {
+  grid-column: span 3;
+}
+body.pc .gr-colors .ft-away small {
+  font-size: 1.4rem;
+}
+.gr-colors .ft-away span {
+  min-width: 0;
+  line-height: 1.1;
+}
+/* 左右手互换：踏板在左下，小牌让到右边、主线提示的位置。 */
+body.phone.lefty #feat.small {
+  left: auto;
+  right: var(--R);
+}

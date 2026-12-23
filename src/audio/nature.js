@@ -1,89 +1,93 @@
-// 环境：天气的风、雨、风沙、海浪、溪流、瀑布、螺旋桨。两份噪声供全部滤波器。
+// 气象、岸边、地热和生灵进环境总线。车流和飞机随驾驶淡出。
 import { MIX } from './mix.js';
-export function createNature(ctx, room, drive, white, brown) {
-  const band = (source, type, hz, q, to) => {
-    const f = ctx.createBiquadFilter(), g = ctx.createGain();
-    f.type = type; f.frequency.value = hz; f.Q.value = q; g.gain.value = 0;
-    source.connect(f); f.connect(g); g.connect(to || room);
-    return { f: f.frequency, g: g.gain };
-  };
-  const low = band(brown, 'lowpass', 320, 0.6), howl = band(white, 'bandpass', 620, 3.2);
-  const rainHi = band(white, 'bandpass', 5200, 0.45), rainLo = band(white, 'lowpass', 1100, 0.5);
-  const surf = band(brown, 'lowpass', 780, 0.55), foam = band(white, 'bandpass', 1500, 0.55);
-  const stream = band(white, 'lowpass', 2800, 0.65), fall = band(brown, 'lowpass', 1500, 0.4);
-  const propGain = ctx.createGain(), propLP = ctx.createBiquadFilter(), prop = ctx.createOscillator();
-  propGain.gain.value = 0; propLP.type = 'lowpass'; propLP.frequency.value = 530;
-  prop.type = 'sawtooth'; prop.connect(propLP); propLP.connect(propGain); propGain.connect(drive); prop.start();
-  // 会车：离得近、相对速度大才响。
-  const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null, pass = band(white, 'bandpass', 900, 0.7, pan || drive);
-  if (pan) pan.connect(drive);
-  let gust = 0, aim = 0, next = 0;
-  return (f, dt) => {
-    const t = ctx.currentTime, phase = 0.5 + 0.5 * Math.sin(t * 0.85), open = 1 - (f.cover || 0);
-    const set = (p, v, tc) => p.setTargetAtTime(v, t, tc);
-    if ((next -= dt) < 0) { next = 0.7 + Math.random() * 2.6; aim = Math.random(); }
-    gust += (aim - gust) * Math.min(1, dt * 0.9);
-    const w = (f.wind || 0) * open, inside = f.hood ? 0.6 : 1;
-    set(low.g, MIX.weather * w * (0.45 + 0.9 * gust), 0.3);
-    set(low.f, 180 + 420 * w * (0.5 + gust), 0.3);
-    set(howl.g, MIX.weather * 0.22 * w * w * gust + MIX.sand * (f.sand || 0) * open, 0.3);
-    set(howl.f, 430 + 520 * gust + 900 * (f.sand || 0), 0.4);
-    set(rainHi.g, MIX.rainHi * (f.rain || 0) * open * inside, 0.4);
-    set(rainLo.g, MIX.rainLo * (f.rain || 0) * open, 0.4);
-    set(surf.g, (f.surf || 0) * (0.09 + MIX.surf * phase), 0.22);
-    set(foam.g, (f.surf || 0) * MIX.foam * phase * phase * phase, 0.28);
-    set(stream.g, (f.stream || 0) * MIX.stream, 0.15);
-    set(fall.g, (f.fall || 0) * MIX.fall, 0.2);
-    let best = 0, side = 0, rel = 0;
-    const me = f.car.body, sn = Math.sin(f.car.tel.heading), cs = Math.cos(f.car.tel.heading);
-    for (const o of f.near) {
-      const dx = o.body.x - me.x, dz = o.body.z - me.z, d2 = dx * dx + dz * dz;
-      const v = Math.hypot(o.body.vx - me.vx, o.body.vz - me.vz), k = Math.min(1.4, v / 30) ** 2 / (1 + d2 / 25) * (o.heavy ? 1.6 : 1);
-      if (k > best) { best = k; rel = v; side = (dz * sn - dx * cs) / (Math.sqrt(d2) + .1); }
+import { unit, voices } from './voices.js';
+import { wildlife } from './wildlife.js';
+
+const rand = Math.random;
+export function createNature(ctx, room, drive) {
+  const { band, hit } = voices(ctx), birds = wildlife(ctx, room);
+  let gust = .45, aim = .45, next = 0, phase = rand(), period = 6, swell = 1;
+  let floe = 0, drip = 0, bubble = 0, plane = null;
+  return (f, dt, enabled = true) => {
+    const on = enabled && f.mode !== 'quiet', driving = on && f.mode === 'drive';
+    const outside = on ? 1 - (f.cover || 0) : 0, speed = Math.abs(f.car.tel.speed);
+    const snow = unit(f.snow || 0), air = outside * (1 - .48 * snow);
+    if ((next -= dt) < 0) { next = .65 + rand() * 2.8; aim = rand(); }
+    gust += (aim - gust) * (1 - Math.exp(-dt * (aim > gust ? 2.4 : .9)));
+    const wind = (f.wind || 0) * air * (f.open ?? 1), w = wind * (.55 + gust);
+    const sand = outside * (f.sand || 0), snowdrift = outside * (f.flakes || 0) * (.3 + .7 * gust);
+    const rush = driving ? unit(speed / 60) : 0;
+    band('wind', room, 'body', 240 + 320 * w, 0, MIX.weather * w, .74 + .48 * gust, .21);
+    band('gust', room, 'air', 570 + 550 * gust + 320 * rush, .62, .077 * w * (.82 + .18 * wind + rush * .42), .93 + .11 * gust);
+    band('sand', room, 'grain', 2450 + 1700 * gust, .66, MIX.sand * sand * (.45 + gust), .88 + .32 * gust);
+    band('drift', room, 'body', 430 + 630 * gust, 1.2, MIX.snow * snowdrift, .8 + .52 * gust);
+    const rain = (f.rain || 0) * outside;
+    band('rain', room, 'air', 3700, .6, MIX.rainHi * rain * (.78 + .38 * gust), .98 + .05 * gust);
+    band('roof', room, 'roof', f.cabin ? 670 : 1520, .83, MIX.rainLo * rain * (f.cabin ? 2 : .74), .84 + .27 * rain);
+    // 涌浪、破碎、后撤分三段。浪头间隔与强度每次重抽，退浪带走黑沙和卵石。
+    if ((phase += dt / period) >= 1) { phase %= 1; period = 4.4 + 3.7 * rand(); swell = .75 + .5 * rand(); }
+    const crest = unit(phase / .17) * unit((.79 - phase) / .57);
+    const foam = unit((phase - .13) / .08) * unit((.88 - phase) / .59);
+    const back = unit((phase - .42) / .24) * unit((1 - phase) / .29);
+    const surf = (f.surf || 0) * air, black = (f.black || 0) * surf, sea = surf + .6 * black;
+    band('surf', room, 'body', 270 + crest * 320, 0, MIX.surf * sea * (.42 - .2 * (f.black || 0) + crest * swell), .77 + .22 * crest);
+    band('foam', room, 'air', 1300 + 640 * foam, .52, MIX.foam * sea * (.28 - .16 * (f.black || 0) + foam * swell), .94 + .12 * foam);
+    band('back', room, 'grain', 2450, .76, .32 * black * back, 1.08 - .33 * phase);
+    const stream = (f.stream || 0) * air, fall = (f.fall || 0) * air;
+    band('river', room, 'air', 980 + 230 * gust, .78, MIX.stream * stream, .85 + .3 * gust);
+    band('eddies', room, 'grain', 720, 1.6, .45 * stream, .72 + .45 * gust);
+    band('mist', room, 'air', 4200 - 2300 * fall, .57, .091 * fall, .92 + .1 * gust);
+    band('fall', room, 'body', 266, 0, MIX.fall * fall ** 2.45, 1 + .08 * gust);
+    const ice = (f.ice || 0) * air;
+    if (ice > .04 && (floe -= dt) <= 0) {
+      floe = 1.6 + rand() * 4.7;
+      const side = rand() * 1.6 - .8;
+      hit(room, 'floe', ice * .54, .74 + rand() * .4, side);
+      hit(room, 'floe', ice * .25, 1.03 + rand() * .28, side, .09 + rand() * .21);
     }
-    set(pass.g, best * MIX.pass, 0.05);
-    set(pass.f, 700 + 30 * rel, 0.05);
-    if (pan) set(pan.pan, side * 0.8, 0.05);
-    const gap = f.planeGap === undefined ? Infinity : f.planeGap;
-    set(propGain.gain, MIX.prop / (1 + (gap / 65) * (gap / 65)), 0.12);
-    set(prop.frequency, 67 + 8 * Math.tanh(gap / 35), 0.09);
-  };
-}
-/** 冲进水里那一下。 */
-export function splash(ctx, to, level) {
-  const n = Math.round(ctx.sampleRate * 0.4), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-6 * i / n);
-  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime;
-  s.buffer = b; f.type = 'lowpass'; g.gain.value = level;
-  f.frequency.setValueAtTime(2600, t);
-  f.frequency.exponentialRampToValueAtTime(320, t + 0.35);
-  s.connect(f); f.connect(g); g.connect(to);
-  s.onended = () => g.disconnect();
-  s.start();
-}
-/** 隧道冲激：1.6 秒，越往后越暗。只在隧道里接上卷积器。 */
-export function tunnelReverb(ctx, drive, master) {
-  let conv = null, wet = null, on = false;
-  function build() {
-    const sr = ctx.sampleRate, n = Math.floor(sr * 1.6), b = ctx.createBuffer(2, n, sr);
-    for (let c = 0; c < 2; c++) {
-      const d = b.getChannelData(c);
-      let lp = 0, e = 0;
-      for (let i = Math.floor(sr * 0.012); i < n; i++) {
-        const u = i / sr;
-        lp += (Math.random() * 2 - 1 - lp) * (0.15 + 0.8 * Math.exp(-u * 2.2));
-        d[i] = lp * Math.exp(-u * 4.2); e += d[i] * d[i];
-      }
-      const k = 1 / Math.sqrt(e || 1);
-      for (let i = 0; i < n; i++) d[i] *= k;
+    if (ice > .04 && (drip -= dt) <= 0) {
+      drip = .37 + rand() * 2.3;
+      hit(room, 'drip', ice * .28, .82 + rand() * .63, rand() - .5);
     }
-    conv = ctx.createConvolver(); conv.normalize = false; conv.buffer = b;
-    wet = ctx.createGain(); wet.gain.value = 0; conv.connect(wet); wet.connect(master);
-  }
-  return (cover) => {
-    if (cover > 0 && !on) { if (!conv) build(); drive.connect(conv); on = true; }
-    if (!on) return;
-    wet.gain.setTargetAtTime(cover * MIX.tunnel, ctx.currentTime, 0.12);
-    if (cover === 0 && wet.gain.value < 0.002) { drive.disconnect(conv); on = false; }
+    // 与 geyser.js 同步，喷柱先响，回落的水稍晚。
+    const sec = ((f.seconds || 0) + 3) % 26;
+    const jet = (f.jet || 0) * air * unit(sec * 7) * unit((4.9 - sec) / 3.5);
+    band('jet', room, 'body', 340, 0, jet * .24, .95, .061);
+    band('spray', room, 'air', 1420, .82, jet * .18, 1, .28);
+    const steam = (f.steam || 0) * air;
+    band('vent', room, 'body', 450, 0, steam * .17, .85 + .2 * gust);
+    band('steam', room, 'air', 1640 + gust * 440, .75, steam * (.019 + .025 * gust), 1);
+    const pot = (f.pot || 0) * air;
+    if (pot > .02 && (bubble -= dt) <= 0) {
+      bubble = .12 + rand() ** 2 * 1.25;
+      hit(room, 'bubble', pot * (.12 + rand() * .32), .62 + rand() * 1.16, rand() - .5);
+    }
+    birds(f, dt, air * (1 - .72 * unit(speed / 24)) * (1 - .66 * rain));
+
+    // 引擎的多普勒在内核，这里只给迎面轮胎和气流加径向频移。
+    let best = 0, side = 0, pitch = 1;
+    const me = f.car.body, h = f.car.tel.heading;
+    if (driving) for (const o of f.near) {
+      const dx = o.body.x - me.x, dz = o.body.z - me.z, d = Math.hypot(dx, dz);
+      const vx = o.body.vx - me.vx, vz = o.body.vz - me.vz;
+      const k = unit(Math.hypot(vx, vz) / 38) ** 2 / (1 + (d / 8) ** 2) * (o.heavy ? 1.4 : 1);
+      if (k <= best) continue;
+      best = k; side = (dz * Math.sin(h) - dx * Math.cos(h)) / (d + .1);
+      pitch = 1 / (1 + Math.max(-.24, Math.min(.24, (vx * dx + vz * dz) / (343 * (d + .1)))));
+    }
+    band('pass', drive, 'body', 350 * pitch, .82, MIX.pass * best, pitch, .035, side * .9);
+    const gap = f.planeGap ?? Infinity, gain = driving ? MIX.prop / (1 + (gap / 65) ** 2) : 0;
+    const t = ctx.currentTime;
+    if (gain > .001 && !plane) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+      g.gain.value = 0; lp.frequency.value = 530; o.type = 'sawtooth';
+      o.connect(lp); lp.connect(g); g.connect(drive); o.start(t);
+      plane = { o, g };
+    }
+    if (plane) {
+      plane.o.frequency.setTargetAtTime(67 + 8 * Math.tanh(gap / 35), t, .09);
+      plane.g.gain.setTargetAtTime(gain, t, .12);
+      if (gain <= .001) { plane.o.stop(t + .6); plane = null; }
+    }
   };
 }

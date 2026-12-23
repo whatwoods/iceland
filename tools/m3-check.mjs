@@ -7,7 +7,7 @@ import { Roads } from '../src/world/roads.js';
 import { buildCourse, coursePoint } from '../src/game/course.js';
 import { Race, advanceDriver, bodyOverlap } from '../src/game/race.js';
 import { Challenges, Combo } from '../src/game/activities.js';
-import { dailyBook, badges, award, newProgress, settleRace, levelOf } from '../src/game/progress.js';
+import { dailyBook, award, newProgress, settleRace, levelOf } from '../src/game/progress.js';
 import { RoadSurvey } from '../src/game/road-survey.js';
 import { validate, fresh } from '../src/store.js';
 import { project } from '../src/world/projection.js';
@@ -173,7 +173,6 @@ const combo = new Combo();
 combo.add('漂移', 160);
 combo.step(4, { speed: 0 }, p);
 assert.equal(combo.points, 0);
-assert.equal(badges.length, 30);
 const journal = newProgress();
 for (const day of ['2026-11-21', '2026-11-22']) {
   const tasks = dailyBook(journal, day).tasks;
@@ -253,7 +252,7 @@ for (const e of data.events) {
       points: Array.from({ length: 960 }, (_, i) => (i % 2 ? 120 : i * 40)),
     };
 }
-save.progress.badges = badges.map(([name]) => name);
+save.progress.feats = { got: { 'road-km': 3 }, n: {}, last: [], fresh: [], wait: [] };
 save.progress.roads = data.collections.map((r) => r.id);
 save.progress.camps = data.camps.map((c) => c.id);
 save.progress.liveries = Object.keys(cars).slice(0, 8);
@@ -294,7 +293,7 @@ for (let minute = 1; minute <= 1200; minute++) {
     result.economy.push({ minute, money: player.money, xp: player.xp, level: levelOf(player.xp) });
 }
 result.firstA = firstA;
-assert.equal(result.races.length, 48);
+assert.equal(result.races.length, 48 + data.events.filter((e) => e.elite).length);
 assert.equal(result.showcases.length, 6);
 assert.equal(result.challenges.length, 150);
 assert.equal(data.camps.length, 8);

@@ -73,7 +73,7 @@ const strong = {
   B: ['越野', '飞跃'], coupe: ['漂移', '好弯'], gt: ['全速', '好弯'], buggy: ['飞跃', '越野'], ev: ['全速', '擦身'], classic: ['漂移', '越野'], super: ['全速', '漂移'],
 };
 const site = (id) => locations.find((s) => s.id === id);
-const ordinary = content.events.filter((e) => !e.special && !e.intro);
+const ordinary = content.events.filter((e) => !e.special && !e.intro && !e.elite);
 const kept = new Map();
 /** 第 i 周的内容。谁算都一样，只和周号有关。 */
 export function weekOf(i) {

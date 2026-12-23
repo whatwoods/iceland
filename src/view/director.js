@@ -17,7 +17,8 @@ export function around(car, { bearing = 150, sweep = 24, near = 6.4, height = 1.
 }
 /** 赛前：先从高处顺赛道落到车阵，再贴着车阵低飞，最后停在自己车旁。 */
 export function gridShots(race, car, ground) {
-  const q = {}, r = {}, first = Math.max(...race.grid.map((d) => d.meters)), last = Math.min(...race.grid.map((d) => d.meters));
+  // 追车时对手已经先走了，只拍还在线上的。
+  const here = race.grid.filter((d) => d.meters < 120).map((d) => d.meters), q = {}, r = {}, first = Math.max(...here), last = Math.min(...here);
   const point = (m, side, lift, v) => { coursePoint(race.course, Math.max(0, m), q); const x = q.x + q.uy * side, y = q.y - q.ux * side; v.set(x, y, ground.contact(x, y).h + lift); };
   return [
     {
@@ -28,7 +29,7 @@ export function gridShots(race, car, ground) {
         point(mix(first + 20, (first + last) / 2, k), 0, 1, o.aim);
       },
     },
-    ...(race.ai.length ? [{
+    ...(here.length > 1 ? [{
       seconds: 4.4, fov: 34,
       at(t, o) {
         const m = mix(first + 9, last + 5, t / 4.4);
