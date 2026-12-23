@@ -279,6 +279,9 @@ void main(){
  float medium=smoothstep(10.,220.,dist);
  float inland=lakeBoundary(xy,base,ids,weight(ids,w,1),surveyUV,aerialColor,dist)*(1.-smoothstep(.002,.048,slope));
  inland*=1.-dryTown;
+ // 冰河湖水面就在海拔零米：百米水域格盖到了滩上，高处的平地会冒出孤立的水洼。
+ inland*=1.-lagoonShore*smoothstep(.8,2.,altitude);
+ // 冰河湖东岸观景处脚下：百米水域格加抖动在滩上留下一块孤立的水洼。
  // 数据里冰舌下段标成了水：冰河湖周围高出湖面的“水面”按冰处理。
  float tongue=smoothstep(10.,28.,altitude)*(1.-smoothstep(9000.,11000.,length(xy-vec2(637702.,397165.))));
  ice=max(ice,inland*tongue);inland*=1.-tongue;
