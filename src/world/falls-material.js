@@ -28,6 +28,19 @@ vec3 slopeTurf(vec3 world,float dist){
  c=mix(c,vec3(.150,.128,.092)*(.8+.6*near.g),smoothstep(.70,.84,patchy.g)*.45);
  return c*(.86+.28*clump.r);
 }
+// 草皮里露出成片的裸岩：grass 是草的占比，1 为整片草。
+vec3 rockyTurf(vec3 world,inout vec3 N,float grass,float dist){
+ vec3 turf=slopeTurf(world,dist);
+ if(grass>.99)return turf;
+ vec2 q=vec2(world.x,-world.z);
+ float cover=texture2D(field,q*.027).r+.45*(texture2D(field,q*.13).a-.5)+.3*(texture2D(field,q*.61).b-.5);
+ float bare=smoothstep(grass-.04,grass+.04,cover);
+ vec3 grit=texture(photoGround,vec3(q*.19,4.)).rgb;
+ N=tilted(N,luma3(grit)*1.4*bare*(1.-smoothstep(30.,160.,dist)));
+ vec3 stone=vec3(.345,.315,.262)*(.45+1.6*luma3(grit))*(.75+.5*texture2D(field,q*.047).a);
+ stone=mix(stone,vec3(.30,.29,.17),smoothstep(.55,.75,texture2D(field,q*.33).r)*.45);
+ return mix(turf,stone,bare);
+}
 // 灰黑的熔岩层夹着凹进的凝灰层，苔挂在檐口和背阴的湿处，坡脚铺草。
 // 单根石柱：横向节理每隔一两米一道，海浪溅得到的下半截发黑，柱头落着鸟粪和地衣。
 vec3 columnFace(vec3 world,inout vec3 N,vec3 paint,float dist){

@@ -168,7 +168,7 @@ function siteMaterial(env) {
           }else if(level>87.5)color=fallCliff(world,norm,c,range,-1.);
           else if(abs(level-87.)<.5)color=fallCliff(world,norm,c,range,3.)*vec3(.84,.81,.74);
           else if(level>84.5)color=columnFace(world,norm,c,range);
-          else color=abs(level-84.)<.5?desertGravel(vec3(.4,.37,.3),vec2(world.x,-world.z),vec2(local.x,-local.z),range,0.,world.y):level>83.5?barrenCap(world,range):level==81.?slopeTurf(world,range):fallCliff(world,norm,c,range,level-80.);
+          else color=abs(level-84.)<.5?desertGravel(vec3(.4,.37,.3),vec2(world.x,-world.z),vec2(local.x,-local.z),range,0.,world.y):level>83.5?barrenCap(world,range):level==81.?rockyTurf(world,norm,c.g,range):fallCliff(world,norm,c,range,level-80.);
           float drift=texture2D(field,world.xz*.017).r+.35*(texture2D(field,world.xz*.11).a-.5);
           color=mix(color,vec3(.80,.84,.88),winter*smoothstep(.30,.72,plain.y)*mix(smoothstep(.22,.50,drift)*.82,1.,smoothstep(60.,320.,world.y)));
           // 崖面凹凸多，背光面也有天光和对岸反上来的光。
@@ -182,8 +182,18 @@ function siteMaterial(env) {
         }else if(level>94.5){
           vec2 away=local.xz-vec2(0.,-14.);
           seen.rgb=creekWater(world,view,normalize(away),2.6,.5*exp(-length(away)*.085),0.,sunshine,range);
-          // 冰川融水混着腐殖质，发灰绿。
-          seen.rgb=mix(seen.rgb,illuminate(vec3(.50,.53,.44),.6,sunshine),.66);
+          // 冰川融水混着腐殖质，灰绿里带土黄；靠岸的浅滩看得见褐色的底。
+          float bank=smoothstep(.0,.16,min(st.x,1.-st.x)+.07*(texture2D(field,local.xz*.08).r-.5));
+          vec3 silt=mix(vec3(.43,.36,.23),vec3(.52,.505,.37),bank);
+          seen.rgb=mix(seen.rgb,illuminate(silt*(.9+.2*texture2D(field,local.xz*.021).a),.6,sunshine),.74);
+          // 水帘下翻起白水，沿流向拖成几缕，越往下游越稀。
+          float run=local.z+19.;
+          vec2 warp=texture2D(field,local.xz*.031-vec2(0.,seconds*.02)).ra-.5;
+          vec2 streak=vec2(local.x*.085+warp.x*.5+local.x*run*.0004,run*.016+warp.y*.25-seconds*.055);
+          float lace=.55*texture2D(field,streak).r+.45*texture2D(field,streak*vec2(3.1,2.3)+.4).a;
+          float churn=exp(-max(0.,run)/13.)*(1.-smoothstep(20.,32.,abs(local.x)));
+          float foam=clamp(smoothstep(.56,.74,lace+.62*churn)+smoothstep(.68,.84,lace)*.35*exp(-max(0.,run)/34.),0.,1.);
+          seen.rgb=mix(seen.rgb,illuminate(vec3(.90,.885,.83),.62,sunshine),foam*.9);
           seen.a=1.-smoothstep(.82,1.,st.y);
         }else{
           vec2 away=local.xz-vec2(0.,5.);float far=length(away);
