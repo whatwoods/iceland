@@ -168,7 +168,7 @@ export function journey(api) {
   on('challenge', (d) => check(d.item.region));
   on('find', (d) => check(d.item.region));
   on('trip', (d) => check(d.trip.region));
-  const learn = { talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
+  const learn = { roam: () => api.onRoad(), talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
   function saySteps() {
     if (race || api.quiet() || !steps.length) return;
     const s = steps.shift(), r = byId[s.region || s.id];
@@ -550,6 +550,7 @@ export function journey(api) {
       if (++looks % 6 === 0) ahead = route && speed > 11 ? nextBend(route, route.progress || 0, 75) : null;
       combo.step(dt, car, p, near, api.others(), !!race, ahead);
     }
+    api.roam(dt, !!race || api.quiet(), busy || !!challenges.active || (!!beacon && p.intro >= 5) || !!screen.notices.waiting);
     if (race) {
       const r = race;
       raceTime += dt;

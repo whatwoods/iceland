@@ -5,6 +5,7 @@ import { byId, finale, focus, marks, regions, second, secondOpen, seasonNeeds, s
 import { score } from '../game/locals.js';
 import { cars } from '../drivetrain.js';
 import { stampArt } from '../ui/stamps.js';
+import { roamRow } from '../game/roam-ui.js';
 import { h, svg, num, clock, iconButton, kr } from './kit.js';
 import './passport.css';
 
@@ -139,6 +140,7 @@ export function journal({ actions, progress, sites, content, percent, back, star
     ];
     log.replaceChildren(
       h('div.pp-stats', null, cells.map(([v, name, total]) => h('div', null, h('b.num', null, String(v), total ? h('small', null, '/' + total) : null), h('span', null, name)))),
+      ...roamRow(p),
       h('h3', null, '徽章　', h('span.num', null, p.badges.length + '/' + badges.length)),
       h('div.pp-badges', null, badges.map(([name]) => h('span' + (p.badges.includes(name) ? '.on' : ''), null, name))),
     );
