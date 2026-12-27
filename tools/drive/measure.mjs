@@ -1,6 +1,5 @@
 // 平地台架上量一套改装：0–100、极速、100–0、各路面侧向加速度。parts-sheet.mjs 和 p3-check.mjs 共用。
-import { motion, plain, run, OX, OY, STEP } from './island.mjs';
-const { SPECS } = await import('../../src/drive/specs.js');
+import { cars, motion, plain, run, OX, OY, STEP } from './island.mjs';
 export const K = 3.6;
 export function rig(id, setup, surface = 0, kmh = 0) {
   const m = motion(plain(surface), id);
@@ -10,8 +9,8 @@ export function rig(id, setup, surface = 0, kmh = 0) {
   m.settle(OX, OY, 0, kmh / K);
   return m;
 }
-/** 跑得过两百六的车量 0–200，其余 0–100：再快的车零到一百只看轮胎。 */
-export const mark = (id) => (SPECS[id][1] > 260 || id === 'buggy' ? 200 : 100);
+/** 和车库按出厂车级显示的量程一致。A 和 S 级量 0–200，其余 0–100。 */
+export const mark = (id) => (cars[id].grade === 'A' || cars[id].grade === 'S' ? 200 : 100);
 export function sprint(id, setup, sec = 60) {
   const m = rig(id, setup), to = mark(id);
   let at = 0;

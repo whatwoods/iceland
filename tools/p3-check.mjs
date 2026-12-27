@@ -1,13 +1,14 @@
-// 第三期的逻辑检查：改装、性能分、换套、天赋和连段。node tools/p3-check.mjs，约半分钟。
+// 第三期的逻辑检查：改装、性能分、换套、天赋和连段。node tools/p3-check.mjs
 // 有意改了某台车的出厂参数时，用 --print 打出新的 FACTORY 换上。
 import './drive/hooks.mjs';
 import { createHash } from 'node:crypto';
-const { rig, measure } = await import('./drive/measure.mjs');
+const { rig, measure, mark } = await import('./drive/measure.mjs');
 const { run } = await import('./drive/island.mjs');
-const { makeSpec } = await import('../src/drive/specs.js');
+const { makeSpec, SPECS } = await import('../src/drive/specs.js');
 const { default: hubs } = await import('../src/generated/garage.js');
 const { default: sheet } = await import('../src/generated/parts-sheet.js');
-const { cars } = await import('../src/drivetrain.js');
+const { default: limits } = await import('../src/generated/drive-limits.js');
+const { cars, isTwoWheel } = await import('../src/drivetrain.js');
 const P = await import('../src/drive/parts.js');
 const W = await import('../src/game/workshop.js');
 const M = await import('../src/game/mastery.js');
@@ -21,8 +22,13 @@ if (process.argv.includes('--print')) {
   console.log(JSON.stringify(factory));
   process.exit(0);
 }
-// 接改装之前（提交 e7f2271）的十四份出厂参数。
-const FACTORY = { D: '439d57cedef0', C: '1134732c2770', box: '0ae2c04c4d2f', open: 'a0a7264352a6', pickup: '872957a9a6ab', camper: '72172777ccf5', awd: '111fba6e417a', B: '44a4820d9c0f', coupe: 'bddfaa3a1039', gt: 'ac841d6775e2', buggy: 'fd08aefa8e1a', ev: '033aa241fcf6', classic: 'e3300d35891f', super: 'c775a7d5626f' };
+// 第一行除 Jimny 的 2H 标定和 Hiace 的直列标签外保留 e7f2271 原始参数，下面是扩充车库的标定。
+const FACTORY = {
+  D: '25561172db63', C: '1134732c2770', box: '0ae2c04c4d2f', open: 'a0a7264352a6', pickup: '872957a9a6ab', camper: '9eb4449c5219', awd: '111fba6e417a', B: '44a4820d9c0f', coupe: 'bddfaa3a1039', gt: 'ac841d6775e2', buggy: 'fd08aefa8e1a', ev: '033aa241fcf6', classic: 'e3300d35891f', super: 'c775a7d5626f',
+  mini: '9c4ce28d7964', giulia: '167525d1ef63', delta: 'e619b60bee60', rx7: '8996cd657e24', s14: '065baf3c0798', stratos: '10863ce82362', duster: '2c7290b29c88',
+  civic: 'e0c62851e4c4', m3: 'f34a34c45f0d', a45: '9e9feabb5d4a', f150: '887cf1bf0ce9', wrangler: 'bd0705b58986',
+  testa: '8ce94f82f488', p959: '086a63ab0b2f', r8: '7d4d796b77aa', baja: '7d5fec43b9e3', turbo: '74f44d6c29a0', raid: '2a88b3e62c19',
+};
 let failed = 0, passed = 0;
 const ok = (name, good, note = '') => {
   good ? passed++ : failed++;
@@ -32,10 +38,65 @@ const throws = (run) => { try { run(); } catch (e) { return e.message; } return 
 const fresh = (id, money = 1e7) => Object.assign(newProgress(id), { owned: [...ids], money });
 
 // ===== 参数 =====
+for (const [name, data] of Object.entries({ SPECS, SCORE: P.SCORE, FACTORY, hubs, sheet, limits }))
+  ok('车型目录一致 ' + name, Object.keys(data).length === ids.length && ids.every((id) => data[id]));
 for (const id of ids) {
+  const { hubs: wheels, length, height, width } = hubs[id], [fl, fr, rl, rr] = wheels;
+  const s = makeSpec(id, wheels), row = sheet[id];
   ok('出厂参数不变 ' + id, factory[id] === FACTORY[id], factory[id]);
   ok('空改装等于出厂 ' + id, sha(makeSpec(id, hubs[id].hubs, { tyres: 0, power: 0, lift: 0, brakes: 0, light: 0, gearbox: 0, tune: {} })) === factory[id]);
   ok('目录车级和分段一致 ' + id, cars[id].grade === P.gradeAt(P.SCORE[id]));
+  ok('驱动形式和赛事分类一致 ' + id, isTwoWheel(id) === (s.drive !== 'awd'));
+  const full = makeSpec(id, wheels, { power: 3, tyres: 3, brakes: 3, light: 3, lift: 3, gearbox: 3 });
+  ok('改装保留驱动与动力形式 ' + id, full.drive === s.drive && full.engine.cylinders === s.engine.cylinders &&
+    full.engine.electric === s.engine.electric && full.engine.rotors === s.engine.rotors && full.gearbox.ratios.length === s.gearbox.ratios.length);
+  ok('各段动力逐级提升 ' + id, [0, 1, 2, 3].map(power => makeSpec(id, wheels, { power }).engine.power)
+    .every((v, n, a) => Number.isFinite(v) && v > (a[n - 1] || 0)));
+  if (id === 'D') ok('吉姆尼 2H 后驱四缸、五速、改装动力', s.drive === 'rwd' && s.engine.cylinders === 4 &&
+    s.gearbox.ratios.length === 5 && s.engine.power === 75 && Math.abs(full.engine.power - 95.25) < .001);
+  if (id === 'camper') ok('1982 Hiace 后驱直列四缸', s.drive === 'rwd' && s.engine.cylinders === 4 && s.engine.layout === 'inline');
+  if (id === 'rx7') ok('RX-7 双转子后驱及点火脉冲', s.drive === 'rwd' && s.engine.rotors === 2 &&
+    s.engine.cylinders === 2 * s.engine.rotors && s.engine.turbo && s.gearbox.ratios.length === 5);
+  if (id === 'ev') ok('电驱四轮单速', s.drive === 'awd' && s.engine.electric && !s.engine.cylinders && s.gearbox.ratios.length === 1);
+  ok('轮径与轴距 ' + id, s.wheelbase === fl[2] - rl[2] && s.front.radius === fl[1] && s.rear.radius === rl[1] && s.front.track === fl[0] - fr[0]);
+  ok('车身和离地间隙 ' + id, s.size[0] >= Math.max(s.front.track, s.rear.track) && s.size[0] <= width + .01 && Math.abs(s.size[1] - height) < .05 && Math.abs(s.size[2] - length) < .01 && s.clearance === cars[id].clearance);
+  // 老车的后轮距按前轮算，保留原标定。
+  if (SPECS[id][2].rear?.track != null) ok('后轮距 ' + id, s.rear.track === rl[0] - rr[0]);
+  ok('台架表完整 ' + id, row.base.length === 6 && row.base[1] >= mark(id) && row.base[0] < 60 && Object.values(row).flat(2).every((v) => v > 0 && Number.isFinite(v)));
+  for (const key of [...Object.keys(P.PARTS), ...Object.keys(P.SLIDES)]) {
+    const count = P.PARTS[key] ? P.PARTS[key].levels.length - 1 : 2;
+    ok('改装台架表 ' + id + ' ' + key, row[key]?.length === count && row[key].every((v) => v.length === 6));
+  }
+  for (const level of ['easy', 'normal', 'sport', 'raw']) {
+    const v = limits[id]?.[level];
+    const required = level === 'easy' || level === 'normal' ? 0 : 2;
+    ok('导航台架表 ' + id + ' ' + level, v?.length === 4 && v.every(Number.isFinite) && v.slice(required).every((n) => n > 0));
+  }
+}
+// 四驱 V10 使用自吸扭矩曲线，峰值扭矩和峰值功率分别出现在两个转速区间。
+{
+  const { spec, powertrain } = rig('r8', {}).core;
+  const { engine, gearbox } = spec;
+  ok('R8 自吸 V10 和七速四驱', !engine.turbo && engine.cylinders === 10 && engine.layout === 'v' && gearbox.ratios.length === 7 && spec.drive === 'awd');
+  ok('R8 5.2 FSI 扭矩与功率', Math.abs(powertrain.torqueAt(6500) - 540) < 1 && Math.abs(powertrain.torqueAt(8000) * 8000 * Math.PI / 30000 - 410) < 1);
+}
+// 驾驶特征要能在内核的满负荷曲线上测到。末列是峰值扭矩附近的转速和标称功率转速。
+const curves = {
+  mini: [240, 2600, 5500], giulia: [142, 4500, 6000], delta: [314, 2500, 5750],
+  rx7: [294, 5000, 6500], s14: [265, 4800, 6400], stratos: [226, 4000, 7000], duster: [240, 1750, 4000],
+  civic: [400, 3500, 6500], m3: [365, 4900, 7900], a45: [475, 3750, 6000],
+  f150: [545, 3110, 5300], wrangler: [369, 2950, 5100], testa: [490, 4500, 6300],
+  p959: [500, 5000, 6500], turbo: [800, 3250, 6750],
+};
+for (const [id, [torque, torqueAt, powerAt]] of Object.entries(curves)) {
+  const { spec, powertrain } = rig(id, {}).core;
+  const { engine, gearbox } = spec, pts = engine.curve;
+  const peak = powertrain.torqueAt(powerAt) * powerAt * Math.PI / 30000;
+  ok('扭矩曲线有序且覆盖红线 ' + id, pts[0][0] === 0 && pts.at(-1)[0] === 1 &&
+    pts.every(([rpm, nm], i) => nm > 0 && (!i || rpm > pts[i - 1][0])));
+  ok('满负荷扭矩及功率 ' + id, Math.abs(powertrain.torqueAt(torqueAt) / torque - 1) < .01 &&
+    Math.abs(peak / engine.power - 1) < .01, [powertrain.torqueAt(torqueAt), peak].join(' '));
+  ok('前进挡依次减小 ' + id, gearbox.ratios.every((r, i, all) => r > 0 && (!i || r < all[i - 1])));
 }
 // ===== 分数、价格、资格 =====
 for (const id of ids) {
@@ -90,9 +151,15 @@ for (const id of ids)
   for (const key of Object.keys(P.PARTS)) {
     // 悬挂升高主要换来涉水深度，这一项不在台架表里，单独并进来比。
     const rows = [[1, 1, 1, 1, 1, 1], ...sheet[id][key]].map((v, i) => [...v, W.figures(id, { [key]: i }).wade]);
-    for (let i = 1; i < rows.length; i++) ok('有差别 ' + id + ' ' + key + i, rows[i].some((v, n) => Math.abs(v - rows[i - 1][n]) >= 0.01), rows[i].join(' '));
+    for (let i = 1; i < rows.length; i++) {
+      const v = rows[i], prev = rows[i - 1], name = id + ' ' + key + i;
+      ok('有差别 ' + name, v.some((a, n) => Math.abs(a - prev[n]) >= 0.01), v.join(' '));
+      if (key === 'power' || key === 'light' || key === 'gearbox') ok('加速更快 ' + name, v[0] < prev[0]);
+      if (key === 'power') ok('极速更高 ' + name, v[1] > prev[1]);
+      if (key === 'brakes') ok('刹得更近 ' + name, v[2] < prev[2]);
+    }
   }
-for (const [id, setup] of [['D', {}], ['open', { power: 2 }], ['gt', { tyres: 3 }], ['box', { light: 3 }]]) {
+for (const [id, setup] of [['D', {}], ['open', { power: 2 }], ['gt', { tyres: 3 }], ['box', { light: 3 }], ['m3', { light: 3 }], ['a45', { tyres: 1 }], ['turbo', { gearbox: 2 }]]) {
   const real = measure(id, setup), f = W.figures(id, setup), got = [f.acc, f.top, f.stop, f.grip, f.rough, f.snow];
   ok('表和实测一致 ' + id, real.every((v, i) => near(v, got[i], 0.03)), real.map((v) => v.toFixed(2)) + ' / ' + got.map((v) => v.toFixed(2)));
 }
@@ -100,9 +167,13 @@ for (const [id, setup] of [['D', {}], ['open', { power: 2 }], ['gt', { tyres: 3 
 {
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), deg = 180 / Math.PI;
   let seed = 11;
-  const r = (n) => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % n, end = () => r(2) * 10 - 5;
-  for (let i = 0; i < 28; i++) {
-    const id = ids[i % 14], s = { power: r(4), light: r(4), tyres: r(4), lift: r(4), brakes: r(4), gearbox: r(4), tune: { psi: end(), stiff: end(), tail: end(), bias: end(), lock: end(), ratio: end() } };
+  for (let i = 0; i < ids.length * 2; i++) {
+    // 第一轮保留老检查，第二轮取高位，避免每次 12 次取值后低两位循环到同一套件。
+    const r = (n) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return i < ids.length ? seed % n : Math.floor(seed / 2 ** 32 * n);
+    }, end = () => r(2) * 10 - 5;
+    const id = ids[i % ids.length], s = { power: r(4), light: r(4), tyres: r(4), lift: r(4), brakes: r(4), gearbox: r(4), tune: { psi: end(), stiff: end(), tail: end(), bias: end(), lock: end(), ratio: end() } };
     let m = rig(id, s), roll = 0, drift = 0;
     run(m, 12, () => ({ gas: 1 }));
     const h = m.heading;
@@ -129,7 +200,7 @@ for (const id of ids) {
   ok('点满的点数 ' + id, spent > 3800 && spent < 4600, String(spent));
   ok('点满没有下一格 ' + id, M.nextNode(p, id) === null);
 }
-ok('十四个最后一格各不相同', lasts.size === 14);
+ok('每台车的最后一格各不相同', lasts.size === ids.length);
 // ===== 每个效果真的作用在分上 =====
 const lit = (id, ...nodes) => { const p = fresh(id); p.mastery[id] = { points: 0, all: 0, got: nodes, seen: [] }; return { p, q: M.perks(p, id) }; };
 const only = (id) => lit(id, 'x').q;

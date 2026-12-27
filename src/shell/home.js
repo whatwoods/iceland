@@ -1,11 +1,13 @@
 import { buildCourse } from '../game/course.js';
-import { drawRidge } from '../ui/ridge.js';
+import { courseMap } from './course-map.js';
 // 首页：实景绕车 + 模式入口；子页：赛事、公路之旅、本周
 import { seasonAt, seasonName, score, thisWeek } from '../game/week.js';
 import { weekPage, timeLeft } from './week.js';
 import { trips, tripRoute, tripMedals, stopName } from '../game/trips.js';
 import { cars } from '../drivetrain.js';
-import { levelOf } from '../game/progress.js';
+import { levelOf, levelXP, PHYS } from '../game/progress.js';
+import { figures } from '../game/workshop.js';
+import './home.css';
 import { capitalOf, stampCount, tripMarks } from '../game/career.js';
 import { titleOf } from '../game/feats.js';
 import { fresh, opened, visited } from '../game/guide.js';
@@ -29,7 +31,8 @@ const typeIcon = { road: 'curve', circuit: 'ring', rally: 'rough', cross: 'rough
 const medalKinds = ['off', 'b', 's', 'g'];
 const medals = (m) => [3, 2, 1].map((k) => medal(m >= k ? medalKinds[k] : 'off'));
 
-export function home({ geo, journey, getCar, show, openShell, startEvent, takeCar, startTrip, navTo, roads }) {
+const timed = record => record?.phys === PHYS && Number.isFinite(record.seconds);
+export function home({ geo, journey, getCar, show, openShell, startEvent, takeCar, startTrip, navTo, roads, inRun }) {
   const g = () => journey();
   const p = () => g().progress;
   const root = h('section.home#home', { hidden: true });
@@ -42,10 +45,14 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
     const [value, unit, line] = notes[key] || [];
     info.replaceChildren(h('b.num', null, value || ''), h('span', null, unit || ''), h('p', null, line || ''));
   };
-  const rows = {};
+  const plate = h('div.home-car'), rows = {}, bars = {};
+  const setBar = (key, value, total) => {
+    bars[key].firstChild.style.transform = 'scaleX(' + Math.min(1, value / Math.max(total, 1)) + ')';
+  };
   const row = (key, icon, name, fn, cls = '') => {
     counts[key] = h('span.n.num');
-    return rows[key] = h('button.hm-row' + cls, { onclick: () => { visited(p(), key); fn(); }, onpointerenter: () => say(key), onfocus: () => say(key) }, h('i', { html: svg(icon) }), h('b', null, name), counts[key]);
+    bars[key] = h('span.hm-track', { 'aria-hidden': true }, h('span'));
+    return rows[key] = h('button.hm-row' + cls, { onclick: () => { visited(p(), key); fn(); }, onpointerenter: () => say(key), onfocus: () => say(key) }, h('i', { html: svg(icon) }), h('b', null, name), counts[key], key === 'go' ? null : bars[key]);
   };
   const menu = h(
     'nav.home-menu',
@@ -64,17 +71,44 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
     tool('book', '护照', () => openShell('journal')),
     tool('gear', '设置', () => show('settings')),
   );
-  const front = h('div.home-front', null, id, corner, menu, info, h('div.home-hint', null, h('kbd', null, '↑'), h('kbd', null, '↓'), '选择', h('kbd', null, 'Enter'), '确定'));
+  const front = h('div.home-front', null, id, corner, menu, info, plate, h('div.home-hint', null, h('kbd', null, '↑'), h('kbd', null, '↓'), '选择', h('kbd', null, 'Enter'), '确定'));
   root.append(front);
 
   function refresh() {
-    const q = p(), events = g().content.events.filter((e) => !isElite(e)), c = getCar(), aim = g().goal(), w = thisWeek(q), n = (o, list) => list.filter((e) => o[e.id]).length;
-    id.replaceChildren(h('b.lv', null, h('span.num', null, String(levelOf(q.xp))), '级', titleOf(q) ? h('i.ft-name', null, titleOf(q)) : null), h('span.money.num', null, num(q.money)), h('small', null, '克朗'), q.intro > 4 ? h('button.home-goal', { onclick: () => openShell('journal') }, h('b.num', null, stampCount(q) + '/8'), h('span', null, h('em', null, aim.text), h('i', null, aim.name))) : '');
+    const q = p(), events = g().content.events, c = getCar(), aim = g().goal(), w = thisWeek(q);
+    const n = (o, list) => list.filter((e) => o[e.id]).length;
+    const level = levelOf(q.xp), start = levelXP(level), next = levelXP(level+1);
+    const toNext = level < 50 ? '升到 ' + (level+1) + ' 级还差 ' + num(next-q.xp) + ' 经验' : '已满级';
+    const ratio = level < 50 ? (q.xp-start)/(next-start) : 1;
+    const badge = h('b.lv', { title: toNext, 'aria-label': level+' 级，'+toNext },
+      h('span.num', null, level), '级', titleOf(q) ? h('i.ft-name', null, titleOf(q)) : null,
+      h('span.lv-gauge', null, h('i', {style: 'transform:scaleX(' + ratio + ')'})));
+    const canNav = aim.start && !g().race && !inRun?.() && Math.hypot(aim.start[0]-c.x, aim.start[1]-c.y)>60;
+    const passport = q.intro > 4 ? h('button.home-stamps.num', { onclick: () => openShell('journal'),
+      'aria-label':'护照，已盖'+stampCount(q)+'枚章' }, stampCount(q) + '/8') : null;
+    const action = canNav ? h('button.home-destination', { 'aria-label':'导航至'+aim.name, onclick: () => {
+      if (navTo(aim.start) === false) {
+        action.replaceChildren(h('span', null, '路线不可用，查看地图'));
+        action.onclick = () => show('map');
+      }
+    } }, h('span.goal-title', null, h('em', null, aim.text), h('b', null, aim.name)),
+    h('span.goal-go', null, h('i', { html: svg('nav') }), h('span', null, '导航'))) : null;
+    id.replaceChildren(badge, h('div.home-funds', null, h('span.money.num', null, num(q.money)), h('small', null, '克朗')),
+      passport || action ? h('div.hm-goal', null, passport, action) : null);
     const hit = roads.nearest(c.x, c.y, 60), road = hit?.s.edge.attr;
     const won = n(q.finishes, events), gone = n(q.trips, trips);
+    const current = cars[c.id], data = figures(c.id, q.owned.includes(c.id) ? q.setup[c.id] : undefined);
+    plate.replaceChildren(h('span.class-block', null, grade(data.grade), h('b.num', null, data.score)),
+      h('span.model', null, current.name));
+    if (!q.owned.includes(c.id)) plate.append(h('span.loan', null, '借用'));
+    plate.title = current.name;
+    setBar('garage',q.owned.length,Object.keys(cars).length);
+    setBar('events',won,events.length);
+    setBar('trips',gone,trips.length);
+    setBar('week',score(w),100);
     Object.assign(notes, {
-      go: [road?.[0] || '', road?.[0] ? '号公路' : '', aim.name ? aim.text + '：' + aim.name : '从停车的地方接着开'],
-      events: [won + '/' + events.length, '场跑过', nearestRace(events, q, c)],
+      go: [road?.[0] || '', road?.[0] ? '号公路' : '', aim.name ? aim.text + '　' + aim.name : '从停车的地方接着开'],
+      events: [won + '/' + events.length, '场跑过', nearestRace(events.filter(e => !isElite(e)), q, c)],
       trips: [gone + '/' + trips.length, '条走完', '沿真实的路，从一个地标开到另一个'],
       week: [String(score(w)), '/ 100 分', seasonName[seasonAt(w.i)] + '季周，还剩 ' + timeLeft(w.i)],
       garage: [q.owned.length + '/' + Object.keys(cars).length, '台车', '现在开的是' + cars[c.id].name],
@@ -95,7 +129,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
       const dd = Math.hypot(e.start[0] - c.x, e.start[1] - c.y);
       if (dd < d) [best, d] = [e, dd];
     }
-    return best ? '最近一场：' + best.name + '，' + (d / 1000).toFixed(0) + ' 公里外' : '附近的都拿过金牌了';
+    return best ? best.name + '　直线 ' + (d < 1000 ? Math.round(d) + ' 米' : (d / 1000).toFixed(1) + ' 公里') : '可参加的常规赛事都拿过金牌了';
   }
 
   // ===== 子页 =====
@@ -113,11 +147,12 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
   let current = null,
     tab = null;
   function back() {
-    if (!sheet.hidden) return card(null);
+    if (!sheet.hidden && !sub.classList.contains('split')) return card(null);
     if (current === 'week' && weekly.back()) return;
     page(null);
   }
   function page(name) {
+    const previous = current;
     current = name;
     sub.classList.toggle('split', device.pc && name === 'trips');
     sub.classList.toggle('trips', name === 'trips');
@@ -125,22 +160,38 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
     sub.hidden = !name;
     front.hidden = !!name;
     card(null);
-    if (!name) return refresh();
+    if (!name) {
+      refresh();
+      if (!rows[previous]?.hidden) rows[previous]?.focus({ preventScroll:true });
+      return;
+    }
     title.textContent = { events: '赛事', trips: '公路之旅', week: '本周' }[name];
     ({ events: eventsPage, trips: tripsPage, week: dailyPage })[name]();
     body.scrollTop = 0;
+    if (name === 'trips') (body.querySelector('.picked') || body.querySelector('.hp-row'))?.focus({preventScroll:true});
   }
   // 右边的卡片说的是左边哪一行。
-  const mark = (id) => body.querySelectorAll('.hp-row').forEach((el) => el.classList.toggle('on', device.pc && el.dataset.id === id));
+  const mark = (id) => body.querySelectorAll('.hp-row,.el-poster').forEach((el) => el.classList.toggle('picked', el.dataset.id === id));
   function card(content) {
     sheet.hidden = !content;
-    if (content) sheet.replaceChildren(...content);
+    if (!content) {
+      const row = body.querySelector('.picked');
+      if (current && row && sheet.contains(document.activeElement)) row.focus({ preventScroll:true });
+      row?.classList.remove('picked');
+    } else {
+      sheet.replaceChildren(...content, iconButton('close','收起详情',()=>card(null),'.hp-dismiss'));
+      sheet.scrollTop=0;
+      if (!sub.classList.contains('split')) {
+        const next = sheet.querySelector('.btns .primary:not(:disabled)') || sheet.querySelector('.btns button:not(:disabled)') || sheet.lastElementChild;
+        next?.focus({ preventScroll:true });
+      }
+    }
   }
   const stat = (v, unit, icon) =>
     h('div', null, h('div.v.num', null, v, unit ? h('small', null, ' ' + unit) : null), h('div.k', { html: svg(icon) }));
   const stats = (list) => h('div.stats', { style: 'grid-template-columns:repeat(' + list.length + ',1fr)' }, list);
 
-  // 赛事：按区域分页，八场压轴单独一页
+  // 赛事：按区域分页，压轴和名路单独成页。
   function eventsPage() {
     const q = p(),
       { events } = g().content;
@@ -154,7 +205,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
         const done = k === 'elite' ? count(q, events) : list.filter((e) => q.finishes[e.id]).length;
         return h(
           'button.chip' + (k === tab ? '.on' : '') + (k === 'elite' ? '.el-chip' : ''),
-          { onclick: () => ((tab = k), eventsPage()) },
+          { 'aria-pressed':String(k===tab), onclick: () => ((tab = k), eventsPage()) },
           k === 'cap' ? h('span', { html: svg('star') }) : null,
           k === 'elite' ? '名路' : k === 'cap' ? '压轴' : regionName[k],
           h('small.num', null, done + '/' + list.length),
@@ -176,7 +227,8 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
             { 'data-id': e.id, onclick: () => eventCard(e) },
             h('span.evico' + (e.special ? '' : '.dim'), { html: svg(e.special ? 'star' : typeIcon[e.type]) }),
             h('span.nm', null, h('b', null, e.name), h('span.sub', null, grade(e.class), medals(f?.medal || 0), h('span.region.num', null, (e.length / 1000).toFixed(1) + ' 公里'))),
-            h('span.rt.num', null, lock ? h('span.lock', { html: svg('lock') }) : f ? [h('small', null, '最佳'), clock(f.seconds)] : ''),
+            device.pc ? courseMap(()=>buildCourse(roads,e),roads,geo,true) : null,
+            h('span.rt.num', null, lock ? h('span.lock', { html: svg('lock') }) : timed(f) ? [h('small', null, '最佳'), clock(f.seconds)] : ''),
           );
         }),
       ),
@@ -185,6 +237,8 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
     if (device.pc && tab !== 'elite') eventCard(list.find((e) => !g().eligible(e) && (q.finishes[e.id]?.medal || 0) < 3) || list[0]);
     else card(null);
     sub.classList.toggle('split', device.pc && tab !== 'elite');
+    chips.querySelector('.on')?.focus({preventScroll:true});
+    body.scrollTop=0;
     requestAnimationFrame(() => chips.querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }));
   }
   function nearestRegion() {
@@ -197,11 +251,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
     }
     return best;
   }
-  function ridge(get) {
-    const canvas = h('canvas.ridge.wide');
-    requestAnimationFrame(() => canvas.isConnected && drawRidge(canvas, get(), geo));
-    return canvas;
-  }
+  const ridge = get => courseMap(get,roads,geo);
   function eventCard(e) {
     mark(e.id);
     const q = p(),
@@ -232,7 +282,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
       stats([
         stat((e.length / 1000).toFixed(1), '公里', 'road'),
         stat(e.class, '级', 'trophy'),
-        stat(f ? clock(f.seconds) : '—', '', 'ring'),
+        stat(timed(f) ? clock(f.seconds) : '—', '', 'ring'),
       ]),
       h('div.tiers', null, (tiersOf(e) || [...e.medals].reverse().map(clock)).map((t, i) => h('span.num', null, medal(['g', 's', 'b'][i]), t)), tiersOf(e) ? '平均亮度' : ''),
       h('div.btns', null, buttons),
@@ -258,7 +308,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
               h('b', null, t.name),
               h('span.sub', null, h('span.region', null, regionName[t.region]), medals(b?.medal || 0)),
             ),
-            h('span.rt.num', null, b ? [h('small', null, '最佳'), clock(b.seconds)] : ''),
+            h('span.rt.num', null, timed(b) ? [h('small', null, '最佳'), clock(b.seconds)] : ''),
           );
         }),
       ),
@@ -289,7 +339,7 @@ export function home({ geo, journey, getCar, show, openShell, startEvent, takeCa
       stats([
         stat((route.length / 1000).toFixed(1), '公里', 'road'),
         stat(String(names.length), '', 'pin'),
-        stat(b ? clock(b.seconds) : '—', '', 'ring'),
+        stat(timed(b) ? clock(b.seconds) : '—', '', 'ring'),
         stat('+' + tripMarks(t, b?.medal), '印记', 'star'),
       ]),
       h('div.tiers', null, lines.map((s, i) => h('span.num', null, medal(['g', 's', 'b'][i]), clock(s)))),

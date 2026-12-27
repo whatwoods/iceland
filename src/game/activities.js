@@ -1,62 +1,146 @@
 import { award, reward } from './progress.js';
 import { tell } from './bus.js';
 import { NONE, weigh } from './mastery.js';
-export const challengeNames = { speed: '测速点', zone: '区间测速', drift: '漂移段', jump: '飞跃点' };
+import { advanceRun, challengeRoads, crossed, incoming } from './challenge-road.js';
+import { challengeMeter, challengeNames, challengeResult } from './challenge-score.js';
+export { challengeNames };
+const distance = (car, xy) => Math.hypot(car.x - xy[0], car.y - xy[1]);
 export class Challenges {
-  constructor(progress, notify) {
+  constructor(progress, notify, roads = null) {
     this.p = progress;
     this.notify = notify;
+    this.roads = roads;
+    this.routes = new WeakMap();
     this.active = null;
     this.last = null;
+    this.finished = 0;
+    this.elapsed = this.paidAt = 0;
+    this.cool = 0;
   }
-  step(dt, car, items) {
+  road(c, reverse) {
+    if (!this.routes.has(c)) this.routes.set(c, challengeRoads(this.roads, c));
+    return this.routes.get(c)[+reverse];
+  }
+  cancel() {
+    this.active = this.last = null;
+    this.cool = 0;
+  }
+  /** 进行中的分数随车倒带。结算过的成绩留在存档里，不能倒回去再结一次。 */
+  capture() {
+    return { finished: this.finished, elapsed: this.elapsed, last: this.last, active: this.active && { ...this.active } };
+  }
+  restore(car, a, b, k) {
+    this.bank = car.bank;
     this.car = car.id;
-    const speed = Math.abs(car.speed),
-      active = this.active;
-    if (active) {
-      const c = active.item,
-        from = Math.hypot(car.x - c.start[0], car.y - c.start[1]);
-      active.time += dt;
-      if (c.type === 'drift' && speed > 5) active.score += speed * car.slip * dt * 6;
-      if (c.type === 'jump') {
-        if (car.air) active.air += speed * dt;
-        if ((active.air > 0 && !car.air) || from > 100 || active.time > 8) this.finish(c, active.air);
-      } else if (Math.hypot(car.x - c.end[0], car.y - c.end[1]) < 15 && from > 25) {
-        this.finish(c, c.type === 'zone' ? (c.length / active.time) * 3.6 : active.score);
-      } else if (from > c.length * 1.7 || active.time > 90) this.active = null;
+    this.cancel();
+    if (a) this.elapsed = a.elapsed + ((b?.elapsed ?? a.elapsed) - a.elapsed) * k;
+    if (!a || this.finished !== a.finished) {
+      // 计时段终点和测速点可能刚在播放头前方，近距离回放同一触发器不重领熟练度。
+      this.last = this.lastFinish;
       return;
     }
-    if (this.last && Math.hypot(car.x - this.last.start[0], car.y - this.last.start[1]) > 80)
-      this.last = null;
+    this.last = a.last;
+    if (!a.active) return;
+    const run = this.active = { ...a.active };
+    if (b?.active?.item === run.item && b.active.reverse === run.reverse) {
+      for (const key of ['time', 'score', 'air', 'progress', 'peak']) run[key] += (b.active[key] - run[key]) * k;
+    }
+  }
+  step(dt, car, items, approach = null) {
+    // 手动复位、涉水救车和换车都换了落脚点。不能把车放到终点，拿复位前的计时结算。
+    if (this.bank !== car.bank || this.car !== car.id) this.cancel();
+    this.bank = car.bank;
+    this.car = car.id;
+    this.elapsed += dt;
+    if (this.cool > 0) this.cool -= dt;
+    const speed = Math.abs(car.speed), active = this.active;
+    if (active) {
+      const c = active.item;
+      active.time += dt;
+      if (c.type === 'jump') {
+        if (car.air) active.air += speed * dt;
+        if ((active.air > 0 && !car.air) || distance(car, c.start) > 100 || active.time > 8) this.finish(c, active.air);
+      } else {
+        const state = advanceRun(active, car, speed, dt);
+        const value = c.type === 'zone' ? ((active.progress - active.begin) / active.time) * 3.6 : active.score;
+        // 只向更高一档推进，避免平均时速在门槛附近浮动时来回换目标。
+        if (active.time > 1 && active.tier < 2 && value >= c.stars[active.tier]) active.tier++;
+        if (state > 0) this.finish(c, value);
+        if (state < 0) this.active = null;
+      }
+      return;
+    }
+    // 倒到 80 米以外也要先开完这一段时间，避免倒完立刻在同一处反复领熟练。
+    if (this.last && this.elapsed >= this.paidAt && distance(car, this.last.start) > 80 && distance(car, this.last.end) > 80) this.last = null;
     if (speed < 4) return;
     for (const c of items) {
-      if (this.last === c || Math.hypot(car.x - c.start[0], car.y - c.start[1]) > 15) continue;
-      this.last = c;
-      if (c.type === 'speed') this.finish(c, speed * 3.6);
-      else {
-        this.active = { item: c, time: 0, score: 0, air: 0 };
-        if (c.type === 'jump' && Number.isFinite(car.vz) && speed > 14) {
-          car.vz = Math.max(car.vz, Math.min(5.5, speed * 0.115));
+      if (this.last === c) continue;
+      const d = distance(car, c.start);
+      if (c.length) {
+        const reverse = d > 10;
+        if (reverse && (c.id === approach || distance(car, c.end) > 10)) continue;
+        const line = this.road(c, reverse);
+        if (!line || (this.roads && (!incoming(car, line) || !crossed(car, line)))) continue;
+        const g = line.gate, begin = Math.max(0, (car.x - g.x) * g.ux + (car.y - g.y) * g.uy);
+        this.active = { ...line, item: c, reverse, time: 0, score: 0, air: 0, index: 0,
+          begin, progress: begin, peak: begin, lost: 0, stopped: 0, tier: 0 };
+      } else {
+        if (d > 15) continue;
+        if (c.type === 'speed') this.finish(c, speed * 3.6);
+        else {
+          this.active = { item: c, time: 0, score: 0, air: 0, progress: 0, peak: 0 };
+          if (Number.isFinite(car.vz) && speed > 14) car.vz = Math.max(car.vz, Math.min(5.5, speed * .115));
         }
       }
+      this.last = c;
       break;
     }
   }
+  meter(car, items, route) {
+    const run = this.active;
+    if (run) return challengeMeter(run.item, this.p.best[run.item.id], run, 0, this.mile, this.weekTarget?.(run.item));
+    if (this.cool > 0) return this.result;
+    if (car.speed < 5) return;
+    const ux = Math.sin(car.heading), uy = Math.cos(car.heading), reach = Math.min(280, car.speed * 5);
+    for (const c of items) {
+      if (c === this.last) continue;
+      if (c.id === route?.challenge) {
+        // 导航进急弯、发卡弯时车头会暂时背向计分点。助跑读剩余里程，避免提示来回闪动。
+        const left = route.challengeAt - route.progress;
+        if (left >= 0 && left <= reach) return challengeMeter(c, this.p.best[c.id], null, left, this.mile, this.weekTarget?.(c));
+        continue;
+      }
+      for (let i = 0; i < (c.length ? 2 : 1); i++) {
+        const [x, y] = i ? c.end : c.start, dx = x - car.x, dy = y - car.y;
+        const forward = dx * ux + dy * uy, side = Math.abs(dx * uy - dy * ux);
+        if (forward < 0 || forward > reach || side > Math.max(9, forward * .16)) continue;
+        if (c.length) {
+          const line = this.road(c, !!i);
+          if (!line || !incoming(car, line)) continue;
+        }
+        return challengeMeter(c, this.p.best[c.id], null, forward, this.mile, this.weekTarget?.(c));
+      }
+    }
+  }
   finish(c, value) {
+    this.finished++;
+    this.lastFinish = c;
+    this.paidAt = this.elapsed;
     this.active = null;
-    const stars = c.stars.filter((v) => value >= v).length,
-      old = this.p.best[c.id];
-    const score = Math.round(value * 10) / 10;
-    if (!old || score > old.score) this.p.best[c.id] = { score, stars };
-    if (stars > (old?.stars || 0)) award(this.p, c.type, (stars - (old?.stars || 0)) / 3);
+    // 以显示和存档的一位小数判星。老档可能记着达标的分数却少一星，同分也要补记，避免重复发奖。
+    const score = Math.round(value * 10) / 10,
+      stars = c.stars.filter((v) => score >= v).length,
+      old = this.p.best[c.id], previous = old?.score ?? old?.value ?? 0;
+    // 两个方向共用同一编号、同一份星和个人纪录，旧档没有方向字段也照常保留。
+    if (!old || score > previous || stars > old.stars)
+      this.p.best[c.id] = { score: Math.max(score, previous), stars: Math.max(stars, old?.stars || 0) };
+    const gained = stars - (old?.stars || 0);
+    const money = gained > 0 ? award(this.p, c.type, gained / 3)[0] : 0;
     tell('challenge', { p: this.p, item: c, stars, old: old?.stars || 0, value: score, car: this.car });
-    this.notify(
-      challengeNames[c.type],
-      '★'.repeat(stars) + '☆'.repeat(3 - stars) + '　最佳 ' + this.p.best[c.id].score,
-      2,
-      null,
-      { life: 5 },
-    );
+    // 天赋加成、跨区及周奖励另有各自的小签。这里只列当次新星实际到账的基础奖金。
+    this.result = challengeResult(c, score, stars, old, money, this.mile);
+    this.cool = 3.5;
+    this.notify(this.result.name, this.result.text, 3, null, { life: 5, key: c.id });
   }
 }
 // 一次拿多少分，都再乘倍率。

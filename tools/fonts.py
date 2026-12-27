@@ -7,7 +7,8 @@ python3 tools/fonts.py --check     只检查有没有缺字
 
 得意黑的保留名不能用在改过的字体上，裁剪后的字族改名叫 Gale；Archivo 定死窄体黑，叫 Gale Num。
 """
-import pathlib, re, shutil, sys
+import pathlib, re, sys
+from fontTools.merge import Merger
 from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
@@ -59,13 +60,20 @@ if sys.argv[1] == '--check':
     sys.exit(bool(check()))
 smiley, archivo = map(pathlib.Path, sys.argv[1:3])
 OUT.mkdir(exist_ok=True)
-f = TTFont(next((smiley / 'files').glob('*-italic.woff2')))
+# Fontsource 6 将得意黑拆为简体、额外字符和拉丁等分片，取枚举到的第一份可能没有汉字。
+slices = sorted((smiley / 'files').glob('*-italic.woff2'))
+f = Merger().merge([str(p) for p in slices]) if len(slices) > 1 else TTFont(slices[0])
+# 分片合并后保留原始可用字集，先检查再覆盖以前的字体。
+missing = sorted(c for c in wanted() if 0x3400 <= ord(c) < 0xa000 and ord(c) not in f.getBestCmap())
+if missing:
+    sys.exit('源字体缺字 ' + ''.join(missing))
 rename(f, 'Gale')
 cut(f, wanted(), OUT / 'gale.woff2')
 f = TTFont(archivo / 'files/archivo-latin-wdth-normal.woff2')
 f = instancer.instantiateVariableFont(f, {'wdth': 75, 'wght': 860})
 rename(f, 'Gale Num')
 cut(f, set('0123456789.,:+-−×/%ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz ′″–'), OUT / 'gale-num.woff2')
-shutil.copy(smiley / 'LICENSE', OUT / 'LICENSE-smiley-sans.txt')
-shutil.copy(archivo / 'LICENSE', OUT / 'LICENSE-archivo.txt')
-check()
+for source, name in [(smiley, 'smiley-sans'), (archivo, 'archivo')]:
+    lines = (source / 'LICENSE').read_text().splitlines()
+    (OUT / f'LICENSE-{name}.txt').write_text(''.join(s.rstrip() + '\n' for s in lines))
+sys.exit(bool(check()))

@@ -6,13 +6,13 @@ import { execSync } from 'node:child_process';
 
 const from = new URL('../../drive-core/', import.meta.url);
 const to = new URL('../src/core/', import.meta.url);
-const kit = ['camera.js', 'audio.js', 'haptics.js', 'gamepad.js', 'engine-audio/index.js', 'engine-audio/engine-model.js'];
+const kit = ['camera.js', 'audio.js', 'haptics.js', 'gamepad.js', 'engine-audio/index.js', 'engine-audio/engine-model.js', 'sound-pack/feedback.js'];
 for (const f of ['package.json','src/index.js',...kit.map(k=>'kit/'+k)]) readFileSync(new URL(f, from));
 const git = (c) => execSync('git ' + c, { cwd: from }).toString().trim();
 git('rev-parse --verify HEAD');
 rmSync(to, { recursive: true, force: true });
 mkdirSync(new URL('kit/', to), { recursive: true });
-mkdirSync(new URL('kit/engine-audio/', to), { recursive: true });
+for (const f of kit) mkdirSync(new URL('./', new URL('kit/' + f, to)), { recursive: true });
 for (const f of readdirSync(new URL('src/', from))) if (f.endsWith('.js')) cpSync(new URL('src/' + f, from), new URL(f, to));
 for (const f of kit) cpSync(new URL('kit/' + f, from), new URL('kit/' + f, to));
 const dirty = git('status --porcelain -- src kit') ? '（有未提交的改动）' : '';

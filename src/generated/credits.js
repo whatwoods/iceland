@@ -1,0 +1,21 @@
+// tools/sync-sources.mjs 生成，依次为车号、作品、原作链接、作者和主页。
+export default [
+  ["mini","Mini Cooper S","https://sketchfab.com/3d-models/mini-cooper-s-b262744901a04cda823f17289d1a4847","cenobyte","https://sketchfab.com/cenobyte"],
+  ["giulia","Alfa Romeo Giulia - 1965","https://sketchfab.com/3d-models/alfa-romeo-giulia-1965-ee5f8e442fc443b284d35c917671d144","Márcio Meireles","https://sketchfab.com/marciomeireles"],
+  ["delta","FREE Lancia Delta HF Integrale evo 2","https://sketchfab.com/3d-models/free-lancia-delta-hf-integrale-evo-2-85614131e0dc4613a948472aaa935fc7","TARANTULA","https://sketchfab.com/begemot.988888"],
+  ["rx7","Mazda RX-7","https://sketchfab.com/3d-models/mazda-rx-7-45cb02e634ed477a9a04bb19813443f2","wallon","https://sketchfab.com/realwallon"],
+  ["s14","Nissan 200SX Silvia S14","https://sketchfab.com/3d-models/nissan-200sx-silvia-s14-f2a917a924734a89a020e7f970e55e7c","Lexyc16","https://sketchfab.com/Lexyc16"],
+  ["stratos","Lancia Stratos HF - Rally - Alitalia Livery","https://sketchfab.com/3d-models/lancia-stratos-hf-rally-alitalia-livery-76dfbe905346419d817fa03d1e46e547","James Slater","https://sketchfab.com/JamesSlater"],
+  ["duster","2011 Dacia (Renault) Duster","https://sketchfab.com/3d-models/2011-dacia-renault-duster-30bc2e09de66426bb67be72c95fa2476","razor24","https://sketchfab.com/razor24"],
+  ["civic","Honda Civic Type-R","https://sketchfab.com/3d-models/honda-civic-type-r-770a5c9b025449f59769d8cd27d915bb","shindedhirendra780","https://sketchfab.com/shindedhirendra780"],
+  ["m3","BMW M3 E46","https://sketchfab.com/3d-models/bmw-m3-e46-f1b00ff37d504629b10031da32bc7497","Márcio Meireles","https://sketchfab.com/marciomeireles"],
+  ["a45","Mercedes-Benz A45 AMG 2018","https://sketchfab.com/3d-models/mercedes-benz-a45-amg-2018-9482f251f9c34a6e91d7777db5934cfc","Lexyc16","https://sketchfab.com/Lexyc16"],
+  ["f150","1976 F150 Long Wheel Base","https://sketchfab.com/3d-models/1976-f150-long-wheel-base-05f5971eb1c0478d943ef07dbe54ffc8","DJackson362","https://sketchfab.com/DJackson362"],
+  ["wrangler","Jeep Wrangler (free)","https://sketchfab.com/3d-models/jeep-wrangler-free-4528c95e2c0c425585fc3a3f49f6bad9","3DFU_XXX","https://sketchfab.com/3DFU_XXX"],
+  ["testa","Ferrari Testarossa","https://sketchfab.com/3d-models/ferrari-testarossa-82b38bec977044be82822ce598abafc6","Lexyc16","https://sketchfab.com/Lexyc16"],
+  ["p959","Porsche 959","https://sketchfab.com/3d-models/porsche-959-0530aa8fa4b74427a71c961a5bdd7087","Alexios Apokaukos","https://sketchfab.com/Alexios_Apokaukos"],
+  ["r8","Audi R8 3D model","https://sketchfab.com/3d-models/audi-r8-3d-model-d999506c52cf4313aad5220f4af2da6c","IPfuentes","https://sketchfab.com/IPfuentes"],
+  ["baja","Subaru Desert Racer Model and UVs","https://sketchfab.com/3d-models/subaru-desert-racer-model-and-uvs-6d1d24801203496292f6e9cd5550fc8a","xxooppi","https://sketchfab.com/xxooppi"],
+  ["turbo","Porsche 911 Turbo S 2020","https://sketchfab.com/3d-models/porsche-911-turbo-s-2020-68d8ef218d7e42adbd4425dc43629705","fewdd","https://sketchfab.com/zh.200.c"],
+  ["raid","Dakar_Ecuador_2018","https://sketchfab.com/3d-models/dakar-ecuador-2018-d02fc474b9334159875e7f81a3f477d3","pachu007 / Pachurte","https://sketchfab.com/Pachurte"],
+];

@@ -2,6 +2,7 @@
 // 记录在 p.career.duels[区]：w 你赢几回，l 输几回，run 连胜（负数是连输），said 每种话说过几次。
 // 台词一句不超过二十个字；{w}、{l} 换成交手记录。
 import { bounds } from './race.js';
+import { cars } from '../drivetrain.js';
 import { on } from './bus.js';
 import { byId, capitalOf, stamped, won } from './career.js';
 
@@ -22,7 +23,13 @@ export const drives = {
   snaefellsnes: 'coupe',
   highlands: 'box',
 };
-export const driveOf = (id, grade) => (typeof drives[id] === 'string' ? drives[id] : drives[id][grade]);
+// 越野穿越只有四台车。玩家正好开同一款时，当地人换固定的备用车。
+const reserves = { capital: 'delta', south: 'duster', southeast: 'duster', eastfjords: 'a45', north: 'duster', snaefellsnes: 'duster', highlands: 'duster' };
+export function driveOf(id, grade, avoid) {
+  // 斯奈山的 240Z 跑公路，穿越赛另开砂石胎的 Stratos。
+  const usual = avoid && id === 'snaefellsnes' ? 'stratos' : typeof drives[id] === 'string' ? drives[id] : drives[id][grade];
+  return avoid && avoid === usual && reserves[id] ? reserves[id] : usual;
+}
 
 // first 头一回见 [赢了, 输了]；close 险胜；win 赢；big 大胜；lose 输；streak 连输；rewind 倒带赢；
 // stamped 盖过章以后赢；miss 计时的压轴没过；winter 第二圈压轴赛前、finale 终章路上：lead 你领先，trail 你落后，even 平手。
@@ -140,7 +147,7 @@ export function seat(race, p, plan = null) {
     race.ai[0].name = host.host;
     return race.ai[0];
   }
-  const model = driveOf(id, e.class);
+  const model = driveOf(id, e.class, e.type === 'cross' ? race.auto.model : null);
   // 第一场只给原来就开这台车的对手安名字，别的都不动。
   const beaten = !!p.career?.duels?.[id]?.w;
   const at = e.intro ? race.ai.findIndex((d) => d.model === model) : beaten ? 0 : race.ai.reduce((best, d, i) => (d.meters > race.auto.meters ? i : best), 0);
@@ -150,7 +157,10 @@ export function seat(race, p, plan = null) {
   if (e.intro) return d;
   // 同场已经有这台车，就和它对调，免得两台一样。
   const twin = race.ai.find((o) => o !== d && o.model === model);
-  if (twin) paint(twin, d.model);
+  // 当地人越级来跑时，尽量让同级车留在场上。比如索拉开 GTI 来，别把同级的 MINI 挤掉。
+  const swap = twin || (cars[d.model].grade === e.class && cars[model].grade !== e.class &&
+    race.ai.find((o) => cars[o.model].grade === cars[model].grade));
+  if (swap) paint(swap, d.model);
   paint(d, model);
   if (beaten) d.factor = race.ai.at(-1).factor * (1 + EDGE);
   return d;

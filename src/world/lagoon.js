@@ -3,6 +3,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 import { noise } from './site-mesh.js';
+import { landformJobs } from './landform-jobs.js';
 import { project } from './projection.js';
 
 // 蓝湖：不透明的乳蓝水贴着黑熔岩岸，北边几间低矮的黑色木石房子。水面贴着地形铺（和地类里的水一致）。
@@ -23,12 +24,10 @@ export const inLagoon = (x, y, r) => Math.abs(x - centre[0]) < 260 && Math.abs(y
 const huts = [[-2.36, 13, 34, 11, 2], [-2.68, 11, 18, 9, 1], [-2.04, 17, 14, 8, 1], [2.55, 16, 20, 9, 1]];
 
 // 湖岸线、房子和岸外的熔岩丘：画面和碰撞用同一份。
-let cached = null, cachedKey = '';
-function layout(ground) {
-  const key = String(ground.geo.version);
-  if (cached && key === cachedKey) return cached;
+function* layout(ground) {
   const turns = 128, bank = [], mx = centre[0] + 34, my = centre[1] - 4;
   for (let j = 0; j < turns; j++) {
+    if (j % 16 === 0) yield;
     const a = j / turns * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
     let r = 20;
     // 地类里的水面比椭圆大的地方跟着地类走（容得下十几米的缺口），不露出底下另一种水。
@@ -48,6 +47,7 @@ function layout(ground) {
   // 熔岩带：离岸越远丘越高，让开公路和房子。[东, 北, 半径, 高, 种子]
   const mounds = [], hit = {};
   for (let i = 0; i < 4200; i++) {
+    if (i % 96 === 0) yield;
     const a = noise(i, 91) * 6.28319, out = 3 + noise(i, 92) ** 1.3 * 190, r = along(a) + out;
     const x = mx + Math.cos(a) * r, y = my + Math.sin(a) * r;
     if (ground.geo.type(x, y) === 1 || shore(x, y) < 1.04) continue;
@@ -60,8 +60,26 @@ function layout(ground) {
     if (houses.some((h) => Math.hypot(h.x - x, h.y - y) < h.long * .6 + size + 3)) continue;
     mounds.push([x, y, size, tall, i]);
   }
-  cachedKey = key;
-  return cached = { turns, bank, mx, my, houses, mounds };
+  return { turns, bank, mx, my, houses, mounds };
+}
+
+// 岸线和碰撞只问静态的 100 米地类和道路，细地形分块到达时不必重跑几千次邻路查询。
+// 仅当初次远区数据补上并改变湖区水陆时替换。玩家直接传送到岸上时，碰撞可同步做完余下部分。
+const layouts = new WeakMap();
+function plan(ground) {
+  const prev = layouts.get(ground), { geo } = ground;
+  if (prev && prev.version === geo.version) return prev;
+  let water = '';
+  for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++)
+    water += geo.type(centre[0] + i * 100, centre[1] + j * 100) === 1 ? '1' : '0';
+  const entry = prev?.water === water ? prev : { water, task: layout(ground) };
+  entry.version = geo.version;
+  layouts.set(ground, entry);
+  return entry;
+}
+function advance(entry) {
+  if (!entry.data) entry.data = entry.task.next().value;
+  return entry.data;
 }
 
 // 湖区的岩石全由这里摆，苔垫和散石让开。
@@ -70,7 +88,9 @@ export const nearLagoon = (x, y) => Math.abs(x - centre[0]) < 330 && Math.abs(y 
 // 房子和高过车轮的熔岩丘挡车 [东, 北, 半径, 高]。
 export function lagoonSolids(ground, x, y, radius) {
   if (Math.abs(x - centre[0]) > 420 || Math.abs(y - centre[1]) > 380) return [];
-  const { houses, mounds } = layout(ground), out = [];
+  const entry = plan(ground);
+  while (!entry.data) advance(entry);
+  const { houses, mounds } = entry.data, out = [];
   for (const [mx, my, r, tall] of mounds)
     if (tall > 1 && Math.hypot(mx - x, my - y) < radius + r) out.push([mx, my, r * .8, tall]);
   for (const h of houses) {
@@ -83,16 +103,17 @@ export function lagoonSolids(ground, x, y, radius) {
   return out;
 }
 
-// 圆钝的石块：正二十面体细分一次，顶点里外错开，法线抹平。
+// 大块冷却熔岩保留断口和扁平的顶面，小块省一次细分。
 function lumpy(seed, detail = 1) {
-  let g = new T.IcosahedronGeometry(1, detail);
+  let g = seed === 14 ? new T.DodecahedronGeometry(1) : new T.IcosahedronGeometry(1, detail);
   g.deleteAttribute('uv');
   g.deleteAttribute('normal');
   g = mergeVertices(g);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
-    const k = .84 + .3 * noise(seed * 101 + i, 95);
-    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+    const k = .78 + .43 * noise(seed * 101 + i, 95), y = p.getY(i);
+    const top = y > .74 ? .88 * y + .037 + .21 * noise(seed * 283 + i, 97) : y * k;
+    p.setXYZ(i, p.getX(i) * k * (1 - y * .09), top, p.getZ(i) * k);
   }
   g.computeVertexNormals();
   return g;
@@ -103,54 +124,69 @@ varying vec3 pos;varying vec2 at;varying float edge;
 void main(){
  float dist=length(cameraPosition-pos);
  vec3 V=normalize(cameraPosition-pos);
- vec4 broad=texture(field,at*.011),mid=texture(field,at*.06+broad.ra*.4);
- vec2 ripple=texture(field,at*.11+vec2(seconds*.014,-seconds*.009)).ra-texture(field,at*.17-vec2(seconds*.011,seconds*.008)).ra;
- vec3 N=normalize(vec3(ripple.x*.11,1.,ripple.y*.11));
- // 硅泥在水里成团，浅处发白。
- vec3 milk=mix(vec3(.39,.69,.82),vec3(.55,.81,.89),smoothstep(.3,.75,broad.r+.3*(mid.a-.5)));
- milk=mix(milk,vec3(.76,.83,.80),smoothstep(.90,1.,edge)*.8);
- vec3 c=milk*(.16+.84*daylight)*mix(.85,1.,castVisibility(pos));
- vec3 ray=reflect(-V,N);ray.y=max(.02,ray.y);
- float fres=.02+.55*pow(1.-max(0.,dot(V,N)),5.);
+ // 风顺着近岸吹，水面的小波比滞留的硅泥团快。用米坐标避免随世界原点跳动。
+ vec2 flow=mat2(.91,-.414,.414,.91)*at;
+ vec4 broad=texture(field,at*.009),mid=texture(field,at*.061+broad.ra*.18);
+ vec2 drift=vec2(-windTravel*.044,seconds*.026);
+ vec2 p=texture(field,(flow+drift)*vec2(.15,.19)).ra-.5;
+ vec2 q=texture(field,(flow+drift*.67)*vec2(.57,.61)+p*.21).ra-.5;
+ vec2 wave=(p+q*.65)*mix(.071,.156,wind);
+ vec3 N=normalize(vec3(wave.x+.37*wave.y,1.,wave.y-.37*wave.x));
+ vec3 milk=mix(vec3(.402,.691,.779),vec3(.619,.823,.855),smoothstep(.19,.89,broad.r+.215*(mid.a-.5)));
+ float shelf=smoothstep(.83,1.,edge+.071*(mid.r-.5)+.11*(broad.a-.5));
+ milk=mix(milk,vec3(.765,.846,.814),shelf*.68);
+ vec3 c=milk*(.19+.81*daylight)*mix(.82,1.,castVisibility(pos));
+ vec3 ray=reflect(-V,N);ray.y=max(.022,ray.y);
+ float fres=.025+.37*pow(1.-clamp(dot(V,N),0.,1.),5.);
  c=mix(c,skyColor(ray,1.),fres);
+ c+=vec3(.34,.31,.24)*pow(max(0.,dot(ray,sun)),390.)*(1.-cloud)*daylight;
  c=haze(c,-V,dist,pos.y);
  gl_FragColor=vec4(finishColor(c,toScene(milk)*headLight(pos,vec3(0.,1.,0.),.08)*airTransmit),1.);
 }`;
 
 const solid = airGLSL + shadowGLSL + localSunlightGLSL + `
-uniform float kind;
-varying vec3 pos,smoothNormal;
+uniform float kind;uniform highp sampler2DArray photoGround;
+varying vec3 pos,smoothNormal,body;
+varying float edge;
+float joint(float u,float r){
+ float w=clamp(fwidth(u),.002,.47),d=abs(fract(u+.5)-.5);
+ return mix(1.-smoothstep(r-w,r+w,d),2.*r,smoothstep(.13,.44,w));
+}
 void main(){
- vec3 N=normalize(cross(dFdx(pos),dFdy(pos)));
- if(dot(N,cameraPosition-pos)<0.)N=-N;
- // 石块和熔岩丘用抹平的法线，棱角钝。
- if(kind<.5||kind>4.5)N=normalize(mix(normalize(smoothNormal),N,kind<.5?0.:.12));
- vec3 w=abs(N);
- vec2 st=w.y>.6?pos.xz:vec2(pos.x+pos.z,pos.y);
- vec4 mid=texture2D(field,st*.21),fine=texture2D(field,st*1.3);
+ vec3 f=normalize(cross(dFdx(pos),dFdy(pos)));
+ if(dot(f,cameraPosition-pos)<0.)f=-f;
+ bool stone=kind<.5||kind>4.5;
+ vec3 N=stone?normalize(mix(normalize(smoothNormal),f,kind>5.5?.16:.42)):f;
+ // 取主投影面。不以平移原点后的坐标贴图，台阶和竖板在远处作面积平均。
+ vec3 w=abs(f);
+ vec2 st=w.y>.6?body.xz:vec2(w.x>w.z?body.z:body.x,body.y);
+ vec4 mid=texture(field,st*.142),fine=texture(field,st*.87);
  vec3 c;
- if(kind<.5){
-   // 水边的黑熔岩。
-   c=mix(vec3(.070,.060,.050),vec3(.245,.210,.165),mid.r)*(.5+1.1*fine.a);
-   c=mix(c,vec3(.24,.22,.16),smoothstep(.62,.82,mid.a)*smoothstep(.4,.8,N.y)*.6);
- }else if(kind<1.5){
-   // 竖向黑木板。
-   float board=fract((pos.x+pos.z)*2.6);
-   c=vec3(.050,.043,.036)*(.7+.6*fine.r)*(1.-.45*step(.88,board));
- }else if(kind<2.5){
-   float course=fract(pos.y*2.8+mid.r*.3);
-   c=mix(vec3(.075,.068,.060),vec3(.17,.155,.135),fine.a)*(1.-.4*step(.86,course));
- }else if(kind<3.5){
-   c=vec3(.022,.028,.036);
-   c=mix(c,horizonColor(reflect(-normalize(cameraPosition-pos),N))*.8,.6);
- }else if(kind<4.5)c=mix(vec3(.040,.040,.038),vec3(.095,.090,.070),mid.r);
- else{
-   // 黑褐熔岩带，顶上零星干苔。
-   c=mix(vec3(.085,.064,.045),vec3(.315,.245,.165),mid.r)*(.5+1.1*fine.a);
-   c=mix(c,vec3(.40,.36,.255)*(.6+.8*fine.r),smoothstep(.45,.68,texture2D(field,pos.xz*.047).a*.6+mid.a*.4)*smoothstep(.25,.7,N.y));
- }
- // 湖边是暖的，石头上不积雪，只有房顶有。
- if(kind>.5&&kind<4.5)c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.55,.85,N.y));
+ if(stone){
+   float cap=smoothstep(.23,.84,N.y), grain=.36*mid.r+.33*fine.a+.31*mid.a;
+   c=mix(vec3(.059,.060,.066),vec3(.256,.243,.221),smoothstep(.15,.85,grain));
+   // 岩壁和岸坡共用岛上实拍玄武岩，近处才取细节。
+   float near=1.-smoothstep(22.,95.,length(cameraPosition-pos));
+   if(near>.001){
+     float luma=dot(texture(photoGround,vec3(st*.23,4.)).rgb,vec3(.25,.63,.12));
+     c*=mix(1.,.65+1.26*luma,near);
+   }
+   c*=.78+.38*fine.r;
+   if(kind>5.5){
+     float silica=1.-smoothstep(.13,1.71,edge+1.85*(mid.a-.5)+.69*(fine.r-.5));
+     c=mix(c,vec3(.70,.724,.673)*(.80+.35*fine.a),silica);
+   }else{
+     float moss=smoothstep(.52,.74,texture(field,body.xz*.045).a*.61+mid.a*.39);
+     c=mix(c,vec3(.312,.295,.196)*(.60+.74*fine.r),moss*cap*(kind<.5?.21:.86));
+     if(kind<.5)c*=.79;
+   }
+ }else if(kind<1.5)c=vec3(.070,.062,.054)*(.8+.54*fine.r)*(1.-.48*joint(st.x*2.6,.057));
+ else if(kind<2.5)c=mix(vec3(.077,.072,.065),vec3(.168,.154,.134),fine.a)*(1.-.42*joint(st.y*2.8+mid.r*.3,.07));
+ else if(kind<3.5){
+   c=mix(vec3(.022,.028,.036),horizonColor(reflect(-normalize(cameraPosition-pos),N))*.76,.53);
+   c*=1.-.48*joint(st.x*.71,.022);
+ }else c=mix(vec3(.040,.040,.038),vec3(.095,.090,.070),mid.r);
+ if(!stone)c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.55,.85,N.y));
  vec3 lit=illuminate(c,max(0.,dot(N,sun)),castVisibility(pos)*localSunlight(pos));
  vec3 V=normalize(cameraPosition-pos);
  lit=haze(lit,-V,length(cameraPosition-pos),pos.y);
@@ -158,11 +194,19 @@ void main(){
 }`;
 
 const vertex = `
-varying vec3 pos,smoothNormal;
+varying vec3 pos,smoothNormal,body;
+varying float edge;
+#ifndef USE_INSTANCING
+ attribute float bank;
+#endif
 void main(){vec4 local=vec4(position,1.);vec3 n=normal;
  #ifdef USE_INSTANCING
+ edge=0.;
  local=instanceMatrix*local;n=mat3(instanceMatrix)*(n/vec3(dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz),dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz)));
+ #else
+ edge=bank;
  #endif
+ body=local.xyz;
  smoothNormal=mat3(modelMatrix)*n;
  vec4 w=modelMatrix*local;pos=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
 
@@ -170,69 +214,137 @@ export function lagoonScene(scene, ground, climate) {
   const root = new T.Group();
   scene.add(root);
   const material = (kind) => new T.ShaderMaterial({ uniforms: { ...climate.u, kind: { value: kind } }, vertexShader: vertex, fragmentShader: solid });
-  const sheet = new T.Mesh(new T.BufferGeometry(), new T.ShaderMaterial({
+  const solids = Array.from({ length: 7 }, (_, k) => material(k));
+  const liquid = new T.ShaderMaterial({
     uniforms: climate.u,
     vertexShader: `attribute float rim;varying vec3 pos;varying vec2 at;varying float edge;
 void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
-    fragmentShader: water, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6,
-  }));
-  root.add(sheet);
-  let key = '', base = 0;
-  function build() {
-    for (const m of root.children.splice(1)) m.traverse((o) => o.geometry?.dispose());
-    base = ground.height(...centre);
-    const height = (x, y) => ground.height(x, y) - base;
-    // 水面：从湖心向岸边的极坐标网格。
-    const rings = 34, position = [], rim = [], index = [];
-    const { turns, bank, mx, my, houses, mounds } = layout(ground);
-    for (let i = 0; i <= rings; i++)
-      bank.forEach(([dx, dy, r], j) => {
-        const k = i / rings, x = mx + dx * r * k, y = my + dy * r * k;
+    fragmentShader: water, polygonOffset: true, polygonOffsetFactor: -.3, polygonOffsetUnits: -1,
+  });
+  // 由湖面升起的薄蒸汽，在湖滩和近岸之间随风散开。深度测试保留熔岩和建筑的遮挡。
+  const steam = new T.ShaderMaterial({
+    uniforms: climate.u, transparent: true, depthWrite: false,
+    vertexShader: `
+      uniform float windTravel;
+      varying vec3 pos;
+      varying vec2 st;
+      varying float phase;
+      void main(){
+        vec4 base=modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+        phase=float(gl_InstanceID)*3.72;
+        vec3 side=vec3(viewMatrix[0].x,viewMatrix[1].x,viewMatrix[2].x);
+        vec2 breeze=vec2(.91,.414);
+        vec2 drift=breeze*(uv.y*uv.y*4.+sin(phase+windTravel*.028)*2.);
+        vec3 p=base.xyz+side*position.x*instanceMatrix[0].x;
+        p.xz+=drift;
+        p.y+=uv.y*instanceMatrix[1].y;
+        pos=p;st=uv;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader: airGLSL + `
+      varying vec3 pos;
+      varying vec2 st;
+      varying float phase;
+      void main(){
+        vec3 ray=pos-cameraPosition;
+        float d=length(ray);
+        ray/=max(.01,d);
+        vec2 p=st*vec2(.85,.46)+vec2(phase*.34,-seconds*.026);
+        p.x-=windTravel*.006*dot(vec2(.91,.414),vec2(-ray.z,ray.x));
+        vec2 eddy=texture(field,p*.38).ra-.5;
+        float plume=texture(field,p+.32*eddy).a;
+        float spread=smoothstep(0.,.17,st.y)*(1.-smoothstep(.22,1.,st.y+.51*eddy.x));
+        float edge=1.-smoothstep(.03,.49,abs(st.x-.5));
+        float fade=smoothstep(3.,18.,d)*(1.-smoothstep(270.,550.,d))*(1.-smoothstep(.26,.78,abs(ray.y)));
+        float alpha=spread*edge*fade*smoothstep(.25,.75,plume+.61*eddy.y)*(.182+.13*winter);
+        vec3 c=vec3(.815,.865,.88)*(.13+.87*daylight);
+        gl_FragColor=vec4(finishColor(c,vec3(0.)),alpha);
+      }`,
+  });
+  function* build(site, entry) {
+    while (!advance(entry)) yield;
+    const { turns, bank, mx, my, houses, mounds } = entry.data;
+    const height = (x, y) => ground.height(x, y) - site.position.y;
+    // 以轮廓线的实际线段插值。窄水道的内弯也让水、沉积层和碎石共享一条岸线。
+    const bankPoint = (s, d) => {
+      const j = Math.floor(s), f = s - j, a = bank[j], b = bank[(j + 1) % turns];
+      const u = (1 - f) * (a[2] + d), v = f * (b[2] + d);
+      return [mx + u * a[0] + v * b[0], my + u * a[1] + v * b[1]];
+    };
+    const scallop = (s) => {
+      const a = s * Math.PI * 2 / turns;
+      return -3.35 + 2.1 * Math.sin(a * 13 + .5) + 1.43 * Math.sin(a * 23 + .24) + .94 * Math.sin(a * 37);
+    };
+    const width = turns * 3, bankPos = [], metres = [], faces = [];
+    const margin = j => scallop(j / 3) + .96 * (noise(j, 203) - .5);
+    // 水只铺到硅砂脊的正下方。外三圈与岸坡共用折线，中间每三段合并一段。
+    const rings = 18, position = [mx - centre[0], height(mx, my) + .5, centre[1] - my], rim = [0], index = [];
+    let prev = 0;
+    for (let i = 1; i <= rings + 3; i++) {
+      const p = rim.length, outer = Math.max(0, (i - rings) / 3), count = outer ? width : turns;
+      const k = outer ? .77 + .23 * outer : .77 * i / rings;
+      for (let j = 0; j < count; j++) {
+        if (j % 128 === 0) yield;
+        const [a, b] = outer ? bankPoint(j / 3, (.65 + margin(j)) * outer) : bankPoint(j, 0);
+        const x = mx + (a - mx) * k, y = my + (b - my) * k;
         position.push(x - centre[0], height(x, y) + .5, centre[1] - y);
         rim.push(k);
-        if (i) {
-          const p = (i - 1) * turns, n = (j + 1) % turns;
-          index.push(p + j, p + turns + j, p + turns + n, p + j, p + turns + n, p + n);
+        const n = (j + 1) % count;
+        if (i === 1) index.push(0, p + j, p + n);
+        else if (i !== rings + 1) index.push(prev + j, p + j, p + n, prev + j, p + n, prev + n);
+        else if (j % 3 === 0) {
+          const left = prev + j / 3, right = prev + (j / 3 + 1) % turns;
+          index.push(left, p + j, p + j + 1, left, p + j + 1, p + j + 2,
+            left, p + j + 2, right, right, p + j + 2, p + (j + 3) % count);
         }
-      });
-    sheet.geometry.dispose();
-    sheet.geometry = new T.BufferGeometry();
-    sheet.geometry.setAttribute('position', new T.Float32BufferAttribute(position, 3));
-    sheet.geometry.setAttribute('rim', new T.Float32BufferAttribute(rim, 1));
-    sheet.geometry.setIndex(index);
-    sheet.geometry.computeBoundingSphere();
-    // 岸边的黑熔岩块：大小混杂，多数是小的；水里不放零散石头。
-    const matrix = new T.Matrix4(), spin = new T.Quaternion(), euler = new T.Euler(), at = new T.Vector3(), scale = new T.Vector3();
-    const place = (mesh, k, x, y, up, sx, sy, sz, i) => {
-      euler.set((noise(i, 78) - .5) * .5, noise(i, 79) * 6.28, (noise(i, 80) - .5) * .5);
-      matrix.compose(at.set(x - centre[0], height(x, y) + up, centre[1] - y), spin.setFromEuler(euler), scale.set(sx, sy, sz));
-      mesh.setMatrixAt(k, matrix);
-    };
-    // 小石用二十个面的，大的细分一次。
-    const count = 3600, rocks = [0, 1, 2].map((i) => new T.InstancedMesh(lumpy(11 + i, i < 2 ? 1 : 0), material(0), count));
-    const used = [0, 0, 0];
-    for (let i = 0; i < count; i++) {
-      const slot = noise(i, 71) * turns, j = Math.floor(slot), f = slot - j, a = bank[j], b = bank[(j + 1) % turns];
-      const dx = a[0] + (b[0] - a[0]) * f, dy = a[1] + (b[1] - a[1]) * f, far = a[2] + (b[2] - a[2]) * f;
-      const out = far - 1 + (noise(i, 72) ** 1.5) * 9;
-      const x = mx + dx * out + (noise(i, 73) - .5) * 2.5, y = my + dy * out + (noise(i, 74) - .5) * 2.5;
-      const r = .18 + .85 * noise(i, 75) ** 2.6, kind = r < .45 ? 2 : i % 2;
-      // 在水面上的浮起半米，岸上的坐在地上。
-      place(rocks[kind], used[kind]++, x, y, (out < far + .3 ? .42 : 0) + r * .12, r, r * (.45 + .4 * noise(i, 81)), r * (.7 + .6 * noise(i, 82)), i);
+      }
+      prev = p;
     }
-    rocks.forEach((m, k) => { m.count = used[k]; });
-    const hills = [0, 1, 2].map((i) => new T.InstancedMesh(lumpy(31 + i), material(5), Math.ceil(mounds.length / 3)));
-    mounds.forEach(([x, y, size, tall, id], i) => place(hills[i % 3], Math.floor(i / 3), x, y, -tall * .12, size, tall, size * (.7 + .5 * noise(id, 96)), id));
-    hills.forEach((m, k) => { m.count = Math.floor((mounds.length + 2 - k) / 3); });
-    for (const m of [...rocks, ...hills]) { m.computeBoundingSphere(); m.castShadow = true; root.add(m); }
-    // 黑色木石房子：石墙基、竖板墙、长条窗、缓坡黑顶。
+    const pool = new T.BufferGeometry();
+    pool.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+    pool.setAttribute('rim', new T.Float32BufferAttribute(rim, 1));
+    pool.setIndex(index);
+    site.add(new T.Mesh(pool, liquid));
+    // 潮湿的硅砂台地。内圈潜入乳蓝色湖面，外沿埋入熔岩下。离岸距离以米传给材质。
+    const layers = [[-2.7, -.15], [-1.25, .34], [-.28, .57], [.65, .82], [2.2, .64], [6., .34], [12, -.34]];
+    for (let i = 0; i < layers.length; i++) {
+      const [offset, up] = layers[i];
+      for (let j = 0; j < width; j++) {
+        if (j % 128 === 0) yield;
+        const d = offset + margin(j);
+        const [x, y] = bankPoint(j / 3, d), p = i * width, n = (j + 1) % width;
+        bankPos.push(x - centre[0], height(x, y) + up + .29 * (noise(j, i + 207) - .5), centre[1] - y);
+        metres.push(offset);
+        if (i) faces.push(p - width + j, p + j, p + n, p - width + j, p + n, p - width + n);
+      }
+    }
+    const bankGeo = new T.BufferGeometry();
+    bankGeo.setAttribute('position', new T.Float32BufferAttribute(bankPos, 3));
+    bankGeo.setAttribute('bank', new T.Float32BufferAttribute(metres, 1));
+    bankGeo.setIndex(faces);
+    bankGeo.computeVertexNormals();
+    site.add(new T.Mesh(bankGeo, solids[6]));
+    yield;
+    const matrix = new T.Matrix4(), spin = new T.Quaternion(), euler = new T.Euler(), at = new T.Vector3(), scale = new T.Vector3();
+    const jets = new T.InstancedMesh(new T.PlaneGeometry(), steam, 42);
+    for (let i = 0; i < jets.count; i++) {
+      const j = (i * 47) % turns, [dx, dy, reach] = bank[j];
+      const r = reach * (.37 + .52 * noise(i, 207));
+      const x = mx + dx * r, y = my + dy * r;
+      matrix.makeScale(19 + 29 * noise(i, 208), 3 + 5.1 * noise(i, 209), 1);
+      matrix.setPosition(x - centre[0], height(x, y) + .29, centre[1] - y);
+      jets.setMatrixAt(i, matrix);
+    }
+    jets.renderOrder = 11;
+    site.add(jets);
+    // 黑木旅舍：石墙基、竖板墙、长窗、黑顶，各合成一次绘制。
+    const batches = [[], [], [], [], []];
     for (const h of houses) {
-      const floor = height(h.x, h.y) - .2, house = new T.Group();
+      const floor = height(h.x, h.y) - .2;
+      spin.setFromAxisAngle(at.set(0, 1, 0), h.angle);
       const box = (w, ht, d, up, kind) => {
-        const mesh = new T.Mesh(new T.BoxGeometry(w, ht, d), material(kind));
-        mesh.position.y = up + ht / 2;
-        mesh.castShadow = true;
-        house.add(mesh);
+        at.set(h.x - centre[0], floor + up + ht / 2, centre[1] - h.y);
+        batches[kind].push(new T.Matrix4().compose(at, spin, scale.set(w, ht, d)));
       };
       box(h.long + .5, 1.6, h.wide + .5, -.4, 2);
       let up = 1.2;
@@ -242,16 +354,83 @@ void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.x
         up += 2.9;
       }
       box(h.long + 1.4, .26, h.wide + 1.2, up, 4);
-      house.position.set(h.x - centre[0], floor, centre[1] - h.y);
-      house.rotation.y = h.angle;
-      root.add(house);
+    }
+    batches.forEach((matrices, kind) => {
+      if (!matrices.length) return;
+      const m = new T.InstancedMesh(new T.BoxGeometry(), solids[kind], matrices.length);
+      matrices.forEach((mat, i) => m.setMatrixAt(i, mat));
+      m.castShadow = true;
+      site.add(m);
+    });
+    yield;
+    // 较小的熔岩体用二十个面。逐组上传，保留每个有碰撞的丘体和三种轮廓。
+    const bins = [[], [], [], [], [], [], [], []];
+    for (let i = 0; i < mounds.length; i++) {
+      if (i % 384 === 0) yield;
+      const [x, y, size, tall, id] = mounds[i];
+      const bin = size < 2.6 && tall < 4.3 ? 3 + id % 3 : 6 + id % 2;
+      bins[bin].push([x, y, -tall * .035, size, tall, size * (.85 + .42 * noise(id, 96)), id]);
+    }
+    for (let i = 0; i < 2480; i++) {
+      const d = -1.10 + (noise(i, 72) ** 1.27) * 8;
+      const s = noise(i, 71) * turns, [x, y] = bankPoint(s, d + scallop(s));
+      const r = .15 + .92 * noise(i, 75) ** 2.6, kind = r < .48 ? 2 : i % 2;
+      const up = Math.min(.61, .67 - .058 * d);
+      bins[kind].push([x, y, Math.max(0, up) + r * .07, r, r * (.5 + .54 * noise(i, 81)), r * (.7 + .6 * noise(i, 82)), i]);
+      if (i % 384 === 0) yield;
+    }
+    for (let b = 0; b < bins.length; b++) {
+      const data = bins[b];
+      if (!data.length) continue;
+      const mesh = new T.InstancedMesh(lumpy(11 + b, b < 2 || b >= 6 ? 1 : 0), solids[b < 3 ? 0 : 5], data.length);
+      for (let k = 0; k < data.length; k++) {
+        if (k % 128 === 0) yield;
+        const [x, y, up, sx, sy, sz, i] = data[k];
+        euler.set((noise(i, 78) - .5) * .5, noise(i, 79) * 6.28, (noise(i, 80) - .5) * .5);
+        matrix.compose(at.set(x - centre[0], height(x, y) + up, centre[1] - y), spin.setFromEuler(euler), scale.set(sx, sy, sz));
+        mesh.setMatrixAt(k, matrix);
+      }
+      mesh.castShadow = true;
+      site.add(mesh);
     }
   }
+  function remove(group) {
+    if (!group) return;
+    root.remove(group);
+    for (const mesh of group.children) { mesh.dispose?.(); mesh.geometry.dispose(); }
+  }
+  let version, samples, current, active, next;
+  const tasks = landformJobs(ground, 'lagoon', 4);
+  function* replace(group, entry) {
+    yield* build(group, entry);
+    remove(active);
+    active = group;
+    active.visible = true;
+    next = null;
+  }
   return (x, y, ox, oy, on) => {
-    root.visible = on && Math.hypot(x - centre[0], y - centre[1]) < 1600;
-    if (!root.visible) return;
-    const version = String(ground.geo.version);
-    if (version !== key) { key = version; build(); }
-    root.position.set(centre[0] - ox, base, oy - centre[1]);
+    const distance = Math.hypot(x - centre[0], y - centre[1]);
+    root.visible = on && distance < 1600;
+    if (!on || distance >= 1850) return tasks.update(false);
+    if (!samples || version !== ground.geo.version) {
+      version = ground.geo.version;
+      // 细地形到达后重贴湖底；远处改版时保留已建好的批次。
+      const entry = plan(ground), heights = [ground.height(...centre)];
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4, d = i % 2 ? 180 : 92;
+        heights.push(ground.height(centre[0] + d * Math.cos(a), centre[1] + d * Math.sin(a)));
+      }
+      if (entry !== current || heights.some((v, i) => Math.abs(v - samples[i]) > .01)) {
+        current = entry; samples = heights;
+        remove(next);
+        next = new T.Group();
+        next.position.y = heights[0];
+        next.visible = !active;
+        root.add(next);
+        tasks.start(replace(next, entry));
+      }
+    }
+    tasks.update(true);
+    root.position.set(centre[0] - ox, 0, oy - centre[1]);
   };
 }

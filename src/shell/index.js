@@ -4,6 +4,7 @@ export { home } from './home.js';
 import { snapRoad } from '../world/navigation.js';
 import { tell } from '../game/bus.js';
 import { perks } from '../game/mastery.js';
+import { PHYS } from '../game/progress.js';
 import { garage } from './garage.js';
 import { journal } from './journal.js';
 import { album } from './album.js';
@@ -65,15 +66,22 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
     }
     return best;
   }
+  function navigate(xy, button) {
+    if (actions().racing()) return false;
+    try {
+      selectNav(snapRoad(roads, ...xy));
+    } catch {
+      if (button) button.textContent = '暂无可用路线';
+      return false;
+    }
+    show('drive');
+    return true;
+  }
   const pages = {
     garage: garage({
       ...ctx,
       nearestCamp,
-      navigate(camp) {
-        pages.garage.close(true);
-        selectNav(snapRoad(roads, ...camp.start));
-        show('drive');
-      },
+      navigate: (camp, button) => navigate(camp.start, button),
     }),
     journal: journal({
       ...ctx,
@@ -84,28 +92,22 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
       startEvent,
       startFinale,
       startTrip,
-      navigate(xy) {
-        selectNav(snapRoad(roads, ...xy));
-        show('drive');
-      },
+      navigate,
     }),
     album: album({
       ...ctx,
       sites: () => g().sites,
-      navigate(xy) {
-        selectNav(snapRoad(roads, ...xy));
-        show('drive');
-      },
+      navigate,
     }),
     photo: photo({ camera, back, taken: () => tell('photo', { p: progress(), car: getCar().id, x: getCar().x, y: getCar().y }) }),
   };
 
-  function open(name, from = 'pause') {
+  function open(name, from = 'pause', tab) {
     backTo = from;
     for (const [k, page] of Object.entries(pages)) if (k !== name) page.close(true);
     current = name;
     show('shell');
-    pages[name].open();
+    pages[name].open(tab);
     // 车库、手记、相册是实底，盖住世界后主循环跳过世界渲染；拍照要看世界
     document.body.classList.toggle('opaque', name !== 'photo');
   }
@@ -254,7 +256,11 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
         return h('li' + (on ? '.on' : '') + (aim.region === r.id ? '.aim' : ''), null, h('button', { onclick: () => look?.(...centers().get(r.id)) },
           h('i', { html: stampArt(r.id, on) }), h('b', null, r.name), h('span.num', null, on ? '' : m.have + '/' + m.need)));
       })),
-      aim.start ? h('button.go', { onclick: () => { if (aim.arrival) return startTrip(aim.arrival); if (aim.target && !aim.event && actions().dropIn(aim.target)) return; selectNav(snapRoad(roads, ...aim.start)); show('drive'); } }, h('small', null, aim.text), aim.name) : '',
+      aim.start ? h('button.go', { disabled: actions().racing(), onclick: e => {
+        if (aim.arrival) return startTrip(aim.arrival);
+        if (aim.target && !aim.event && actions().dropIn(aim.target)) return;
+        navigate(aim.start, e.currentTarget);
+      } }, h('small', null, aim.text), aim.name) : '',
     );
     topbar.replaceChildren(levelRing(p.xp, 36), kr(p.money));
     chips.replaceChildren(
@@ -285,8 +291,12 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
     const nav = h(
       'button.btn.nav',
       {
+        disabled: !!race || undefined,
         onclick: () => {
-          selectNav(hit);
+          try {
+            selectNav(hit, kind === 'relic' || kind === 'hotspring' ? { id:o.id, x:it.x, y:it.y } : null);
+          }
+          catch { nav.textContent = '暂无可用路线'; return; }
           card(null);
           show('drive');
         },
@@ -340,7 +350,7 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
       stats = [
         [(o.length / 1000).toFixed(1), '公里', 'road'],
         [dist.toFixed(1), '公里', 'pin'],
-        [f ? clock(f.seconds) : '—', '', 'ring'],
+        [f?.phys === PHYS && Number.isFinite(f.seconds) ? clock(f.seconds) : '—', '', 'ring'],
       ];
     } else if (kind === 'challenge') {
       icon = typeIcon[o.type];
@@ -390,6 +400,8 @@ export function createShell({ journey, getCar, roads, selectNav, startEvent, sta
   return {
     open,
     closeAll,
+    back: () => current === 'garage' ? pages.garage.leaveInspect() : current === 'album' && pages.album.dismiss(),
+    page: dir => current === 'garage' ? pages.garage.page(dir) : current === 'album' && pages.album.page(dir),
     get current() {
       return current;
     },

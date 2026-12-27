@@ -1,5 +1,5 @@
 // 一次启动连拍多个机位。用法：
-//   node tools/look.mjs <静态目录> <输出目录> '<机位>;<机位>' [quality=high] [size=1280x592] [query=...]
+//   node tools/look.mjs <静态目录> <输出目录> '<机位>;<机位>' [quality=high] [size=1280x592] [query=...] [hud=1] [hd=1] [timeout=480000]
 // 机位：名字|纬度,经度,朝向|时刻|天气|季节|机位参数|车。后五项可空；机位参数是 __g.view 的参数，
 //   空 = 追车；photo,1.6,朝向,0,俯仰 = 人眼（不带车）；photo,40,朝向,0,-12 = 航拍。
 // 天气名见 climate.js 的 weather：clear cloudy rain fog wind sandstorm snow；季节 summer autumn winter。
@@ -9,9 +9,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-const { chromium } = createRequire('/opt/')('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright');
 const [root, out, list, ...rest] = process.argv.slice(2);
 const opt = Object.fromEntries(rest.map((s) => [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)]));
+const timeout = +opt.timeout || 480000;
 const [width, height] = (opt.size || '1280x592').split('x').map(Number);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let slot;
@@ -28,6 +29,7 @@ for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1));
 fs.mkdirSync(out, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.json': 'application/json' };
 const server = http.createServer((q, r) => fs.readFile(path.join(root, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html')), (e, b) => {
+  if (e) console.log('文件未找到', q.url, e.code);
   r.writeHead(e ? 404 : 200, { 'content-type': mime[path.extname(q.url.split('?')[0])] || (q.url.startsWith('/?') ? 'text/html' : 'application/octet-stream') });
   r.end(b);
 }));
@@ -40,9 +42,11 @@ try {
   page.on('pageerror', (e) => { failed = true; console.log('报错', e.message); });
   const scenes = list.split(';').filter(Boolean).map((s) => s.split('|'));
   const t0 = Date.now();
-  await page.goto(`http://127.0.0.1:${server.address().port}/?at=${scenes[0][1]}&quality=${opt.quality || 'high'}&${opt.query || ''}`);
-  await page.waitForFunction(() => window.__g, null, { timeout: 480000, polling: 200 });
-  await page.addStyleTag({ content: '#hud,.icon-btn{display:none!important}' });
+  page.setDefaultTimeout(timeout);
+  await page.goto(`http://127.0.0.1:${server.address().port}/?at=${scenes[0][1]}&${opt.motion === '1' ? '' : 'still&'}quality=${opt.quality || 'high'}&${opt.query || ''}`);
+  await page.waitForFunction(() => window.__g, null, { timeout, polling: 200 });
+  if (opt.hud !== '1') await page.addStyleTag({ content: '#hud,.icon-btn{display:none!important}' });
+  if (opt.hd === '1') await page.waitForFunction(() => __g.stats().texturesReady, null, {timeout,polling:200});
   console.log('启动', Date.now() - t0, 'ms');
   for (const [name, at, t, weather, season, cam, car] of scenes) {
     const from = Date.now();
@@ -56,14 +60,19 @@ try {
       g.teleport(...at.split(',').map(Number));
       if (cam) g.view(...cam.split(',').map((v, i) => i ? +v : v));
     }, [at, t, weather, season, cam, car]);
-    if (cam === 'cockpit') await page.waitForFunction(() => window.__g.vehicle().inside, null, { timeout: 60000, polling: 100 });
-    await page.waitForFunction(() => window.__g.stats().teleportReadyMs !== null, null, { timeout: 240000, polling: 200 });
+    if (cam === 'cockpit') await page.waitForFunction(() => window.__g.vehicle().inside, null, { timeout, polling: 100 });
+    await page.waitForFunction(() => window.__g.stats().teleportReadyMs !== null && document.querySelector('#wipe').hidden, null, { timeout, polling: 200 });
     // 曝光和时间抗锯齿跟上要几帧。
     const n = await page.evaluate(() => window.__g.stats().frames);
-    await page.waitForFunction((n) => window.__g.stats().frames >= n, n + (+opt.frames || 3), { timeout: 240000, polling: 100 });
-    await page.screenshot({ path: path.join(out, name + '.png'), timeout: 240000 });
+    await page.waitForFunction((n) => window.__g.stats().frames >= n, n + (+opt.frames || 3), { timeout, polling: 100 });
+    await page.screenshot({ path: path.join(out, name + '.png'), timeout });
     const s = await page.evaluate(() => window.__g.stats());
-    console.log(name, Date.now() - from, 'ms', s.drawCalls, '次绘制', s.triangles, '三角');
+    const actual=s.environment;
+    console.log(name, Date.now() - from, 'ms', s.drawCalls, '次绘制', s.triangles, '三角', s.photoSize, s.cloudSize, s.roadHD, actual.hour.toFixed(3),actual.weather,actual.season);
+    if (opt.motion!=='1' && t && Math.abs(actual.hour-((+t%24+24)%24))>.02) {
+      failed = true; console.log(name,'曝光后时刻不符',t,actual.hour);
+    }
+    if (opt.hd === '1' && !s.texturesReady) { failed = true; console.log(name, '高清贴图未就绪'); }
   }
 } finally {
   await browser.close();

@@ -81,6 +81,20 @@ export function braidSwatch() {
   return canvas;
 }
 
+// 低、中档的材质图集缩到 128、256，窄水道会被邻近的干滩平均掉。
+// 地图水文层的末尾另存原尺寸水边距离。多留一圈对侧的像素，跨图块也能做双线性插值。
+export const braidRows = size + 2;
+export function packBraidEdge(target, width) {
+  if (width < braidRows || target.length < braidRows * width) throw Error('辫状河水边图超出水文图层');
+  const data = braidTile(), stride = size * 4;
+  for (let j = -1; j <= size; j++) {
+    const from = ((j + size) % size) * stride, row = (j + 1) * width;
+    target[row] = data[from + stride - 4];
+    for (let i = 0; i < size; i++) target[row + i + 1] = data[from + i * 4];
+    target[row + size + 1] = data[from];
+  }
+}
+
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const swell = (x, y) => 4.2 * Math.sin(x * .0043 + 1.7 * Math.sin(y * .0031)) + 3.4 * Math.sin(y * .0057 + 2 * Math.sin(x * .0019)) - 2.4;
 /** 物理用：离水边多少米，正数在滩上。q 是减过 (500000, 400000) 的米数，codes 取流向格的一格。 */
@@ -112,15 +126,37 @@ export function braidDepth(x, y, cover, height, code) {
   return shore > 0 ? 0 : .06 - shore * .10;
 }
 
+// 交错浅滩和车轮水深用同一组百米水域格。植被材质会扰动格子，并用平滑曲线混色。
+// 恢复实际位置的双线性权重，仅在扰动跨过格线时补读地类。
+export const braidCoverGLSL = `
+float braidCover(vec2 point,vec2 base,ivec4 ids){
+ vec2 q=(point-gridOrigin)/100.,u=fract(q),at=gridOrigin+floor(q)*100.;
+ if(any(notEqual(base,at)))ids=ivec4(classAt(at),classAt(at+vec2(100.,0.)),classAt(at+vec2(0.,100.)),classAt(at+100.));
+ vec4 wet=vec4(lessThan(ids,ivec4(2)));
+ return mix(mix(wet.x,wet.y,u.x),mix(wet.z,wet.w,u.x),u.y);
+}`;
+
 /** 片元用。要求前面已有 photoResponse、mapByte、gridOrigin、hydroSize。 */
 export const braidGLSL = `
 const vec2 braidWay[${heading}]=vec2[${heading}](${Array.from({ length: heading }, (_, k) => { const a = k * 2 * Math.PI / heading - Math.PI; return `vec2(${Math.cos(a).toFixed(9)},${Math.sin(a).toFixed(9)})`; }).join(',')});
+uniform bool fineBraid;
 vec3 braidCell(vec2 q,float code,vec2 dx,vec2 dy){
  // 方向查表：显卡的 cos、sin 只准到千分之几度，乘上几十公里的坐标会差出好几米，和物理对不上。
  vec2 r=braidWay[int(mod(floor((mod(code,128.)-1.)*${heading}./126.+.5),${heading}.))];
  mat2 M=mat2(r.x,-r.y,r.y,r.x);
  const vec2 k=1./vec2(${along}.,${across}.);
- return textureGrad(photoResponse,vec3(M*q*k,${braidLayer}.),M*dx*k,M*dy*k).rgb;
+ vec2 uv=M*q*k;
+ vec3 tap=textureGrad(photoResponse,vec3(uv,${braidLayer}.),M*dx*k,M*dy*k).rgb;
+ if(fineBraid){
+   float span=max(length(dx),length(dy));
+   if(span<7.){
+     vec2 dim=vec2(textureSize(geoMaps,0).xy);
+     vec2 pos=vec2(1.,dim.y-${size + 1}.)+fract(uv)*${size}.;
+     float edge=textureLod(geoMaps,vec3(pos/dim,3.),0.).r;
+     tap.x=mix(edge,tap.x,smoothstep(3.,7.,span));
+   }
+ }
+ return tap;
 }
 // 返回 (离水边的米数, 水面占比, 滩有多老)。流向格 400 米一格，方向归成十六个，相邻格多半同向，水道一路接得上；只在转向的格边上过渡。
 vec3 braidAt(vec2 point,float scale,vec2 dx,vec2 dy){

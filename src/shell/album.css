@@ -231,3 +231,10 @@ body.phone #map .filters {
 body.phone #map :is(.sheet, .map-card):not([hidden]) ~ .filters {
   display: none;
 }
+
+#album .viewer figcaption small {margin-left:1.6rem;font:italic bold .86em var(--num);color:var(--y);}
+#album .viewer img {touch-action:none;user-select:none;-webkit-user-drag:none;}
+#album .viewer .v-btns span[role=status] {position:absolute;bottom:var(--B);right:var(--R);font-size:1.65rem;}
+#album .al-shot img {object-fit:cover;width:100%;height:100%;}
+#album .al-card.empty.pick b {color:var(--k);}
+#album .al-card.pick img {outline:.28rem solid var(--y);outline-offset:-.28rem;}

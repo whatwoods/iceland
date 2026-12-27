@@ -21,6 +21,7 @@ export { createBodyMorph } from './body-morph.js';
 export { FEELS, applyFeel } from './feel.js';
 export { createPath, createTracker } from './path.js';
 export { createDrivingLine, drivingLineCue, drivingLineDefaults, writeDrivingLineQuad } from './driving-line.js';
+export { measureLimits } from './drive-limits.js';
 export { planPathSpeeds, brakingDistance, brakeDeceleration, altezzaGuideBrake } from './speed-profile.js';
 export { createRival, AI_LEVELS, rivalOptions } from './rival.js';
 export { createCatchUp, CATCH_UP } from './catch-up.js';

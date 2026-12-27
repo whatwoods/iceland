@@ -13,15 +13,25 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 <http://localhost:5351>。用方向键或 WASD 驾驶，空格是手刹，C 换视角，B 后视，R 回到路上，M 地图，F 拍照，Esc 暂停。支持手柄。手机上左半屏按住拖动转向，右下是踏板，右半屏空白处拖动转头。
+打开 <http://localhost:5351>。用方向键或 WASD 驾驶，空格是手刹，C 换视角，B 后视，R 倒带，T 回到路上，M 地图，F 拍照，Esc 或 P 暂停。支持手柄。手机上左半屏按住拖动转向，右下是踏板，右半屏空白处拖动转头。
+
+游戏共有 32 台可驾驶车辆、64 场赛事和 150 个路边挑战。车型和获取方式见[车库](docs/garage.md)。设置的声音页可以切换「海岸」与「环线」配乐。
 
 ## 构建
 
-安装 Python 3 后运行 `pnpm build`。网页构建产物在 `dist/`，B 站 Toy 包在 `release/iceland-ring-bili.zip`（上限 50 MB）。只打包，不上传。
+安装 Python 3 后运行 `pnpm build`。网页构建产物在 `dist/`，B 站 Toy 包在 `release/iceland-ring-bili.zip`（开发预算 100 MB，按十进制压缩字节计，平台扩容待确认）。只打包，不上传。
 
 ## 检查
 
+从显卡设备接手时，先看[复测点和待办](docs/路边连续性验收.md#显卡设备复测)。运行游戏只需本仓库。车模库 `whatwoods/car-models` 的 `codex/iceland-raid` 分支（`2747ba8`）用于再加工车辆，原始 GLB 按库约定不入 Git，可在该库运行 `node tools/imports/ring.mjs` 下载并校验本次新增的 18 份原件。驾驶内核已同步自 `whatwoods/drive-core` 的 `9dd935a`（0.14.4）。
+
+[路边连续性验收](docs/路边连续性验收.md)列出岩石、地形、路灯、倒带和冰湖的复现方法，以及逐帧录像和自动检查命令。
+
 ```sh
+node tools/garage-list.mjs --check               # 车库、原作署名和清单
+node tools/garage-check.mjs                     # 车库筛选、选车与横屏布局
+node tools/cockpit-check.mjs                    # 座舱仪表和后视镜
+node tools/vehicle-check.mjs                    # 车身、昼夜、晴雨和画质切换
 node tools/drive/check.mjs                      # 物理、声音、地形的断言
 node tools/drive/bench.mjs [车…] --sheet         # 台架：百公里、极速、抓地
 node tools/drive/route.mjs airport-vik D 12 0    # 自动驾驶跑一段真实路线

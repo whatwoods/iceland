@@ -10,10 +10,10 @@ import { roadLife } from './world/road-life.js';
 import { landmarks, sights } from './world/landmarks.js';
 import { geothermal } from './world/geothermal.js';
 import * as T from 'three';
-import { forcedTier, deviceTier, profiles, adaptiveTier } from './quality.js';
+import { forcedTier, deviceTier, profiles, adaptiveTier, sceneryStep } from './quality.js';
 import { project, unproject, convergence } from './world/projection.js';
 import { Geography } from './world/data.js';
-import { Jobs } from './world/jobs.js';
+import { Jobs, foreground, pumpJobs, travelBudget } from './world/jobs.js';
 import { Roads } from './world/roads.js';
 import { Ground } from './world/ground.js';
 import { landscape, atmosphere, clipmapGeometry } from './world/landscape.js';
@@ -31,6 +31,7 @@ import { gpuSamples } from './world/gpu-samples.js';
 import { perfPanel } from './ui/perf.js';
 import { townShadow } from './world/town-shadow.js';
 import { carReflection } from './world/car-reflection.js';
+import { rearMirror } from './world/rear-mirror.js';
 import { carHorizon } from './world/car-horizon.js';
 import { fordUniforms } from './world/ford.js';
 import { waterMirror } from './world/water-mirror.js';
@@ -40,10 +41,11 @@ import { roadCars } from './world/road-cars.js';
 import { wetMirror } from './world/wet-mirror.js';
 import { Vehicle } from './vehicle.js';
 import { STEP } from './drive/motion.js';
-import { controls } from './input/drive-input.js';
-import { createMenuPad, nearestInDirection } from './core/kit/gamepad.js';
+import { controls, menuController } from './input/drive-input.js';
+import { nearestInDirection } from './core/kit/gamepad.js';
 import { createHapticOutput } from './core/kit/haptics.js';
 import { createVehicleHaptics } from './core/index.js';
+import { hapticSurface } from './drive/surfaces.js';
 import { boom, chaseView } from './view/chase.js';
 import { surfaces } from './world/classes.js';
 
@@ -67,11 +69,12 @@ import { onScreen, screen as device, watchScreen } from './ui/screen.js';
 import { bigTitle, homeTitle } from './view/title.js';
 import { around, director, gridShots } from './view/director.js';
 import { rewinder } from './game/rewind.js';
-import { opening } from './game/opening.js';
+import { firstOpening, opening } from './game/opening.js';
 import { roam } from './game/roam.js';
 import { roamWorld } from './game/roam-world.js';
 import { roamChip } from './game/roam-ui.js';
 import { finaleRun } from './game/finale.js';
+import { thisWeek } from './game/week.js';
 import { marks, stamp, stamped } from './game/career.js';
 import { flushSave, initStore, trustSave, writeSave, validate, fresh } from './store.js';
 import { around as spread, fresh as freshSettings, keyOf } from './settings.js';
@@ -97,39 +100,39 @@ async function startGame() {
   initHost();
   const edgeCount = graph.edges.length;
   const stored = await initStore(edgeCount);
+  let firstScene = firstOpening(stored, params);
   let settings = stored.settings,
-    id = carId(params.get('car') || stored.car);
+    id = firstScene?.car || carId(params.get('car') || stored.car);
   let visited = Uint8Array.from(atob(stored.visited), (s) => s.charCodeAt(0));
   await frame();
   const geo = new Geography(manifest, jobs),
     roads = new Roads();
   let boot = true,
     transferring = false;
-  const pump = new MessageChannel();
-  let scheduled = false;
-  jobs.wake = () => {
-    if (!scheduled && (boot || transferring)) {
-      scheduled = true;
-      pump.port2.postMessage(0);
-    }
-  };
-  pump.port1.onmessage = () => {
-    scheduled = false;
-    if (!boot && !transferring) return;
-    jobs.run(boot ? 4 : 0.65);
-    if (jobs.queue.length) jobs.wake();
-  };
+  pumpJobs(jobs, () => boot, () => transferring);
   const at = params.has('at') ? params.get('at').split(',').map(Number) : stored.at;
   const requested = forcedTier(params.get('quality')) || settings.quality;
   const focus = requested === 'low' && !params.has('event')
-    ? project(...(at?.length === 3 && at.every(Number.isFinite) ? at : spawn)) : null;
+    ? firstScene?.focus || project(...(at?.length === 3 && at.every(Number.isFinite) ? at : spawn)) : null;
+  async function initialModel() {
+    const assemble = async () => jobs.add(carGeometry(await loadCar(id)), foreground, 'car');
+    if (!firstScene) return assemble();
+    try {
+      return await assemble();
+    } catch {
+      // 借车读取失败时仍能进机场。开场流程会再试一次，失败后直接交车。
+      firstScene = null;
+      id = stored.car;
+      return assemble();
+    }
+  }
   const assetsAt = timings.assetsStartMs = performance.now();
   const [, , model, field, photos, coarseGeometry, terrainGeometry] = await Promise.all([
     geo.start((p) => {
       drawProgress(0.05 + 0.78 * p);
     }, focus),
     jobs.add(roads.build(graph), 0, 'roads'),
-    loadCar(id).then((file) => jobs.add(carGeometry(file), 4, 'car')),
+    initialModel(),
     jobs.add(surfaceField(), 0, 'surfaceField'),
     photoTextures(),
     jobs.add(clipmapGeometry(12), 0, 'terrainLow'),
@@ -182,7 +185,9 @@ async function startGame() {
     light = new T.DirectionalLight(0xffe0ae, 2.1);
   const ambient = new T.HemisphereLight();
   light.layers.enable(2);
+  light.layers.enable(6);
   ambient.layers.enable(2);
+  ambient.layers.enable(6);
   scene.add(light, light.target, ambient);
   renderer.shadowMap.enabled = profile !== 'low';
   renderer.shadowMap.type = T.BasicShadowMap;
@@ -201,6 +206,7 @@ async function startGame() {
   const sunlight = createSunlight(renderer, geo, env);
   Object.assign(env.u, photos.u);
   const { setTime, setSeason, setWeather } = env;
+  const fixedClock = params.has('still') && params.has('at');
   setSeason(params.get('season') || 'summer');
   if (params.has('weather')) setWeather(params.get('weather'));
   setTime(params.has('t') ? Number(params.get('t')) : 20.5);
@@ -210,6 +216,7 @@ async function startGame() {
   const ford = fordUniforms(ground);
   Object.assign(env.u, ford.u);
   const markCars = roadCars(env.u);
+  const sceneryLevel = env.u.sceneryLevel = { value: profiles[profile].detail };
   Object.assign(env.u, { roadMirror: { value: null }, roadMatrix: { value: new T.Matrix4() }, roadPlane: { value: new T.Vector4(0, 1, 0, 0) }, roadMirrorOn: { value: 0 } });
   const land = landscape(scene, geo, ground, env, terrainGeometry),
     road = pavement(scene, ground, jobs, env);
@@ -222,6 +229,7 @@ async function startGame() {
   const detail = nearGround(scene, ground, env, jobs),
     bergs = icebergs(scene, ground, env),
     steam = geothermal(scene, ground, env);
+  const rearGlass = rearMirror(renderer, scene, land, coarseGeometry);
   const wetRoad = wetMirror(renderer, scene, env.u, land.uniforms, road.mesh);
   const mirror = waterMirror(renderer, scene, land, geo),
     weatherParticles = precipitation(scene, env);
@@ -229,14 +237,9 @@ async function startGame() {
   const villageShadow = townShadow(renderer, scene, scenery, env.u);
   const reflections = carReflection(renderer, scene, [land.mesh, land.patch, road.mesh, scenery.root, light, ambient]);
   Object.assign(env.u, reflections.uniforms);
-  const skid = createSkid({
-    wheels: [
-      [-0.73, -1.22],
-      [0.73, -1.22],
-    ],
-  });
+  const skid = createSkid(env.u);
   scene.add(skid.marks);
-  const film = director(ground), title = bigTitle(scene), rewind = rewinder();
+  const film = director(ground, (x, y) => [nearBuildings(x, y), landmarkPosts(x, y)]), title = bigTitle(scene), rewind = rewinder();
   // 冲线后的慢镜头还剩几秒；传送完要放的镜头；正在放的开场。
   let finale = 0, waiting = null, intro = null;
   const curtain = {
@@ -286,8 +289,7 @@ async function startGame() {
     ui,
     audio,
     routeRequest = 0;
-  const pedals = { throttle: 0, brake: 0 },
-    sound = { mode: 'menu', surf: 0, stream: 0, fall: 0 };
+  const sound = { mode: 'menu', surf: 0, stream: 0, fall: 0 };
   let gyro = 0,
     gyroActive = false,
     gyroAt = 0;
@@ -321,7 +323,7 @@ async function startGame() {
     else removeEventListener('deviceorientation', tiltReading);
   }
   scene.add(car.body);
-  const input = controls(canvas, { settings: () => settings, driving: () => ui?.screen === 'drive' && !transferring && !postcardSession, act: (name) => press[name]() }),
+  const input = controls(canvas, { engage, settings: () => settings, driving: () => ui?.screen === 'drive' && !transferring && !postcardSession && !modal(), act: (name) => press[name]() }),
     cam = input.state,
     chase = chaseView(ground, (x, y) => [nearBuildings(x, y), landmarkPosts(x, y)]),
     herdCenter = {};
@@ -365,7 +367,7 @@ async function startGame() {
       input.reset();
     }
     game?.resetPosition();
-    rewind.clear();
+    clearRewind();
     life.clear();
     geo.stream(x, y);
     car.reset(x, y, (heading - convergence(lon)) * rad);
@@ -382,7 +384,7 @@ async function startGame() {
       owner.setInside(null);
       return;
     }
-    if (!owner.cockpit) {
+    if (!owner.cabin) {
       if (seat === owner) return;
       seat = owner;
       try {
@@ -399,6 +401,7 @@ async function startGame() {
     }
     if (mode !== 'cockpit') return;
     owner.setInside(owner.cabin);
+    owner.cabin.turn(owner.steer, owner.core, owner.speed);
     owner.body.visible = snap = true;
   }
   function view(v = 'chase', h = 600, bearing = 270, distance = 6, pitch = -5, lateral = 0) {
@@ -428,10 +431,15 @@ async function startGame() {
     const ll = unproject(hit.x, hit.y);
     teleport(...ll, Math.atan2(hit.s.dx * dir, hit.s.dy * dir) / rad + convergence(ll[1]));
   }
-  if (at?.length === 3 && at.every(Number.isFinite)) teleport(...at);
+  function putOpening(x, y, heading) {
+    const [lat, lon] = unproject(x, y);
+    teleport(lat, lon, heading / rad + convergence(lon));
+  }
+  if (firstScene) putOpening(...firstScene.point(roads));
+  else if (at?.length === 3 && at.every(Number.isFinite)) teleport(...at);
   else place(snapRoad(roads, ...project(...airport)));
   view(mode);
-  function updateView(dt, simulatedTime = 0) {
+  function updateView(dt, simulatedTime = 0, wheelTime = 0) {
     const nx = Math.round(car.x / 1024) * 1024,
       ny = Math.round(car.y / 1024) * 1024;
     camera.position.x += ox - nx;
@@ -447,13 +455,16 @@ async function startGame() {
     const x = car.x - ox,
       z = oy - car.y;
     car.odometer(game?.progress.km || 0);
-    car.draw(ox, oy, dt);
+    car.draw(ox, oy, wheelTime);
+    const tier = profiles[profile].detail;
+    env.u.detailLevel.value = tier;
     land.update(car.x, car.y, ox, oy, car.heading);
     const roadStart = performance.now();
-    road.update(car.x, car.y, ox, oy, car.h, car.heading, car.wheels[0], car.body.visible || mode === 'hood' || mode === 'cockpit', car.speed);
-    scenery.update(car.x, car.y, ox, oy, profiles[profile].detail);
+    road.update(car.x, car.y, ox, oy, car.h, car.heading, car.wheels[0], car.body.visible || mode === 'hood' || mode === 'cockpit', car.speed, car);
+    sceneryLevel.value = boot || transferring || settings.quality !== 'auto' ? tier
+      : sceneryStep(sceneryLevel.value, tier, Math.min(.075,dt));
+    scenery.update(car.x, car.y, ox, oy, tier);
     generateMs += performance.now() - roadStart;
-    const tier = profiles[profile].detail;
     const active = mode !== 'surface';
     land.mesh.geometry = tier === 0 ? coarseGeometry : terrainGeometry;
     land.uniforms.ringHalf.value = tier === 0 ? 12 : 32;
@@ -463,14 +474,13 @@ async function startGame() {
       0.4 * env.u.daylight.value + 0.014,
       0.46 * env.u.daylight.value + 0.023,
     );
-    env.u.detailLevel.value = tier;
     env.u.movingClouds.value = +(effects.cloudShadows && tier > 0);
-    detail.update(car.x, car.y, ox, oy, tier, active && effects.groundCover);
+    detail.update(car.x, car.y, ox, oy, tier, active, effects.groundCover);
     life.render(car, ox, oy, postcardSession ? 0 : dt, tier, active, env.season());
 
     // 流畅档先交付车辆和道路，再把附近地标加入分帧生成队列。
     if (!boot || profile !== 'low') sites.update(car.x, car.y, ox, oy, tier, active);
-    bergs(car.x, car.y, ox, oy, active);
+    bergs(car.x, car.y, ox, oy, active, boot || transferring ? 0 : Math.min(.075, dt));
     steam(car.x, car.y, ox, oy, active);
     const wet = car.water > 0.025;
     car.finish.wetBody.value = wet
@@ -489,26 +499,20 @@ async function startGame() {
     );
     ford.update(car, ox, oy);
     horizon.update(car.x, car.y, car.h);
-    skid.update(
-      car.body,
-      active && car.surface === 0 && !car.air
-        ? Math.max(car.slip, pedals.brake * Math.min(1, Math.abs(car.speed) / 19))
-        : 0,
-      dt,
-      405,
-      snap,
-    );
+    skid.update(car, ox, oy, simulatedTime, active, tier, snap);
     const others = nearCars();
     light.target.position.copy(car.body.position);
     light.position.copy(car.body.position).addScaledVector(env.u.keyDir.value, 90);
-    updateLamps(env.u, car, highBeam(others));
+    updateLamps(env.u, car, highBeam(others,dt));
     env.u.nearShadow.value = +(active && tier > 0 && effects.shadows && env.u.keyDir.value.y > 0);
     renderer.shadowMap.needsUpdate = !!env.u.nearShadow.value && (tier === 2 || frameCount % 2 === 0 || snap);
     env.u.shadowDepth.value = light.shadow.map?.depthTexture || null;
     lights(car, others, ox, oy, tier, active);
     tunnelLight(car, ox, oy);
     particles(car, others, ox, oy, simulatedTime, active, tier, snap);
-    const cinema = film.frame(camera, ox, oy, dt);
+    // 暂停和切换面板期间不推进开赛、冲线镜头。
+    const filmTime = ui?.screen === 'drive' ? dt : 0;
+    const cinema = film.frame(camera, ox, oy, filmTime);
     if (cinema) {
       car.body.visible = true;
       if (car.inside) car.setInside(null);
@@ -548,11 +552,12 @@ async function startGame() {
         const target = Math.atan2(q.x + 23 * q.uy - car.x, q.y - 23 * q.ux - car.y);
         turn = Math.max(-1.1, Math.min(1.1, Math.atan2(Math.sin(target - car.heading), Math.cos(target - car.heading))));
       }
-      driveFov = film.blend(camera, chase.update(camera, car, ox, oy, dt, {
+      driveFov = film.blend(camera, chase.update(camera, car, ox, oy, filmTime, {
         mode: mode === 'cockpit' && !car.inside ? 'hood' : mode, snap, turn, look: cam.orbit, tilt: cam.tilt, rear: cam.rear,
+        route: race?.course || nav, rewind: rewind.on,
         count: race?.phase === 'countdown', high: !!race?.ai.length, wide: (settings.fov - 0.5) * 24, far: spread(settings.cameraFar, 0.8, 1.35), shake: settings.shake, fov: special === 'plane' ? 14 : 0,
         aim: special === 'plane' ? 11 * Math.min(.55, 28 / Math.max(20, race.rival - race.course.progress + 9)) : 0,
-      }), dt);
+      }), filmTime);
     }
     const fov = postcardCamera
       ? (2 * Math.atan(36 / (2 * postcardCamera.focal_mm * (720 / 405)))) / rad
@@ -580,25 +585,35 @@ async function startGame() {
   const rivals = [];
   function nearCars() {
     const race = game?.race;
-    if (!race) return roadside?.scene?.actors.length ? life.list().concat(roadside.scene.actors) : life.list();
-    rivals.length = race.ai.length;
-    race.ai.forEach((d, i) => {
-      const at = (rivals[i] ||= { type: 0, width: 1.8, length: 4.3 }), p = d.pose;
-      Object.assign(at, { x: p.x, y: p.y, ux: p.ux, uy: p.uy, speed: d.speed });
+    if (!race) return roadside?.scene?.actors.length ? life.list().concat(roadside.scene.actors.filter(a => a.cover !== 0)) : life.list();
+    let n = 0;
+    for (const d of race.ai) {
+      const p = race.rivalView(d, ground.roads);
+      if (!p) continue;
+      const at = (rivals[n++] ||= { type: 0 });
+      Object.assign(at, {
+        x: p.x, y: p.y, ux: p.ux, uy: p.uy, speed: d.speed, brake: d.brake || 0, fade: p.fade,
+        width: d.pose.bounds.width * 2, length: d.pose.bounds.length * 2,
+      });
       at.h = ground.contact(p.x, p.y).h;
-    });
+    }
+    rivals.length = n;
     return rivals;
   }
   // 夜里 45 km/h 以上、前方没有车时自动开远光。
-  let farBeam = false;
-  function highBeam(others) {
+  let farBeam = false, highLevel = 0;
+  function highBeam(others, dt) {
     const sn = Math.sin(car.heading), cs = Math.cos(car.heading);
     const clear = others.every((c) => {
+      if ((c.cover ?? c.fade ?? 1) <= 0) return true;
       const dx = c.x - car.x, dy = c.y - car.y, d = Math.hypot(dx, dy);
       return d > 260 || dx * sn + dy * cs < d * .8;
     });
     farBeam = clear && Math.abs(car.speed) > (farBeam ? 10 : 12.5);
-    return farBeam;
+    // 会车时迅速收光，驶离后稍慢恢复。反复掠过探测边界时从当前亮度接续。
+    highLevel = !dt || transferring ? +farBeam
+      : Math.min(1, Math.max(0, highLevel + dt * (farBeam ? 3.6 : -7.2)));
+    return highLevel * highLevel * (3 - 2 * highLevel);
   }
   function wetPass(force) {
     const show = car.body.visible;
@@ -631,6 +646,9 @@ async function startGame() {
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       photoSize: photos.u.photoGround.value.image.width,
+      cloudSize: photos.u.cloudPhoto.value.image.width,
+      roadHD: photos.u.roadHD.value,
+      texturesReady: photos.loaded === profile,
       programs: info.programs.length,
       environment: env.read(),
       heapBytes: performance.memory ? performance.memory.usedJSHeapSize : null,
@@ -715,36 +733,84 @@ async function startGame() {
       photoBack = null;
     },
   };
-  async function shot(name, album = false) {
+  async function shot(name, album = false, width=720, samples=12) {
     if (
       !/^[a-z0-9_-]+$/.test(name) ||
       (import.meta.env.DEV && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))
     )
       throw Error('仅本地测量服务支持存图');
-    const dpr = renderer.getPixelRatio(),
-      aspect = camera.aspect;
-    renderer.setPixelRatio(1);
-    renderer.setSize(720, 405, false);
-    camera.aspect = 720 / 405;
-    camera.updateProjectionMatrix();
-    updateSunlight();
-    mirror(camera, car.x, car.y, profile === 'high' && effects.reflection && mode !== 'surface', true);
-    renderWorld(12);
-    let quality=album ? .82 : .94;
-    let jpg=canvas.toDataURL('image/jpeg',quality);
-    while(album && (jpg.length-23)*.75>60000 && quality>.08){
-      quality-=.07;jpg=canvas.toDataURL('image/jpeg',quality);
+    const dpr = renderer.getPixelRatio(), aspect = camera.aspect;
+    let jpg;
+    try {
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, Math.round(width*9/16), false);
+      post.resize();
+      camera.aspect = 16 / 9;
+      camera.updateProjectionMatrix();
+      updateSunlight();
+      mirror(camera, car.x, car.y, profile === 'high' && effects.reflection && mode !== 'surface', true);
+      renderWorld(samples);
+      jpg=canvas.toDataURL('image/jpeg', .94);
+      if (!jpg.startsWith('data:image/jpeg')) throw Error('图像导出失败');
+    } finally {
+      camera.aspect = aspect;
+      renderer.setPixelRatio(dpr);
+      resize();
     }
-    if(album && (jpg.length-23)*.75>60000)throw Error('明信片压缩失败');
-    camera.aspect = aspect;
-    renderer.setPixelRatio(dpr);
-    resize();
     if (import.meta.env.PROD || album) return jpg;
     const r = await fetch('/__shot/' + name, { method: 'POST', body: jpg });
     if (!r.ok) throw Error('存图失败 ' + r.status);
     return jpg;
   }
-
+  // 只供离线出图。复用已编译的着色器，下一景从上一景直接移动，避免多一次跨岛加载。
+  async function printSite(id, config = {}) {
+    if (!params.has('postcards') || !params.has('debug')) throw Error('请从明信片出图工具进入');
+    const site=sights.get(id);
+    if (!site) throw Error('明信片机位不存在 '+id);
+    const c=config.camera || site.camera;
+    const [x,y]=project(c.lat,c.lon);
+    postcardSession=true;
+    document.body.classList.add('postcard');
+    postcardCamera=c;
+    view('photo', c.height_m, c.heading_deg, 0, 0);
+    setSeason(config.season || 'summer');
+    setWeather(config.weather || 'clear');
+    setTime(c.hour);
+    // 固定动画相位，不让云层、浪花和喷泉随着离线机器的速度改变。
+    env.u.seconds.value = config.seconds ?? 48;
+    env.u.cloudObserver.value.set(x-500000,y-400000);
+    teleport(c.lat,c.lon,c.heading_deg);
+    const waitReady = async () => {
+      while (readyMs===null || transferring) await frame();
+    };
+    await waitReady();
+    composeSite(site,c,x,y);
+    const start=frameCount;
+    while (frameCount < start+3) await frame();
+    await waitReady();
+    composeSite(site,c,x,y);
+    const width=Math.max(720,Math.min(1920,config.width||1280));
+    const samples=Math.max(1,Math.min(12,config.samples||4));
+    return shot('collect_'+id,true,width,samples);
+  }
+  function composeSite(site,c,x,y,close=false) {
+      car.h = close ? ground.height(x,y) : geo.base(x, y);
+      const [tx, ty] = project(site.lat, site.lon);
+      const distance = Math.max(1, Math.hypot(tx - x, ty - y));
+      const h = site.size.height_m,
+        type = site.type;
+      let focus = geo.base(tx, ty);
+      if (['church', 'building', 'lighthouse', 'wreck', 'sea_stack'].includes(type)) focus += h * 0.44;
+      if (type === 'waterfall') {
+        const angle = (site.facing_deg - convergence(site.lon)) * rad;
+        const feet = geo.base(tx + Math.sin(angle) * (h * 0.9 + 6), ty + Math.cos(angle) * (h * 0.9 + 6));
+        focus = Math.min(focus, feet) + h * 0.49;
+      }
+      if (type === 'mountain' || type === 'glacier') focus = car.h + (focus - car.h) * 0.63;
+      if (type === 'arch') focus = h * 0.62;
+      photoPitch = c.pitch_deg ?? (site.id === 'kirkjufell' ? -2 : Math.atan2(focus - car.h - c.height_m, distance) / rad);
+      updateView(0);
+  }
   async function postcard(id, cameraOverride, album=false) {
     const site = sights.get(id);
     if (!site) throw Error('未知明信片 ' + id);
@@ -778,22 +844,7 @@ async function startGame() {
       setWeather('clear');
       setTime(c.hour);
       await settle();
-      car.h = cameraOverride ? ground.height(x,y) : geo.base(x, y);
-      const [tx, ty] = project(site.lat, site.lon);
-      const distance = Math.max(1, Math.hypot(tx - x, ty - y));
-      const h = site.size.height_m,
-        type = site.type;
-      let focus = geo.base(tx, ty);
-      if (['church', 'building', 'lighthouse', 'wreck', 'sea_stack'].includes(type)) focus += h * 0.44;
-      if (type === 'waterfall') {
-        const angle = (site.facing_deg - convergence(site.lon)) * rad;
-        const feet = geo.base(tx + Math.sin(angle) * (h * 0.9 + 6), ty + Math.cos(angle) * (h * 0.9 + 6));
-        focus = Math.min(focus, feet) + h * 0.49;
-      }
-      if (type === 'mountain' || type === 'glacier') focus = car.h + (focus - car.h) * 0.63;
-      if (type === 'arch') focus = h * 0.62;
-      photoPitch = c.pitch_deg ?? (site.id === 'kirkjufell' ? -2 : Math.atan2(focus - car.h - c.height_m, distance) / rad);
-      updateView(0);
+      composeSite(site,c,x,y,!!cameraOverride);
       return await shot((cameraOverride ? 'm2b3_close_' : 'm2b3_postcard_') + id,album);
     } finally {
       [car.x, car.y, car.h, car.heading] = previousCar;
@@ -818,20 +869,27 @@ async function startGame() {
       document.body.classList.remove('touring');
     }
     nav = value;
+    rewind.navigate(value);
     road.navigate(settings.guideLine ? value : null);
   }
-  function navigate(hit) {
+  function navigate(hit, outing = null) {
     if (drive || game?.race) throw Error('赛事或预设路线正在运行');
     const value = trip(roads, [snapRoad(roads, car.x, car.y), hit]);
+    if (outing) value.outing = outing;
     setNav(value);
     return { distanceKm: value.length / 1000 };
   }
+  // 借用只在本次驾驶有效，存档始终保留最近一台自己的车。
+  let homeCar = stored.car;
   function snapshot() {
     if (postcardSave) return JSON.parse(JSON.stringify(postcardSave));
+    const progress = game?.prepareSave() || stored.progress;
+    if (progress.owned.includes(id)) homeCar = id;
+    if (!progress.owned.includes(homeCar)) homeCar = 'D';
     return {
       version: 3,
-      progress: game?.prepareSave() || stored.progress,
-      car: id,
+      progress,
+      car: homeCar,
       at: [...unproject(car.x, car.y), stats().heading],
       settings: { ...settings },
       visited: btoa(String.fromCharCode(...visited)),
@@ -840,7 +898,7 @@ async function startGame() {
   function save() {
     const obj = snapshot();
     // 开场里开的是借来的车，不写进存档。
-    if (intro) return obj;
+    if (firstScene || intro) return obj;
     writeSave(obj);
     return obj;
   }
@@ -850,6 +908,8 @@ async function startGame() {
   function recover() {
     const now = performance.now();
     if (drive || transferring || now - recoverAt < 3000 || game.race && game.race.phase !== 'running') return;
+    if (rewind.on) stopRewind();
+    clearRewind();
     recoverAt = now;
     if (game.race) game.race.rescue(car);
     else {
@@ -878,14 +938,25 @@ async function startGame() {
     ui.show('drive');
   }
   // 倒带：按住一直倒，松手从那里接着开。
+  function clearRewind() {
+    rewind.clear();
+    input.discard();
+    document.body.classList.remove('rewinding');
+    accumulator = 0;
+  }
   function startRewind() {
-    if (drive || transferring || film.on || game.busy || (game.race && game.race.phase !== 'running')) return;
-    if (!rewind.start()) return;
+    if (drive || transferring || film.on || game.busy || (intro && !intro.driving) || (game.race && game.race.phase !== 'running')) return;
+    if (!rewind.start(car, game.race, game.combo, nav)) return;
+    // 手柄在本帧累计时间之后触发。先清积压，避免倒放时又向前补算五步。
+    accumulator = 0;
+    input.discard();
     document.body.classList.add('rewinding');
     audio?.chime('rewind');
   }
   function stopRewind() {
+    roadside.scrub(rewind.back, true);
     rewind.finish(car, game.race, game.combo);
+    input.discard();
     document.body.classList.remove('rewinding');
     snap = true;
     accumulator = 0;
@@ -893,7 +964,7 @@ async function startGame() {
   const press = {
     recover,
     rewind: startRewind,
-    restart: () => (game.race || tripRun) && restart(),
+    restart: () => game.race || tripRun ? restart() : recover(),
     pause: () => ui.show('pause'),
     map: () => game.race || ui.show('map'),
     photo: () => game.race || ui.openPhoto(),
@@ -953,6 +1024,8 @@ async function startGame() {
     if (key === 'camera') view(value);
     if (key === 'volume') audio?.setVolume(value);
     if (key === 'music') audio?.setMusicVolume?.(value);
+    if (key === 'musicMode') audio?.setMusicMode(value);
+    if (key === 'recordings') audio?.setRecordings(value);
     if (['engine', 'tyres', 'nature', 'effects'].includes(key)) audio?.setLevel(key, value);
     if (key === 'perf') perf?.level(value);
     if (key === 'tilt') tiltControl();
@@ -983,16 +1056,18 @@ async function startGame() {
   async function switchCar(target,request=routeRequest) {
     if (target !== id) {
       const file = await loadCar(target);
-      const m = await jobs.add(carGeometry(file), 2, 'car');
+      const m = await jobs.add(carGeometry(file), foreground, 'car');
       if (request !== routeRequest) return snapshot();
       const replacement = new Vehicle(ground, m, target, env);
       replacement.reset(car.x, car.y, car.heading);
       replacement.settings = settings;
       replacement.km = car.km;
-      replacement.body.visible = car.body.visible;
+      replacement.body.visible = mode !== 'cockpit' && car.body.visible;
       replacement.setLowDetail(profile === 'low');
       renderer.compile(replacement.body, camera, scene);
+      clearRewind();
       scene.remove(car.body);
+      car.cabin?.group.removeFromParent();
       car.plateTex.dispose();
       car.cabin?.dispose();
       const disposed = new Set();
@@ -1059,13 +1134,18 @@ async function startGame() {
     // 本周活动换车：不用回营地。
     async takeCar(target) {
       if (game.race) game.leave();
-      if (target === id) return;
+      const p = game.progress;
+      if (!p.owned.includes(target) && thisWeek(p).car !== target) return false;
+      if (target === id) return true;
+      if (p.owned.includes(id)) homeCar = id;
       curtain.show(cars[target].name);
       curtain.held = true;
       try {
         await switchCar(target);
-        car.customize(game.progress.setup[target]);
+        if (id !== target) return false;
+        car.customize(p.owned.includes(target) ? p.setup[target] : undefined);
         save();
+        return true;
       } finally {
         curtain.held = false;
         if (!transferring) curtain.hide();
@@ -1079,10 +1159,14 @@ async function startGame() {
     runActions,
     others: nearCars,
     changeScreen(name) {
+      if (rewind.on && name !== 'drive') stopRewind();
       input.reset();
       accumulator = 0;
       keepScreen(name === 'drive');
-      if (!boot && name !== 'drive') flushSave();
+      if (!boot && name === 'pause') {
+        save();
+        flushSave();
+      }
       // 离开首页时把绕车镜头换回驾驶镜头
       if (homeCam && name !== 'home') view(settings.camera);
       homeCam = name === 'home';
@@ -1090,7 +1174,9 @@ async function startGame() {
         homeArc = null;
         film.stop();
         title.show(placeName(), { ...homeTitle(), glow: 1.5 });
-      } else if (!game?.race?.shown) title.hide();
+      } else if (name === 'drive' && game?.race?.shown && game.race.success) {
+        reveal(game.race);
+      } else title.hide();
     },
   });
   // 首页大字：五公里内最近的地标，没有就用地区名。
@@ -1170,6 +1256,7 @@ async function startGame() {
     if (r.medal) audio?.chime('medal', r.medal, 0.54);
     game.screen.notify(run.t.name + '  ' + clock(run.time), [['', '铜牌', '银牌', '金牌'][r.medal], '+' + r.money.toLocaleString('en').replaceAll(',', ' ') + ' 克朗', stamped(game.progress, area) || now === was ? '' : '印记 +' + (now - was)].filter(Boolean).join('　'), 4, null, { rank: 3 });
     save();
+    flushSave();
   }
   function finishDrive(reason) {
     if (!drive) return;
@@ -1243,6 +1330,7 @@ async function startGame() {
   }
   let ambientAt = -Infinity;
   game = journey({
+    audition: stand => audio?.audition(stand),
     chime: (...args) => audio?.chime(...args),
     raceMix: active => audio?.race(active),
     roads,
@@ -1258,27 +1346,37 @@ async function startGame() {
     roam: (...args) => roadside.step(...args),
     onRoad: () => roadside.onstage,
     touring: () => !!tripRun?.t.arrive,
+    freeRoad: () => !drive && !tripRun && !intro && !film.on && !last && !transferring,
     raceStarted(race) {
-      rewind.clear();
+      clearRewind();
       finale = 0;
       title.hide();
       film.stop();
-      waiting = race.phase === 'grid' ? () => film.play(gridShots(race, () => car, ground)) : null;
+      waiting = race.phase === 'grid' ? () => game.race === race && race.phase === 'grid' && film.play(gridShots(race, () => car, ground)) : null;
     },
     raceGo() {
+      waiting = null;
       endFilm(1.3);
+    },
+    raceLeft(race) {
+      clearRewind();
+      waiting = null;
+      finale = 0;
+      title.hide();
+      if (race.phase === 'result' && race.success && film.on) endFilm(.8);
+      else { film.stop(); snap = true; }
     },
     // 冲线：放慢，镜头绕到车前，然后才出名次。自动驾驶和加速验收时直接出。
     raceDone(race) {
       const quick = auto || playRate > 1;
       finale = quick || !race.success ? 0 : 2.8;
       if (quick) return reveal(race);
-      film.play([around(() => car, { bearing: 128, sweep: -78, near: 6, height: 0.8, look: device.pc ? 0.75 : 0.4, fov: 44, seconds: 9, side: device.pc ? 1.2 : 1.3 })]);
+      film.play([around(() => car, { finish: true, rank: race.rank, success: race.success, shake: settings.shake, bearing: 128, sweep: -78, near: 6, height: 0.8, look: device.pc ? 0.75 : 0.4, fov: 44, seconds: 9, side: device.pc ? 1.2 : 1.3 })]);
       if (!finale) reveal(race);
     },
     // 盖章：离开比赛，镜头绕着车，章砸下来的那一下出声。
     ceremony,
-    passport: () => ui.openShell('journal', 'drive'),
+    passport: (log) => ui.openShell('journal', 'drive', log ? 'log' : undefined),
     finaleLeft: () => last?.quit(),
     legDone() {
       last?.next();
@@ -1299,7 +1397,8 @@ async function startGame() {
         title.show(cars[what].name, { color: '#ffffff', y: 0.42, w: 0.9, h: 0.5 });
         game.screen.prize(cars[what], () => {
           title.hide();
-          endFilm(1.1);
+          // 传送有遮罩。绕车过渡不能带到几公里外，否则开走时会先朝车尾看。
+          endFilm(game.progress.intro === 4 ? 0 : 1.1);
           // 头一台车领到手，直接放到第一个营地附近，别空开四分多钟。
           if (game.progress.intro === 4) game.actions.hop('capital', 2000);
         });
@@ -1312,7 +1411,7 @@ async function startGame() {
     route: () => nav,
     setNav,
     navigate,
-    save,
+    save, flushSave,
     switchCar,
     driveUI: () => ui.show('drive'),
     startTrip,
@@ -1323,7 +1422,6 @@ async function startGame() {
     near(c) {
       return life.closePass(c);
     },
-    postcard: (key) => postcard(key, null, true),
     async look(site) {
       const angle = Math.atan2(site.start[0] - car.x, site.start[1] - car.y) / rad + convergence(site.lon);
       view('photo', 1.7, angle, 0, -6);
@@ -1346,6 +1444,7 @@ async function startGame() {
     tour: () => !!tripRun?.t.arrive,
     say: (...args) => game.screen.notify(...args),
     chip: roamChip(() => document.querySelector('#hud')),
+    sign: () => !document.querySelector('#toast')?.hidden,
     sites: game.sites,
     camps: game.content.camps,
   });
@@ -1423,20 +1522,26 @@ async function startGame() {
   function openingShow() {
     if (intro) return;
     const kept = JSON.stringify(game.prepareSave()), roadsSeen = visited.slice(), restore = env.checkpoint();
+    // 旅途中重看，先收起导航和计时。借车的里程、位置和路线都不应写回玩家的行程。
+    const resume = !game.race && !drive && (game.progress.intro >= 3 || game.progress.races || game.progress.ring || nav)
+      ? { id, homeCar, point: [car.x, car.y, car.heading], km: car.km, nav, tripRun } : null;
+    if (resume) setNav(null);
     if (game.race) game.leave();
     const settled = async () => { while (transferring) await frame(); };
     let tip = '';
     intro = opening({
-      roads, film, events: game.content.events,
+      roads, film, events: game.content.events, returnCar: resume?.id,
       car: () => car,
       // 键位和左右手都能改，提示跟着说。
-      words: (t) => ((input.state.kind === 'touch' && settings.lefty && t.lefty) || t[input.state.kind]).replace(/\{(\w+)\}/g, (_, act) => keyText(keyOf(settings, act))),
-      touched() {
-        const u = input.read();
-        return u.gas > 0.1 || u.brake > 0.1 || u.hand > 0.1 || Math.abs(u.steer) > 0.12;
+      words(t) {
+        const kind = input.state.kind === 'touch' && device.pc ? 'key' : input.state.kind;
+        return ((kind === 'touch' && settings.lefty && t.lefty) || t[kind]).replace(/\{(\w+)\}/g, (_, act) => keyText(keyOf(settings, act)));
+      },
+      touched(u = input.read()) {
+        return u.enabled !== false && !!(u.gas || u.brake || u.hand || u.steer || u.shift || (settings.tilt && Math.abs(gyro) > .12));
       },
       switchCar: async (target) => { await switchCar(target); view(settings.camera); },
-      put(x, y, heading) { const [lat, lon] = unproject(x, y); teleport(lat, lon, heading / rad + convergence(lon)); },
+      put: putOpening,
       ready: settled,
       setNav,
       auto: (on) => { auto = on; },
@@ -1451,9 +1556,27 @@ async function startGame() {
         setNav(null);
         const p = JSON.parse(kept);
         p.intro = Math.max(3, p.intro);
+        if (resume) {
+          homeCar = resume.homeCar;
+          car.km = resume.km;
+          car.customize(p.owned.includes(id) ? p.setup[id] : undefined);
+        }
         game.init(p);
         visited = roadsSeen;
-        place(snapRoad(roads, ...project(...airport)));
+        if (resume) {
+          putOpening(...resume.point);
+          setNav(resume.nav);
+          tripRun = resume.tripRun;
+          if (tripRun) {
+            tripBar.hidden = false;
+            document.body.classList.add('touring');
+          }
+        } else {
+          // 提车点恰在两段路的接缝，按出口前十米的方向交车。
+          const hit = snapRoad(roads, ...project(...airport));
+          const [x, y] = roads.ahead(hit, 1, 10);
+          putOpening(hit.x, hit.y, Math.atan2(x - hit.x, y - hit.y));
+        }
         document.body.classList.add('landed');
       },
       done() {
@@ -1472,13 +1595,21 @@ async function startGame() {
   if (params.has('event') && !game.start(params.get('event'), true)) throw Error('未知赛事');
   output.hidden = !params.has('debug');
   // 震动：手柄四路，手机走宿主的短震。菜单里手柄移焦点。
-  const haptics = createVehicleHaptics(), feel = createHapticOutput(true, () => haptics.reset(), window.xhs ? { buzz } : {});
+  const haptics = createVehicleHaptics(hapticSurface), feel = createHapticOutput(true, () => haptics.reset(), window.xhs ? { buzz } : {});
   // 赛前、结算、领车这些页在驾驶界面里，开着的时候只在它里面移焦点。
-  const modal = () => (ui.screen === 'drive' ? document.querySelector('#hud .modal:not([hidden])') : null);
+  function modal() { return ui?.screen === 'drive' ? document.querySelector('#hud .modal:not([hidden])') : null; }
   const focusable = () => {
     const box = modal();
     return [...(box || document).querySelectorAll('button, input[type=range]')].filter((b) => !b.disabled && b.offsetParent !== null && (box || !b.closest('#hud')));
   };
+  // 开车时 A 和空格是手刹，保留给驾驶。十字键上和未改绑的回车按当前可见动作。
+  function engage() {
+    if (game.busy || game.race || drive || rewind.on || !loading.hidden) return;
+    const button = intro ? document.getElementById('skip') : game.entry && document.querySelector('#entry .go:enabled');
+    if (!button?.offsetParent || getComputedStyle(button).visibility !== 'visible') return;
+    button.click();
+    return true;
+  }
   const menu = {
     move(dx, dy) {
       const list = focusable(), at = document.activeElement;
@@ -1496,10 +1627,16 @@ async function startGame() {
       (list.includes(document.activeElement) ? document.activeElement : list.find((b) => b.matches('.go')))?.click();
     },
     back: () => ui.back(),
-    start: () => ui.screen === 'pause' && ui.show('drive'),
+    start() {
+      if (ui.screen === 'pause') ui.show('drive');
+      else if (ui.screen === 'home') {
+        const go = document.querySelector('#home .home-menu .go');
+        if (go?.offsetParent) go.click();
+      }
+    },
     page: (dir) => ui.page(dir),
   };
-  const menuPad = createMenuPad(menu);
+  const menuPad = menuController(menu);
   // 键盘走菜单：方向键移，回车定。
   const arrows = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
   addEventListener('keydown', (e) => {
@@ -1515,8 +1652,8 @@ async function startGame() {
   });
   function padFeel(now) {
     const pad = input.pad, driving = ui.screen === 'drive' && !modal();
-    if (driving) menuPad.idle();
-    else menuPad.poll(pad, now);
+    if (driving) menuPad.idle(pad);
+    else menuPad.poll(pad, now, ui.screen === 'home');
     if (feel.selectGamepad(pad)) haptics.reset();
     feel.flush(now, pad, driving && !transferring && pad ? settings.rumblePower : settings.vibrate ? 1 : 0);
   }
@@ -1544,10 +1681,11 @@ async function startGame() {
     const generationStart = performance.now();
     geo.stream(car.x, car.y);
     ground.update(car.x, car.y);
-    jobs.run();
+    jobs.run(travelBudget(car.speed,dt));
     generateMs = performance.now() - generationStart;
     // 加速验收时限制跨瓦片的积压，画面里的常驻生成任务不能挡住赛事时钟。
     const streamingRace = game.race && playRate > 1 && geo.pending.size > 9;
+    let wheelTime = 0;
     if (
       !streamingRace &&
       !postcardSession &&
@@ -1556,28 +1694,42 @@ async function startGame() {
       !transferring &&
       !rewind.on &&
       (game.race?.phase !== 'result' || finale > 0)
-    )
-      accumulator += dt * playRate * (finale > 0 ? 0.3 : 1);
+    ) {
+      wheelTime = dt * playRate * (finale > 0 ? 0.3 : 1);
+      accumulator += wheelTime;
+    }
     if (finale > 0 && ui.screen === 'drive' && (finale -= dt) <= 0 && game.race) reveal(game.race);
-    if (intro && !transferring && ui.screen === 'drive') intro.step(dt);
     input.poll(now);
     padFeel(now);
     if (rewind.on && ui.screen === 'drive') {
+      const before = rewind.back;
       const stop = rewind.play(dt, input.rewinding, car, game.race);
-      roadside.scrub(rewind.back, stop);
+      wheelTime = before - rewind.back;
+      if (!stop) roadside.scrub(rewind.back);
       car.mark();
       game.screen.rewind(rewind.back, rewind.left);
       if (stop) stopRewind();
     }
-    const user = input.read();
-    if (settings.autoGas && !user.brake) user.gas = 1;
-    if (settings.tilt && !user.steer) {
-      user.steer = gyro;
-      user.analog = true;
-    }
     const physicsAt = performance.now();
     let simulatedTime = 0;
     while (accumulator >= STEP) {
+      const sampleAt = now - (accumulator - STEP) * 1000;
+      const user = input.read(sampleAt);
+      // 交车与实际驾驶取同一份输入。短按不会被代驾吞掉，自动油门也不会跳过片名。
+      if (intro) {
+        user.shift = input.shift(sampleAt);
+        const driving = intro.driving;
+        intro.step(STEP, user);
+        if (intro && !driving) {
+          accumulator = wheelTime = 0;
+          break;
+        }
+      }
+      if (user.enabled !== false && settings.autoGas && !user.brake) user.gas = 1;
+      if (user.enabled !== false && settings.tilt && !user.steer) {
+        user.steer = gyro;
+        user.analog = true;
+      }
       simulatedTime += STEP;
       car.mark();
       const over = game.race?.phase === 'result';
@@ -1590,7 +1742,7 @@ async function startGame() {
             : auto
               ? { ...car.automatic(), pilot: true }
               : user;
-      if (command === user) user.shift = input.shift();
+      if (command === user) user.shift ??= input.shift(sampleAt);
       if (over) game.race.coast(STEP);
       if (!game.race || over || (game.race.phase === 'running' && !auto)) {
         car.step(STEP, !game.race && (drive || auto) ? life.assist(car, command) : command);
@@ -1598,7 +1750,7 @@ async function startGame() {
         chase.step(car.core);
         if (feel.listening) feel.capture(haptics.step(car.core, STEP));
       }
-      if (!game.race) life.step(car, STEP, profiles[profile].detail);
+      if (!game.race) life.step(car, STEP, profiles[profile].detail, intro?.lesson);
       if (!drive) game.step(STEP, auto && !intro);
       if (!drive && !film.on && (!game.race || game.race.phase === 'running')) rewind.record(STEP, car, game.race, game.combo, nav);
       if (game.race?.phase === 'result' && finale <= 0) {
@@ -1625,11 +1777,10 @@ async function startGame() {
           break;
         }
       }
-      pedals.brake = command.brake;
       accumulator -= STEP;
     }
     timings.physicsMs=performance.now()-physicsAt;
-    if (!postcardSession && nav && !drive && !game.race) {
+    if (!postcardSession && nav && !drive && !game.race && !rewind.on && simulatedTime > 0) {
       follow(nav, car.x, car.y);
       const end = nav.parts[nav.parts.length - 1];
       if (!end || Math.hypot(car.x - end.s.x - end.b * end.s.dx, car.y - end.s.y - end.b * end.s.dy) < 15) {
@@ -1661,8 +1812,11 @@ async function startGame() {
       }
       photoCam.aim(homeBearing, a.dist, a.height, 24, device.pc ? 1.5 : 0);
     }
-    if (!postcardSession && (ui.screen === 'drive' || ui.screen === 'home') && !transferring)
-      env.update(Math.max(0, dtMs / 1000), car.x, car.y), roadside.sky();
+    if (!postcardSession && (ui.screen === 'drive' || ui.screen === 'home') && !transferring) {
+      // 锁屏回来、首帧编译及临时挂起不应让太阳快进数小时。机位验收时也保持同一时刻。
+      env.update(fixedClock ? 0 : Math.max(0, dt), car.x, car.y);
+      if (!fixedClock) roadside.sky();
+    }
     const race = game.race;
     if (race?.event.special === 'aurora') env.u.curtain.value = race.brightness;
     if (race?.event.cloud) env.u.mist.value = cloudMist(race.event.cloud, car.h);
@@ -1689,14 +1843,15 @@ async function startGame() {
     roadContact(sound, car);
     Object.assign(sound, {
       mode: rewind.on ? 'quiet' : ui.screen !== 'drive' ? (ui.screen === 'pause' || ui.screen === 'map' ? 'quiet' : 'menu') : transferring || postcardSession ? 'quiet' : 'drive',
-      car: car.core, x: car.x, y: car.y, race: game.race, traffic: game.race ? life.list() : nearCars(), splashes: car.splashes,
-      stalled: !!car.stall, cabin: mode === 'cockpit', seconds: env.u.seconds.value,
+      car: car.core, x: car.x, y: car.y, race: game.race, roads: ground.roads, traffic: game.race ? life.list() : nearCars(), splashes: car.splashes,
+      stalled: !!car.stall, cabin: mode === 'cockpit', wiper: car.wiperSound, seconds: env.u.seconds.value,
       wet: env.u.wetness.value, flakes: env.u.flakes.value, snow: env.u.roadWx.value.y,
       wind: env.u.wind.value, rain: env.u.rain.value, sand: env.u.sand.value,
     });
     audio?.frame(dt, sound);
     car.beginView(Math.min(1, accumulator / STEP));
-    updateView(game.race && auto ? dt * playRate : dt, simulatedTime);
+    // 轮辋跟模拟时间转动。暂停时停，倒带时按实际退回的秒数反转。
+    updateView(game.race && auto ? dt * playRate : dt, simulatedTime, ui.screen === 'drive' ? wheelTime : 0);
     if (frameCount % 4 === 0 && !postcardSession) game.draw(), roadside.draw();
     if (frameCount % 20 === 0) paintAccent(car.bodyCoat.value.getHex());
     document.body.classList.toggle('film', film.on);
@@ -1717,6 +1872,7 @@ async function startGame() {
         updateSunlight();
         villageShadow(car.body.position, ox, oy, profile === 'high' && effects.shadows && mode !== 'surface');
         reflections.update(car.body, streetReflection(), transferring);
+        rearGlass(car, camera, profile === 'high' && post.on && effects.reflection && mode === 'cockpit', performance.now(), transferring);
         wetPass(transferring);
         mirror(
           camera,
@@ -1742,10 +1898,13 @@ async function startGame() {
       }
       if (transferring) {
         transferring = false;
+        // 地形和地标已就绪。本帧更新视角新增的车流任务不应拖延下一段旅程。
+        readyMs = performance.now() - teleportAt;
         drawProgress(1);
         curtain.hide();
-        waiting?.();
+        const done = waiting;
         waiting = null;
+        done?.();
         previous = 0;
       }
     } else {
@@ -1755,7 +1914,6 @@ async function startGame() {
     car.endView();
     perf.frame(now, dtMs, performance.now() - tickAt, settings.frameCap === 'max' ? 60 : +settings.frameCap);
     frameCount++;
-    if (readyMs === null && !geo.pending.size && !sites.pending && !jobs.queue.length) readyMs = performance.now() - teleportAt;
     if (auto && Math.abs(car.speed) > 1) {
       const k = geo.key(Math.floor(car.x / 3840), Math.floor(car.y / 3840));
       if ((drive || geo.detailFiles.has(k)) && !geo.loaded.has(k)) misses++;
@@ -1796,12 +1954,14 @@ async function startGame() {
     accumulator = 0;
   });
   drawProgress(0.94);
-  // 出生点的路面和当前细节就绪后才交出操控，避免第一眼看到尚未铺路的地形。
+  // 地形瓦片可能在两帧之间全部到齐，先前排队的道路会取消。最新版本至少构建一轮再交车。
+  let bootTerrain;
   do {
+    bootTerrain = geo.version;
     ground.update(car.x, car.y);
     updateView(0);
     await frame();
-  } while (geo.pending.size || sites.pending || jobs.queue.length);
+  } while (bootTerrain !== geo.version || geo.pending.size || sites.pending || jobs.queue.length);
   car.reset(car.x, car.y, car.heading);
   snap = true;
   boot = false;
@@ -1845,6 +2005,7 @@ async function startGame() {
   // 新玩家先看开场；?home 直接进首页，?opening 随时重看。
   if (params.has('opening') || (!straight && !params.has('home') && !game.progress.intro && !game.progress.races)) openingShow();
   else ui.show(straight ? 'drive' : 'home');
+  firstScene = null;
   tiltControl();
   audio = createAudio(window);
   document.addEventListener('click', event => {
@@ -1853,6 +2014,8 @@ async function startGame() {
   audio?.race(!!game.race);
   audio?.setVolume(settings.volume);
   audio?.setMusicVolume?.(settings.music ?? 0.55);
+  audio?.setMusicMode(settings.musicMode);
+  audio?.setRecordings(settings.recordings);
   for (const k of ['engine', 'tyres', 'nature', 'effects']) audio?.setLevel(k, settings[k]);
   for (const k of ['brightness', 'tilt', ...Object.keys(effects)]) applySetting(k);
   window.__g = {
@@ -1907,6 +2070,7 @@ async function startGame() {
       auto = !!on;
     },
     shot,
+    printSite,
     postcard,
     view,
     measureRate: (n) => {

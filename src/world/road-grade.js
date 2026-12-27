@@ -1,3 +1,38 @@
+// 短桥只有几米到几十米。先排除桥下另有道路的跨线桥，保留其既有净空。
+// 路网不随地形分块加载改变，同一座桥只查一次。
+const lowArches = new WeakMap();
+export function lowArch(roads, edge) {
+  // 130 米时平缓桥拱的拱高已接近长桥的 1.6 米。
+  if (!edge.attr[4] || edge.length >= 130) return false;
+  if (!lowArches.has(edge)) lowArches.set(edge, !crossesRoad(roads, edge));
+  return lowArches.get(edge);
+}
+function crossesRoad(roads, edge) {
+  for (const s of edge.segs) {
+    const n = Math.ceil(s.len / 4);
+    for (const q of roads.segments(s.x + s.dx * .5, s.y + s.dy * .5, s.len * .5 + 32)) {
+      const e = q.edge;
+      if (e === edge) continue;
+      const nearA = e.a === edge.a || e.b === edge.a, nearB = e.a === edge.b || e.b === edge.b;
+      // 接近桥头的岔路可能离桥很近，但路幅投影完全在桥头以外。
+      const a = (q.x - s.x) * s.dx + (q.y - s.y) * s.dy;
+      const b = a + q.dx * s.dx + q.dy * s.dy;
+      const pad = (q.half + .5) * s.len;
+      if (Math.max(a, b) < -pad || Math.min(a, b) > s.len * s.len + pad) continue;
+      const room = q.half + s.half + 2;
+      for (let i = 0; i <= n; i++) {
+        // 桥头接线本身不算下穿，绕回桥下的环形匝道仍需保留净空。
+        const along = s.along + s.len * i / n;
+        if ((nearA && along < room) || (nearB && edge.length - along < room)) continue;
+        const x = s.x + s.dx * i / n - q.x, y = s.y + s.dy * i / n - q.y;
+        const u = Math.max(0, Math.min(1, (x * q.dx + y * q.dy) / (q.len * q.len)));
+        if ((x - q.dx * u) ** 2 + (y - q.dy * u) ** 2 < room * room) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function intervals(edge) {
   const spacing = edge.street || edge.village ? 16 : edge.attr[2] ? 20 : 32;
   return Math.ceil(edge.length / spacing);
@@ -19,6 +54,7 @@ function deckEnds(geo, edge, pair) {
 }
 
 // 两条连续的道路在节点共用纵坡；三岔口的高程由各入口和路口面共同确定。
+const jointSlope = (a, b) => a * b > 0 ? 2 * a * b / (a + b) : 0;
 function endGrade(ground, edge, dir, height, grade) {
   const arms = ground.roads.links[dir > 0 ? edge.a : edge.b];
   if (arms.length !== 2) return grade;
@@ -29,15 +65,19 @@ function endGrade(ground, edge, dir, height, grade) {
   if (next.attr[4] || next.attr[5]) {
     const ends = {};
     deckEnds(ground.geo, next, ends);
+    if (lowArch(ground.roads, next)) {
+      const other = -dir * face * (ends.h1 - ends.h0) / next.length;
+      return jointSlope(grade, other);
+    }
     const rise = face * (ends.h1 - ends.h0) + (next.attr[4] ? Math.PI * 1.6 : 0);
-    // 数米长的小桥也使用既有桥拱，不把它的陡切线延伸到数十米的引道上。
+    // 长桥和跨线桥仍需保留原桥拱和桥下道路净空。
     const deckGrade = -dir * rise / next.length;
     return grade * deckGrade > 0 ? Math.sign(grade) * Math.min(2 * Math.abs(grade), Math.abs(deckGrade)) : 0;
   }
   const step = next.length / intervals(next);
   const other = -dir * (terrainAt(ground.geo, b, face > 0 ? step : next.length - step) - height) / step;
   // 在坡顶、坡底给两侧同一条水平切线；其余连接取两侧坡度的调和平均。
-  return grade * other > 0 ? 2 * grade * other / (grade + other) : 0;
+  return jointSlope(grade, other);
 }
 
 export function roadElevation(ground, s, t) {
@@ -52,8 +92,21 @@ export function roadElevation(ground, s, t) {
     pair.key = edge;
     pair.k = k;
     pair.version = geo.version;
-    if (span) deckEnds(geo, edge, pair);
-    else {
+    if (span) {
+      deckEnds(geo, edge, pair);
+      pair.arch = 0;
+      if (lowArch(ground.roads, edge)) {
+        // 桥面和引道共享坡度。四次拱在两端的切线为零，拱高和跨度平方成正比，
+        // 限制坡顶曲率，避免短桥一律抬高 1.6 米，把正常行驶的车弹飞。
+        const rise = pair.h1 - pair.h0;
+        const m0 = step * endGrade(ground, edge, 1, pair.h0, rise / step);
+        const m1 = step * endGrade(ground, edge, -1, pair.h1, rise / step);
+        pair.m = m0;
+        pair.b = 3 * rise - 2 * m0 - m1;
+        pair.c = m0 + m1 - 2 * rise;
+        pair.arch = .0015 * step * step;
+      }
+    } else {
       // 等里程取样的三次 B 样条平顺栅格地形，平面弯道的分段不会重置竖曲线。
       const p = terrainAt(geo, s, k * step), q = terrainAt(geo, s, (k + 1) * step);
       const before = k ? terrainAt(geo, s, (k - 1) * step) : 2 * p - q;
@@ -68,6 +121,7 @@ export function roadElevation(ground, s, t) {
       pair.c = m0 + m1 - 2 * (z1 - z0);
     }
   }
-  if (span) return pair.h0 + (pair.h1 - pair.h0) * f + .12 + (edge.attr[4] ? 1.6 * Math.sin(Math.PI * f) : 0);
-  return pair.h0 + f * (pair.m + f * (pair.b + f * pair.c)) + .12;
+  if (span && !pair.arch) return pair.h0 + (pair.h1 - pair.h0) * f + .12 + (edge.attr[4] ? 1.6 * Math.sin(Math.PI * f) : 0);
+  const arch = span ? pair.arch * f * f * (1 - f) * (1 - f) : 0;
+  return pair.h0 + f * (pair.m + f * (pair.b + f * pair.c)) + .12 + arch;
 }

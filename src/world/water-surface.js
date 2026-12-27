@@ -4,6 +4,41 @@
 export const waveLayer = 13, foamLayer = 10;
 const reach = .62;
 
+// 先用双精度将大地坐标投到各自的波纹图里。GPU 只需叠加原点附近的米数；
+// 数百公里的大坐标若在片元里旋转再取小数，挪一次原点会错开数个细波纹素。
+const patterns = [
+  [-.19, -.982, 211],
+  [-.19 * .629 - .982 * .777, .19 * .777 - .982 * .629, 43],
+  [-.19, -.982, 7.3],
+  [-.866, -.5, 4.7],
+  [.814, -.581, 1 / .0037],
+  [.392, .920, 1 / .00061],
+];
+const rotation = ([c, s]) => `mat2(${c},${s},${-s},${c})`;
+export function waveOrigins() {
+  const value = new Float32Array(16);
+  let lastX, lastY;
+  return {
+    value,
+    update(ox, oy) {
+      if (ox === lastX && oy === lastY) return;
+      lastX = ox; lastY = oy;
+      const x = ox - 500000, y = oy - 400000;
+      for (let i = 0; i < patterns.length; i++) {
+        const [c, s, length] = patterns[i];
+        const u = (x * c - y * s) / length, v = (x * s + y * c) / length;
+        value[i * 2] = u - Math.floor(u);
+        value[i * 2 + 1] = v - Math.floor(v);
+      }
+      // 顺流波纹的斜格也从同一世界原点推导，避免在 8,704 米的取模边上突然换向。
+      const q = (x + y) * .36602540;
+      const a = Math.floor((x + q) / 34), b = Math.floor((y + q) / 34), skew = (a + b) * .21132487;
+      value[12] = x - (a - skew) * 34; value[13] = y - (b - skew) * 34;
+      value[14] = a; value[15] = b;
+    },
+  };
+}
+
 function rng(seed) {
   return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
 }
@@ -112,6 +147,8 @@ export function foamSwatch(size) {
 }
 
 export const waterSurfaceGLSL = `
+uniform vec2 wavePhase[8];
+const mat2 windBasis=${rotation(patterns[4])},frontBasis=${rotation(patterns[5])};
 struct Waves{vec2 tilt;float rough,crest;};
 // 返回坡度、被抹掉的坡度方差、浪尖（0 谷 1 尖）。
 vec4 waveTile(vec2 q,vec2 dx,vec2 dy){
@@ -120,24 +157,34 @@ vec4 waveTile(vec2 q,vec2 dx,vec2 dy){
  return vec4(tilt,max(0.,s.b*${(reach * reach).toFixed(4)}-dot(tilt,tilt)),clamp((s.a-.502)*2.008,0.,1.));
 }
 const vec4 stillTile=vec4(0.,0.,.0289,.5);
-// p 是离渲染原点的米数，anchor 是原点本身：分开算小数部分，相位和导数才不带大坐标的舍入噪声。
+// 在停止取样前把逐点的坡度过渡到方差，避免大像素跨过阈值时出现一条反光带。
+vec4 fadeWave(vec4 tile,float fade){
+ vec4 mean=mix(tile,stillTile,fade);
+ mean.z+=fade*(1.-fade)*dot(tile.xy,tile.xy);
+ return mean;
+}
+// p 是离渲染原点的米数，wavePhase 是各尺度原点所在的相位。
 // 三个尺度各按自己主波长的色散关系走，细波再叠一层斜着走的，看不出是一张图在平移。
 // strength 三个分量是涌浪、风浪、细波的轻重。像素盖过半块贴图时只剩方差，不再取图。
-Waves waterWaves(vec2 p,vec2 anchor,vec2 dx,vec2 dy,vec3 strength,float t){
- const mat2 A=mat2(-.19,-.982,.982,-.19),B=mat2(.629,-.777,.777,.629),C=mat2(-.866,-.5,.5,-.866);
+Waves waterWaves(vec2 p,vec2 dx,vec2 dy,vec3 strength,float t){
+ const mat2 A=${rotation(patterns[0])},B=${rotation(patterns[1])},C=${rotation(patterns[3])};
  float px=max(length(dx),length(dy));
- vec2 q=A*p,o=A*anchor;
- vec4 a=px<90.?waveTile(q/211.+fract(o/211.)-vec2(fract(t*.047),0.),A*dx/211.,A*dy/211.):stillTile;
+ vec4 a=px<90.?fadeWave(waveTile(A*p/211.+wavePhase[0]-vec2(fract(t*.047),0.),A*dx/211.,A*dy/211.),smoothstep(57.,90.,px)):stillTile;
  vec2 tilt=(a.xy*A)*strength.x;
  float rough=a.z*strength.x*strength.x,crest=a.w*.55;
  vec4 b=stillTile;
- if(px<20.){q=B*A*p;o=B*A*anchor;b=waveTile(q/43.+fract(o/43.)-vec2(fract(t*.105),.31),B*A*dx/43.,B*A*dy/43.);tilt+=(b.xy*(B*A))*strength.y;}
+ if(px<20.){
+   b=fadeWave(waveTile(B*p/43.+wavePhase[1]-vec2(fract(t*.105),.31),B*dx/43.,B*dy/43.),smoothstep(12.,20.,px));
+   tilt+=(b.xy*B)*strength.y;
+ }
  rough+=b.z*strength.y*strength.y;crest+=b.w*.45;
 #if LOW_TERRAIN != 1
  if(px<2.6){
-   vec4 c=waveTile(A*p/7.3+fract(A*anchor/7.3)-vec2(fract(t*.23),.12),A*dx/7.3,A*dy/7.3);
-   vec4 d=waveTile(C*p/4.7+fract(C*anchor/4.7)-vec2(fract(t*.29),.57),C*dx/4.7,C*dy/4.7);
-   tilt+=((c.xy*A)+(d.xy*C))*.707*strength.z;rough+=.5*(c.z+d.z)*strength.z*strength.z;
+   vec4 c=waveTile(A*p/7.3+wavePhase[2]-vec2(fract(t*.23),.12),A*dx/7.3,A*dy/7.3);
+   vec4 d=waveTile(C*p/4.7+wavePhase[3]-vec2(fract(t*.29),.57),C*dx/4.7,C*dy/4.7);
+   float fade=smoothstep(1.45,2.6,px);
+   vec4 fine=fadeWave(vec4(((c.xy*A)+(d.xy*C))*.707,.5*(c.z+d.z),.5),fade);
+   tilt+=fine.xy*strength.z;rough+=fine.z*strength.z*strength.z;
  }else
 #endif
  rough+=.0289*strength.z*strength.z;
@@ -185,15 +232,18 @@ float foamLace(vec2 p,vec2 anchor,vec2 dx,vec2 dy,float amount,out float grain){
  return mix(cut*(.72+.28*smoothstep(edge,edge+.45,hold)),amount*.92,smoothstep(.14,1.1,px));
 }
 // 雨点打出的涟漪：每格一滴，圆环向外扩散，返回坡度。
-vec2 rainRings(vec2 q,float t){
+vec2 rainRings(vec2 p,vec2 anchor,float t){
+ // 两套格网在 160 米内各有整数格。先包回同一片世界坐标再取整，换渲染原点不会换掉雨滴。
+ vec2 q=mod(p+mod(anchor,160.),160.);
  vec2 tilt=vec2(0.);
  for(int i=0;i<2;i++){
-  vec2 g=q*(i==0?2.3:3.7)+float(i)*17.3,c=floor(g),f=g-c-.5;
+  vec2 g=q*(i==0?2.3:3.7)+float(i)*17.3,c=mod(floor(g),i==0?368.:592.),f=fract(g)-.5;
+  float edge=1.-smoothstep(.35,.5,max(abs(f.x),abs(f.y)));
   vec3 h=fract(c.xyx*vec3(.1031,.1030,.0973));h+=dot(h,h.yzx+33.33);h=fract((h.xxy+h.yzz)*h.zyx);
   float life=t*(1.1+.5*h.z)+h.x*7.,age=fract(life);
   f-=(fract(h.xy*13.7+floor(life)*.618)-.5)*.5;
   float r=length(f),x=(r-age*.42)*24.;
-  tilt+=f/max(r,.02)*sin(x)*exp(-x*x*.10)*(1.-age)*(1.-age);
+  tilt+=f/max(r,.02)*sin(x)*exp(-x*x*.10)*(1.-age)*(1.-age)*edge;
  }
  return tilt;
 }

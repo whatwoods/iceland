@@ -54,7 +54,10 @@ export function drivingLineCue(speed, target, alt = false) {
  * The line a car should take round a path and the speed it can carry at each point of it.
  * options: margin (m kept from each edge beyond half the car's width, default 0.45);
  *   height(x, z) for slope and banking (flat when absent); room (override racingLine's room);
- *   lateral, brake (m/s², override the limits from the car's tyre and brakes);
+ *   measured (drive-limits.js: what the car really does at the player's assist level) with share, how much
+ *   of the measured cornering to advise (0.7; less where nothing catches a mistake). Without it the limits are
+ *   estimated from the tyre's mu, which overrates quick cars' brakes and does not know the assist level;
+ *   lateral, brake (m/s², override either);
  *   brakeCurve (a speed-dependent table, see speed-profile.js), alt (the alternative colour thresholds).
  *   offsets: the line already worked out, one offset from the centre per path sample, signed as
  *   racingLine's offsets: a game that stores its line skips racingLine (slow on a long track).
@@ -81,10 +84,11 @@ export function createDrivingLine(path, spec, options = {}) {
     return h(x - dx, z - dz) - h(x + dx, z + dz);
   }) : undefined;
   const grip = Math.min(spec.tire.mu, spec.brakes.maxG ?? spec.tire.mu);
+  const m = options.measured, brakeCurve = options.brakeCurve ?? (options.brake === undefined ? m?.brake : undefined);
   const limits = {
-    lateral: options.lateral ?? 0.85 * d.lateralTableScale * spec.tire.mu * GRAVITY,
+    lateral: options.lateral ?? (m ? (options.share ?? 0.7) * m.lateral : undefined) ?? 0.85 * d.lateralTableScale * spec.tire.mu * GRAVITY,
     brake: options.brake ?? d.brakingTableScale * grip * GRAVITY,
-    brakeCurve: options.brakeCurve, brakeScale: options.brakeCurve ? d.brakingTableScale : undefined,
+    brakeCurve, brakeScale: brakeCurve ? d.brakingTableScale : undefined,
     heights, bankTan,
   };
   const speeds = planPathSpeeds(line.k, line.ds, line.closed, limits);

@@ -474,7 +474,7 @@
   font-size: 1.4rem;
   color: var(--soft);
 }
-.el-poster .ridge {
+.el-poster .route-shape {
   width: 100%;
   height: 3rem;
   margin: auto 0 0.4rem;
@@ -709,7 +709,7 @@ body.pc .el-poster > span,
 body.pc .el-poster em {
   font-size: 1.9rem;
 }
-body.pc .el-poster .ridge {
+body.pc .el-poster .route-shape {
   height: 6.4rem;
 }
 body.pc .el-poster:hover,
@@ -721,8 +721,8 @@ body.pc .el-poster:hover > *,
 body.pc .el-poster:focus > * {
   color: inherit;
 }
-body.pc .el-poster:hover .ridge,
-body.pc .el-poster:focus .ridge {
+body.pc .el-poster:hover .route-shape,
+body.pc .el-poster:focus .route-shape {
   filter: brightness(0);
 }
 body.pc .el-gh b {

@@ -53,7 +53,9 @@ const val = (value) => ({ value });
 const sky = { season: 'summer', weather: 'clear', zone: 'Suðurland' };
 const env = { u: { daylight: val(1), sun: val({ x: 0.4, y: 0.6, z: 0.69 }), cloud: val(0.2), curtain: val(0), rain: val(0), mist: val(0.00004), wind: val(0.3), sand: val(0), flakes: val(0) }, read: () => ({ hour: 13, season: sky.season, weather: sky.weather, region: sky.zone }), setTime() {}, hour: () => 13, season: () => sky.season };
 const clear = (o = {}) => { Object.assign(sky, { season: 'summer', weather: 'clear', zone: 'Suðurland' }, o); const u = env.u; u.daylight.value = o.day ?? 1; u.curtain.value = o.curtain ?? 0; u.cloud.value = o.cloud ?? 0.2; u.sun.value = { x: 0.4, y: o.sun ?? 0.6, z: 0.69 }; };
-const sites = JSON.parse(fs.readFileSync(new URL('../docs/data/landmarks.json', import.meta.url))).map((s) => ({ ...s, start: project(s.lat, s.lon) }));
+const { place: locate, arrived } = await import('../src/game/arrive.js');
+const { landmarkPosition } = await import('../src/game/discovery-models.js');
+const sites = JSON.parse(fs.readFileSync(new URL('../docs/data/landmarks.json', import.meta.url))).map((s) => locate(roads, { ...s, start: landmarkPosition(s), view: project(s.camera.lat, s.camera.lon) }));
 function rig(id = 'C') {
   const t = { notes: [], ended: [], nav: null, staged: false, race: false, busy: false, saves: 0, traffic: [], time: 0 };
   t.p = newProgress();
@@ -158,7 +160,7 @@ for (const [kind, set, rare] of [['dash'], ['dash', {}, true], ['help'], ['help'
     t.go(15);
     if (!t.g.raise('follow', false) || !t.g.scene.site) continue;
     const r = play(t, good.follow);
-    assert(r.out?.success, r.e.site.name_zh);
+    assert(r.out?.success && arrived(r.e.site, t.car.x, t.car.y), r.e.site.name_zh);
     named += r.e.site.name_zh + '（' + Math.round(r.seconds) + ' 秒，' + t.notes.at(-1)[1] + '）';
   }
   assert(named, '一处景点都没带到');
@@ -359,7 +361,8 @@ function kindTop(e) { return e.kind === 'dash' && e.s.phase === 'go' ? 45 : 26; 
 total.gaps.sort((a, b) => a - b);
 const mean = total.gaps.reduce((a, b) => a + b, 0) / total.gaps.length;
 console.log(hours + ' 小时：' + total.n + ' 次，第一次在 ' + (total.first / 60).toFixed(1) + ' 分钟，平均隔 ' + (mean / 60).toFixed(1) + ' 分钟（最短 ' + (total.gaps[0] / 60).toFixed(1) + '，最长 ' + (total.gaps.at(-1) / 60).toFixed(1) + '），罕见 ' + total.rare + ' 次，共 ' + total.money + ' 克朗');
-for (const [k, v] of Object.entries(kinds)) console.log('  ' + v.name + '：来 ' + (total.met[k] || 0) + ' 次，做成 ' + (total.done[k] || 0));
+assert(!total.met.radio, '自由驾驶不发进区路的电台邀请');
+for (const [k, v] of Object.entries(kinds)) if (k !== 'radio') console.log('  ' + v.name + '：来 ' + (total.met[k] || 0) + ' 次，做成 ' + (total.done[k] || 0));
 if (hours >= 10) {
   assert(total.first < 30 * 60, '三十分钟内第一次');
   assert(mean > 8 * 60 && mean < 13 * 60, '平均八到十二分钟上下');

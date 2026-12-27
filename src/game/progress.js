@@ -1,3 +1,4 @@
+import { cars } from '../drivetrain.js';
 import { tell } from './bus.js';
 import { deal } from './deal.js';
 export const levelXP = (level) => Math.round(75 * (level - 1) ** 1.93);
@@ -25,6 +26,27 @@ export const payouts = {
   camp: [1800, 200],
   roadBook: [700, 120],
 };
+/** 只补缺少的车。旧档追溯、找遗车和独占奖励都不折现。 */
+export function addCar(p, id) {
+  if (!cars[id] || p.owned.includes(id)) return false;
+  p.owned.push(id);
+  return true;
+}
+export const winterCar = Object.values(cars).find((c) => c.source === 'winter')?.id;
+export const eliteCar = Object.values(cars).find((c) => c.source === 'elite')?.id;
+
+/** 营地换车与买车共用一道门槛。所有已拥有的车（包括老档买的奖励车）照常开。 */
+export function equipPrice(p, id) {
+  const car = cars[id];
+  if (car && p.owned.includes(id)) return 0;
+  if (car?.source === 'shop') return car.price;
+  if (id === 'C') throw Error('首赛夺冠后解锁');
+  if (car?.source === 'relic') throw Error('去荒原找这台遗车');
+  if (car?.source === 'winter') throw Error('集齐八枚冬季银章');
+  if (car?.source === 'elite') throw Error('拿下名路十场');
+  throw Error('环岛护照奖励');
+}
+
 export function newProgress(car = 'D') {
   return {
     xp: 0,
@@ -166,11 +188,14 @@ export function settleRace(p, event, seconds, place, medal, success, rewound = f
     place: Math.min(best?.place ?? Infinity, place),
     ...(event.rev && { rev: event.rev }),
   };
-  let unlock = '';
+  let unlock = '', welcome = 0;
   if (event.intro && place === 1 && p.intro < 4) {
-    if (!p.owned.includes('C')) p.owned.push('C');
+    // 首赛第一次赢随钥匙给一笔整备金，开营后直接去跑长途的人也能先逛商店。
+    welcome = 5000;
+    reward(p, welcome, 0);
+    addCar(p, 'C');
     p.intro = 4;
-    unlock = '高尔夫 GTI';
+    unlock = cars.C.name;
   }
-  return { money, xp, unlock, pb, before };
+  return { money: money + welcome, xp, unlock, pb, before };
 }

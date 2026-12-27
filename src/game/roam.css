@@ -123,3 +123,26 @@ body.pc .rm-chip .rm-side {
 body.pc.roaming #bend {
   top: calc(var(--T) + 7.8rem);
 }
+
+/* 小地图和右上按键之间的可用宽度，宿主右侧还可能有胶囊按钮。 */
+body.phone .rm-chip {
+  left: calc((100% + var(--L) - var(--R) - 5.4rem) / 2);
+  max-width: calc(100% - var(--L) - var(--R) - 30.8rem);
+}
+body.phone .rm-chip .rm-name {
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.14;
+  text-align: center;
+}
+body.phone .rm-chip p,
+body.phone .rm-chip .rm-side {
+  flex-shrink: 0;
+}
+@media (max-width: 730px) {
+  body.phone .rm-chip { gap: .6rem; height: 5.2rem; padding-right: 1.7rem; }
+  body.phone .rm-chip .rm-name { font-size: 1.55rem; padding: 0 1.7rem; }
+  body.phone .rm-chip .rm-value { font-size: 2.2rem; }
+  body.phone .rm-chip:has(.rm-side:not([hidden])) p { align-self: flex-start; margin-top: .25rem; }
+  body.phone .rm-chip .rm-side { position: absolute; bottom: .62rem; right: 1.8rem; font-size: 1.42rem; }
+}

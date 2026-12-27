@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { seeded, frondPoint } from './tree-shapes.js';
+import { atlasRows, seeded, frondPoint } from './tree-shapes.js';
 
 const tile = 256,
   panels = 4;
@@ -84,12 +84,21 @@ function broadSpray(ctx, variant, winter) {
   ctx.translate(tile * 0.5, tile * 0.982);
   ctx.scale((tile * 0.5 - 4) / half, (tile * 0.946 - 4) / (tile * 0.946 - top));
   ctx.translate(-tile * 0.5, -tile * 0.946);
-  for (const stroke of twigs) line(ctx, ...stroke);
+  for (const stroke of twigs) {
+    const [x, y, u, v, width] = stroke;
+    line(ctx, x, y, u, v, winter ? width * 1.17 : width, stroke[5]);
+    // 霜只积在横枝上缘，细梢留几粒赭色芽，不能把冬树刷成整片白色。
+    if (!winter) continue;
+    if (Math.abs(x - u) > Math.abs(y - v) && width > 1)
+      line(ctx, x, y - width * .4, u, v - width * .4, width * .52, '#c0c0b1');
+    if (width < 1 && random() < .25)
+      line(ctx, u, v, u + .13 * (u - x), v + .13 * (v - y), 1.5, '#776044');
+  }
   if (winter) return;
   leaves.sort((a, b) => a[6] - b[6]);
   for (const [x, y, dx, dy, nx, ny, k] of leaves) {
     ctx.fillStyle =
-      'rgb(' + Math.round(34 + 98 * k) + ',' + Math.round(50 + 104 * k) + ',' + Math.round(24 + 42 * k) + ')';
+      'rgb(' + Math.round(39 + 91 * k) + ',' + Math.round(59 + 102 * k) + ',' + Math.round(36 + 36 * k) + ')';
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.bezierCurveTo(
@@ -194,13 +203,14 @@ function paintBark(ctx, conifer) {
 
 function paintProfile(ctx, model, source, shade, angle, winter) {
   const { w, h } = model.scale,
+    [ox, oy, oz] = model.origin || [0, -.5, 0],
     cs = Math.cos(angle),
     sn = Math.sin(angle),
     parts = [];
   function project(p) {
     return [
-      (0.5 + ((cs * p[0] - sn * p[2]) * w) / 1.1) * tile,
-      (1 - ((p[1] + 0.5) * h + 0.02) / 1.04) * tile,
+      (0.5 + ((cs * (p[0] - ox) - sn * (p[2] - oz)) * w) / 1.1) * tile,
+      (1 - ((p[1] - oy) * h + 0.02) / 1.04) * tile,
     ];
   }
   const distance = (p) => p[0] * sn + p[2] * cs;
@@ -243,25 +253,37 @@ function paintProfile(ctx, model, source, shade, angle, winter) {
   }
 }
 
-export function treeAtlas(models) {
+function* paintAtlas(models, texture) {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = panels * tile;
+  canvas.width = panels * tile;
+  canvas.height = atlasRows * tile;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const pixels = ctx.createImageData(canvas.width, canvas.height), data = pixels.data;
   function patch(slot, paint) {
+    const x = slot % panels * tile, y = Math.floor(slot / panels) * tile;
     ctx.save();
-    ctx.translate((slot % panels) * tile, Math.floor(slot / panels) * tile);
+    ctx.translate(x, y);
     ctx.beginPath();
     ctx.rect(2, 2, tile - 4, tile - 4);
     ctx.clip();
     ctx.lineCap = 'round';
     paint();
     ctx.restore();
+    // 部分 WebView 会将绘制延迟到读回时才执行。逐格取回，避免最后一起画完所有树冠。
+    if (slot < 8) return;
+    const rgba = ctx.getImageData(x, y, tile, tile).data;
+    for (let i = 0; i < tile; i++)
+      data.set(rgba.subarray(i * tile * 4, (i + 1) * tile * 4), ((y + i) * pixels.width + x) * 4);
   }
   for (let i = 0; i < 2; i++) {
     patch(i, () => broadSpray(ctx, i, false));
+    yield;
     patch(i + 4, () => broadSpray(ctx, i, true));
+    yield;
     patch(i + 2, () => needleSpray(ctx, i));
+    yield;
     patch(i + 6, () => paintBark(ctx, i === 1));
+    yield;
   }
   // 烘入冠形只读上方的枝梢。独立画布避免 drawImage 自拷贝时复制整张目标纹理。
   const source = document.createElement('canvas');
@@ -270,6 +292,7 @@ export function treeAtlas(models) {
   source
     .getContext('2d')
     .drawImage(canvas, 0, 0, source.width, source.height, 0, 0, source.width, source.height);
+  yield;
   const shade = document.createElement('canvas');
   shade.width = source.width;
   shade.height = source.height;
@@ -278,31 +301,51 @@ export function treeAtlas(models) {
   sh.globalCompositeOperation = 'source-atop';
   sh.fillStyle = 'rgba(16,28,24,.50)';
   sh.fillRect(0, 0, shade.width, shade.height);
+  yield;
   for (const m of models) {
     patch(8 + m.tree, () => paintProfile(ctx, m, source, shade, 0.33, false));
+    yield;
     if (m.tree < 2) patch(12 + m.tree, () => paintProfile(ctx, m, source, shade, 0.33, true));
     else patch(11, () => paintProfile(ctx, m, source, shade, 1.88, false));
+    yield;
+    for (const [j, crown] of m.crowns.entries()) {
+      patch(14 + 2 * j, () => paintProfile(ctx, crown, source, shade, crown.angle, false));
+      yield;
+      patch(15 + 2 * j, () => paintProfile(ctx, crown, source, shade, crown.angle, true));
+      yield;
+    }
   }
+  // 枝梢和树皮留到所有冠形都画完再读，避免提前读回改变半透明像素的合成结果。
+  data.set(ctx.getImageData(0, 0, canvas.width, tile * 2).data);
+  canvas.width = source.width = shade.width = 1;
   // 透明处填上本格的平均色，缩小后的叶缘不发黑。
-  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height), data = pixels.data;
   const words = new Uint32Array(data.buffer);
-  for (let slot = 0; slot < panels * panels; slot++) {
-    const from = (slot % panels) * tile + Math.floor(slot / panels) * tile * canvas.width, sum = [0, 0, 0, 1];
+  for (let slot = 0; slot < panels * atlasRows; slot++) {
+    yield;
+    const from = (slot % panels) * tile + Math.floor(slot / panels) * tile * pixels.width, sum = [0, 0, 0, 1];
     for (let y = 0; y < tile; y += 3)
       for (let x = 0; x < tile; x += 3) {
-        const i = 4 * (from + y * canvas.width + x), a = data[i + 3];
+        const i = 4 * (from + y * pixels.width + x), a = data[i + 3];
         for (let k = 0; k < 3; k++) sum[k] += data[i + k] * a;
         sum[3] += a;
       }
     const mean = (sum[0] / sum[3]) | ((sum[1] / sum[3]) << 8) | ((sum[2] / sum[3]) << 16);
     for (let y = 0; y < tile; y++)
-      for (let x = 0, i = from + y * canvas.width; x < tile; x++, i++)
+      for (let x = 0, i = from + y * pixels.width; x < tile; x++, i++)
         if (words[i] >>> 24 < 40) words[i] = (words[i] & 0xff000000) | mean;
   }
-  const texture = new T.Texture(pixels);
+  texture.image = pixels;
   texture.needsUpdate = true;
-  texture.userData.canvas = canvas;
+}
+
+// 叶片和阴影共用一个纹理句柄。每画完一整格再交还主线程，避免打断同一格的半透明混合。
+// 初始地形队列在第一帧前清空，以后进树林、切季节都只换取样位置。
+export function treeAtlas(models, jobs) {
+  const texture = new T.Texture();
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 2;
+  const painting = paintAtlas(models, texture);
+  if (jobs) jobs.add(painting, 1, 'treeAtlas');
+  else for (const _ of painting);
   return texture;
 }

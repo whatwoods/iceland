@@ -3,7 +3,7 @@ import { voices, unit } from './voices.js';
 import { MIX } from './mix.js';
 
 // 下标同 drive/surfaces。泥不是新物理台面，雨后土路、苔藓低地按积水量变软。
-export function createRoad(ctx, to) {
+export function createRoad(ctx, to, recorded) {
   const surfaces = [0, 2, 5, 4, 8, 6, 7].map(i => ({ ...SURFACE_SOUND[i] }));
   Object.assign(surfaces[2], { grit: .6, gritHz: 1050 });
   Object.assign(surfaces[4], { howl: .25, low: .7, lowHz: 125, high: .3, highHz: 900, grit: .85, gritSlide: 1, gritHz: 1350, gritRate: .9, scrub: .5, gain: .32 });
@@ -53,7 +53,7 @@ export function createRoad(ctx, to) {
       if (stones && Math.random() < stones * (1 - .8 * wet) * v * elapsed * 5) {
         hit(to, 'stone', (.11 + Math.random() * .29) * v, .64 + Math.random() * .94, Math.random() - .5);
       }
-      band('crunch', to, 'grain', 1480, .59, .17 * snow * v, rate);
+      band('crunch', to, 'grain', 1480, .59, (recorded.has('drift') ? .11 : .17) * snow * v, rate);
       band('mud', to, 'roof', 490, 1.2, .45 * mud * v, rate);
       band('verge', to, 'grain', 630 + 420 * v, .87, .46 * load * (f.shoulder || 0), rate, .032);
       band('deck', to, 'deck', 190, .7, .42 * load * (f.bridge || 0), .18 + speed / 20, .027);

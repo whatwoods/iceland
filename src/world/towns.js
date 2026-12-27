@@ -20,22 +20,28 @@ export function townSigns(roads) {
   return function* distances(hit, dir) {
     const e = hit.s.edge,
       at = hit.s.along + hit.t * hit.s.len;
-    const queue = [[dir > 0 ? e.length - at : at, dir > 0 ? e.b : e.a]],
-      seen = new Set(),
-      found = new Map();
-    let count = 0;
+    const start = dir > 0 ? e.b : e.a, first = dir > 0 ? e.length - at : at;
+    const queue = [[first, start]], found = new Map();
+    // 只把更短的路径入队。每块路牌有自己的距离表，前后向分帧交错时不会相互覆盖。
+    const best = new Float64Array(roads.links.length).fill(Infinity);
+    best[start] = first;
+    let count = 0, second = Infinity;
     while (queue.length) {
       const [d, node] = queue.pop();
-      if (seen.has(node)) continue;
-      seen.add(node);
+      if (d > best[node]) continue;
       if (++count % 20 === 0) yield;
-      for (const [name, more] of targets.get(node) || [])
-        found.set(name, Math.min(found.get(name) ?? Infinity, d + more));
-      if (found.size >= 2 && d > [...found.values()].sort((a, b) => a - b)[1]) break;
+      const signs = targets.get(node);
+      if (signs) {
+        for (const [name, more] of signs)
+          found.set(name, Math.min(found.get(name) ?? Infinity, d + more));
+        if (found.size >= 2) second = [...found.values()].sort((a, b) => a - b)[1];
+      }
+      if (d > second) break;
       for (const [edge, sign] of roads.links[node]) {
         const n = sign > 0 ? edge.b : edge.a;
-        if (seen.has(n) || edge === e) continue;
         const cost = d + edge.length;
+        if (edge === e || cost >= best[n]) continue;
+        best[n] = cost;
         let l = 0,
           r = queue.length;
         while (l < r) {

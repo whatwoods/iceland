@@ -1,0 +1,272 @@
+/* 原有地名与绕车镜头留在中央。在两套横屏中都把导航靠近护照、车牌靠近车库。 */
+.home-front .home-id {
+  right: calc(var(--R) + 18.6rem);
+  gap: 1.4rem;
+  pointer-events: none;
+}
+.home-id .lv {
+  position: relative;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.home-id .lv-gauge {
+  position: absolute;
+  bottom: 0;
+  left: .4rem;
+  right: .4rem;
+  background: rgba(0,0,0,.17);
+  height: .36rem;
+  transform: skewX(-10deg);
+}
+.lv-gauge i, .hm-track span {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: currentColor;
+}
+.home-funds {
+  display: flex;
+  gap: .65rem;
+  white-space: nowrap;
+  align-items: baseline;
+  font-size: 1.6rem;
+}
+.hm-goal {
+  display: flex;
+  align-items: stretch;
+  background: rgba(12,14,16,.79);
+  clip-path: var(--cut-s);
+  height: 4.8rem;
+  min-width: 0;
+  pointer-events: auto;
+}
+.hm-goal button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-size: 1.9rem;
+  white-space: nowrap;
+}
+.hm-goal .home-stamps {
+  background: var(--y);
+  color: var(--k);
+  flex-shrink: 0;
+  padding: 0 1.6rem;
+  clip-path: var(--cut-s);
+}
+.hm-goal .home-destination {
+  gap: 1.6rem;
+  padding: 0 2rem 0 1.4rem;
+  text-align: left;
+  transition: background .16s;
+}
+.hm-goal .home-stamps+.home-destination { padding-left: .8rem; }
+.goal-title { min-width: 0; }
+.goal-title b, .goal-title em {
+  display: block;
+  font-style: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.16;
+}
+.goal-title b { font-size: 1.75rem; }
+.goal-title em { font-size: 1.3rem; color: var(--soft); }
+.goal-go {
+  display: flex;
+  gap: .6rem;
+  color: var(--y);
+  font-size: 1.7rem;
+  align-items: center;
+  flex-shrink: 0;
+}
+.goal-go i { display: flex; }
+.goal-go .ico { width: 2.2rem; height: 2.2rem; }
+.hm-goal button:active, .hm-goal button:focus-visible,
+body.pc .hm-goal button:hover { background: #f7f6f1; color: var(--k); box-shadow: none; }
+.hm-goal button:active *, .hm-goal button:focus-visible *,
+body.pc .hm-goal button:hover * { color: inherit; }
+.home-car {
+  position: absolute;
+  display: flex;
+  gap: .8rem;
+  align-items: center;
+  left: var(--L);
+  bottom: calc(var(--B) + 6.2rem);
+  max-width: 42%;
+  color: #fff;
+  text-shadow: var(--shade);
+  font-size: 1.75rem;
+  pointer-events: none;
+}
+.class-block {
+  display: inline-flex;
+  align-items: stretch;
+  font-size: 1.65rem;
+  background: var(--ink);
+  text-shadow: none;
+  padding-right: .9rem;
+  gap: .45rem;
+  line-height: 2.6rem;
+  transform: skewX(-10deg);
+}
+.home-car .class-block .cls {
+  height: auto;
+  font-size: 1.65rem;
+  border-radius: 0;
+}
+.class-block b { transform: skewX(10deg); }
+.home-car .model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-car .loan { flex-shrink: 0; color: var(--y); }
+.hm-track {
+  position: absolute;
+  bottom: 0;
+  height: .32rem;
+  background: rgba(255,255,255,.16);
+  color: var(--y);
+  inset-inline: 1.28rem;
+}
+body.pc .home-front .home-id { right: calc(var(--R) + 37rem); gap: 2.3rem; }
+body.pc .hm-goal { height: 6.4rem; clip-path: var(--cut); }
+body.pc .home-stamps { padding: 0 2.5rem; font-size: 2.6rem; clip-path: var(--cut); }
+body.pc .home-destination { padding: 0 3rem 0 2.6rem; gap: 3rem; }
+body.pc .goal-title em { font-size: 1.7rem; }
+body.pc .goal-title b { font-size: 2.4rem; }
+body.pc .goal-go { font-size: 2.1rem; }
+body.pc .home-car {
+  left: auto;
+  right: var(--R);
+  bottom: 3.7rem;
+  font-size: 2.5rem;
+  gap: 1.3rem;
+  max-width: 55%;
+}
+body.pc .class-block {
+  line-height: 3.5rem;
+  gap: .7rem;
+  font-size: 2.2rem;
+  padding-right: 1.5rem;
+}
+body.pc .home-car .class-block .cls { min-width: 4rem; font-size: 2.2rem; }
+body.pc .hm-track { inset-inline: 2rem; height: .4rem; }
+body.pc .home-menu .hm-row:hover .hm-track,
+body.pc .home-menu:not(:hover) .hm-row:focus .hm-track { color: var(--k); }
+body.pc .home-menu .hm-row.new { gap: 1rem; }
+body.pc .home-menu .hm-row.new::after { margin-left: .3rem; }
+body.pc .home-info p { max-width: min(52rem, 43vw); }
+body.phone .home-front .home-id .ft-name { display: none; }
+body.phone .hm-goal .goal-title { max-width: 22rem; }
+@media (max-aspect-ratio: 19/10) {
+  body.phone .home-front .home-id { gap: .9rem; }
+  body.phone .home-funds small, body.phone .goal-go span { display: none; }
+  body.phone .hm-goal .home-destination { gap: .6rem; padding-right: 1.4rem; }
+}
+@media (max-aspect-ratio: 8/5) {
+  body.phone .home-front .home-id { right: calc(var(--R) + 15rem); }
+  body.phone .home-corner { padding: 0 .45rem; }
+  body.phone .home-corner .icon-btn { min-width: 4.6rem; width: 4.6rem; }
+  body.phone .home-id .lv { padding-inline: 1.3rem; }
+  body.phone .home-funds .money { font-size: 1.8rem; }
+  body.phone .hm-goal .home-stamps { padding-inline: 1rem; }
+  body.phone .hm-row.go { font-size: 2.2rem; padding: 0 2rem; }
+  body.phone .hm-row { font-size: 1.7rem; }
+  body.pc .home-menu .hm-row { width: 33rem; font-size: 3rem; }
+  body.pc .home-menu .hm-row.go { font-size: 4.1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-front .hm-row { animation: none; transition: none; }
+}
+
+/* 路线按原比例绘制。列表只描轮廓，详情再看路网、起终点和海拔。 */
+.hp-row .route-shape {
+  width: 15rem;
+  flex: none;
+  height: 6.2rem;
+}
+.hp-row .rt { min-width: 7rem; text-align: right; }
+body.pc .hp-row .rt { min-width: 14rem; }
+body.pc .hp-row:is(.picked,:focus,:hover) .route-shape { filter: brightness(0); }
+.hp-row.picked, .el-poster.picked { box-shadow: inset .45rem 0 0 var(--y); }
+.hp-plan {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: .25rem;
+  margin-block: 1rem;
+}
+.hp-plan .route-shape {
+  width: 100%;
+  min-width: 0;
+  height: 15.4rem;
+  display: block;
+}
+.hp-section {
+  background: rgba(15,13,9,.42);
+  display: flex;
+  align-items: center;
+  padding: .2rem .8rem;
+  gap: 1rem;
+}
+.hp-section span {
+  flex-shrink: 0;
+  font-size: 1.4rem;
+  color: var(--soft);
+}
+.hp .hp-section canvas.ridge.wide { min-width: 0; height: 3.2rem; }
+.hp .hp-dismiss {
+  position: absolute;
+  top: .9rem;
+  right: .9rem;
+  min-width: 44px;
+  min-height: 44px;
+}
+.hp:not(.split) .hp-sheet .hd { padding-right: 5.5rem; }
+.hp.split .hp-dismiss { display: none; }
+.hp .hp-sheet {
+  max-height: calc(100% - var(--B) - var(--T));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body.pc .hp.split .hp-sheet { max-height: calc(100% - 19rem - var(--B)); }
+body.pc .hp.split.trips .hp-sheet { max-height: calc(100% - 13rem - var(--B)); }
+body.pc .hp-sheet .hp-section span { font-size: 1.65rem; }
+body.pc .hp .hp-sheet .btns {
+  position: sticky;
+  bottom: -2.4rem;
+  background: #211e18;
+  padding-bottom: 2.4rem;
+  margin-bottom: -2.4rem;
+}
+body.phone .hp .hp-sheet {
+  bottom: var(--B);
+  box-shadow: -1rem 0 3rem #0009;
+}
+body.phone .hp-plan {
+  grid-template-columns: 1.4fr 1fr;
+  height: 6.8rem;
+  gap: .5rem;
+  margin-block: .5rem;
+}
+body.phone .hp-plan .route-shape { height: 6.8rem; }
+body.phone .hp-section {
+  min-width: 0;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 0;
+  padding: .4rem;
+  justify-content: space-between;
+}
+body.phone .hp .hp-section canvas.ridge.wide { height: 4rem; }
+body.phone .hp .hp-sheet .btns {
+  position: sticky;
+  bottom: -1.6rem;
+  background: #211e18;
+  padding-bottom: 1.6rem;
+  margin-bottom: -1.6rem;
+}
+body.phone .hp .hp-sheet .btn { min-height: 44px; }
+body.phone .hp .hp-sheet .hd h3 { line-height: 1.15; }
+body.phone .hp .hp-sheet .hd { min-height: 4.4rem; }
+body.phone .hp .hp-sheet .btns { margin-top: .8rem; }
+@media (max-aspect-ratio: 4/3) {
+  body.pc .hp-row .route-shape { width: 9rem; }
+  body.pc .hp-row .rt { min-width: auto; }
+}

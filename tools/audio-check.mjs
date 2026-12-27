@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const work = path.resolve(process.env.AUDIO_DIR || (fs.existsSync('../../real/sound') ? '../../real/sound' : 'shots/audio'));
-const out = path.join(work, 'compare'), sr = 24000;
+const rich = process.env.RECORDINGS === '1';
+const out = path.join(work, rich ? 'recordings' : 'compare'), sr = 24000;
 const rolling = { speed: 22 };
 const cases = {
   cruise: { ...rolling, wind: .22, engine: true }, wind: { wind: 1 }, shelter: { wind: 1, open: .38 }, sandstorm: { wind: .96, sand: 1 },
@@ -32,14 +33,15 @@ const cases = {
   geyser: { jet: 1 }, bubbles: { pot: 1 }, steam: { steam: 1 },
   mixed: { speed: 45, wind: 1, rain: .9, wet: 1, engine: true, surf: 1, black: 1, pass: true, wall: 1, slip: 1.6 },
   speed: { sweep: true }, distance: { ramp: 'fall' }, riverDistance: { ramp: 'stream' },
+  trafficFade: { pass: true }, trafficIdle: { pass: true },
   levels: { speed: 20, wind: .75, ev: true }, modes: { speed: 27, rain: .8, ev: true },
 };
 
 // 在每个渲染块边界挂起，以 30 Hz 喂真实帧。只把手动挂起的离线时钟标成 running。
-async function render({ name, options: o, sr }) {
+async function render({ name, options: o, sr, rich }) {
   let clock = 0, seed = 5483;
   Math.random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
-  const seconds = o.sweep || o.ramp ? 10 : ['levels', 'modes', 'sea', 'beach', 'mixed', 'passing', 'geyser'].includes(name) ? 7 : 5;
+  const seconds = o.sweep || o.ramp ? 10 : ['levels', 'modes', 'sea', 'beach', 'mixed', 'passing', 'geyser', 'trafficFade', 'trafficIdle'].includes(name) ? 7 : 5;
   const ctx = new OfflineAudioContext(2, sr * seconds, sr), nodes = [], sources = [], loops = new Map();
   const make = ['Gain', 'Oscillator', 'BufferSource', 'StereoPanner', 'BiquadFilter', 'DynamicsCompressor', 'Delay', 'Convolver', 'WaveShaper'];
   for (const type of make) {
@@ -51,7 +53,7 @@ async function render({ name, options: o, sr }) {
         sources.push(node);
         const start = node.start.bind(node);
         node.start = (...args) => {
-          if (node.loop) loops.set(node.buffer, node.loopEnd);
+          if (node.loop) loops.set(node.buffer, [node.loopStart, node.loopEnd]);
           args[0] = Math.max(clock, args[0] || 0);
           start(...args);
         };
@@ -71,11 +73,13 @@ async function render({ name, options: o, sr }) {
   const car = {
     spec: { engine: { electric: !o.engine, cylinders: 4, idle: 830, redline: 6700 }, mass: 1350 },
     body: { x: 0, z: 0, vx: 0, vz: 0 }, tel: { rpm: o.rpm || 3600, gear: 3, throttle: o.rpm ? 0 : .68, heading: Math.PI, speed: 0 },
-    wheels: Array.from({ length: 4 }, (_, i) => ({ contact: true, front: i < 2, R: .32, surface: o.surface || 0 })),
+    wheels: Array.from({ length: 4 }, (_, i) => ({ contact: true, front: i < 2, R: .32, load: 3000, surface: o.surface || 0 })),
   };
   const v = { x: 500003.6, y: 492120, ux: 0, uy: -1, target: 42, speed: 41 };
   const f = { mode: 'drive', x: 500000, y: 492000, car, traffic: [], splashes: 0, cover: 0, ...o };
   const target = new EventTarget(), a = createAudio(target);
+  // 两轮共用同样的总线断言。RECORDINGS=1 时额外测纹理音，转场另见 sound-check.mjs。
+  a.setRecordings(rich); a.setMusicVolume(0);
   if (!o.engine && !o.ev && !o.pass) a.setLevel('engine', 0);
   if (name === 'mixed') a.setVolume(1);
   target.dispatchEvent(new Event('pointerdown'));
@@ -93,7 +97,23 @@ async function render({ name, options: o, sr }) {
     if (o.depth && t >= 1) { f.splashes = 1; car.tel.wade = o.depth; }
     if (o.ramp) f[o.ramp] = Math.max(0, 1 - Math.abs(t - 5) / 5) ** 2;
     if (o.plane) f.planeGap = (3.5 - t) * 62;
-    if (o.pass) { v.y = 492000 + Math.min(110, (3.5 - t) * v.speed); f.traffic = [v]; }
+    if (name === 'trafficFade' || name === 'trafficIdle') {
+      // 固定左右距离，自己静止，单独听车流。前者用电车隔离风噪，后者用等候车辆隔离引擎。
+      f.traffic = [v];
+      v.y = f.y;
+      v.flash = 1.6 - (t % 1.6);
+      if (name === 'trafficFade') {
+        v.model = t < 2 ? 'D' : 'ev';
+        v.speed = t < 1 || t >= 3 ? 38 : 0;
+        v.cover = t < 1 || t >= 6 ? 0 : (t >= 3 && t < 4) || t >= 5 ? .25 : 1;
+        v.parked = t >= 1 && t < 2;
+      } else {
+        v.model = t >= 3 && t < 4.5 ? 'ev' : 'D';
+        v.speed = v.target = 0;
+        v.parked = t >= 1.5 && t < 3;
+        v.cover = t < 5.75 ? 1 : 0;
+      }
+    } else if (o.pass) { v.y = 492000 + Math.min(110, (3.5 - t) * v.speed); f.traffic = [v]; }
     const speed = o.sweep ? i / (30 * seconds - 1) * 200 / 3.6 : o.speed || 0;
     car.tel.speed = speed;
     for (const w of car.wheels) {
@@ -110,6 +130,18 @@ async function render({ name, options: o, sr }) {
     a.step(car); a.frame(1 / 30, f);
   };
   frame(0);
+  if (rich) {
+    await window.pendingSound();
+    // 涉水和远近瀑布会在片段中才首次出现，先把同一组解码好，避免受测试机速度影响。
+    if (o.depth || o.ramp) {
+      const key = o.depth ? 'wet' : o.ramp;
+      const old = f[key];
+      f[key] = .1;
+      a.frame(1 / 30, f);
+      await window.pendingSound();
+      f[key] = old;
+    }
+  }
 
   if (o.engine || o.pass) {
     while (a.engines.queued) await new Promise(r => setTimeout(r, 20));
@@ -128,8 +160,8 @@ async function render({ name, options: o, sr }) {
   }
   const pcm = await done;
   let seam = 0;
-  for (const [b, end] of loops) for (let ch = 0; ch < b.numberOfChannels; ch++) {
-    const d = b.getChannelData(ch).subarray(0, end ? Math.round(end * b.sampleRate) : b.length);
+  for (const [b, [start, end]] of loops) for (let ch = 0; ch < b.numberOfChannels; ch++) {
+    const d = b.getChannelData(ch).subarray(Math.round(start * b.sampleRate), end ? Math.round(end * b.sampleRate) : b.length);
     let energy = 0, peak = 0;
     for (let i = 1; i < d.length; i++) {
       const diff = d[i] - d[i - 1];
@@ -195,10 +227,33 @@ try {
   const queue = tasks.slice(), results = new Map(), js = (Array.isArray(bundle) ? bundle[0] : bundle).output[0].code;
   async function run() {
     const page = await browser.newPage();
+    if (rich) {
+      const files = Object.fromEntries(fs.readdirSync('public/audio').filter(f=>!['horizon.bin','race.bin','finish.bin'].includes(f))
+        .map(f=>['audio/'+f, fs.readFileSync('public/audio/'+f).toString('base64')]));
+      await page.evaluate(files => {
+        const decoding = new Set(), missing = [];
+        const proto = OfflineAudioContext.prototype, decode = proto.decodeAudioData;
+        proto.decodeAudioData = function (...args) {
+          const p = decode.call(this, ...args);
+          decoding.add(p);
+          p.then(()=>decoding.delete(p),()=>missing.push('解码'));
+          return p;
+        };
+        window.fetch = async name => {
+          if (!(name in files)) missing.push(name);
+          return new Response(Uint8Array.from(atob(files[name]), x=>x.charCodeAt(0)));
+        };
+        window.pendingSound = async () => {
+          await new Promise(r=>setTimeout(r, 0));
+          await Promise.all(decoding);
+          if (missing.length) throw Error(missing);
+        };
+      }, files);
+    }
     await page.addScriptTag({ content: 'window.testAudio = () => {\n' + js + '\nreturn AudioTest; };' });
     while (queue.length) {
       const [name, options] = queue.shift();
-      const { wav, ...r } = await page.evaluate(render, { name, options, sr });
+      const { wav, ...r } = await page.evaluate(render, { name, options, sr, rich });
       results.set(name, r);
       save(name, wav);
       console.log(name, r.db.toFixed(1), r.peak.toFixed(4), r.seam.toFixed(2), r.nodes, r.sources);
@@ -211,7 +266,7 @@ try {
 }
 fs.writeFileSync(path.join(out, 'metrics.json'), JSON.stringify(rows, null, 2));
 for (const [name, r] of Object.entries(rows)) {
-  const min = ['drip', 'floe', 'stone', 'splash', 'distant', 'gull', 'puffin', 'plover', 'sheep', 'passing'].includes(name) ? -58 : -52;
+  const min = ['trafficFade', 'trafficIdle', 'drip', 'floe', 'stone', 'splash', 'distant', 'gull', 'puffin', 'plover', 'sheep', 'passing'].includes(name) ? -58 : -52;
   assert(r.db >= min && r.db <= -20, name + ' RMS ' + r.db);
   assert(r.peak < .89, name + ' 峰值');
   assert(r.seam < 6, name + ' 循环接缝');
@@ -223,6 +278,18 @@ function adjacent(values, start, end, test, name) {
     const diff = values[i] - values[i - 1];
     assert(test(diff), name + ' 第 ' + i + ' 窗变化 ' + diff.toFixed(2) + ' dB');
   }
+}
+if (rows.trafficFade) {
+  const w = rows.trafficFade.windows;
+  assert(Math.max(...w.slice(0, 12), ...w.slice(26)) < -85, '隐藏车辆、熄火停车和静止电车必须无声');
+  const loud = Math.max(...w.slice(17, 20)), left = Math.max(...w.slice(13, 16)), right = Math.max(...w.slice(21, 24));
+  assert(loud > -54 && loud - left > 8 && loud - right > 8, '自己静止也能听到驶过的车，车影渐入渐出时风噪随动');
+  assert(Math.abs(left - right) < 5, '相同覆盖率');
+}
+if (rows.trafficIdle) {
+  const w = rows.trafficIdle.windows;
+  assert(w[4] > -60 && w[21] > -60, '临时等车和重新开车保留怠速');
+  assert(Math.max(...w.slice(8, 18), ...w.slice(25)) < -85, '熄火停车、换成电车和移出车流后无引擎残留');
 }
 if (rows.speed) {
   const { windows, colour } = rows.speed;

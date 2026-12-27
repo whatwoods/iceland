@@ -1,8 +1,10 @@
 import garage from '../generated/garage.js';
 import { coursePoint } from './course.js';
+import { feedback, rivalView } from './rival-motion.js';
 import { follow } from '../world/navigation.js';
 import { COUNT, crew, cutLine, lead, push, wish } from './elite.js';
-import { aim, paceOf, pull, slowFirst, tempo } from './rivals.js';
+import { aim, eligibleRivals, paceOf, pull, rivalModels, tempo } from './rivals.js';
+export { entrants } from './rivals.js';
 
 // 碰撞盒取半宽、半长，后视镜不算
 export const bounds = {};
@@ -12,17 +14,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const GLOW = [0.15, 0.25];
 /** 玩家离自己前后几米以内就让出一条道。 */
 const ROOM = 8;
+const LANE_SPEED = 3.5; // 换道时横向每秒最多走几米
 /** 熔岩第一次封路在多少米：新手车要先跑起来。 */
 const FIRST = 330;
 /** 熔岩封口给的余量，秒：第一道是从静止开过去的，多给一点；再往后水平 0.45 靠右也刚好赶得上。 */
 const GRACE = [12, 10];
-export const entrants = {
-  D: ['C', 'box', 'D', 'open', 'camper', 'pickup'],
-  C: ['awd', 'pickup', 'box', 'open', 'C', 'coupe'],
-  B: ['awd', 'B', 'coupe', 'awd', 'box', 'C'],
-  A: ['gt', 'buggy', 'ev', 'coupe', 'awd', 'B'],
-  S: ['super', 'classic', 'gt', 'ev', 'buggy', 'awd'],
-};
 // 终章八段和名路的底数；普通赛事的对手在 rivals.js。
 const pace = { road: 31, circuit: 25, rally: 25, cross: 23, expedition: 23, duel: 30, showcase: 27 };
 const difficulty = { easy: 0.79, normal: 0.93, hard: 1.06 };
@@ -102,7 +98,11 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
     traffic = traffic.filter((v) => v === manualCar);
   }
   const { course, event } = race;
-  if (d.yield > 0) return backOff(d, course, bodies, manualCar, dt);
+  const speedBefore = d.speed, xBefore = d.pose?.x, yBefore = d.pose?.y;
+  if (d.yield > 0) {
+    backOff(d, course, bodies, manualCar, dt);
+    return feedback(d, speedBefore, xBefore, yBefore, dt);
+  }
   const q = coursePoint(course, d.meters, d.q),
     far = coursePoint(course, d.meters + Math.max(15, d.speed * 1.25), d.far);
   const angle = Math.acos(clamp(q.ux * far.ux + q.uy * far.uy, -1, 1));
@@ -125,7 +125,10 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   const narrowTurn = width < 1.1 || angle > (event.elite ? 0.4 : 0.14);
   let ahead;
   for (const v of traffic) {
-    if (v === d || v.finish || v.meters <= d.meters || v.meters - d.meters > 24) continue;
+    if (v === d || v.finish || v.meters <= d.meters) continue;
+    // 直道追上慢车时预留反应和制动距离。速度差达到 30 米/秒时，望到前面 24 米才刹已经来不及。
+    const gain = Math.max(0, d.speed - v.speed);
+    if (v.meters - d.meters > Math.max(24, 9 + gain * (.45 + gain / 13))) continue;
     if ((narrowTurn || Math.abs(v.lane - d.lane) < 2.15) && (!ahead || v.meters < ahead.meters)) ahead = v;
   }
   let newLane = preferred;
@@ -144,13 +147,23 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
     newLane = d.lane >= me.lane ? width : -width;
   d.targetLane = newLane;
   for (const other of traffic) {
-    if (other !== d && !other.finish && Math.abs(other.meters - d.meters) < 8 && Math.abs(other.lane - newLane) < 2.05) {
+    if (other === d || other.finish || Math.abs(other.meters - d.meters) >= 8) continue;
+    // 直道贴着前车准备超车时，先回到同一条轮迹再向外切。两车纵向还有空隙，
+    // 即便横向会先接近，前车也不能把后车锁死在自己身后。旁车照常检查。
+    if (other === ahead && !narrowTurn && d.factor > other.factor &&
+        other.meters - d.meters > d.pose.bounds.length + other.pose.bounds.length + .12 &&
+        Math.abs(other.lane - newLane) >= 2.05) continue;
+    const gap = Math.abs(other.lane - d.lane);
+    const next = Math.abs(other.lane - d.lane - clamp(newLane - d.lane, -dt * LANE_SPEED, dt * LANE_SPEED));
+    if ((next < gap && next < d.pose.bounds.width + other.pose.bounds.width + .22) || Math.abs(other.lane - newLane) < 2.05) {
       d.targetLane = d.lane;
       break;
     }
   }
-  if (ahead && ahead.meters - d.meters < 11)
-    target = Math.min(target, Math.max(0, ahead.speed + (ahead.meters - d.meters - 6) * 1.8));
+  if (ahead) {
+    const gap = ahead.meters - d.meters - (narrowTurn ? 9.5 : 6.5);
+    target = Math.min(target, Math.max(0, ahead.speed + Math.min(gap * 1.55, Math.sqrt(13 * Math.max(0, gap)))));
+  }
   if (field && (event.points || q.half < 2.4)) {
     const aheadPoint = coursePoint(course, d.meters + Math.max(7, d.speed * 0.55), d.ahead);
     const usable = (offset) =>
@@ -168,15 +181,20 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
     } else d.blocked = false;
   }
   const previousLane = d.lane;
-  d.lane += clamp(d.targetLane - d.lane, -dt * 3.5, dt * 3.5);
-  d.speed += clamp(target - d.speed, -dt * 9, dt * (event.elite ? push(d, target) : event.leg ? 5.7 + d.factor : pull(d, race)));
+  d.lane += clamp(d.targetLane - d.lane, -dt * LANE_SPEED, dt * LANE_SPEED);
+  // 名路的车手仍有各自的跑法，对手的加速和极速也受真车限制。代驾沿用演出节奏。
+  const accel = event.elite
+    ? (d === race.auto ? push(d, target) : Math.min(push(d, target), pull(d, race)))
+    : event.leg ? 5.7 + d.factor : pull(d, race);
+  d.speed += clamp(target - d.speed, -dt * 9, dt * accel);
   let delta = d.speed * dt;
-  if (ahead && ahead.meters > d.meters && (narrowTurn || Math.abs(ahead.lane - d.lane) < 2.05)) {
-    delta = Math.min(delta, Math.max(0, ahead.meters - d.meters - (narrowTurn ? 10 : 6)));
+  // 弯道留距由上面的目标速度控制。仅在实际车身将重叠时限制位移，避免刚入弯就把并排车刹停。
+  if (ahead && ahead.meters > d.meters && Math.abs(ahead.lane - d.lane) < d.pose.bounds.width + ahead.pose.bounds.width + .1) {
+    delta = Math.min(delta, Math.max(0, ahead.meters - d.meters - d.pose.bounds.length - ahead.pose.bounds.length - .25));
     d.speed = delta / dt;
   }
   if (d.meters + delta >= course.length)
-    d.finish = race.elapsed + Math.max(0, (course.length - d.meters) / Math.max(0.01, d.speed));
+    d.finish = race.elapsed + (race.coastTime || 0) + Math.max(0, (course.length - d.meters) / Math.max(0.01, d.speed));
   d.meters = Math.min(course.length, d.meters + delta);
   const pose = coursePoint(course, d.meters, d.nextPose);
   pose.bounds = bounds[d.model];
@@ -186,7 +204,10 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   if (d.pose && !d.finish && overlapsTraffic(d, pose, bodies, manualCar)) {
     const center = coursePoint(course, d.meters, d.center);
     let clear = false;
-    for (const side of [previousLane, -width, width, 0]) {
+    // 避碰也遵守换道速度。直接试道路另一侧会让车一帧跳过中线，穿过中间的车。
+    const move = dt * LANE_SPEED;
+    for (const side of [previousLane, Math.max(-width, previousLane - move), Math.min(width, previousLane + move)]) {
+      if (Math.abs(side - previousLane) > move + 1e-6) continue;
       pose.x = center.x + pose.uy * side;
       pose.y = center.y - pose.ux * side;
       if (!overlapsTraffic(d, pose, bodies, manualCar)) {
@@ -208,18 +229,22 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   d.nextPose = d.pose || {};
   d.pose = pose;
   d.stopped = d.speed < 0.3 ? d.stopped + dt : 0;
-  // 停稳就算离场：不再画，也不挡下一圈的路。
-  if (d.out && d.speed < 0.5) d.finish = Infinity;
+  // 停稳就算离场。短暂保留车身渐隐，不挡下一圈的路。
+  if (d.out && d.speed < .5) {
+    d.finish = Infinity;
+    d.parkedAt = race.elapsed + (race.coastTime || 0);
+  }
+  feedback(d, speedBefore, xBefore, yBefore, dt);
   d.maxStopped = Math.max(d.maxStopped, d.stopped);
 }
 export class Race {
   /** 杯赛限车：不合规矩的对手换成同级里合适的车，不够就再往低一级找，尽量不重样。 */
   only(fits) {
-    const pool = [...new Set([...entrants[this.event.class], ...entrants.C, ...entrants.B, ...entrants.D])].filter(fits);
+    const pool = eligibleRivals(this.event, fits);
     if (!pool.length) return;
     for (const d of this.ai) {
       if (fits(d.model)) continue;
-      const times = (id) => this.ai.filter((o) => o.model === id).length;
+      const times = (id) => this.grid.filter((o) => o.model === id).length;
       d.model = pool.reduce((a, b) => (times(b) < times(a) ? b : a));
       d.pose.bounds = bounds[d.model];
     }
@@ -236,13 +261,19 @@ export class Race {
   aim() {
     if (this.next < this.checks.length) this.gate = coursePoint(this.course, this.checks[this.next]);
   }
+  /** 对手的显示位置，刹车灯和环境反射也看这里。 */
+  rivalView(d, roads) { return rivalView(d, this, roads); }
   /** 冲线后的慢镜头里对手接着往前开。 */
   coast(dt) {
     for (const d of this.ai) advanceDriver(d, this, dt, null, this.grid, this.auto);
+    this.coastTime += dt;
   }
   /** 追车：自己排在线上，对手按先后已经走了。改了对手强度要重摆一次。 */
   stage() {
-    for (const d of this.ai) Object.assign(d, { meters: 9, speed: 0, finish: 0, lane: d.preference * Math.min(1.7, d.pose.half * 0.5) });
+    for (const d of this.ai) Object.assign(d, {
+      meters: 9, speed: 0, finish: 0, brake: 0, brakeHold: 0, viewYaw: null,
+      lane: d.preference * Math.min(1.7, d.pose.half * 0.5),
+    });
     this.auto.meters = 0;
     Object.assign(this.auto.pose, coursePoint(this.course, 0));
     this.rolled = undefined;
@@ -271,7 +302,9 @@ export class Race {
     this.event = event;
     this.course = course;
     this.elapsed = 0;
-    this.count = 3;
+    this.coastTime = 0;
+    // 追逐赛的先行车辆从 -COUNT 排到发车时刻，倒计时要和它们使用同一个起点。
+    this.count = event.rule === 'catch' ? COUNT : 3;
     // grid：赛前镜头，按下出发才开始倒数。
     this.phase = 'countdown';
     this.rewound = false;
@@ -305,7 +338,7 @@ export class Race {
       d.pose.y -= d.pose.ux * d.lane;
       return d;
     };
-    const models = event.rivals || slowFirst(entrants[event.class].slice(0, size));
+    const models = rivalModels(event, size, playerModel);
     this.ai = Array.from({ length: size }, (_, i) => {
       const factor = !event.elite && !event.leg ? paceOf(event, i, setting) :
         (0.98 + (i % 2) * 0.008 + Math.floor(i / 2) * 0.024) * (difficulty[setting] || difficulty.normal);
@@ -428,14 +461,19 @@ export class Race {
         const push = lateral
           ? Math.sign(side || 1) * (across + 0.01)
           : Math.sign(front || -1) * (along + 0.01);
-        car.x += push * (lateral ? d.pose.uy : d.pose.ux);
-        car.y += push * (lateral ? -d.pose.ux : d.pose.uy);
+        // 和路遇一样，按碰撞面法线方向的相对速度算冲击。轻擦仍算碰车，但不断连段。
+        const nx = lateral ? d.pose.uy : d.pose.ux, ny = lateral ? -d.pose.ux : d.pose.uy;
+        const slide = lateral && d.previous && dt > 0
+          ? ((d.pose.x - d.previous.x) * nx + (d.pose.y - d.previous.y) * ny) / dt : 0;
+        const closing = Math.sign(push) * ((lateral ? clamp(slide, -LANE_SPEED, LANE_SPEED) : d.speed) - car.vx * nx - car.vy * ny);
+        car.x += push * nx;
+        car.y += push * ny;
         this.auto.pose.x = car.x;
         this.auto.pose.y = car.y;
         const drag = 0.94 ** (dt * 90);
         car.vx *= drag;
         car.vy *= drag;
-        car.impact = 0.8;
+        car.impact = Math.max(car.impact || 0, clamp(closing / 9, 0.2, 1));
         d.speed *= 0.98 ** (dt * 90);
       }
     }

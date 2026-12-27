@@ -22,7 +22,7 @@ export function fillTownGround(target, offset) {
 const cityRects = towns.areas.map(([x, y, w, h]) => `ivec4(${x},${y},${w},${h})`).join(',');
 
 // 田埂留长草。CPU 的割茬高度和地面着色按同一地块种子取样。
-function parcelSeed(row, column) {
+export function parcelSeed(row, column) {
   let n = Math.imul(row, 1103515245) ^ Math.imul(column, 12345);
   n = Math.imul(n ^ (n >>> 16), 2246822519);
   return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
@@ -214,6 +214,10 @@ export const meadowLowTerrain = `
        canopy=mix(crop,canopy,max(habitat.r,habitat.g));
      }
      dry=mix(dry,canopy,(1.-snow)*growth*(.80-.38*smoothstep(160.,1150.,d)));
+     // 低档没有逐层草叶。贴近地面时，用现有的草叶底色和枯枝噪声补回草根遮光。
+     float undergrowth=(1.-smoothstep(4.,14.,d))*(1.-smoothstep(.004,.036,1.-N.y));
+     float groundLight=clamp(.804-.105*(1.-smoothstep(2.5,4.9,d))+.31*(litter.b-.5)+.35*(ground.g-.30),.57,1.03);
+     dry*=mix(1.,groundLight,undergrowth*growth*(1.-snow));
    }
  }
  if(id==8&&snow<.95&&layer==2&&!parking)

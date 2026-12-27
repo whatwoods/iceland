@@ -1,5 +1,6 @@
 import { project } from './projection.js';
 import { braidGLSL } from './braids.js';
+import { reflectionEdgeGLSL } from '../render/scene-color.js';
 
 // 冰川湖、泥水湖的位置：[中心, 内半径, 外半径]。水质见 docs/水体.md 的系数表。
 const at = (lat, lon) => project(lat, lon).map((v) => v.toFixed(0) + '.').join(',');
@@ -7,6 +8,35 @@ const disc = ([lat, lon, near, far]) => `(1.-smoothstep(${near}.,${far}.,length(
 const lagoon = [64.05, -16.18, 1600, 4800];
 const milky = [[64.0184, -16.392, 900, 1500], [64.0274, -16.8886, 1700, 2600]].map(disc);
 const myvatn = [65.60, -17.0, 5200, 7000], silica = [63.8796, -22.4481, 260, 420];
+
+export const shoreMirrorGLSL = `${reflectionEdgeGLSL}
+// 岸上的山、房子和冰块来自平面倒影，盖在天空 env 上。反射线打到一两百米外的景物上再投进倒影图：掠视时自然竖着拉长。
+// 取几点当作竖向的抹开：浪坡越乱抹得越长，横向几乎不动。
+vec3 shoreMirror(vec3 env,vec3 V,vec2 tilt,float rough,float dist,float level){
+ if(mirrorValid<.5||level<.05)return env;
+ level*=(1.-smoothstep(5.,8.,abs(local.y-mirrorHeight)))*(1.-smoothstep(3300.,4200.,dist));
+ if(level<.005)return env;
+ // 远处的水面几乎和视线平行，取得太近会落在倒影图里挖掉的湖面上，映成一条亮线：越远打得越远、越高。
+ vec3 seen=vec3(0.);float share=0.,spread=sqrt(rough);
+ vec2 toward=normalize(vec2(V.x,-V.z)+1e-4);
+ float jitter=.3*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
+ for(int i=0;i<3;i++){
+   vec3 Q=reflect(-V,waveNormal(tilt*.8+(float(i)-1.+.7*jitter)*.62*spread*toward));
+   // 朝下的反射线会被下一排浪遮住。直接抬高取样线会把天际线的一格拉成竖条。
+   // 先按原始仰角给出岸景的可见度，接近水平方向时逐渐退回天光。
+   float clear=smoothstep(-.004,.027,Q.y);
+   Q.y=max(.004+.018*smoothstep(120.,900.,dist),Q.y);
+   vec4 uv=mirrorMatrix*vec4(vec3(local.x,mirrorHeight,local.z)+Q*max(min(240.,40.+dist),dist*.5),1.);
+   vec2 st=uv.xy/max(uv.w,.01)*.5+.5;
+   vec2 border=smoothstep(vec2(-.10,0.),vec2(0.,.05),st)*(1.-smoothstep(vec2(1.,.95),vec2(1.10,1.),st));
+   vec4 m=textureLod(lakeMirror,clamp(st,.002,.998),0.);
+   float keep=clear*border.x*step(0.,uv.w)*mix(1.,border.y,step(st.y,.5));
+   seen+=reflectedColor(m)*keep;share+=m.a*keep;
+ }
+ reflectedShare=share*level/3.;
+ return env*(1.-reflectedShare)+seen*level/3.;
+}
+`;
 
 // 用在地形着色器里。要求前面已有 airGLSL、fordGLSL、surfGLSL、waterSurfaceGLSL、frozenWater。
 export const waterShadeGLSL = `
@@ -16,13 +46,19 @@ struct Water{float inland,sea,fringe,fetch,calm,channel,silt,steep;vec2 flow;flo
 // 河面细波：三角格上每个顶点各按自己那一格的流向旋转、推移，再按重心坐标混合。
 // 流向逐格不同，直接拿它转全局坐标会把导数撑爆。
 int riverCode(vec2 at){return int(mapByte(ivec2(floor((at-gridOrigin)/400.)),hydroSize,0)*255.+.5);}
-// 流向格 400 米一格，直接取会在河心切出方块：四格按远近合起来，返回 (是河, 泥沙)。空格子跟着邻居走。
-vec2 riverNature(vec2 at){
- vec2 g=(at-gridOrigin)/400.-.5,f=fract(g);ivec2 i=ivec2(floor(g));
- vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y)+.04;
- vec4 c=255.*vec4(mapByte(i,hydroSize,0),mapByte(i+ivec2(1,0),hydroSize,0),mapByte(i+ivec2(0,1),hydroSize,0),mapByte(i+1,hydroSize,0));
- float river=dot(w,step(.5,c)),silt=dot(w,step(127.5,c));
+vec2 streamType(vec4 weight,vec4 water,vec4 mud){
+ float river=dot(weight,water),silt=dot(weight,mud);
  return vec2(smoothstep(.12,.45,river),smoothstep(.12,.45,silt/max(.01,river))*smoothstep(.04,.16,river));
+}
+// 同一组 400 米格网同时提供泥沙颜色和河滩轮廓。水色按距离连续插值；
+// 河滩保留 braidDepth 的权重和覆盖范围，车轮碰水的位置不随调色改变。
+vec2 riverNature(vec2 at,out vec2 bed){
+ vec2 g=(at-gridOrigin)/400.-.5,f=fract(g);ivec2 i=ivec2(floor(g));
+ vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);
+ vec4 c=255.*vec4(mapByte(i,hydroSize,0),mapByte(i+ivec2(1,0),hydroSize,0),mapByte(i+ivec2(0,1),hydroSize,0),mapByte(i+1,hydroSize,0));
+ vec4 water=step(.5,c),mud=step(127.5,c);
+ bed=streamType(w+.04,water,mud);
+ return streamType(w*1.16,water,mud);
 }
 ${braidGLSL}
 vec2 riverFlow(int code,vec2 other){
@@ -31,7 +67,7 @@ vec2 riverFlow(int code,vec2 other){
 }
 vec4 riverWaves(vec2 p,vec2 anchor,vec2 dx,vec2 dy,vec2 flow,float t,out float streak){
  const float size=34.;
- vec2 home=mod(anchor,8704.),q=(p+home)/size,s=q+(q.x+q.y)*.36602540,i=floor(s),f=s-i;
+ vec2 home=wavePhase[6],q=(p+home)/size,s=q+(q.x+q.y)*.36602540,i=floor(s),f=s-i;
  vec2 mid=f.x>f.y?vec2(1.,0.):vec2(0.,1.);
  vec3 w=vec3(1.-max(f.x,f.y),abs(f.x-f.y),min(f.x,f.y));
  w=w*w*w;w/=w.x+w.y+w.z;
@@ -41,7 +77,8 @@ vec4 riverWaves(vec2 p,vec2 anchor,vec2 dx,vec2 dy,vec2 flow,float t,out float s
   if(share<.02)continue;
   vec2 c=i+(k==0?vec2(0.):k==1?mid:vec2(1.)),corner=(c-(c.x+c.y)*.21132487)*size;
   vec2 run=riverFlow(riverCode(corner-home+anchor+vec2(500000.,400000.)),flow),side=vec2(-run.y,run.x);
-  vec2 r=p+home-corner,shift=fract(c*vec2(.618,.381)+c.yx*.27);
+  vec2 key=c+wavePhase[7];
+  vec2 r=p+home-corner,shift=fract(key*vec2(.618,.381)+key.yx*.27);
   mat2 M=mat2(run.x,side.x,run.y,side.y);
   // 顺流拉长一倍半：急水面的波纹是一绺一绺的。
   vec2 st=(M*r)/vec2(5.2,3.3);
@@ -56,8 +93,13 @@ vec4 riverWaves(vec2 p,vec2 anchor,vec2 dx,vec2 dy,vec2 flow,float t,out float s
 float barRise=0.,waterEdge=-32.;
 // 高档的调色在阴天把白水压灰，补回来；低档本来就白。
 float foamLift(){return LOW_TERRAIN==1?1.:1.+.38*cloud;}
-float riverBars(Water w,vec2 point,float dist,float height,float cover,float grain){
- float wide=w.silt*(1.-smoothstep(60.,130.,height)),narrow=w.channel*(1.-smoothstep(.80,.93,cover))*(1.-wide);
+vec3 foamLight(float grain,float visibility){
+ vec3 lit=illuminate(vec3(.90,.925,.92)*(.78+.25*grain),max(.30,.50+.55*sun.y)*foamLift(),visibility);
+ vec3 bright=max(vec3(0.),lit-.82);
+ return lit-bright*bright/(.18+bright);
+}
+float riverBars(vec2 bed,vec2 point,float height,float cover,float grain){
+ float wide=bed.y*(1.-smoothstep(60.,130.,height)),narrow=bed.x*(1.-smoothstep(.80,.93,cover))*(1.-wide);
  // 大瀑布的上下游水面是满的。
  float full=1.-fallsSilt(point);wide*=full;narrow*=full;
  if(wide+narrow<.01)return 0.;
@@ -69,8 +111,11 @@ float riverBars(Water w,vec2 point,float dist,float height,float cover,float gra
   vec3 b=braidAt(point,scale,dx,dy);
   // 石头把水边咬得毛糙。
   // 出了河滩水道越来越宽，直到整片是水：岸线始终是一条清楚的边，不会半干半湿。
-  float d=b.x+(grain-.5)*3.*(1.-smoothstep(1.,4.,px))-34.*(1.-share),soft=max(.12,.6*px);
-  dry=max(dry,mix(smoothstep(-soft,soft,d),(1.-b.y)*share,smoothstep(2.,6.,px*scale)));
+  float d=b.x+(grain-.5)*.45*(1.-smoothstep(1.,4.,px))-34.*(1.-share),soft=max(.12,.6*px);
+  // 一个像素罩住数米水道时，覆盖率还没有计入局部涨水。用水边距离补回淹到的浅滩。
+  float channel=1.-smoothstep(-soft,soft,d);
+  float filled=max(b.y,.80*channel*(1.-smoothstep(9.,25.,px*scale)));
+  dry=max(dry,mix(1.-channel,(1.-filled)*share,smoothstep(2.,6.,px*scale)));
   if(i==0?wide>=.5:wide<.5){barRise=smoothstep(.02,.9,b.z);waterEdge=d;}
  }
  return dry;
@@ -88,26 +133,7 @@ vec3 barGravel(float broad,vec4 grit,float stone,float off){
 vec2 shoreRun(vec2 xy){vec2 d=swellDirection(xy);float a=floor(atan(d.y,d.x)*2.5464791+.5)*.39269908;return vec2(-sin(a),cos(a));}
 vec3 squared(vec3 c){return c*c;}
 #if LOW_TERRAIN != 1
-// 岸上的山、房子和冰块来自平面倒影，盖在天空 env 上。反射线打到一两百米外的景物上再投进倒影图：掠视时自然竖着拉长。
-// 取几点当作竖向的抹开：浪坡越乱抹得越长，横向几乎不动。
-vec3 shoreMirror(vec3 env,vec3 V,vec2 tilt,float rough,float dist,float level){
- if(mirrorValid<.5||level<.05||abs(local.y-mirrorHeight)>8.||dist>4200.)return env;
- // 远处的水面几乎和视线平行，取得太近会落在倒影图里挖掉的湖面上，映成一条亮线：越远打得越远、越高。
- vec3 seen=vec3(0.);float share=0.,spread=sqrt(rough);
- vec2 toward=normalize(vec2(V.x,-V.z)+1e-4);
- float jitter=.3*(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5);
- for(int i=0;i<3;i++){
-   vec3 Q=reflect(-V,waveNormal(tilt*.8+(float(i)-1.+.7*jitter)*.62*spread*toward));Q.y=max(.004+.018*smoothstep(120.,900.,dist),Q.y);
-   vec4 uv=mirrorMatrix*vec4(vec3(local.x,mirrorHeight,local.z)+Q*max(min(240.,40.+dist),dist*.5),1.);
-   vec2 st=uv.xy/max(uv.w,.01)*.5+.5;
-   vec2 border=smoothstep(vec2(-.10,0.),vec2(0.,.05),st)*(1.-smoothstep(vec2(1.,.95),vec2(1.10,1.),st));
-   vec4 m=textureLod(lakeMirror,clamp(st,.002,.998),0.);if(linearOutput>.5)m.rgb=toDisplay(m.rgb);
-   float keep=border.x*step(0.,uv.w)*mix(1.,border.y,step(st.y,.5));
-   seen+=m.rgb*keep;share+=m.a*keep;
- }
- reflectedShare=share*level/3.;
- return env*(1.-reflectedShare)+seen*level/3.;
-}
+${shoreMirrorGLSL}
 #endif
 /** 任何天然水面的颜色。under 是水底已经打好光的颜色（岸边用）；foamy 传入浪花覆盖率。 */
 vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,float foamy,float bubbles,vec2 lean,vec4 macro){
@@ -119,7 +145,11 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  float open=w.sea*(1.-w.inland)*(1.-w.calm),river=w.channel*w.inland,lake=w.inland*(1.-w.channel);
  // 阵风：成片的皱面和镜面。湖和峡湾靠它有大小，外海只让浪轻重不一。
  vec2 drift=vec2(.0009,.0005)*seconds;
- float gust=textureGrad(field,p*.0017+fract(anchor*.0017)-drift,dx*.0017,dy*.0017).r*.62+textureGrad(field,p.yx*.0071+fract(anchor.yx*.0071)-drift*3.1,dx.yx*.0071,dy.yx*.0071).a*.38;
+ // 大尺度阵风带动细皱，使用两种方向、速度和波长；远望湖面时不再每 588 米重复一块。
+ vec4 front=textureGrad(field,frontBasis*p*.00061+wavePhase[5]-drift,frontBasis*dx*.00061,frontBasis*dy*.00061);
+ vec2 streakUV=windBasis*p*.0037+wavePhase[4]-drift*3.1;
+ vec4 windlet=textureGrad(field,streakUV+(front.ar-.5)*.12,windBasis*dx*.0037,windBasis*dy*.0037);
+ float gust=front.r*.49+front.a*.13+windlet.a*.25+windlet.r*.13;
  float ruffle=smoothstep(.34,.66,gust+.42*(wind-.28));
  float exposed=max(open*w.fetch,.0);
  // 湖和峡湾里头吹不出大浪：小风只剩一层看不出形状的细皱，倒影轮廓清楚；风过三级才一片片起皱。
@@ -128,23 +158,30 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  vec3 strength=mix(still,mix(still,vec3(.86,.78,.72)*(.42+.85*wind)*(.72+.42*ruffle),smoothstep(.02,.45,w.fetch)*.9+.1),open);
  float glacial=w.inland*max(glacierAt.x,glacierAt.y);
  strength*=1.-.45*glacial;
- float streak=.5;
+ float streak=.5,streamMix=0.;
  Waves waves;
 #if LOW_TERRAIN != 1
- if(river>.4&&px<2.2){
+ streamMix=smoothstep(.28,.54,river)*(1.-smoothstep(1.55,2.2,px));
+ if(streamMix>.001){
    vec4 a=riverWaves(p,anchor,dx,dy,w.flow,seconds,streak);
    float k=(.16+1.9*smoothstep(.006,.06,w.steep))*(.75+.5*macro.r);
    waves=Waves(a.xy*k,a.z*k*k+.002,a.w);
- }else
+ }
 #endif
- {
+ if(streamMix<.999){
    strength=mix(strength,vec3(0.,.10,.55)*(.6+2.*smoothstep(.004,.05,w.steep)),river);
-   waves=waterWaves(p,anchor,dx,dy,strength,seconds);
+   Waves calm=waterWaves(p,dx,dy,strength,seconds);
+   if(streamMix>.001){
+     waves.tilt=mix(calm.tilt,waves.tilt,streamMix);
+     waves.rough=mix(calm.rough,waves.rough,streamMix);
+     waves.crest=mix(calm.crest,waves.crest,streamMix);
+     streak=mix(.5,streak,streamMix);
+   }else waves=calm;
  }
  vec2 tilt=waves.tilt+lean;
  if(open>.01)tilt+=open*w.fetch*openSwell(xy,seconds).yz*(1.-smoothstep(6.,22.,px));
  float shower=rain*(1.-smoothstep(14.,46.,dist));
- if(shower>.02)tilt+=rainRings(p+fract(anchor),seconds)*.17*shower;
+ if(shower>.02)tilt+=rainRings(p,anchor,seconds)*.17*shower;
  vec3 wake=dist<60.?carWake(local.xz):vec3(0.);tilt+=vec2(wake.x,-wake.y);
  float rough=waves.rough+.0006+.010*rain;
  vec3 wn=waveNormal(tilt),R=waveMirror(V,wn,rough);
@@ -169,7 +206,9 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  vec3 k,deep=deepWater(a,b,k);
  // 车灯照进清水里几乎不回来，只有浑水会亮。
  waterGlow=deep*.6;
- float depth=open>.5||w.sea>.5?max(0.,-w.fringe)*.058:river>.5?mix(.05,.9,smoothstep(.1,1.,w.shallow))+.40*w.silt:max(0.,w.shallow)*3.4+pow(max(0.,w.shallow),3.)*7.;
+ float lakeDepth=max(0.,w.shallow)*3.4+pow(max(0.,w.shallow),3.)*7.;
+ float streamDepth=mix(.05,.9,smoothstep(.1,1.,w.shallow))+.40*w.silt;
+ float depth=open>.5||w.sea>.5?max(0.,-w.fringe)*.058:mix(lakeDepth,streamDepth,smoothstep(.18,.79,river));
  float up=max(0.,dot(V,wn));
  vec3 through=exp(-k*depth*(1.15+1./sqrt(1.-.56*(1.-V.y*V.y))));
  float light=.30+.62*max(0.,sun.y)+.32*turbid;
@@ -192,23 +231,24 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
 
  // 反射：天空按粗糙度抹匀，岸上的东西来自平面倒影。
- vec3 env;float lost=1.;
+ vec3 env=horizonColor(R);float lost=1.;
  float level=max(w.inland,max(w.calm,w.sea*(1.-smoothstep(.25,.55,w.fetch))));
  // 西角那片湾和潮滩连着，同样映着山。
  float bay=1.-smoothstep(3900.,4800.,length(xy-vec2(695263.,423172.)));level=max(level,bay);
-#if LOW_TERRAIN == 1
- env=horizonColor(R)*(1.-.55*bay*(1.-smoothstep(.01,.05,V.y)));
-#else
+#if LOW_TERRAIN != 1
  // 外海的一个像素里有朝各个方向的浪面，映的是一大片天的平均；再远就只剩天边的颜色。
- env=horizonColor(R);
  float far=max(.62*open,smoothstep(9.,16.,px));
  if(far<1.){skyBlur=min(5.6,log2(1.+sqrt(rough)*.32*float(textureSize(cloudPhoto,0).x)));env=mix(skyColor(R,visibility),env,far);skyBlur=0.;}
- env=shoreMirror(env,V,tilt,rough,dist,level);
- // 有倒影图时，图里空着的地方多半真是低岸上面的天，只压一点。
- if(mirrorValid>.5)lost=mix(.35,1.,smoothstep(3000.,4200.,dist));
+ // 在倒影图覆盖的水位、距离内，图里空着的地方多半是低岸上面的天。
+ if(mirrorValid>.5)lost-=.65*(1.-smoothstep(3000.,4200.,dist))*(1.-smoothstep(5.,8.,abs(local.y-mirrorHeight)));
 #endif
- // 湖和内湾的远端映的是对岸，不是天边：没有倒影图的地方按掠视的角度压暗，免得远处横着一条亮青色。
- env*=1.-vec3(.55,.48,.50)*lost*level*(1.-reflectedShare)*(1.-smoothstep(.015,.075,V.y));
+ // 低岸遮一部分天。掠射时迎着视线的浪坡还能照见天光，横越风带时水色随之变化。
+ // 先处理天空底色，避免西角湾和倒影图的半透明边缘被二次压黑。
+ float shore=lost*level*(.69+.31*daylight)*(1.-smoothstep(.017,.092,V.y+min(.041,.18*(R.y-V.y))));
+ env*=1.-vec3(.51,.43,.43)*shore;
+#if LOW_TERRAIN != 1
+ env=shoreMirror(env,V,tilt,rough,dist,level);
+#endif
  float cosine=max(.02,mix(V.y,dot(V,wn),.72)),F=waterFresnel(cosine,rough);
  // 浑水流急，水面碎，朝着人的小坡面多，映天的少。
  F*=1.-.35*w.silt-.45*turbid;env=mix(env,dot(env,vec3(.27,.61,.12))*vec3(1.03,1.,.92),.8*turbid);
@@ -220,24 +260,25 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  if(daylight<.6&&moon.w>.01)c+=vec3(.62,.72,.88)*moon.w*(1.-daylight)*(1.-cloud*.9)*.55*sunGlitter(V,moon.xyz,tilt,rough);
 
  // 白水：外海白帽按风速的覆盖率（Monahan 1980），河里看坡降，岸边是一线细沫。
- float U=2.+15.*wind,caps=3.84e-6*pow(U,3.41),amount=max(foamy,wake.z);
+ float U=2.+15.*wind,caps=3.84e-6*pow(U,3.41);
+ float amount=max(foamy*(.86+.34*(waves.crest-.5)+.26*(gust-.5)),wake.z);
  if(open>.01){
    float worn=smoothstep(3.,30.,px),top=1.02-.62*sqrt(caps*2.);
    amount=max(amount,open*w.fetch*mix(smoothstep(top-.05,top+.08,waves.crest+.10*(gust-.5))*.85,caps,worn));
  }
 #if LOW_TERRAIN != 1
- if(river>.4){
+ if(river>.24){
    float rapid=smoothstep(.014,.10,w.steep)*(1.-.85*turbid),rim=.05*(1.-smoothstep(.0,.22,w.shallow));
-   amount=max(amount,river*clamp(smoothstep(.60-.26*rapid,.98-.22*rapid,.62*streak+.38*waves.crest)*(.10+.95*rapid)+rim*streak,0.,mix(.95,.42,smoothstep(1.,6.,px))));
+   amount=max(amount,river*smoothstep(.24,.58,river)*clamp(smoothstep(.60-.26*rapid,.98-.22*rapid,.62*streak+.38*waves.crest)*(.10+.95*rapid)+rim*streak,0.,mix(.95,.42,smoothstep(1.,6.,px))));
  }
 #endif
  if(amount>.015){
    // 海里的泡沫顺着岸线排开，网眼沿岸拉长两倍；河里顺流拉长。
    vec2 run=open>.01?shoreRun(xy):w.flow;
    mat2 F=mat2(run.x*.45,-run.y,run.y*.45,run.x);
-   float grain,lace=open>.01||river>.4?foamLace(F*p,F*anchor,F*dx,F*dy,amount,grain):foamLace(p,anchor,dx,dy,amount,grain);
-   if(river>.4&&px<2.2)lace=mix(lace,amount,.55);
-   c=mix(c,illuminate(vec3(.90,.925,.92)*(.80+.24*grain),max(.30,.50+.55*sun.y)*foamLift(),visibility),min(1.,lace));
+   float grain,lace=open>.01||river>.24?foamLace(F*p,F*anchor,F*dx,F*dy,amount,grain):foamLace(p,anchor,dx,dy,amount,grain);
+   lace=mix(lace,amount,.55*streamMix);
+   c=mix(c,foamLight(grain,visibility),min(1.,lace));
  }
  return c;
 }
@@ -247,7 +288,7 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
  if(inside<-26.||amount<.01)return sand;
  vec2 p=vec2(local.x,-local.z),anchor=origin-vec2(500000.,400000.),dx=dFdx(p),dy=dFdy(p);
  float film=smoothstep(-.05,.12,inside)*amount;
- float exposed=smoothstep(s.wetEdge+1.,s.reach-.5,coast)*(1.-film)*amount;
+ float exposed=(1.-smoothstep(s.reach-.5,max(s.reach,s.wetEdge)+1.,coast))*(1.-film)*amount;
  float up=clamp(V.y,0.,1.);
  vec2 rip=textureGrad(field,p*.17+fract(anchor*.17)+vec2(0.,seconds*.03),dx*.17,dy*.17).ra-.5;
  vec3 ray=reflect(-V,normalize(vec3(rip.x*.10*film,1.,rip.y*.10*film)));ray.y=max(.02,ray.y);
@@ -276,7 +317,7 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
    }
    float cover=clamp(rim*mix(.95,.42,s.ebb)+sheet*mix(.62,.46,s.ebb)*(.45+.55*s.ebb)*(.22+1.3*ribbon),0.,1.)*film*(.10+.90*smoothstep(.10,.55,max(s.height,s.last))),grain;
    float lace=foamLace(q,o,(M*dx)*stretch,(M*dy)*stretch,cover,grain);
-   c=mix(c,illuminate(vec3(.90,.92,.915)*(.80+.24*grain),max(.30,.50+.55*sun.y)*foamLift(),visibility),lace*smoothstep(0.,.06,cover));
+   c=mix(c,foamLight(grain,visibility),lace*smoothstep(0.,.06,cover));
  }
  return c;
 }

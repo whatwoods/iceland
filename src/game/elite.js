@@ -3,16 +3,16 @@
 // 规则 out（逐段淘汰）：每过一道线，最后一名出局。规则 catch（追车）：对手先走，自己最后发车。
 // 存档：成绩在 p.finishes；收尾奖励记在 p.career.elite，1 是 A 级六场齐了，2 是十场都齐了。
 import { advice } from '../world/advice.js';
-import { reward } from './progress.js';
+import { addCar, eliteCar, reward } from './progress.js';
 import { addLivery } from './prizes.js';
 
 // ===== 数字都在这里 =====
-/** 收尾奖励：A 级六场齐了一笔，十场都齐了一笔加一套涂装。 */
-export const prizes = { A: 300000, all: 800000, livery: 'e-tenroads' };
+/** 收尾奖励：A 级六场齐了一笔，十场都齐了加一台车、一套涂装。 */
+export const prizes = { A: 300000, all: 800000, livery: 'e-tenroads', car: eliteCar };
 /** 淘汰赛最后几台一起跑到终点。 */
 export const LAST = { A: 3, S: 2 };
 /** 追车：第几台大约在全程几成的地方追上（照金牌的跑法）。 */
-export const MEET = { 3: [0.5, 0.64, 0.74], 6: [0.26, 0.38, 0.5, 0.6, 0.7, 0.8] };
+export const MEET = { 4: [0.4, 0.52, 0.68, 0.74], 6: [0.26, 0.38, 0.5, 0.6, 0.7, 0.8] };
 /** 赛前页停着的时候，对手在离自己出发还有这么多秒的位置。 */
 export const COUNT = 3.4;
 
@@ -37,21 +37,21 @@ const row = (id, model, more) => ({ id, model, ...who[id], ...more });
 // 每场：big、small 是赛前页的两行字；line 是一句话说它特别在哪；crew 从慢到快，排在前面的先发车。
 const book = {
   'elite-01': { big: '管道尽头', small: '公路赛', road: '内斯亚山路', line: '先是七公里快路，再是一路急弯，前面攒的全在后面还',
-    crew: [row('kari', 'coupe'), row('halla', 'awd'), row('grim', 'buggy'), row('isa', 'ev'), row('vala', 'gt'), row('svenn', 'gt')] },
-  'elite-02': { big: '湖之路', small: '追车', road: '瓦特纳山口', line: '三台车先走，你最后。翻过湖边的山口，一台一台追回来',
-    crew: [row('grim', 'buggy', { pace: 0.8 }), row('isa', 'ev', { pace: 0.86 }), row('svenn', 'gt', { pace: 0.92 })] },
+    crew: [row('kari', 'coupe'), row('halla', 'awd'), row('grim', 'buggy'), row('isa', 'ev'), row('vala', 'testa'), row('svenn', 'p959')] },
+  'elite-02': { big: '湖之路', small: '追车', road: '瓦特纳山口', line: '四台车先走，你最后。翻过湖边的山口，一台一台追回来',
+    crew: [row('kari', 'civic', { pace: 0.7 }), row('grim', 'buggy', { pace: 0.8 }), row('isa', 'ev', { pace: 0.86 }), row('svenn', 'gt', { pace: 0.92 })] },
   'elite-03': { big: '静音海岸', small: '同款赛', road: '赫瓦尔内斯碎石坡', line: '对手全开电车，一点声音都没有，只剩海浪和你自己的引擎',
     crew: [row('orri', 'ev'), row('tinna', 'ev'), row('frida', 'ev'), row('runa', 'ev'), row('isa', 'ev')] },
   'elite-04': { big: '云下教堂', small: '下山对决', road: '峡谷荒原', line: '从云里出发，往下掉六百米，云底一开就是峡湾和蓝教堂',
     crew: [row('svenn', 'gt', { line: '这条路，闭着眼也下得来' })] },
   'elite-05': { big: '午夜悬崖', small: '淘汰赛', road: '锡格吕菲厄泽老路', line: '午夜的太阳照着北冰洋，每过一道线，最后一名就回家',
-    crew: [row('kari', 'coupe'), row('orri', 'ev'), row('grim', 'buggy'), row('halla', 'awd'), row('vala', 'gt'), row('runa', 'ev')] },
+    crew: [row('kari', 'civic'), row('orri', 'ev'), row('grim', 'm3'), row('halla', 'awd'), row('vala', 'testa'), row('runa', 'r8')] },
   'elite-06': { big: '寒谷', small: '砂石混战', road: '卡尔迪达吕尔', line: '冰川之间一条砂石路，四台车挤着走，谁落后谁吃灰',
-    crew: [row('kari', 'pickup', { line: '拉货的，今天空车' }), row('halla', 'awd'), row('tinna', 'buggy'), row('grim', 'buggy')] },
+    crew: [row('kari', 'pickup', { line: '拉货的，今天空车' }), row('halla', 'awd'), row('tinna', 'buggy'), row('grim', 'baja')] },
   'elite-07': { big: '雨夜首都', small: '淘汰赛', road: '海滨大道', line: '湿透的大街跑两圈。出发时天还亮着，第二圈全靠车灯',
-    crew: [row('tinna', 'gt'), row('brynja', 'classic'), row('sindri', 'classic'), row('dagur', 'super'), row('ulfur', 'super')] },
+    crew: [row('tinna', 'raid'), row('brynja', 'classic'), row('sindri', 'r8'), row('dagur', 'turbo'), row('ulfur', 'super')] },
   'elite-08': { big: '南岸直线', small: '极速赛', road: '米达尔沙原', line: '十五公里几乎没有弯，迎着日出开。油门踩到底，看谁先松脚',
-    crew: [row('svenn', 'gt', { line: '直道不歇了，今天' }), row('brynja', 'classic'), row('vala', 'gt'), row('sindri', 'super'), row('ulfur', 'super'), row('dagur', 'super')] },
+    crew: [row('svenn', 'gt', { line: '直道不歇了，今天' }), row('brynja', 'classic'), row('vala', 'p959'), row('sindri', 'r8'), row('ulfur', 'turbo'), row('dagur', 'super')] },
   'elite-09': { big: '海利斯荒原', small: '登山', road: '海利斯荒原', line: '碎石路折来折去爬上五百多米，没有对手，山就是对手', crew: [] },
   'elite-10': { big: '冰川脚下', small: '最后发车', road: '厄赖维', line: '从 Hiace 到 Huracán，全岛的车都比你先走。冰川底下，全部追回来',
     crew: [row('orri', 'camper', { pace: 0.46, line: '车上还有客人' }), row('grim', 'pickup', { pace: 0.58, line: '皮卡，后斗装着轮胎' }), row('kari', 'coupe', { pace: 0.68 }), row('halla', 'awd', { pace: 0.75 }), row('svenn', 'gt', { pace: 0.84 }), row('dagur', 'super', { pace: 0.92, line: '等你追上来，才肯踩到底' })] },
@@ -150,11 +150,17 @@ export const count = (p, events, grade) => rows(events).filter((e) => (!grade ||
 /** 结算后对一次：A 级六场、全部十场各发一次。返回这次发了什么。 */
 export function settle(p, events) {
   const had = p.career.elite || 0, all = rows(events), a = all.filter((e) => e.class === 'A');
+  // 不让空列表、单场入口或重复赛程被当成「全拿下」。
+  if (all.length !== Object.keys(book).length || new Set(all.map((e) => e.id)).size !== all.length || !all.every(pageOf)) return null;
   const now = all.every((e) => taken(p, e)) ? 2 : a.every((e) => taken(p, e)) ? 1 : 0;
   if (now <= had) return null;
   p.career.elite = now;
   const money = (now === 2 ? prizes.all : 0) + (had < 1 ? prizes.A : 0);
-  reward(p, money, now === 2 ? 1500 : 600);
-  if (now === 2) addLivery(p, prizes.livery);
-  return { step: now, money, livery: now === 2 ? prizes.livery : null };
+  reward(p, money, (now === 2 ? 1500 : 0) + (had < 1 ? 600 : 0));
+  const prize = { step: now, money, livery: now === 2 ? prizes.livery : null };
+  if (now === 2) {
+    addLivery(p, prizes.livery);
+    if (addCar(p, prizes.car)) prize.car = prizes.car;
+  }
+  return prize;
 }

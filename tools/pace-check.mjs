@@ -48,6 +48,7 @@ async function run(t, v, join) {
       if (e.kind === 'dash') want = e.s.phase === 'go' ? 36 : v;
       if (e.kind === 'help') want = stop((e.s.phase === 'wait' ? e.actors[0] : e.actors[1]).meters - 9);
       if (e.kind === 'light') want = stop(e.spot.m);
+      if (e.kind === 'radio') want = Math.min(v, 13);
       if (e.kind === 'front') want = Math.min(v, 18);
       if (e.kind === 'herd') { const gap = Math.min(...e.sheep.filter((a) => !a.home).map((a) => a.m)) - here; want = gap > 60 ? v : gap > 12 ? 4.5 : gap > 8 ? 2.4 : 0; }
       if (e.kind === 'follow') { const a = e.actors.filter((b) => !b.parked).sort((a, b) => a.meters - b.meters)[0] || e.actors[0]; want = e.s.stopped ? stop(e.actors[0].meters - 10) : Math.max(0, Math.min(28, a.speed + (a.meters - 30 - here) * 0.3)); }
@@ -105,7 +106,20 @@ for (const t of arrivals) {
 }
 console.log('一共 ' + all + ' 趟，空档超过三分钟的 ' + over + ' 趟' + (bad.length ? '：' + bad.join('；') : ''));
 console.log('答应的话，一条进区路平均多挣 ' + Math.round(cash / joined) + ' 克朗');
-// 标准是一趟都没有。眼下没达标的是开进北部：最后三公里窄路、街道接着来，路上的事摆不下（不搭理、开得慢才碰上）。
-assert.ok(over <= 5 && bad.every((v) => +v.match(/ (\d+) 秒/)[1] <= 220), '比第七期收工时更差');
-console.log(over ? '没变差，但还有 ' + over + ' 趟没达标' : '进区路检查全部通过');
+assert.equal(over, 0, '进区路上不应出现超过三分钟的空档');
+// 多出一次路遇会改变之后的随机序列。再用旧版这五趟出发时的种子，单独重走原来超时的路。
+if (rounds >= 12) {
+  const gaps = [];
+  for (const [id, start, speed, accept] of [
+    ['south', 2124972572, 18, true], ['south', 2631840637, 18, false],
+    ['north', 3329419296, 18, false], ['north', 2451689526, 18, false], ['north', 1592309416, 21, false],
+  ]) {
+    seed = start;
+    const t = arrivals.find((a) => a.region === id), r = await run(t, speed, accept);
+    assert(r.gap <= 180 && r.crowd <= 2, t.name + ' ' + start + ' 空档 ' + r.gap + ' 秒，每分钟 ' + r.crowd + ' 条提示');
+    gaps.push(Math.round(r.gap));
+  }
+  console.log('复跑以前超时的五趟，最长空档 ' + gaps.join('/') + ' 秒');
+}
+console.log('进区路检查全部通过');
 process.exit(0);

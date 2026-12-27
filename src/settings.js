@@ -13,9 +13,10 @@ export const defaults = {
   // 界面
   unit: 'km', mapTurn: 'car', showMap: true, showGoal: true, showBend: true, showSign: true, showChain: true, showBoard: true, perf: 'off',
   // 声音
-  volume: 0.65, engine: 1, tyres: 1, nature: 1, effects: 1, music: 0.55,
+  volume: 0.65, engine: 1, tyres: 1, nature: 1, effects: 1, music: 0.55, musicMode: 'coast', recordings: true,
 };
 const choices = {
+  musicMode: ['coast', 'ring'],
   quality: ['auto', 'high', 'mid', 'low'],
   sharp: ['low', 'normal', 'high'],
   frameCap: ['max', '60', '30'],

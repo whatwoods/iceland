@@ -1,6 +1,8 @@
+import { windowRain } from './window-rain.js';
 import { outputGLSL } from '../render/scene-color.js';
 import * as T from 'three';
 import { lampGLSL } from './lamps.js';
+import { surfaceWind } from './climate.js';
 
 export function precipitation(scene, climate) {
   const count = 1300;
@@ -19,6 +21,9 @@ export function precipitation(scene, climate) {
     anchor: { value: new T.Vector3() },
     worldOrigin: { value: new T.Vector3() },
     eyeVelocity: { value: new T.Vector3() },
+    gust: { value: new T.Vector3() },
+    windOffset: { value: new T.Vector2() },
+    sandOffset: { value: new T.Vector2() },
     viewport: { value: new T.Vector2() },
     groundH: { value: 0 },
   };
@@ -31,19 +36,31 @@ export function precipitation(scene, climate) {
     side: T.DoubleSide,
     forceSinglePass: true,
     vertexShader: lampGLSL + `attribute vec3 drop;varying vec3 glint;
-      uniform vec3 anchor, worldOrigin, eyeVelocity;
-      uniform vec2 viewport;
-      uniform float seconds,rain,wind,flakes,sand,groundH,daylight;
+      uniform vec3 anchor,worldOrigin,eyeVelocity,gust;
+      uniform vec2 viewport,windOffset,sandOffset;
+      uniform float seconds,rain,flakes,sand,groundH,daylight;
       varying float kind, opacity;
       varying vec2 uvDrop;
       void main(){
-        kind=flakes>.01?1.:sand>.01?2.:0.;
-        bool snow=kind==1., dust=kind==2.;
-        vec3 extent=vec3(42.,dust?4.:19.,42.);
-        vec3 velocity=dust?vec3(6.+5.*wind,.12,2.2):vec3(1.1+2.5*wind,snow?-1.4:-12.-5.*drop.z,.5);
-        vec3 drift=velocity*seconds;
-        if(snow) drift.xz+=vec2(sin(seconds*.81+drop.z*50.),cos(seconds*.63+drop.x*31.))*.58;
-        vec3 eye=anchor; eye.y=dust?groundH+1.6:eye.y+3.;
+        // 天气交接时按固定种子逐粒更换。少量残雪不会挡掉整场雨。
+        float intensity=rain+flakes+sand;
+        float phase=fract(dot(drop,vec3(31.7,19.2,27.8)))*intensity;
+        bool snow=phase<flakes, dust=!snow&&phase<flakes+sand;
+        kind=snow?1.:dust?2.:0.;
+        // 三分之一的雨雪分布在近处的第二层，车灯前也能看到从远及近的速度差。
+        // 近层边长为远层的一半，循环时两层可以共用同一风程。
+        bool inner=!dust&&gl_InstanceID%3==0;
+        vec3 extent=inner?vec3(21.,11.,21.):vec3(42.,dust?4.:19.,42.);
+        vec2 wind=dust?gust.xz*2.95:gust.xz;
+        vec3 velocity=vec3(wind.x,dust?.12:snow?-1.4:-12.-5.*drop.z,wind.y);
+        vec2 shift=dust?sandOffset:windOffset;
+        vec3 drift=vec3(shift.x,velocity.y*seconds,shift.y);
+        if(snow){
+          vec2 flutter=vec2(seconds*.81+drop.z*50.,seconds*.63+drop.x*31.);
+          drift.xz+=vec2(sin(flutter.x),cos(flutter.y))*.58;
+          velocity.xz+=vec2(.81*cos(flutter.x),-.63*sin(flutter.y))*.58;
+        }
+        vec3 eye=anchor; eye.y=dust?groundH+1.6:eye.y+(inner?1.5:3.);
         vec3 q=eye+(fract(drop+(drift-eye-mod(worldOrigin,extent))/extent+.5)-.5)*extent;
         vec4 view=viewMatrix*vec4(q,1.), clip=projectionMatrix*view;
         float depth=max(.2,-view.z);
@@ -58,12 +75,15 @@ export function precipitation(scene, climate) {
         gl_Position=clip;
         gl_Position.xy+=2.*offset/viewport*clip.w;
         uvDrop=position.xy;
-        float edge=smoothstep(.5,2.6,depth)*(1.-smoothstep(16.,22.,length(q.xz-eye.xz)));
-        opacity=edge*(.35+.65*daylight)*(dust?sand*.10:snow?flakes*.88:rain*(.27+.26*drop.x));
+        float edge=smoothstep(.52,2.5,depth)*(1.-smoothstep(.37,.5,length(q.xz-eye.xz)/extent.x));
+        edge*=1.-smoothstep(.37,.5,abs(q.y-eye.y)/extent.y);
+        // 快门内走得越远，能量越分散，迎面长雨丝不能变成不透明的条带。
+        if(!snow&&!dust)edge*=1.-.38*smoothstep(11.,34.,travel);
+        opacity=edge*intensity*(.42+.58*daylight)*(dust?.10:snow?.85:.28+.28*drop.x);
         vec3 rel=q-headP;float r2=dot(rel,rel);
         float lit=headK.x>.002?beamLobe(rel*inversesqrt(r2+.01))*headAtt(r2)*(snow?620.:260.):0.;
         glint=vec3(1.,.93,.80)*min(1.4,lit);
-        opacity=max(opacity,edge*(snow?flakes:rain)*min(.95,lit));
+        if(!dust)opacity=max(opacity,edge*intensity*min(.95,lit));
       }`,
     fragmentShader: outputGLSL + `uniform float daylight;varying vec3 glint;varying float kind, opacity; varying vec2 uvDrop;
       void main(){
@@ -80,6 +100,7 @@ export function precipitation(scene, climate) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 11;
   scene.add(mesh);
+  let drops;
   const last = new T.Vector3(), current = new T.Vector3(), velocity = new T.Vector3();
   return (camera, car, tier, on, ox, oy, dt, snap) => {
     mesh.visible = on && !car.hit?.s.edge.attr[5] && u.rain.value + u.flakes.value + u.sand.value > .015;
@@ -89,9 +110,17 @@ export function precipitation(scene, climate) {
       u.eyeVelocity.value.lerp(velocity, 1 - Math.exp(-dt * 18));
     } else u.eyeVelocity.value.set(0, 0, 0);
     last.copy(current);
+    if (mesh.visible || drops) surfaceWind(u.wind.value, u.gust.value);
+    if (drops || (mesh.visible && tier && car.inside && u.rain.value > .015)) {
+      (drops ||= windowRain(scene, u))(car, tier, on, dt, snap);
+    }
     if (!mesh.visible) return;
     u.anchor.value.copy(camera.position);
     u.worldOrigin.value.set(ox, 0, -oy);
+    // 位移由风速积分给出。把当前风速乘总时长，几分钟后换天气时连整场雨都会跳位。
+    const offset = .25 * u.windTravel.value;
+    u.windOffset.value.set(offset % 42, (.45 * offset) % 42);
+    u.sandOffset.value.set((2.95 * offset) % 42, (.45 * 2.95 * offset) % 42);
     u.groundH.value = car.h;
     g.instanceCount = [260, 640, count][tier];
   };

@@ -5,9 +5,40 @@
 ## 自己的项目
 
 - `src/foliage/`：听雨园（tingyuyuan）的树木生成、叶簇图集、叶片/树皮材质和风，经 `games/rain-foliage` 移植。改动：风支持实例化。
-- `src/core/`：驾驶内核（drive-core）0.14.1 的拷贝：车辆物理、驾驶层、碰撞、引擎和轮胎声、手柄、镜头、震动。
+- `src/core/`：驾驶内核（drive-core）0.14.4（9dd935a）的拷贝：车辆物理、驾驶层、碰撞、引擎和轮胎声、手柄、镜头、震动。
 - `src/audio/`：半岛环线的声音底子，加上本作的电机声、环境声和近旁声源。
 - `src/gt/skid.js`、`src/gt/rain.js`，以及 `src/modern.js` 里的水洼涟漪和车漆闪点：取自半岛环线 `app/src/render/` 的 `skid.js`、`rain.js`、`materials.js`、`paint.js`。
+
+## 新增车辆模型
+
+下列 18 份 GLB 原作在 Objaverse 1.0 归档中提供，元数据标注 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。游戏和车模库保留作者及作品链接。适配时拆分了轮组、灯组和材质，校准了尺寸、枢轴和驾驶视角，部分座舱按实测空间重建，网格按视距精简并重新编码。品牌和标识的权利不包含在模型许可说明中。
+
+<!-- cars -->
+| 原作 | 作者 | 游戏车型 |
+| --- | --- | --- |
+| [Mini Cooper S](https://sketchfab.com/3d-models/mini-cooper-s-b262744901a04cda823f17289d1a4847) | [cenobyte](https://sketchfab.com/cenobyte) | MINI Cooper S |
+| [Alfa Romeo Giulia - 1965](https://sketchfab.com/3d-models/alfa-romeo-giulia-1965-ee5f8e442fc443b284d35c917671d144) | [Márcio Meireles](https://sketchfab.com/marciomeireles) | 阿尔法·罗密欧 Giulia Sprint |
+| [FREE Lancia Delta HF Integrale evo 2](https://sketchfab.com/3d-models/free-lancia-delta-hf-integrale-evo-2-85614131e0dc4613a948472aaa935fc7) | [TARANTULA](https://sketchfab.com/begemot.988888) | 蓝旗亚 Delta Integrale |
+| [Mazda RX-7](https://sketchfab.com/3d-models/mazda-rx-7-45cb02e634ed477a9a04bb19813443f2) | [wallon](https://sketchfab.com/realwallon) | 马自达 RX-7 FD |
+| [Nissan 200SX Silvia S14](https://sketchfab.com/3d-models/nissan-200sx-silvia-s14-f2a917a924734a89a020e7f970e55e7c) | [Lexyc16](https://sketchfab.com/Lexyc16) | 日产 Silvia S14 |
+| [Lancia Stratos HF - Rally - Alitalia Livery](https://sketchfab.com/3d-models/lancia-stratos-hf-rally-alitalia-livery-76dfbe905346419d817fa03d1e46e547) | [James Slater](https://sketchfab.com/JamesSlater) | 蓝旗亚 Stratos HF |
+| [2011 Dacia (Renault) Duster](https://sketchfab.com/3d-models/2011-dacia-renault-duster-30bc2e09de66426bb67be72c95fa2476) | [razor24](https://sketchfab.com/razor24) | 达契亚 Duster 4×4 |
+| [Honda Civic Type-R](https://sketchfab.com/3d-models/honda-civic-type-r-770a5c9b025449f59769d8cd27d915bb) | [shindedhirendra780](https://sketchfab.com/shindedhirendra780) | 本田 Civic Type R FK8 |
+| [BMW M3 E46](https://sketchfab.com/3d-models/bmw-m3-e46-f1b00ff37d504629b10031da32bc7497) | [Márcio Meireles](https://sketchfab.com/marciomeireles) | 宝马 M3 E46 |
+| [Mercedes-Benz A45 AMG 2018](https://sketchfab.com/3d-models/mercedes-benz-a45-amg-2018-9482f251f9c34a6e91d7777db5934cfc) | [Lexyc16](https://sketchfab.com/Lexyc16) | 梅赛德斯 AMG A 45 |
+| [1976 F150 Long Wheel Base](https://sketchfab.com/3d-models/1976-f150-long-wheel-base-05f5971eb1c0478d943ef07dbe54ffc8) | [DJackson362](https://sketchfab.com/DJackson362) | 福特 F-150 长轴版 |
+| [Jeep Wrangler (free)](https://sketchfab.com/3d-models/jeep-wrangler-free-4528c95e2c0c425585fc3a3f49f6bad9) | [3DFU_XXX](https://sketchfab.com/3DFU_XXX) | Jeep 牧马人 YJ |
+| [Ferrari Testarossa](https://sketchfab.com/3d-models/ferrari-testarossa-82b38bec977044be82822ce598abafc6) | [Lexyc16](https://sketchfab.com/Lexyc16) | 法拉利 Testarossa |
+| [Porsche 959](https://sketchfab.com/3d-models/porsche-959-0530aa8fa4b74427a71c961a5bdd7087) | [Alexios Apokaukos](https://sketchfab.com/Alexios_Apokaukos) | 保时捷 959 |
+| [Audi R8 3D model](https://sketchfab.com/3d-models/audi-r8-3d-model-d999506c52cf4313aad5220f4af2da6c) | [IPfuentes](https://sketchfab.com/IPfuentes) | 奥迪 R8 V10 Plus |
+| [Subaru Desert Racer Model and UVs](https://sketchfab.com/3d-models/subaru-desert-racer-model-and-uvs-6d1d24801203496292f6e9cd5550fc8a) | [xxooppi](https://sketchfab.com/xxooppi) | 斯巴鲁 Desert Racer |
+| [Porsche 911 Turbo S 2020](https://sketchfab.com/3d-models/porsche-911-turbo-s-2020-68d8ef218d7e42adbd4425dc43629705) | [fewdd](https://sketchfab.com/zh.200.c) | 保时捷 911 Turbo S |
+| [Dakar_Ecuador_2018](https://sketchfab.com/3d-models/dakar-ecuador-2018-d02fc474b9334159875e7f81a3f477d3) | [pachu007 / Pachurte](https://sketchfab.com/Pachurte) | 雪佛兰 Colorado Dakar |
+<!-- /cars -->
+
+## 新增声音
+
+环境、风雨、路面素材和「环线」主题由 Sound 为本项目生成。换挡、增压及轮胎等效果还使用了驾驶内核随附的声音包。引擎与动力反馈实时合成，海岸曲沿用半岛环线原有版本。切片、循环和转码流程见 `tools/pack-sound.py`。
 
 ## 第三方
 

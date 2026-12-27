@@ -2,11 +2,12 @@
 import { coursePoint } from '../game/course.js';
 import { theme } from './theme.js';
 const N = 120, kept = new WeakMap();
-function height(geo, x, y) {
+export function routeHeight(geo, x, y) {
   const b = geo.base800;
   if (!b) return geo.coarseHeight(x, y);
   // 全岛没读完时用 800 m 高程。
   const w = geo.w / 4, u = (x - geo.x) / 800, v = (y - geo.y) / 800, i = Math.floor(u), j = Math.floor(v), a = u - i, c = v - j, k = j * w + i;
+  if (i<0 || j<0 || i>=w-1 || j>=geo.h/4-1) return 0;
   return ((1 - a) * b[k] + a * b[k + 1]) * (1 - c) + ((1 - a) * b[k + w] + a * b[k + w + 1]) * c;
 }
 function survey(route, geo) {
@@ -16,7 +17,7 @@ function survey(route, geo) {
   s = { rough, h: new Float32Array(N), loose: new Uint8Array(N), low: Infinity, high: -Infinity };
   for (let i = 0; i < N; i++) {
     const q = coursePoint(route, (i * route.length) / (N - 1));
-    const h = (s.h[i] = height(geo, q.x, q.y));
+    const h = (s.h[i] = routeHeight(geo, q.x, q.y));
     s.loose[i] = route.parts[q.index].s.edge.attr[2] !== 0;
     s.low = Math.min(s.low, h);
     s.high = Math.max(s.high, h);

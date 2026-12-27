@@ -1,3 +1,5 @@
+import { atDetail } from '../quality.js';
+import { rockWindow, overRoadbed } from './rock-window.js';
 import { tideFlat } from './stokksnes.js';
 import { westLava } from './projection.js';
 import { mossyLavaAt } from './volcanic-ground.js';
@@ -10,6 +12,7 @@ import { junctionClearance } from './road-junction.js';
 import { inParking } from './reynis-parking.js';
 import { houses } from './settlement-data.js';
 import content from '../generated/events.js';
+import { onTrail } from './wild-trails.js';
 import { lavaSolids } from './lava.js';
 import { geyserSolids } from './geyser.js';
 import { inRift, riftSolids } from './rift.js';
@@ -45,11 +48,11 @@ function survey(i, j) {
   if (u > .62) return null;
   const type = geo.type(x, y);
   if (type < 3 || type === 8 || type === 9) return null;
+  // 苔藓熔岩的露头由 lava.js 接手，不再逐块探查坡度与水域。
+  if (mossyLavaAt(x,y) > .5) return null;
   const patch = .5 + .28*Math.sin(x*.031 + 1.7*Math.sin(y*.023)) + .22*Math.sin(y*.047 - x*.019);
   let chance, big, round = 0, moss = 0;
   const west = westLava(x, y);
-  // 苔藓熔岩里石头由苔垫接手，只留少量露出的黑块。
-  const lava = mossyLavaAt(x, y) > .5;
   if (type === 3) { chance = .02 + .42*patch**3; big = .9; moss = west ? .75 : .12; }
   else if (type === 5) { chance = .05 + .34*patch**2; big = 1; moss = .85; }
   else if (type === 4) { chance = .10*Math.max(0, patch-.45); big = .5; round = 1; }
@@ -70,8 +73,6 @@ function survey(i, j) {
     if (rise > 15) { chance = Math.max(chance, .20 + .30*patch*Math.min(1, (rise-15)/16)); big = 1.25; moss = Math.max(moss, type === 3 ? .3 : .55); }
     else if (water && type !== 5) { chance = Math.max(chance, .10 + .5*patch); big = .5; round = 1; moss *= .4; }
   }
-  // 苔藓熔岩里露头全由苔垫表现；硬棱大石立在苔原上不像。
-  if (lava) return null;
   // 地热光地上没有散石，石锥由 hverir.js 摆。
   if (Math.hypot(x - 600700, y - 573300) < 700) return null;
   if (inRift(x, y, 0) || inLagoon(x, y, 1) || nearLagoon(x, y) || geo.type(x, y) === 1) return null;
@@ -82,8 +83,8 @@ function survey(i, j) {
   if (inParking(x, y) || raced(x, y, r) || clear(x, y, r)) return null;
   for (const [hx, hy, w, d] of houses(x, y, 40)) if (Math.hypot(hx - x, hy - y) < (w + d)*.6 + r + 2) return null;
   // [东, 北, 半径, 露出高度, 圆石, 苔量, 种子]
-  const seed = hash(i, j, 507);
-  return [x, y, r, r*(round ? .72 : .95)*(.82 + .36*seed), round, moss*(.55 + .6*hash(i, j, 509)), seed];
+  const seed = hash(i, j, 507), riseOut = r*(round ? .72 : .95)*(.82 + .36*seed);
+  return [x, y, r, riseOut >= .35 && onTrail(x, y, r) ? .14 : riseOut, round, moss*(.55 + .6*hash(i, j, 509)), seed];
 }
 function rockAt(i, j) {
   if (foundVersion !== scene.ground.geo.version || found.size > 9000) { found.clear(); foundVersion = scene.ground.geo.version; }
@@ -125,7 +126,20 @@ export function stoneShape(round, detail, seed = 0) {
     p.setXYZ(i, v.x*r, v.y*r, v.z*r);
   }
   if (round) { const n = g.attributes.normal; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).normalize(); n.setXYZ(i, v.x, v.y, v.z); } }
-  else g.computeVertexNormals();
+  else if (detail >= 2) {
+    // 大块玄武岩在接近相邻切面处逐渐折向另一面，保留粗棱，避免整块三角形同时反光。
+    const n = g.attributes.normal, axis = new T.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      axis.copy(v).multiplyScalar(.46);
+      for (const [face, offset] of planes) {
+        const d = Math.max(0, v.dot(face) / offset), d2 = d*d, d4 = d2*d2;
+        axis.addScaledVector(face, d4*d4);
+      }
+      axis.normalize();
+      n.setXYZ(i, axis.x, axis.y, axis.z);
+    }
+  } else g.computeVertexNormals();
   g.deleteAttribute('uv');
   return g;
 }
@@ -171,17 +185,17 @@ void main(){
  gl_FragColor=vec4(finishColor(lit,toScene(lampBase)*E*airTransmit),1.);
 }`;
 
-const capacity = 420;
+const capacity = 1350;
 export function solidStones(root, climate) {
   const uniforms = { ...climate.u, cameraRange, ditherPhase, eye: { value: new T.Vector2() }, reach: { value: 120 } };
   const material = new T.ShaderMaterial({
     uniforms,
-    vertexShader: `attribute vec4 rockTrait;attribute vec2 rockBed;uniform vec2 eye;uniform float reach;
+    vertexShader: `attribute vec4 rockTrait;attribute vec2 rockBed,rockRange;uniform vec2 eye;
 varying vec3 pos,norm,body,bodyN;varying vec4 trait;varying float above;
 void main(){
  mat3 m=mat3(instanceMatrix);vec3 ctr=instanceMatrix[3].xyz;
- float size=length(m[1]),fade=1.-smoothstep(reach*.8,reach,length(ctr.xz-eye)-size*14.);
- vec3 p=m*position*fade+ctr;p.y-=(1.-fade)*size;
+ float size=length(m[1]),fade=1.-smoothstep(rockRange.x,rockRange.y,length(ctr.xz-eye));
+ vec3 p=m*position*fade+ctr;p.y+=(rockBed.x-.06-ctr.y)*(1.-fade);
  body=position*size;bodyN=normal;trait=rockTrait;
  norm=m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
  above=(p.y-rockBed.x)/max(.12,rockBed.y);
@@ -192,6 +206,7 @@ void main(){
   const shapes = [0, 1].map((round) => {
     const g = stoneShape(round, 2, 4);
     g.setAttribute('rockTrait', new T.InstancedBufferAttribute(new Float32Array(capacity*4), 4));
+    g.setAttribute('rockRange', new T.InstancedBufferAttribute(new Float32Array(capacity*2), 2));
     g.setAttribute('rockBed', new T.InstancedBufferAttribute(new Float32Array(capacity*2), 2));
     const m = new T.InstancedMesh(g, material, capacity);
     m.count = 0;
@@ -214,64 +229,86 @@ void main(){float r=length(at);gl_FragColor=vec4(0.,0.,0.,strength*(.58-.2*winte
   dark.frustumCulled = false;
   dark.renderOrder = 1;
   root.add(dark);
-  const reachOf = [46, 95, 150];
   const matrix = new T.Matrix4(), spin = new T.Quaternion(), euler = new T.Euler(), at = new T.Vector3(), scale = new T.Vector3();
   const up = new T.Vector3(0, 1, 0), tilt = new T.Vector3(), sphere = new T.Sphere();
-  let list = [], tag = '', baseX = 0, baseY = 0;
-  // 分帧登记石头，一圈查完才换批。
-  function* gather(x, y, tier, id, ground, height) {
-    const next = [], r = reachOf[tier], n = Math.ceil((r + 20)/CELL), ci = Math.floor(x/CELL), cj = Math.floor(y/CELL);
-    let spent = 0;
-    for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
-      if (++spent % 24 === 0) { yield; if (id !== sequence) return; }
-      const rock = rockAt(ci + i, cj + j);
-      if (!rock || Math.hypot(rock[0] - x, rock[1] - y) > r + 20) continue;
-      const [px, py, size, high, round, moss, seed] = rock, bed = height(px, py, x, y, tilt);
-      next.push({ px, py, size, high, round, moss, seed, bed, nx: tilt.x, ny: tilt.y, nz: tilt.z });
-    }
-    if (id !== sequence) return;
-    list = next;
-    baseX = Math.round(x/1024)*1024;
-    baseY = Math.round(y/1024)*1024;
-    for (const s of list) {
-      // 随机滚转后埋进约三成，露出高度等于碰撞用的高。
-      euler.set(s.seed*17.1, s.seed*41.3, s.seed*29.7);
-      s.matrix = new T.Matrix4().compose(
-        at.set(s.px - baseX, s.bed + s.high - s.size*(s.round ? .62 : .72), baseY - s.py),
-        spin.setFromEuler(s.round ? euler.set(.2*s.seed, s.seed*41.3, .2) : euler),
-        scale.set(s.size*(1.05 + .25*s.seed), s.size*(s.round ? .66 : .86), s.size*(.9 + .2*((s.seed*7) % 1))));
-    }
+  let height, terrain, originX, originY;
+  function plant(i, j) {
+    const rock = rockAt(i, j);
+    if (!rock) return;
+    const [px, py, size, high, round, moss, seed] = rock;
+    // 不把生成时相机的远景网格间距、浮动原点烤进石头。车开近时仍是同一块。
+    const bed = height(px, py, px, py, tilt);
+    euler.set(seed*17.1, seed*41.3, seed*29.7);
+    const form = new T.Matrix4().compose(
+      at.set(0, bed + high - size*(round ? .62 : .72), 0),
+      spin.setFromEuler(round ? euler.set(.2*seed, seed*41.3, .2) : euler),
+      scale.set(size*(1.05 + .25*seed), size*(round ? .66 : .86), size*(.9 + .2*((seed*7) % 1))));
+    return { px, py, size, high, round, moss, seed, bed, form, fine: overRoadbed(terrain, px, py), nx: tilt.x, ny: tilt.y, nz: tilt.z };
   }
-  let sequence = 0;
+  const tiles = rockWindow(CELL, 4, 'rocks', 1.5, plant);
+  // 低配机器赶不上生成时，取最内圈的 4×4 个候选点，和物理共用已查过的样本。
+  function protect(tile) {
+    for (let j = tile.j; j < tile.j+4; ++j) for (let i = tile.i; i < tile.i+4; ++i) {
+      const s = plant(i,j);
+      if (s) tile.items.push(s);
+    }
+    tile.entered = undefined;
+    tile.ready = true;
+  }
   return {
-    update(x, y, ox, oy, tier, ground, jobs, height) {
-      uniforms.reach.value = reachOf[tier];
-      const cx = Math.round(x/18), cy = Math.round(y/18), k = cx + ',' + cy + ',' + tier + ',' + ground.geo.version;
-      if (k !== tag) { tag = k; jobs.add(gather(x, y, tier, ++sequence, ground, height), 0, 'rocks', gather); }
-      for (const m of [...shapes, dark]) m.position.set(baseX - ox, 0, oy - baseY);
-      uniforms.eye.value.set(x - baseX, baseY - y);
+    update(x, y, ox, oy, tier, ground, jobs, sample) {
+      height = sample;
+      terrain = ground;
+      originX = ox; originY = oy;
+      uniforms.eye.value.set(x - ox, oy - y);
+      const level = climate.u.sceneryLevel?.value ?? tier;
+      uniforms.reach.value = atDetail(level,96,136,178);
+      // 升档先备好外圈，降档等到过渡结束再允许回收。
+      tiles.update(x,y,atDetail(Math.ceil(Math.max(level,tier)),96,136,178),ground.geo,jobs,climate.u.seconds?.value);
     },
     cull(frustum) {
-      const dx = shapes[0].position.x, dz = shapes[0].position.z;
+      const eye = uniforms.eye.value, reach = uniforms.reach.value;
       for (const m of shapes) m.count = 0;
       dark.count = 0;
-      for (const s of list) {
-        const e = s.matrix.elements, m = shapes[s.round], i = m.count;
-        sphere.center.set(e[12] + dx, e[13], e[14] + dz);
-        // 车旁的石头在画面外也要投影。
-        sphere.radius = s.size*1.5 + 6;
-        if (i >= capacity || !frustum.intersectsSphere(sphere)) continue;
-        m.count++;
-        s.matrix.toArray(m.instanceMatrix.array, i*16);
-        const trait = m.geometry.attributes.rockTrait.array, bed = m.geometry.attributes.rockBed.array;
-        trait[i*4] = s.round; trait[i*4+1] = s.moss; trait[i*4+2] = s.seed;
-        bed[i*2] = s.bed; bed[i*2+1] = s.high;
-        spin.setFromUnitVectors(up, tilt.set(s.nx, s.ny, s.nz));
-        matrix.compose(at.set(e[12], s.bed + .03, e[14]), spin, scale.setScalar(s.size*1.75));
-        matrix.toArray(dark.instanceMatrix.array, dark.count++*16);
+      for (const tile of tiles.visible) {
+        if (tiles.moving && !tile.ready && !tile.items.length &&
+            (tile.x-originX-eye.x)**2 + (originY-tile.y-eye.y)**2 < 76*76) protect(tile);
+        const progress = tiles.opening(tile);
+        for (const s of tile.items) {
+          const x = s.px - originX, z = originY - s.py, d2 = (x - eye.x)**2 + (z - eye.y)**2;
+          const end = reach*(.78 + .14*Math.min(s.size,1) + .08*s.seed);
+          if (d2 > end*end) continue;
+          if (!s.fine && overRoadbed(terrain, s.px, s.py)) {
+            const h = height(s.px, s.py, s.px, s.py, tilt);
+            s.form.elements[13] += h - s.bed;
+            s.bed = h;
+            s.nx = tilt.x; s.ny = tilt.y; s.nz = tilt.z;
+            s.fine = true;
+          }
+          const m = shapes[s.round], i = m.count;
+          sphere.center.set(x, s.form.elements[13], z);
+          // 车旁的石头在画面外也要投影。
+          sphere.radius = s.size*1.5 + 6;
+          if (i >= capacity || !frustum.intersectsSphere(sphere)) continue;
+          m.count++;
+          const a = m.geometry.attributes;
+          s.form.setPosition(sphere.center).toArray(m.instanceMatrix.array, i*16);
+          a.rockTrait.setXYZ(i, s.round, s.moss, s.seed);
+          a.rockBed.setXY(i, s.bed, s.high);
+          const start = end*.56;
+          const delay = progress >= end-start ? 0 :
+            Math.max(0, end - Math.sqrt(d2) - progress*(end-start)/27);
+          a.rockRange.setXY(i, start-delay, end-delay);
+          if (d2 > reach*reach*.64) continue;
+          spin.setFromUnitVectors(up, tilt.set(s.nx, s.ny, s.nz));
+          const shadow = delay > 0 ? T.MathUtils.smoothstep(progress,0,27) : 1;
+          matrix.compose(at.set(x, s.bed + .03, z), spin, scale.setScalar(s.size*1.75*shadow));
+          matrix.toArray(dark.instanceMatrix.array, dark.count++*16);
+        }
       }
       for (const m of shapes) {
-        m.instanceMatrix.needsUpdate = m.geometry.attributes.rockTrait.needsUpdate = m.geometry.attributes.rockBed.needsUpdate = true;
+        const a = m.geometry.attributes;
+        m.instanceMatrix.needsUpdate = a.rockTrait.needsUpdate = a.rockBed.needsUpdate = a.rockRange.needsUpdate = true;
         m.visible = m.count > 0;
       }
       dark.instanceMatrix.needsUpdate = true;

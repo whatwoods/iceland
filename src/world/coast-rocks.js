@@ -67,6 +67,8 @@ vec2 dyrRockAt(vec2 xy,float slope,float altitude){
  float islet=zone*smoothstep(-135.,-115.,l.x);
  return vec2(max(zone*smoothstep(.09,.2,slope)*smoothstep(3.,9.,altitude),islet*smoothstep(-.5,.2,altitude)),islet);
 }
+// 石拱和岬角的岩层以同一实地点为原点。车辆跨 192 米格时层纹位置不变。
+vec3 dyrFrame(vec3 world){return world-vec3(493671.,0.,-321496.);}
 vec3 dyrTuff(vec3 world,float grit){
  float along=dot(world.xz,vec2(-.766,.643));
  float warp=coastNoise(vec2(along*.022,world.y*.03)+3.);
@@ -88,7 +90,27 @@ export const coastGLSL = `
 
 ${tuffGLSL}
 vec3 coastColumn(vec3 world,inout vec3 N,vec3 paint,float dist){
- if(fract(st.z)>.1){
+ if(st.z>79.38){
+  // 快速冷却的熔岩在拱上顺着曲面断裂。接近水线时低处变湿，向阳顶面覆草。
+  vec3 a=abs(normalize(objectNormal));a*=a;a*=a;a/=max(.001,dot(a,vec3(1.)));
+  vec3 p=local;
+  p.y+=.7*coastNoise(p.xz*.26);
+  vec3 nearRock=texture(photoGround,vec3(p.xy*.45,2.)).rgb*a.z
+      +texture(photoGround,vec3(p.yz*.45,2.)).rgb*a.x
+      +texture(photoGround,vec3(p.xz*.42,2.)).rgb*a.y;
+  float fine=dot(vec3(.29,.58,.13),nearRock);
+  vec2 q=p.xy+p.z*vec2(.49,.67);
+  float stain=texture2D(field,q*.057).a, moss=texture2D(field,q*.41).r;
+  float light=paint.r*paint.g;
+  N=tilted(N,.057*fine*(1.-smoothstep(80.,210.,dist)));
+  float wet=1.-smoothstep(.65,3.8,world.y+1.3*(moss-.65));
+  vec3 rock=mix(vec3(.105,.108,.13),vec3(.34,.30,.255),stain);
+  rock*=mix(vec3(1.),vec3(.56,.61,.68),wet)*(.41+1.44*fine);
+  float turf=smoothstep(.29,.8,N.y+.59*(stain-.5)+.38*(moss-.5))*smoothstep(4.3,9.7,world.y);
+  return light*mix(rock,mix(vec3(.122,.139,.064),vec3(.38,.34,.14),stain)*(.53+1.11*moss),turf);
+ }
+ if(abs(st.z-79.25)<.10){
+  world=dyrFrame(world);
   // 迪霍拉里：崖面是凝灰岩，朝上的面盖一层薄草皮。
   float along=dot(world.xz,vec2(-.766,.643));
   float g=dot(texture(photoGround,vec3(vec2(along,world.y)*.083,2.)).rgb,vec3(.27,.61,.12));
@@ -111,11 +133,15 @@ vec3 coastColumn(vec3 world,inout vec3 N,vec3 paint,float dist){
  float joint=(1.-smoothstep(.0,.07+aa,min(face,1.-face)))*near;
  float run=world.y*(.55+.5*seed)+seed*13.;
  float cross=(1.-smoothstep(.0,.025+fwidth(run),abs(fract(run*.55)-.5)))*near*step(.55,fract(floor(run*.55)*.37+seed*7.));
- vec2 q=vec2(world.x*.8+world.z*.6,world.y);
+ // 用柱体的本地米坐标求差分。全岛坐标在近处只精确到约三厘米，
+ // 会把棱面上的岩纹截成成排的色块。迎海面与侧面按自身切向展开。
+ vec2 horizontal=normalize(vec2(objectNormal.z,-objectNormal.x)+vec2(.0001,0.));
+ vec2 q=abs(objectNormal.y)>.72?local.xz:vec2(dot(local.xz,horizontal),local.y);
  vec3 grit=texture(photoGround,vec3(q*vec2(.37,.29),2.)).rgb;
  float g=dot(grit,vec3(.27,.61,.12));
  float wear=texture2D(field,q*vec2(.031,.047)).r,stain=texture2D(field,q*vec2(.11,.013)).a;
- N=tilted(N,g*.7*near);
+ // 风化壳每米的起伏为毫米级，不能把半米级的颗粒高度放大到单个像素。
+ N=tilted(N,g*.027*near);
  vec3 c=paint*(.88+.40*g)*(.84+.34*wear)*(.90+.20*stain)*(1.-.38*joint)*(1.-.30*cross);
  c=mix(c,c*vec3(1.10,1.02,.86),smoothstep(.6,.85,wear)*.5);
  c*=mix(.72,1.,smoothstep(2.6,4.6,world.y+2.*(wear-.5)));
@@ -386,20 +412,83 @@ export function lighthouse(m, x, z, ground) {
 }
 
 // 阿尔纳斯塔皮的石拱：整座由玄武岩柱拼成，圆洞透海，两翼矮下去接进岸壁。
+// 阿尔纳斯塔皮。左肩较高，右肩另有一个斜透的小孔。
+// 用连续的断面连接前壁、后壁、洞顶和岩顶，两档使用相同的净空。
 export function stapiArch(m, fine) {
-  const pitch = fine ? 1.05 : 2.1;
-  let id = 0;
-  for (let j = 0; j < (fine ? 6 : 3); j++) for (let u = -19 + (j % 2) * pitch * .5; u <= 19; u += pitch) {
-    id++;
-    const top = 14.5 - 9 * Math.pow(Math.abs(u) / 19, 2.4) + 2.6 * (value(u * .33, j * .6) - .5) - .6 * Math.abs(j - 2.5);
-    const open = Math.abs(u + 1) < 6.4 ? 9.2 * Math.sqrt(1 - Math.pow((u + 1) / 6.4, 2)) + .5 * hash(id, 3) : 0;
-    const low = open > .8 ? open : -3;
-    if (top - low < .6) continue;
-    const shade = .72 + .5 * hash(id, 5);
-    prism(m, {
-      x: u + (hash(id, 1) - .5) * .25, z: (j - 2.5) * pitch * .84, r: pitch * .59, low, high: top,
-      lean: [-.012 * u, 0], tint: [.23 * shade, .215 * shade, .19 * shade], segments: fine ? 2 : 1, seed: id, open: true,
-      cap: j > 0 && j < 5 && hash(id, 7) < .6 ? [.27, .3, .13] : null,
-    });
+  const ridge=[[-20,4.8],[-16.2,15.6],[-13.1,16.3],[-8.3,15.2],[-5.6,13.6],
+    [-3.9,14.1],[-1.1,12.1],[2.5,14.4],[7.7,13.6],[10,12.1],[14.1,6.9],
+    [16.4,5.4],[18.4,5.1],[21.3,3.2],[23,1.5]];
+  const seam = x => {
+    let i=1;
+    while(i<ridge.length-1 && ridge[i][0]<x)i++;
+    const [a,u]=ridge[i-1], [b,v]=ridge[i];
+    return u+(v-u)*(x-a)/(b-a);
+  };
+  // 主拱的内壁比临海面深，中心略偏向左肩。
+  const floor = x => {
+    const d=(x+.83)/6.32;
+    return 8.15*Math.sqrt(Math.max(0,1-d*d))+.57-.3*d;
+  };
+  const shape=(x,y,z)=>{
+    const radius=3.45+.4*Math.sin(.76*x)+.75*(value(x*.41,y*.18)-.5)+1.39*(1-fade(Math.min(1,Math.max(0,y/6))));
+    const skew=.53*Math.sin(x*.4)+.67*Math.cos(x*.15+.13*y);
+    const a=value(x*.83+z*.72, .89*y), b=value(x*.34-y*.23,z*.62+y*.06);
+    const c=value(x*2.2,y*1.95-z), d=value(.73*x-z*.18,.93*y+z*.47);
+    const shift=.48*(a-.5)+.72*(b-.5)+.36*(c-.5);
+    return [x+shift-.58*Math.sin(y*.41+x*.3)*Math.min(1,Math.abs(x-11.1)*.34),y+.55*(c-.5)+.88*(d-.5)+.75*(b-.5),
+      skew+z*(radius+.62*(c-.5)+.67*(d-.5))+shift];
+  };
+  // 分段时让洞口的下沿精确落在岸边断面上，两档都能对齐。
+  const passage=x=>{
+    const d=(x+.83)/6.32;
+    return Math.abs(d)>=1 ? -3 : floor(x)-3.65*d**10;
+  };
+  const small=x=>Math.sqrt(Math.max(0,1-((x-11.1)/1.19)**2));
+  const bridge=x=>{
+    const v=(seam(x)+passage(x))*.5;
+    const t=fade(Math.min(1,Math.max(0,(Math.abs(x-11.1)-1.19)/1.85)));
+    return (6.71-.69*(x-11.1))*(1-t)+v*t;
+  };
+  const rim=x=>bridge(x)+1.71*small(x), ledge=x=>bridge(x)-1.55*small(x);
+  const X=t=>-20+43*t;
+  const rollers=fine?13:6;
+  // 边界采样对齐。外壁在洞顶以下、洞顶以上分两块，贯通孔在两层交界处张开。
+  const columns=fine?119:56,rows=fine?15:8;
+  const shade=(x,y,z)=>{
+    const depth=1-Math.abs(z);
+    const light=.79+.40*value(.62*x+.24*y,.29*y-z)+.2*value(.27*x,.24*y+z);
+    return [light,1-.68*depth*fade(Math.min(1,Math.max(0,(seam(x)-y)/3))),.6];
+  };
+  function slab(start,end) {
+    const y=(x,t)=>start(x)*(1-t)+end(x)*t;
+    for (const z of [-1,1]){
+      m.grid(columns,rows,(u,v)=>shape(X(u),y(X(u),v),z),
+        (u,v)=>shade(X(u),y(X(u),v),z),79.45);
+    }
+    for (const x of [-20,23]){
+      m.grid(rollers,rows,(u,v)=>shape(x,y(x,v),u*2-1),
+        (u,v)=>shade(x,y(x,v),u*2-1),79.45);
+    }
+  }
+  slab(passage,ledge);
+  slab(rim,seam);
+  for(const line of [seam,passage,rim,ledge]){
+    const hole=line===ledge||line===rim;
+    const lo=hole? Math.floor(columns*(11.1-1.19+20)/43):0;
+    const hi=hole? Math.ceil(columns*(11.1+1.19+20)/43):columns;
+    const x=u=>X((lo+u*(hi-lo))/columns);
+    m.grid(hi-lo,rollers,(u,v)=>shape(x(u),line(x(u)),2*v-1),
+      (u,v)=>shade(x(u),line(x(u)),v*2-1),79.45);
+  }
+  // 岩足和潮沟里的断块。首尾保留两米以上的水下余量，退潮也不会悬空。
+  const boulders=fine?76:28;
+  for(let i=0;i<boulders;i++){
+    const s=i%2?-1:1;
+    const x=s*(6.7+13.3*hash(i,11)),z=(2*hash(i,18)-1)*(3.9+6.5*hash(i,15));
+    const r=.34+1.77*hash(i,24)**2;
+    const h=.23+1.44*r*(.58+hash(i,28))-.10*Math.abs(z);
+    const c=.86+.25*hash(i,27);
+    m.rings(x,0,z,[[-3,r,r],[.54*h,r*.92,r*.83],[h,r*.6,r*.4,r*.15],
+      [h+.27*r,.02,.02,r*.12]],fine?8:6,()=>[c,1,.4],79.45,1.35);
   }
 }

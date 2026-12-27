@@ -510,3 +510,36 @@ body.phone.lefty #activity {
   left: auto;
   right: var(--R);
 }
+
+.st-models {
+  margin-top: 1.5em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.st-models summary {
+  color: var(--y);
+  cursor: pointer;
+  line-height: 2.6;
+  font-size: 1.15em;
+}
+.st-models p {
+  margin: .3em 0 1em;
+}
+.st-models div {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  gap: .5em;
+  align-items: baseline;
+  padding: .68em 0;
+  border-top: 1px solid var(--line);
+}
+.st-models b {
+  color: white;
+}
+.st-models a {
+  text-underline-offset: .2em;
+}
+.st-models a:focus-visible,
+.st-models a:hover {
+  color: var(--y);
+}

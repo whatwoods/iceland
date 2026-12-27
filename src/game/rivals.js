@@ -2,6 +2,7 @@
 // 名路十场走 elite.js 的 wish，终章八段还是固定车速（race.js 的 pace）。
 import { advice } from '../world/advice.js';
 import { SPECS } from '../drive/specs.js';
+import { cars } from '../drivetrain.js';
 
 // ===== 数字都在这里，等用户真机定 =====
 /** 难度：车速整体乘多少。 */
@@ -38,10 +39,13 @@ const PAR = { D: { top: 172, mu: 1 }, C: { top: 200, mu: 1.05 }, B: { top: 210, 
 const BEND = [0.89, 0.9, 0.79], TOP = 0.7, WILD = 19.2, NARROW = 19.2;
 // 弯里的极限是普通开法的多少倍（水平 1 对 0.6），任何难度都不超过。
 const EDGE = Math.sqrt(1 / 0.6);
-/** 每台车平路全油门到 50、100 公里时速要几秒（tools/play-rivals.mjs 实测），起步和加速照它来。 */
+/** 每台车平路全油门到 50、100 公里时速要几秒（node tools/drive/bench.mjs --rivals 实测），起步和加速照它来。 */
 const GO = {
   D: [3.7, 10.4], C: [2.9, 6.6], box: [3.3, 11.1], open: [2.1, 6.1], pickup: [2.6, 8.4], camper: [5.7, 20.6], awd: [1.6, 4.2],
   B: [2.5, 7.6], coupe: [2, 5.2], gt: [1.6, 3.4], buggy: [1.5, 3.7], ev: [1.8, 3.5], classic: [1.6, 3.3], super: [1.3, 2.6],
+  mini: [2.6, 7.1], giulia: [3, 7.7], delta: [2.2, 6.4], rx7: [1.9, 5.3], s14: [2.2, 6.5], stratos: [2, 5.6], duster: [3.7, 11.6],
+  civic: [2.2, 5.1], m3: [1.8, 4.9], a45: [1.7, 4.2], f150: [2.2, 6.4], wrangler: [2.7, 8.1],
+  testa: [1.9, 4.4], p959: [1.7, 3.9], r8: [1.3, 3], baja: [1.8, 3.9], turbo: [1.4, 3], raid: [1.7, 3.7],
 };
 const GRIP = [1, 0.85, 0.75]; // 松软路面上加速打几折
 
@@ -49,6 +53,53 @@ const V50 = 50 / 3.6, V100 = 100 / 3.6;
 const ground = (race, d) => (race.event.points ? 2 : race.course.parts[d.q.index]?.s.edge.attr[2] ? 1 : 0);
 /** 同场的车从慢到快排，和配速的次序对上：不然 Hiace 会排在最快的位子上。 */
 export const slowFirst = (ids) => ids.slice().sort((a, b) => GO[b][1] - GO[a][1]);
+// 公路和环赛按赛道号轮换。越野只排三台，优先选高底盘和砂石车。首赛和压轴对决沿用老阵容。
+export const entrants = {
+  D: ['C', 'mini', 'delta', 'giulia', 'camper', 'D'],
+  C: ['awd', 'stratos', 's14', 'rx7', 'open', 'duster'],
+  B: ['civic', 'm3', 'awd', 'coupe', 'a45', 'rx7'],
+  A: ['gt', 'testa', 'p959', 'r8', 'ev', 'buggy'],
+  S: ['super', 'classic', 'turbo', 'raid', 'r8', 'p959'],
+};
+const opening = ['C', 'box', 'D', 'open', 'camper', 'pickup'];
+const spares = { D: ['open', 'box', 'pickup'], C: ['C', 'box', 'pickup', 'delta'], B: ['B', 'f150', 'wrangler', 's14'] };
+const wild = {
+  D: ['D', 'box', 'delta', 'pickup', 'C'],
+  C: ['box', 'duster', 'pickup', 'stratos', 'C', 'awd'],
+  B: ['B', 'f150', 'wrangler', 'awd', 'a45', 'duster'],
+};
+export function rivalModels(e, size, player) {
+  if (e.rivals) return e.rivals;
+  if (!size) return [];
+  if (e.intro) return slowFirst(opening);
+  const base = entrants[e.class];
+  if (e.type === 'duel') return [base[0]];
+  const pool = e.type === 'cross' ? wild[e.class] || base : base.concat(spares[e.class] || []);
+  const round = Number(e.id?.slice(-2)) || 0;
+  const field = pool.filter(id => id !== player || pool.length <= size);
+  // 公路赛每场轮换一台高底盘车。先避开玩家座驾，再按场次轮换，避免玩家开同一台车时阵容总是重复。
+  const lifted = field.filter(id => cars[id].discipline === 'offroad');
+  const guest = lifted[round % lifted.length];
+  const choices = e.type === 'cross' ? field : field.filter(id => id === guest || cars[id].discipline !== 'offroad');
+  const start = round % choices.length;
+  const line = choices.slice(start).concat(choices.slice(0, start));
+  const chosen = line.slice(0, size);
+  // D 级穿越赛不能排三台 C 级车。
+  if (!chosen.some(id => cars[id].grade === e.class)) {
+    const same = line.find(id => cars[id].grade === e.class);
+    if (same) chosen[chosen.length - 1] = same;
+  }
+  return slowFirst(chosen);
+}
+/** 周赛换车：先挑同级，再往下找，越野赛优先高底盘。 */
+export function eligibleRivals(e, fits) {
+  const rank = (g) => 'DCBAS'.indexOf(g);
+  const cost = (id) => {
+    const c = cars[id], gap = rank(e.class) - rank(c.grade);
+    return (gap < 0 ? 10 - gap : gap) * 2 + (e.type === 'cross' && c.discipline !== 'offroad' ? 1 : 0);
+  };
+  return Object.keys(cars).filter(fits).sort((a, b) => cost(a) - cost(b));
+}
 /** 想开多快。 */
 export function aim(d, race) {
   const { event: e, course } = race, on = ground(race, d), [, kmh, spec, adapt] = SPECS[d.model], par = PAR[e.class] || PAR.B;

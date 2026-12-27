@@ -23,6 +23,8 @@ float snowField(float mapped,float crest,vec3 august,vec3 N,float bend,Hillside 
 vec2 glacierFissure(vec2 metres,vec2 anchor,vec2 warp,float footprint){
   vec2 size=vec2(34.,79.),grid=anchor/size;
   vec2 uv=metres/size+fract(grid)+warp;
+  // 相邻列的断点错开，冰缝不会每隔 79 米一起消失。列号按世界坐标取整。
+  uv.y+=fract(mod(floor(uv.x)+floor(grid.x),251.)*.618034);
   vec2 seed=jitter(mod(floor(uv)+floor(grid),251.));
   vec2 f=fract(uv)-.5;
   float lengthFade=1.-smoothstep(.12+.11*seed.x,.32+.13*seed.y,abs(f.y));
@@ -30,12 +32,16 @@ vec2 glacierFissure(vec2 metres,vec2 anchor,vec2 warp,float footprint){
   float signedWidth=(f.x-.46*(seed.x-.5)-bend)*size.x;
   float width=(.21+.94*seed.y)*lengthFade;
   float core=(1.-smoothstep(.12*width,width+.25+footprint,abs(signedWidth)))*lengthFade;
+  // 随主缝劈出一条较浅的枝缝，分叉在局部止住。
+  float split=signedWidth+(f.y+.12)*(7.+seed.y*15.);
+  core=max(core,.56*(1.-smoothstep(.04,.26+.36*width+footprint,abs(split)))*
+    smoothstep(-.12,-.02,f.y)*lengthFade*smoothstep(.28,.72,seed.x));
   float rim=1.-smoothstep(.12,.71+footprint,abs(signedWidth-1.18*width));
   float fade=1.-smoothstep(.85,4.1,footprint);
-  return vec2(core,rim*lengthFade)*fade;
+  return vec2(core,rim*lengthFade)*fade*(1.-smoothstep(.42,.5,abs(f.x)));
 }
 
-void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float dist,Hillside hill){
+void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float dist,vec4 chip){
   // 雪盖不住的地方是枯草黄和石头灰，不是夏天的绿。
   col=mix(col,dot(col,vec3(.26,.56,.18))*vec3(1.07,.96,.78),.85*winter*(1.-ice));
   if(max(snow,ice)<.015)return;
@@ -46,7 +52,7 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
   vec2 q=turn*metres;
   vec2 qx=dFdx(q),qy=dFdy(q);
   vec2 broad=vec2(.00069,.00024);
-  vec4 drift=textureGrad(field,(turn*(xy-vec2(500000.,400000.)))*broad,qx*broad,qy*broad);
+  vec4 drift=textureGrad(field,q*broad+fract(anchor*broad),qx*broad,qy*broad);
   float relief=0.;
   if(ice>.015){
     vec3 groundN=normalize(landNormal);
@@ -64,20 +70,23 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
     float firn=clamp(.27+.45*drift.r+.23*snow+.13*winter-.29*strain-.18*ablation,0.,1.);
     float scanTone=clamp((dot(col,vec3(.26,.56,.18))-.63)*.25,-.08,.07);
     // 消融区底色是发灰的白。
-    vec3 surface=mix(vec3(.92,.94,.94),vec3(1.04,1.04,1.03),firn)+scanTone*.4;
-    surface=mix(surface,vec3(.26,.42,.50),cut*(.42-.18*winter));
+    vec3 surface=mix(vec3(.70,.78,.81),vec3(.94,.955,.95),firn)+scanTone*.4;
+    surface=mix(surface,vec3(.18,.34,.42),cut*(.57-.25*winter));
     surface+=vec3(.08,.09,.095)*lip;
     // 横向裂隙：冰往下淌被拉开的口子，大致顺着等高线，细密、断续、弯曲。
     vec4 rag=textureGrad(field,q*.011+fract(anchor*.011),qx*.011,qy*.011);
-    float level=(altitude+9.*(rag.r-.5)+3.*(rag.a-.5)+14.*(drift.a-.5))/3.1;
+    // 用长波冰流决定弯曲方向。短波只咬破裂缝边缘，防止每个噪声斑都变成一圈等高线。
+    vec2 flow=mix(b.ra,a.ra,xFlow);
+    float level=(altitude+.48*(rag.r-.5)+.18*(rag.a-.5)+15.*(drift.a-.5)+3.4*(flow.r-.5))/4.6;
     float wide=fwidth(level);
-    float crease=smoothstep(.56-wide,.92+wide,abs(fract(level)-.5)*2.)*smoothstep(.30,.62,rag.g+.3*(b.a-.5));
-    crease=mix(crease,.09,smoothstep(.22,.6,wide));
-    float level2=level*3.3+2.*rag.a;
-    float hair=smoothstep(.62,.95,abs(fract(level2)-.5)*2.)*(1.-smoothstep(.2,.5,fwidth(level2)));
+    float torn=smoothstep(.41,.67,.48*flow.y+.32*rag.r+.20*rag.a+.16*(strain-.5));
+    float crease=smoothstep(.69-wide,.97+wide,abs(fract(level)-.5)*2.)*torn;
+    crease=mix(crease,.14*torn,smoothstep(.13,.44,wide));
+    float level2=level*2.17+.062*rag.a;
+    float hair=smoothstep(.82,.985,abs(fract(level2)-.5)*2.)*(1.-smoothstep(.16,.42,fwidth(level2)));
     float open=ablation*(1.-.55*winter)*(1.-.6*snow);
     surface=mix(surface,vec3(.34,.47,.54),crease*open*.85);
-    surface*=1.-.24*hair*open*smoothstep(.35,.7,rag.a);
+    surface*=1.-.15*hair*open*smoothstep(.44,.69,rag.a)+.13*(rag.r-.5)+.12*(flow.y-.5);
     // 布雷达梅尔克冰川：几道顺流的中碛黑带，末端一段裹着灰。
     float moraine=0.;
     vec2 from=xy-vec2(636300.,398600.);
@@ -93,7 +102,8 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
     if(length(from-vec2(-900.,-1900.))<4200.){
       float across=dot(from,vec2(.903,-.429))+110.*(drift.r-.5)+40.*(rag.a-.5);
       float band=max(1.-smoothstep(14.,34.,abs(across+260.)),max(1.-smoothstep(30.,70.,abs(across-90.)),1.-smoothstep(8.,22.,abs(across-430.))));
-      moraine=max(moraine,band*smoothstep(.2,.55,rag.r));
+      float load=.28+.69*smoothstep(.26,.72,.64*rag.r+.36*flow.x+.26*(drift.a-.5));
+      moraine=max(moraine,band*load);
     }
     // 火山灰集中在冰舌下缘：灰黑成片，裂隙的脊上还露着白。
     float low=1.-smoothstep(125.,265.,altitude+130.*(drift.r-.5)+55.*(rag.a-.5));
@@ -101,6 +111,13 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
     float soot=max(moraine,low*(.25+.75*blot))*(1.-winter*.85);
     vec3 cinder=mix(vec3(.085,.078,.072),vec3(.24,.215,.19),smoothstep(.3,.7,a.r))*(.8+.45*rag.a);
     surface=mix(surface,cinder,soot*(.93-.55*crease*(1.-moraine)-.25*hair));
+    // 复用地形已读的两档碎屑，近看有碎冰、夹灰和细裂面，缩远后合到冰脊的平均色。
+    float nearIce=1.-smoothstep(65.,395.,dist);
+    float grain=dot(chip,vec4(.34,.29,.17,.20));
+    float silt=smoothstep(.59,.79,grain+.12*(rag.a-.5)+.08*(strain-.5));
+    float pits=nearIce*ablation*(1.-.8*winter)*silt;
+    surface=mix(surface,cinder,pits*(.27+.36*soot));
+    surface*=1.+nearIce*(.21*(chip.y-.5)+.13*(chip.w-.5));
     // 冰缘接着棕色的冰碛和碎石。
     float margin=(1.-smoothstep(.45,.92,ice+.3*(rag.a-.5)))*(1.-smoothstep(380.,620.,altitude))*(1.-winter*.7);
     vec3 rubble=mix(vec3(.17,.125,.092),vec3(.34,.27,.20),smoothstep(.35,.68,rag.g+.5*(a.a-.5)))*(.75+.5*rag.a);
@@ -111,26 +128,31 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
   }
   float cover=snow*(1.-ice*.86);
   if(cover>.015){
-    vec2 freq=vec2(.020,.0036);
-#if LOW_TERRAIN == 1
-    vec4 pack=drift;
-#else
-    vec4 pack=textureGrad(field,q*freq+fract(anchor*freq)+(drift.ar-.5)*.31,qx*freq,qy*freq);
-#endif
+    // 减少顺风方向的拉伸。细雪壳、积雪层和大尺度风积各有自己的尺度。
+    vec2 freq=vec2(.017,.0085);
+    vec2 st=q*freq+fract(anchor*freq)+(drift.ar-.5)*.155;
+    vec4 pack=textureGrad(field,st,qx*freq,qy*freq);
     float dune=smoothstep(.28,.76,pack.a);
     // 冬天底色暗（城镇、山体）不再把雪粉一起拖灰。
     float grain=clamp((dot(col,vec3(.26,.56,.18))-.60)*.52,mix(-.17,-.05,winter),.14);
     vec3 powder=mix(vec3(.61,.68,.72),vec3(.83,.86,.85),.33+.40*drift.r+.25*dune)+grain;
     col=mix(col,powder,cover*mix(.77,.93,winter));
     // 风纹的坡：隔 1.6 个纹素取差分。8 位纹理放大后逐像素求导，每个纹素一块，雪面会出砖纹。
-    vec2 e=1.6/256./freq;
-    float ax=textureGrad(field,q*freq+fract(anchor*freq)+(drift.ar-.5)*.31+vec2(1.6/256.,0.),qx*freq,qy*freq).a;
-    float ay=textureGrad(field,q*freq+fract(anchor*freq)+(drift.ar-.5)*.31+vec2(0.,1.6/256.),qx*freq,qy*freq).a;
-    vec2 g=cover*.55*vec2(ax-pack.a,ay-pack.a)/e*(1.-smoothstep(260.,900.,dist));
-    N=normalize(N-vec3(1,0,1)*vec3(turn[0].x*g.x+turn[0].y*g.y,0.,-(turn[1].x*g.x+turn[1].y*g.y)));
+    // 低档只算横风坡。中心和偏移必须同频，不能把几百米的积雪量当成风纹中心。
+    if(dist<900.){
+      float ax=textureGrad(field,st+vec2(1.6/256.,0.),qx*freq,qy*freq).a;
+      float ay=pack.a;
+#if LOW_TERRAIN != 1
+      ay=textureGrad(field,st+vec2(0.,1.6/256.),qx*freq,qy*freq).a;
+#endif
+      vec2 g=.37*vec2(ax-pack.a,ay-pack.a)*freq*(256./1.6);
+      g=transpose(turn)*clamp(g,vec2(-.20),vec2(.20))*cover*(1.-smoothstep(260.,900.,dist));
+      g*=1.-.50*smoothstep(.03,.36,1.-landNormal.y);
+      N=normalize(N-vec3(g.x,0.,-g.y));
+    }
 #if LOW_TERRAIN != 1
     if(detailLevel>1.5 && dist<130.){
-      vec2 fine=vec2(.084,.012);
+      vec2 fine=vec2(.067,.028);
       vec4 crust=textureGrad(field,q*fine+fract(anchor*fine)+.32*pack.ra,qx*fine,qy*fine);
       float shell=smoothstep(.32,.78,crust.a)*(1.-smoothstep(45.,130.,dist));
       col*=1.+cover*.068*(shell-.4)*(1.-smoothstep(45.,130.,dist));
@@ -141,6 +163,12 @@ void frozenLand(inout vec3 col,inout vec3 N,vec2 xy,float snow,float ice,float d
   float area=dx.x*dy.y-dx.y*dy.x;
   vec2 grad=(vec2(dy.y,-dy.x)*dFdx(relief)+vec2(-dx.y,dx.x)*dFdy(relief))*sign(area)/max(.00001,abs(area));
   N=normalize(N-vec3(clamp(grad.x,-.30,.30),0.,clamp(grad.y,-.30,.30)));
+}
+
+// 夏季冰舌的受光面没有经过雪光处理。高光慢慢接近白点，保留冰脊和积灰的亮度差。
+vec3 glacierLight(vec3 lit,float ice,float snow){
+  vec3 bright=max(vec3(0.),lit-.75);
+  return lit-ice*(1.-winter*snow)*bright*bright/(.22+bright);
 }
 
 vec3 waterAlbedo=vec3(.02);float waterIsIce=0.;
@@ -196,17 +224,27 @@ vec3 frozenWater(vec3 liquid,vec2 xy,vec3 V,vec2 flow,float inland,float channel
 }
 `;
 
-// 雪面单独打光（地面、路面、草尖共用）：雪里散射强、相机按雪曝光；背阴偏蓝，低太阳的受光面淡金。
-// 实测平地冬季正午原先的受光量只有反照率的 0.62/0.56/0.52（红多蓝少），白雪因此读成褐色。
+// 地面、路面、屋顶和草尖共用同一雪面曝光；受光面淡金，背阴留住天光的蓝。
 export const snowLightGLSL = `
-vec3 snowLight(vec3 albedo,vec3 lit,vec3 N,float visibility,float open){
- float k=winter*smoothstep(.12,.70,daylight);
- if(k<=0.)return lit;
+// 斜岩面只在凹处留雪。使用坡向和表面起伏，地形、凝灰岩石拱、玄武岩共用。
+float rockSnow(float up,float weathering){
+  float weatherPatch=smoothstep(.22,.78,weathering)-.5;
+  return smoothstep(.29,.895,up+.31*weatherPatch*(1.-smoothstep(.81,.96,up)));
+}
+float snowWeight(){return winter*smoothstep(.12,.70,daylight);}
+vec3 snowDay(vec3 albedo,vec3 N,float visibility,float open){
  float overcast=smoothstep(.36,.90,cloud);
- vec3 fill=mix(vec3(.72,.82,1.01),vec3(.93,.965,1.03),overcast)*open*mix(.86,1.,smoothstep(-.03,.04,sun.y));
+ vec3 fill=mix(vec3(.78,.84,.925),vec3(.945,.975,1.),overcast)*open*mix(.86,1.,smoothstep(-.03,.04,sun.y));
  float facing=smoothstep(-.22,.42,dot(N,sun));
- vec3 beam=mix(vec3(1.),beamTint,mix(.85,.45,smoothstep(.0,.12,sun.y)))*vec3(1.08,.90,.66)*.48*facing*(.35+.65*visibility)*(1.-overcast);
+ float energy=dot(beamTint,vec3(.2126,.7152,.0722));
+ vec3 beam=mix(vec3(energy),beamTint,.72)*.53*facing*(.08+.92*visibility)*(1.-overcast);
  vec3 bright=albedo*(fill+beam);
- bright=min(bright,.90+.2*max(bright-.90,0.));
- return mix(lit,bright,k);
+ // 雪脊高光渐近白点，在曝光前保留坡面细节。
+ vec3 over=max(bright-.83,vec3(0.));
+ return bright-over*over/(.17+over);
+}
+vec3 snowLight(vec3 albedo,vec3 lit,vec3 N,float visibility,float open){
+ float k=snowWeight();
+ if(k<=0.)return lit;
+ return mix(lit,snowDay(albedo,N,visibility,open),k);
 }`;

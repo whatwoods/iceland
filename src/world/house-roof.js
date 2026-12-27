@@ -1,4 +1,5 @@
 import { snowLightGLSL } from './frozen-ground.js';
+import { curveGLSL } from '../render/scene-color.js';
 import * as T from 'three';
 import { skyPhotoGLSL } from './climate.js';
 import { buildingShadow } from './building-material.js';
@@ -132,6 +133,7 @@ export function roofMaterial(climate) {
   const material = new T.MeshLambertMaterial({ side: T.DoubleSide });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
+      linearOutput: climate.u.linearOutput,
       winter: climate.u.winter,
       wetness: climate.u.wetness,
       field: climate.u.field,
@@ -161,8 +163,8 @@ roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
       );
     shader.fragmentShader =
       vary +
-      'uniform float winter,wetness,daylight,cloud;uniform vec3 sun,beamTint;uniform sampler2D field,cloudPhoto;\n' +
-      snowLightGLSL +
+      'uniform float linearOutput,winter,wetness,daylight,cloud;uniform vec3 sun,beamTint;uniform sampler2D field,cloudPhoto;\n' +
+      curveGLSL + snowLightGLSL +
       skyPhotoGLSL + claddingGLSL +
       shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',buildingShadow)
         .replace(
@@ -295,13 +297,15 @@ roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
             outgoingLight+=vec3(.76,.73,.64)*directionalLights[0].color*(.29*vLocalSunlight*glint);
           #endif
         }
-        // 屋顶的雪和地上的雪同一套受光，不然白地上立着灰顶。
-        if(snow>.01){
+        // 地形的雪是显示色，屋顶的 Lambert 材质在场景线性空间合成。
+        float cover=smoothstep(.1,.8,snow)*snowWeight();
+        if(cover>0.){
           float roofSun=0.;
           #if NUM_DIR_LIGHTS > 0
             roofSun=vLocalSunlight;
           #endif
-          outgoingLight=mix(outgoingLight,snowLight(vec3(.80,.84,.87),outgoingLight,inverseTransformDirection(normal,viewMatrix),roofSun,1.),smoothstep(.1,.8,snow));
+          vec3 white=snowDay(vec3(.80,.84,.87),inverseTransformDirection(normal,viewMatrix),roofSun,1.);
+          outgoingLight=mix(outgoingLight,linearOutput>.5?toScene(white):eotf(white),cover);
         }
         #include <opaque_fragment>`,
         );

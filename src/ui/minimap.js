@@ -1,130 +1,185 @@
 import { theme } from './theme.js';
-// 小地图：北朝上的底图离屏分帧画好，每帧只转一次贴上去，跟得上车头。
-const SIDE = 1500, BASE = 112;
+
+// 小地图朝北缓存在离屏画布上。基础路网在第一帧可用，地形采样和等高线分帧完成。
+// 1120 米的视域转 45° 后需 1584 米，另给换图和高速行驶留余量。
+const SIDE = 2160, BASE = 112, HALF = SIDE/2;
+const colors = [
+  [21,51,70], [29,72,91], [72,90,100], [48,50,54], [39,41,44],
+  [42,50,46], [40,56,47], [47,57,44], [54,53,52], [61,70,76],
+];
+function contour(g, field, n, step, h) {
+  const pts = new Float32Array(8);
+  let count=0;
+  const cut = (p,q,x0,y0,x1,y1) => {
+    if ((p<h)===(q<h)) return;
+    const t=(h-p)/(q-p);
+    pts[count++]=(x0+(x1-x0)*t)*step;
+    pts[count++]=(y0+(y1-y0)*t)*step;
+  };
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++){
+    const o=i+j*(n+1),a=field[o],b=field[o+1],c=field[o+n+2],d=field[o+n+1];
+    if (Math.min(a,b,c,d)>=h || Math.max(a,b,c,d)<h) continue;
+    count=0;
+    cut(a,b,i,j,i+1,j); cut(b,c,i+1,j,i+1,j+1); cut(c,d,i+1,j+1,i,j+1); cut(d,a,i,j+1,i,j);
+    for(let k=0;k+3<count;k+=4){g.moveTo(pts[k],pts[k+1]);g.lineTo(pts[k+2],pts[k+3]);}
+  }
+}
+function dot(g,x,y,r,fill,stroke,width) {
+  g.beginPath(); g.arc(x,y,r,0,7);
+  g.fillStyle=fill; g.fill();
+  if (stroke) {g.lineWidth=width;g.strokeStyle=stroke;g.stroke();}
+}
+function compass(ctx, angle, width) {
+  const k=Math.max(.9,width/146);
+  ctx.translate(width*.17,width*.87);
+  ctx.scale(k,k);
+  dot(ctx,0,0,10,'#0c151ee6');
+  ctx.fillStyle='#fff';
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font='bold 9px sans-serif';
+  ctx.fillText('N',0,.5);
+  ctx.rotate(angle);
+  ctx.beginPath(); ctx.moveTo(0,-12);ctx.lineTo(-3,-7);ctx.lineTo(3,-7);ctx.closePath();
+  ctx.fillStyle=theme.y;ctx.fill();
+}
 export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, selected, settings }) {
-  const dpr = Math.min(2, devicePixelRatio || 1), ctx = canvas.getContext('2d');
-  let base = null, spare = null, pending = false, scale = 0.15, CSS = 0, size = 0, seenAt = 0;
-  // 手机小、电脑大，跟着样式走。
+  const dpr=Math.min(2,devicePixelRatio||1),ctx=canvas.getContext('2d');
+  const relief=document.createElement('canvas'), field=relief.getContext('2d');
+  const owner = {};
+  let base=null, spare=null, pending=null, scale=.15, CSS=0, size=0, seenAt=0;
   function measure(now) {
-    if (now < seenAt) return;
-    seenAt = now + 1000;
-    const w = canvas.clientWidth || BASE;
-    if (Math.abs(w - CSS) < 1) return;
-    CSS = w;
-    size = canvas.width = canvas.height = Math.round(CSS * dpr);
+    if(now<seenAt)return;
+    seenAt=now+1000;
+    const w=canvas.clientWidth||BASE;
+    if(Math.abs(w-CSS)<1)return;
+    CSS=w;size=canvas.width=canvas.height=Math.round(CSS*dpr);
   }
-  const level = (v) => (scale = v > 26 ? 0.1 : v > 13 && scale !== 0.1 || v > 22 ? 0.125 : v < 11 ? 0.16 : scale);
-  function contour(g, field, n, step, h) {
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const a = field[i + j * (n + 1)], b = field[i + 1 + j * (n + 1)], c = field[i + 1 + (j + 1) * (n + 1)], d = field[i + (j + 1) * (n + 1)], pts = [];
-      const cut = (p, q, x0, y0, x1, y1) => {
-        if (p < h === q < h) return;
-        const t = (h - p) / (q - p);
-        pts.push((x0 + (x1 - x0) * t) * step, (y0 + (y1 - y0) * t) * step);
-      };
-      cut(a, b, i, j, i + 1, j); cut(b, c, i + 1, j, i + 1, j + 1); cut(c, d, i + 1, j + 1, i, j + 1); cut(d, a, i, j + 1, i, j);
-      for (let k = 0; k + 3 < pts.length; k += 4) { g.moveTo(pts[k], pts[k + 1]); g.lineTo(pts[k + 2], pts[k + 3]); }
+  // 三种比例用不同的进出速度，避免临界速度反复切换。
+  function level(v) {
+    if(v>26)scale=.1;
+    else if(v<11)scale=.16;
+    else if((v>13&&scale!==.1)||(scale===.1&&v<22))scale=.125;
+    return scale;
+  }
+  function streets(x,y) {
+    const paths=[new Path2D(),new Path2D(),new Path2D(),new Path2D()];
+    const seen=journey()?.surveyed;
+    for (const s of roads.nearby(x,y,SIDE*.71)) {
+      const e=s.edge;
+      const tier=e.attr[0]==='1'?2:e.attr[0]?1:0;
+      const i=selected(e)&&seen?.({s,t:.5})?3:tier;
+      paths[i].moveTo(s.x,-s.y);paths[i].lineTo(s.x+s.dx,-s.y-s.dy);
+    }
+    return paths;
+  }
+  function network(g,paths,k) {
+    const unit=1/k;
+    const weights=[1.15,2,2.8,2.9];
+    const ink=['#818787','#a3a9a9','#d9dbc9','#fff'];
+    g.lineCap='round';g.lineJoin='round';
+    for (let i=0;i<paths.length;i++) {
+      g.lineWidth=(weights[i]+1.65)*unit;g.strokeStyle='#111a20';
+      g.stroke(paths[i]);
+    }
+    for (let i=0;i<paths.length;i++) {
+      g.lineWidth=weights[i]*unit; g.strokeStyle=ink[i];g.stroke(paths[i]);
     }
   }
-  function* paint(x, y, k) {
-    const px = Math.ceil(SIDE * k * dpr), el = spare || document.createElement('canvas'), g = el.getContext('2d'), m = k * dpr;
-    spare = null;
-    el.width = el.height = px;
-    g.fillStyle = '#1b1a16';
-    g.fillRect(0, 0, px, px);
-    const n = 48, cell = SIDE / n, height = new Float32Array((n + 1) ** 2), sea = new Float32Array((n + 1) ** 2);
-    let lo = Infinity, hi = -Infinity;
-    for (let j = 0; j <= n; j++) {
-      for (let i = 0; i <= n; i++) {
-        const wx = x - SIDE / 2 + i * cell, wy = y + SIDE / 2 - j * cell, o = i + j * (n + 1);
-        height[o] = geo.base(wx, wy);
-        sea[o] = geo.type(wx, wy);
-        lo = Math.min(lo, height[o]); hi = Math.max(hi, height[o]);
+  function* paint(request) {
+    const {x,y,k,paths}=request, m=k*dpr, n=56, cell=SIDE/n;
+    const px=Math.ceil(SIDE*m),el=spare||document.createElement('canvas'),g=el.getContext('2d');
+    spare=null;
+    el.width=el.height=px;
+    relief.width=relief.height=n+1;
+    const img=field.createImageData(n+1,n+1), height=new Float32Array((n+1)**2);
+    let lo=Infinity, hi=-Infinity;
+    for(let j=0;j<=n;j++) {
+      for(let i=0;i<=n;i++) {
+        const wx=x-HALF+i*cell,wy=y+HALF-j*cell,o=i+j*(n+1);
+        const z=height[o]=geo.base(wx,wy),type=geo.type(wx,wy);
+        lo=Math.min(lo,z);hi=Math.max(hi,z);
+        const color=colors[type]||colors[3];
+        // 西北侧来光，水面不参与山体晕渲。
+        const s=(!i||!j||type<2)?0:Math.max(-17,Math.min(18,(2*z-height[o-1]-height[o-n-1])*.8));
+        for(let c=0;c<3;c++) img.data[o*4+c]=color[c]+s;
+        img.data[o*4+3]=255;
       }
-      if (j % 6 === 5) yield;
+      if(j%6===5)yield;
     }
-    // 水面：0 海、1 河湖
-    g.fillStyle = '#27343a';
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (sea[i + j * (n + 1)] < 2) g.fillRect(i * cell * m - .5, j * cell * m - .5, cell * m + 1, cell * m + 1);
+    field.putImageData(img,0,0);
+    const extra=cell*m*.5;
+    g.drawImage(relief,-extra,-extra,px+2*extra,px+2*extra);
     yield;
-    const step = hi - lo > 420 ? 100 : hi - lo > 120 ? 40 : 20;
-    for (let h = Math.ceil(lo / step) * step; h < hi; h += step) {
+    const step=hi-lo>600?100:hi-lo>160?50:20;
+    for(let h=Math.ceil(lo/step)*step;h<hi;h+=step){
       g.beginPath();
-      contour(g, height, n, cell * m, h + .01);
-      g.strokeStyle = h % (step * 5) === 0 ? 'rgba(238,243,245,.3)' : 'rgba(238,243,245,.14)';
-      g.lineWidth = dpr * .8;
+      contour(g,height,n,cell*m,h+.01);
+      g.strokeStyle=h%(step*5)===0?'#d6f0ff44':'#d6f0ff24';
+      g.lineWidth=dpr*.8;
       g.stroke();
       yield;
     }
-    const at = (wx, wy) => [(wx - x + SIDE / 2) * m, (y + SIDE / 2 - wy) * m], segs = roads.nearby(x, y, SIDE * .72), seen = journey()?.surveyed;
-    for (const bright of [false, true]) {
-      g.beginPath();
-      for (const s of segs) if ((selected(s.edge) && !!seen?.({ s, t: .5 })) === bright) {
-        g.moveTo(...at(s.x, s.y));
-        g.lineTo(...at(s.x + s.dx, s.y + s.dy));
-      }
-      g.strokeStyle = bright ? '#eef3f5' : '#8d897d';
-      g.lineWidth = (bright ? 2.8 : 2) * dpr;
-      g.lineCap = 'round';
-      g.stroke();
-      yield;
-    }
-    spare = base?.el || null;
-    base = { el, x, y, k, n: geo.version, at: performance.now() };
-    pending = false;
+    g.setTransform(m,0,0,m,(HALF-x)*m,(HALF+y)*m);
+    network(g,paths,k);
+    spare=base?.el||null;
+    base={el,x,y,k,n:geo.version,at:performance.now()};
+    pending=null;
   }
+
   return function draw(others) {
-    const c = car(), now = performance.now();
+    if(!settings().showMap)return;
+    const c=car(),now=performance.now();
     measure(now);
-    const k = (level(Math.abs(c.speed)) * CSS) / BASE;
-    if (!pending && (!base || base.k !== k || Math.hypot(c.x - base.x, c.y - base.y) > 170 || geo.version !== base.n && now - base.at > 4000 || now - base.at > 9000)) {
-      pending = true;
-      jobs.add(paint(c.x, c.y, k), 0, 'minimap');
+    const k=level(Math.abs(c.speed))*CSS/BASE;
+    const gap=tile=>Math.max(Math.abs(c.x-tile.x),Math.abs(c.y-tile.y));
+    // 换地方时同时替换排队中的请求，首帧先画矢量路网。高速越过重绘边缘也不会留空。
+    if ((!pending||gap(pending)>230) && (!base||base.k!==k||gap(base)>170||
+        geo.version!==base.n&&now-base.at>4000||now-base.at>9000)) {
+      pending={x:c.x,y:c.y,k,paths:streets(c.x,c.y)};
+      jobs.add(paint(pending),2,'minimap',owner);
     }
-    const mid = size / 2, m = k * dpr;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#1b1a16';
-    ctx.fillRect(0, 0, size, size);
-    ctx.translate(mid, mid);
-    const north = settings().mapTurn === 'north';
-    if (!north) ctx.rotate(-c.heading);
-    if (base) {
-      const w = SIDE * m;
-      ctx.drawImage(base.el, (base.x - c.x) * m - w / 2, (c.y - base.y) * m - w / 2, w, w);
+    const mid=size/2, m=k*dpr, north=settings().mapTurn==='north';
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.fillStyle='#273234';ctx.fillRect(0,0,size,size);
+    ctx.translate(mid,mid);
+    if(!north)ctx.rotate(-c.heading);
+    const cached=base&&gap(base)<275;
+    if(cached){
+      const w=SIDE*m;
+      ctx.drawImage(base.el,(base.x-c.x)*m-w/2,(c.y-base.y)*m-w/2,w,w);
     }
-    ctx.scale(m, m);
-    ctx.translate(-c.x, c.y);
-    const nav = route(), r = CSS / k;
-    if (nav) {
+    ctx.scale(m,m);ctx.translate(-c.x,c.y);
+    if(!cached&&pending)network(ctx,pending.paths,k);
+    const nav=route(),r=CSS/k;
+    if(nav) {
       ctx.beginPath();
-      for (let i = Math.max(0, (nav.index || 0) - 40); i < nav.parts.length; i++) {
-        const p = nav.parts[i];
-        if (p.start > (nav.progress || 0) + 2 * r) break;
-        ctx.moveTo(p.s.x + p.s.dx * p.a, -p.s.y - p.s.dy * p.a);
-        ctx.lineTo(p.s.x + p.s.dx * p.b, -p.s.y - p.s.dy * p.b);
+      for(let i=Math.max(0,(nav.index||0)-12);i<nav.parts.length;i++) {
+        const p=nav.parts[i];
+        if(p.start>(nav.progress||0)+2*r)break;
+        ctx.moveTo(p.s.x+p.s.dx*p.a,-p.s.y-p.s.dy*p.a);
+        ctx.lineTo(p.s.x+p.s.dx*p.b,-p.s.y-p.s.dy*p.b);
       }
-      ctx.strokeStyle = theme.y;
-      ctx.lineWidth = 5 / k;
-      ctx.lineCap = 'round';
-      ctx.stroke();
+      ctx.lineCap='round';
+      ctx.strokeStyle='#102029';ctx.lineWidth=7/k;ctx.stroke();
+      ctx.strokeStyle=theme.y;ctx.lineWidth=4.4/k;ctx.stroke();
+      const end=nav.parts[nav.parts.length-1];
+      if(end&&nav.length-(nav.progress||0)<r*1.6) {
+        dot(ctx,end.s.x+end.s.dx*end.b,-end.s.y-end.s.dy*end.b,5/k,theme.y,theme.k,2/k);
+      }
     }
-    ctx.fillStyle = '#eef3f5';
-    for (const o of others) {
-      if (Math.abs(o.x - c.x) > r || Math.abs(o.y - c.y) > r) continue;
-      ctx.beginPath();
-      ctx.arc(o.x, -o.y, 2.6 / k, 0, 7);
-      ctx.fill();
+    ctx.lineWidth=1.3/k;
+    journey()?.markers(ctx,k,c.x,c.y,r);
+    for(const o of others) {
+      if (Math.abs(o.x-c.x)>r||Math.abs(o.y-c.y)>r)continue;
+      dot(ctx,o.x,-o.y,2.2/k,'#d6ebf9','#12212c',1/k);
     }
-    journey()?.markers(ctx, k, c.x, c.y, r);
-    ctx.setTransform(dpr, 0, 0, dpr, mid, mid);
-    if (north) ctx.rotate(c.heading);
+    ctx.setTransform(dpr,0,0,dpr,mid,mid);
+    if(north)ctx.rotate(c.heading);
     ctx.beginPath();
-    ctx.moveTo(0, -8); ctx.lineTo(6, 7); ctx.lineTo(0, 4); ctx.lineTo(-6, 7);
-    ctx.closePath();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = theme.k;
-    ctx.stroke();
-    ctx.fillStyle = '#fff';
-    ctx.fill();
+    ctx.moveTo(0,-9);ctx.lineTo(6.5,7);ctx.lineTo(0,4);ctx.lineTo(-6.5,7);
+    ctx.closePath();ctx.lineJoin='round';ctx.lineWidth=2.5;ctx.strokeStyle=theme.k;
+    ctx.stroke();ctx.fillStyle='#fff';ctx.fill();
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    compass(ctx,north?0:-c.heading,CSS);
   };
 }

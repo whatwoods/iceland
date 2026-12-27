@@ -1,13 +1,17 @@
+import { apronEdge } from './airport-apron.js';
+import { atDetail } from '../quality.js';
 import { junctionClearance } from './road-junction.js';
 import { profiledRoad } from './road-section.js';
-import { reliefSegments } from './local-relief.js';
+import { reliefSegments, useReliefGrid } from './local-relief.js';
+import { portBlend } from './harbours.js';
 import { cellStep, gridHeight } from './terrain-grid.js';
 import { inParking } from './reynis-parking.js';
-import { inFallsAutumn, inFallsDesert, inFallsDry, inFallsMeadow } from './falls-ground.js';
+import { inFallsAutumn, inFallsDesert, inFallsDry, inFallsMeadow, skogaField } from './falls-ground.js';
 import { cutHay, meadowPatch, toneUniforms, turfToneGLSL } from './meadow-ground.js';
 import { birchScrub, habitatCorners } from './woodland.js';
 import { hash } from './meadow-plants.js';
-import { cardFragment, cardGeometry, cardSpan, cardVertex, meadowAtlas, plant } from './meadow-cards.js';
+import { uploadInstances } from './planting-window.js';
+import { cardFragment, cardGeometry, cardSpan, cardVertex, drawMeadow, meadowAtlas, plant } from './meadow-cards.js';
 import { rockGround, solidRocks, solidStones, stoneFragment, stoneShape } from './rocks.js';
 import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
 import { lagoon } from './ice.js';
@@ -23,51 +27,93 @@ import sites from '../../docs/data/landmarks.json';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 
+// 地形环包含对角线和逐层合拢的边，局部网格的边缘必须投到同一个三角面。
+function patchHeight(ground,x,y,centerX,centerY,half,edge,blend) {
+  const h=ground.height(x,y);
+  if (blend===1 && edge>=4) return h;
+  const weight=blend*T.MathUtils.smoothstep(edge,0,4);
+  const step=cellStep(x,y,centerX,centerY,half);
+  const x0=Math.floor(x/step)*step,y0=Math.floor(y/step)*step;
+  const u=(x-x0)/step,v=(y-y0)/step,upper=u+v>1;
+  const east=gridHeight(ground,x0+step,y0,centerX,centerY,step,half);
+  const north=gridHeight(ground,x0,y0+step,centerX,centerY,step,half);
+  const corner=gridHeight(ground,upper?x0+step:x0,upper?y0+step:y0,centerX,centerY,step,half);
+  const grid=upper ? (u+v-1)*corner+(1-v)*east+(1-u)*north : (1-u-v)*corner+u*east+v*north;
+  return grid+(h-grid)*weight;
+}
+
 // 草根落在屏幕显示的地形三角形上。物理采样比远处的网格更密，在坡面上两者可能相差一整株草。
-function plantingHeight(ground, x, y, centerX, centerY, ringHalf, normal) {
-  let originX = 0, originY = 0;
-  let step = cellStep(x,y,centerX,centerY,ringHalf);
-  let patchGrid = false;
-  const patch = ringHalf===12 ? null : ground.geo.relief.active;
-  if (patch) {
-    const span = (patch.size-1)*(patch.step ?? 10);
-    const u = x-patch.x, v = y-patch.y;
-    if (Math.min(u,v,span-u,span-v) > 0) {
-      patchGrid = true;
-      originX = patch.x;
-      originY = patch.y;
-      step = span/reliefSegments(patch.size);
-    }
-  }
+export function plantingHeight(ground, x, y, centerX, centerY, ringHalf, normal) {
+  const port=ground.geo.port, patch=port || (ringHalf===12 ? null : ground.geo.relief.active);
+  const enabled=port || useReliefGrid(patch);
+  const span=enabled ? (port ? port.n*port.step : (patch.size-1)*(patch.step ?? 10)) : 0;
+  const edge=enabled ? Math.min(x-patch.x,y-patch.y,patch.x+span-x,patch.y+span-y) : 0;
+  const onPatch=edge>0;
+  const step=onPatch ? port ? port.step : span/reliefSegments(patch.size, patch.name) : cellStep(x,y,centerX,centerY,ringHalf);
+  const originX=onPatch?patch.x:0, originY=onPatch?patch.y:0;
   const x0=originX+Math.floor((x-originX)/step)*step, y0=originY+Math.floor((y-originY)/step)*step;
   const u=(x-x0)/step, v=(y-y0)/step;
-  const east=patchGrid ? ground.height(x0+step,y0) : gridHeight(ground,x0+step,y0,centerX,centerY,step,ringHalf);
-  const north=patchGrid ? ground.height(x0,y0+step) : gridHeight(ground,x0,y0+step,centerX,centerY,step,ringHalf);
+  let east,north,corner;
   const upper=u+v>1;
   const px=upper ? x0+step : x0, py=upper ? y0+step : y0;
-  const corner=patchGrid ? ground.height(px,py) : gridHeight(ground,px,py,centerX,centerY,step,ringHalf);
+  if (onPatch) {
+    const blend=port?portBlend(port,centerX,centerY):1;
+    const cell=patch.step??10;
+    if (blend===1 && edge>=4*cell+step) {
+      east=ground.height(x0+step,y0);
+      north=ground.height(x0,y0+step);
+      corner=ground.height(px,py);
+    } else {
+      const at=(a,b)=>patchHeight(ground,a,b,centerX,centerY,ringHalf,
+        Math.min(a-originX,b-originY,originX+span-a,originY+span-b)/cell,blend);
+      east=at(x0+step,y0);
+      north=at(x0,y0+step);
+      corner=at(px,py);
+    }
+  } else {
+    east=gridHeight(ground,x0+step,y0,centerX,centerY,step,ringHalf);
+    north=gridHeight(ground,x0,y0+step,centerX,centerY,step,ringHalf);
+    corner=gridHeight(ground,px,py,centerX,centerY,step,ringHalf);
+  }
   const dx=upper ? corner-north : east-corner, dy=upper ? corner-east : north-corner;
   if (normal) normal.set(-dx,step,dy).normalize();
   return corner+(u-Number(upper))*dx+(v-Number(upper))*dy;
 }
-const airportApron = project(63.9955, -22.6236);
 const reynisShore = project(63.4028, -19.0435);
 const churchSquare = project(64.1417, -21.9266);
 const clearings = sites.filter(s=>s.kind==='relic' || s.kind==='hotspring').map(s=>[
   ...project(s.lat,s.lon),s.kind==='relic' ? 4.2 : Math.max(2,s.size.width_m*.5)*1.65
 ]);
+// 清地半径很小，按 256 米分桶，避免给每颗石头扫描全岛几十处遗迹。
+const clearingBins = new Map();
+for (const entry of clearings) {
+  const [x,y,r] = entry, pad=r+16;
+  for(let i=Math.floor((x-pad)/256);i<=Math.floor((x+pad)/256);i++)
+    for(let j=Math.floor((y-pad)/256);j<=Math.floor((y+pad)/256);j++){
+      const k=i*8192+j;
+      if (!clearingBins.has(k)) clearingBins.set(k,[]);
+      clearingBins.get(k).push(entry);
+    }
+}
 // 遗迹、温泉、停机坪、教堂广场和斯科加瀑布前的河滩不长草也不放石头。
 function cleared(x, y, r = 0) {
   // 彩虹步道上不长草。
   if (onPath(x, y)) return true;
-  if (Math.abs(x - airportApron[0]) < 177 + r && Math.abs(y - airportApron[1]) < 141 + r) return true;
-  if (Math.hypot(x - churchSquare[0], y - churchSquare[1]) < 64 + r) return true;
+  if (apronEdge(x, y) < r) return true;
+  // 阿库雷里大教堂下的阶梯、石路和街口。按旋转后的地标中心量距。
+  const ax = x - 541792.54, ay = y - 576100.29;
+  if (Math.abs(ax) < 78 + r && Math.abs(ay) < 129 + r) {
+    const z = .45676 * ax + .88960 * ay;
+    if (z > -3 - r && z < 125 + r && Math.abs(.88960 * ax - .45676 * ay) < 12 + r) return true;
+  }
+  if ((x - churchSquare[0])**2+(y - churchSquare[1])**2 < (64 + r)**2) return true;
   const dx = x - 474557.9, dy = y - 336455.6, downstream = -.551 * dx - .834 * dy;
   if (downstream > 0 && downstream < 286 &&
-      Math.abs(.834 * dx - .551 * dy - downstream * .31 - 8 * Math.sin(downstream * .019)) < 38 + r) return true;
+      Math.abs(.834 * dx - .551 * dy - downstream * .31 - 8 * Math.sin(downstream * .019)) < 38 + r && !skogaField(x, y, true)) return true;
   // 间歇泉的硅华台地。
   if ((x - 437072)**2 + (y - 424038)**2 < (38 + r)**2 || (x - 437133)**2 + (y - 424148)**2 < (52 + r)**2) return true;
-  return clearings.some(([a,b,c]) => (x-a)**2 + (y-b)**2 < (c+r)**2);
+  const bin = r <= 16 ? clearingBins.get(Math.floor(x/256)*8192+Math.floor(y/256)) : clearings;
+  return !!bin && bin.some(([a,b,c]) => (x-a)**2 + (y-b)**2 < (c+r)**2);
 }
 // 鲁冰花从南岸的公路和村镇往外撒播，按成片的色块长，单株不散落。
 const lupinCenters = [[63.42,-19.0,26],[63.46,-18.6,30],[63.53,-19.5,16],[63.99,-16.9,26],[64.1,-21.85,24],[64.02,-21.2,20],[66.04,-17.35,22],[65.68,-18.05,18],[65.26,-14.4,20],[65.1,-14.8,22],[64.25,-15.2,14]]
@@ -87,7 +133,7 @@ export function nearGround(scene, ground, climate, jobs) {
   const patches = [false, true].map((dense) => coverPatch(root, ground, climate, jobs, dense, map));
   const stones = solidStones(root, climate);
   const lavaRocks = lavaField(root, ground, climate, jobs, cleared);
-  const dunes = hummocks(root, ground, climate);
+  const dunes = hummocks(root, ground, climate, jobs);
   const projection = new T.Matrix4(), frustum = new T.Frustum();
   return {
     solidRocks,
@@ -100,13 +146,15 @@ export function nearGround(scene, ground, climate, jobs) {
       for (const patch of patches) if (patch.root.visible) patch.cull(frustum);
       stones.cull(frustum);
       lavaRocks.cull(frustum);
+      dunes.cull(frustum);
     },
-    update(x, y, ox, oy, tier, on) {
+    update(x, y, ox, oy, tier, on, cover = true) {
       root.visible = on;
-      for (const patch of patches) patch.update(x, y, ox, oy, tier, on);
+      // 「草和野花」只关装饰。实心岩块和它的碰撞在任何档位都一起保留。
+      for (const patch of patches) patch.update(x, y, ox, oy, tier, on && cover);
       const height = (px, py, cx, cy, normal) => plantingHeight(ground, px, py, cx, cy, tier === 0 ? 12 : 32, normal);
       lavaRocks.update(x, y, ox, oy, tier, on, height);
-      dunes(x, y, ox, oy, tier, on);
+      dunes.update(x, y, ox, oy, tier, on && cover);
       if (on) stones.update(x, y, ox, oy, tier, ground, jobs, height);
     },
   };
@@ -137,11 +185,11 @@ function pebbles() {
 }
 const at = new T.Vector3();
 const stoneVertex = `attribute vec4 cover,groundLift;uniform vec2 eye,offset;uniform float reach;
-attribute vec3 stoneCenter;attribute float stoneRound;
+attribute vec3 stoneCenter;attribute float stoneRound,entering;
 varying vec3 pos,norm,body,bodyN;varying vec4 trait;varying float above;
 void main(){
  mat3 m=mat3(instanceMatrix);vec3 ctr=instanceMatrix[3].xyz;float size=length(m[0]);
- float fade=1.-smoothstep(reach*.72,reach,length(ctr.xz-eye));
+ float fade=(1.-smoothstep(reach*.72,reach,length(ctr.xz-eye)))*(1.-entering);
  if(fade<.02){gl_Position=vec4(2.,2.,2.,1.);return;}
   vec2 uv=stoneCenter.xy/${(2.5*.72).toFixed(3)}+.5;
  vec3 seat=ctr+m*vec3(stoneCenter.x,0.,stoneCenter.y);
@@ -155,7 +203,7 @@ void main(){
  norm=m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
  p.xz+=offset;pos=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`;
 
-function coverPatch(scene, ground, climate, jobs, dense, map) {
+export function coverPatch(scene, ground, climate, jobs, dense, map) {
   const side = dense ? 25 : 45,
     step = dense ? 2.5 : 7,
     slots = side * side,
@@ -170,6 +218,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
     windPhase: { value: new T.Vector2() },
     innerBand: { value: new T.Vector2() },
     reach: { value: 125 },
+    grassLevel: { value: 2 },
     thick: { value: 1 },
   };
   const cards = new T.ShaderMaterial({
@@ -184,6 +233,8 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
   const parts = ['matrix', 'cover', 'bed', 'lift'];
   // 散布记录留在 CPU，每帧只把看得见的写进实例缓冲。
   const pools = kinds.map(([g, material]) => {
+    const entering = new T.InstancedBufferAttribute(new Float32Array(slots), 1).setUsage(T.DynamicDrawUsage);
+    g.setAttribute('entering', entering);
     for (const name of ['cover', 'bed', 'groundLift'])
       g.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(slots*4), 4).setUsage(T.DynamicDrawUsage));
     const mesh = new T.InstancedMesh(g, material, slots);
@@ -192,7 +243,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
     mesh.frustumCulled = false;
     root.add(mesh);
     return {
-      mesh, count: 0, dirty: false, radius: g.boundingSphere.center.length() + g.boundingSphere.radius,
+      mesh, entering, count: 0, dirty: false, radius: g.boundingSphere.center.length() + g.boundingSphere.radius,
       matrix: new Float32Array(slots*16), cover: new Float32Array(slots*4), bed: new Float32Array(slots*4), lift: new Float32Array(slots*4),
       targets: { matrix: mesh.instanceMatrix, cover: g.attributes.cover, bed: g.attributes.bed, lift: g.attributes.groundLift },
       visible: new Uint16Array(slots),
@@ -204,7 +255,8 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
   const habitatWeights = new Float32Array(5), slope = new T.Vector3();
   const dummy = new T.Object3D(),
     hit = {};
-  const keys = new Int32Array(slots).fill(-1);
+  const keys = new Int32Array(slots).fill(-1), stamp = new Int32Array(slots).fill(-1);
+  const arrived = new Float32Array(slots).fill(-1);
   const owner = new Int8Array(slots).fill(-1),
     index = new Uint16Array(slots);
   const members = kinds.map(() => new Uint16Array(slots));
@@ -233,30 +285,70 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
     baseX = 0,
     baseY = 0;
   const cover = [0, 0, 0, 0], bedInfo = [0, 0, 0, 0];
-  function* populate(x, y, tier, id) {
-    const r = dense ? [5, 7, 12][tier] : [7, 14, 22][tier];
-    const ringHalf = tier === 0 ? 12 : 32;
-    const bx = Math.round(x / step),
-      by = Math.round(y / step);
-    for (let row = 0; row <= r * 2; row++) {
+  const replant = {};
+  // 草格的中心和四角共用一些地形顶点。只复用当前生成片段内的实际高程，
+  // 一旦让出主线程便失效，避免把换片或路床更新前的高度带到下一帧。
+  const cacheX = new Float64Array(128), cacheY = new Float64Array(128);
+  const cacheH = new Float64Array(128), revision = new Float64Array(128);
+  let ticket = 0;
+  const terrain = {
+    geo: ground.geo,
+    height(x, y) {
+      const k = (Math.floor(x)*31 + Math.floor(y)*13) & 127;
+      if (revision[k] === ticket && cacheX[k] === x && cacheY[k] === y) return cacheH[k];
+      revision[k] = ticket;
+      cacheX[k] = x;
+      cacheY[k] = y;
+      cacheH[k] = ground.height(x, y);
+      return cacheH[k];
+    },
+  };
+  function* populate(x, y, tier, id, fresh, stale = false) {
+    if (id !== sequence) return;
+    // 预留草根散布的半格和换格时的行驶距离。低档原先会把整簇带着高度切进近景。
+    const r = dense ? [7, 9, 12][tier] : [8, 15, 22][tier];
+    const ringHalf = (version & 1) ? 12 : 32;
+    // 根系中心在格心附近，窗口也沿格子边界移动。
+    const bx = cx, by = cy;
+    // 先补新进入窗口的草和砂砾。地形换片时，旧格仍保留上一版，
+    // 等新边缘就位再逐格重贴地。行驶中多数行只有一个新格，按实际工作量分段。
+    const width = 2 * r + 1, radius2 = (r + 2.3) ** 2;
+    ticket++;
+    let changes = 0, scanned = 0, revisit = false;
+    for (let row = 0; row < width; row++) {
       const j = row % 2 ? -(row+1)/2 : row/2;
-      if (id !== sequence) return;
       for (let i = -r; i <= r; i++) {
+        if (i*i + j*j > radius2) continue;
+        if (changes >= 12 || scanned >= 1800) {
+          yield;
+          if (id !== sequence) return;
+          ticket++;
+          changes = scanned = 0;
+        }
+        scanned++;
         const gx = bx + i,
           gy = by + j,
           k = (((gx % side) + side) % side) + side * (((gy % side) + side) % side),
           key = (gx + gy * 131072) | 0;
-        if (keys[k] === key) continue;
+        const same = keys[k] === key;
+        if (same) {
+          if (stamp[k] === version) continue;
+          if (!stale) { revisit = true; continue; }
+        }
+        changes++;
         keys[k] = key;
+        stamp[k] = version;
+        const prior = same ? owner[k] : -1;
         remove(k);
         const px = (gx + .42 + .16*hash(gx, gy, 1)) * step,
           py = (gy + .42 + .16*hash(gx, gy, 2)) * step,
-          type = inFallsMeadow(px, py) || inFallsDry(px, py, () => ground.height(px, py)) ? 6 : ground.geo.type(px, py);
+          skoga = skogaField(px, py, true),
+          type = skoga || inFallsMeadow(px, py) || inFallsDry(px, py, () => ground.height(px, py)) ? 6 : ground.geo.type(px, py);
         if (type < 3 || type === 8 || type === 9 || cleared(px, py) || inParking(px, py) || inFallsDesert(px, py)) continue;
         // 水线以下、西角的潮滩上不撒碎石。
         if (type === 4 && ground.geo.base(px, py) < .45 || tideFlat(px, py) && ground.geo.base(px, py) < 9) continue;
         const value = hash(gx, gy, 23), pick = hash(gx, gy, 67);
-        const bed = plantingHeight(ground, px, py, x, y, ringHalf, slope);
+        const bed = plantingHeight(terrain, px, py, x, y, ringHalf, slope);
         const flat = T.MathUtils.smoothstep(slope.y, .66, .86);
         let wet = 0, woods = 0;
         if (type >= 5) {
@@ -274,7 +366,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         // 雷尼斯黑沙滩和柱状崖脚下是光砂砾，不长鲁冰花。
         const reynis = (px - reynisShore[0]) ** 2 + (py - reynisShore[1]) ** 2 < 520 ** 2;
         if (reynis && bed < 7) continue;
-        const lupin = !lawn && bed > 2.5 && bed < 260 && !beach && !reynis && !(moss && west) ? lupinField(px, py) : 0;
+        const lupin = !skoga && !lawn && bed > 2.5 && bed < 260 && !beach && !reynis && !(moss && west) ? lupinField(px, py) : 0;
         const patch = meadowPatch(px, py);
         const exposed = T.MathUtils.clamp(.67*T.MathUtils.smoothstep(1 - slope.y, .016, .16) + .86*T.MathUtils.smoothstep(bed, 160, 650) - .09, 0, 1);
         const worked = type === 7 && !native;
@@ -283,10 +375,9 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         cover[0] = cover[1] = cover[2] = cover[3] = 0;
         if (lupin > pick && !worked && type !== 5 && (type !== 4 || lupin > .5)) {
           kind = 0;
-          cover[0] = plant.lupin; cover[1] = type === 4 ? plant.lyme : plant.grass;
+          cover[0] = plant.lupin; cover[1] = type === 4 ? -1 : plant.grass;
           cover[2] = type === 4 ? .55 : .58 - .28*patch;
-          size = .92 + .30*value;
-          if (type === 4) cover[1] = -1;
+          size = .86 + .28*value;
         } else if (moss || lava) {
           // 蓝湖一带的水面高于地面网格，草丛会浮在水上，不撒。
           // 苔藓熔岩里不撒草：稀稀几张草卡像交叉的棍子。
@@ -299,7 +390,16 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         } else if (type === 3) {
           // 裸石荒原只在凹处留几丛。
           if (dense && value > .24) { kind = 1; }
-          else if (patch*flat > .52 && bed < 700) { kind = 0; cover[0] = -1; cover[1] = pick < .5 ? plant.heath : plant.tussock; cover[2] = .22; size = .72; }
+          else if (patch*flat > .52 && bed < 700) {
+            // 砾原低处的石楠和丛生禾草只在能存细土的地方成片。近、远层采同一组斑块。
+            const pocket = meadowPatch(500000+(px-500000)*3.86, 400000+(py-400000)*3.86);
+            const vigour = T.MathUtils.smoothstep(.74*patch+.26*pocket, .52, .84);
+            kind = 0; cover[0] = -1; cover[1] = pick < .5 ? plant.heath : plant.tussock;
+            // 高海拔的裸石坡留不住细土。只在相对平缓的避风处保留成片矮草。
+            const alpine = T.MathUtils.smoothstep(bed, 315, 660) * T.MathUtils.smoothstep(1 - slope.y, .024, .165);
+            cover[2] = (.08 + .316*vigour)*(1 - .86*alpine);
+            size = (.55 + .26*vigour)*(1 - .54*alpine);
+          }
         } else if (type === 4) {
           const dune = bed > 2.2 && bed < 16 && patch > .60 && !beach;
           if (dune && value < .7) { kind = 0; cover[0] = -1; cover[1] = plant.lyme; cover[2] = .34*(patch-.5)*2; size = 1; }
@@ -321,6 +421,23 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         if (Math.abs(px - 590974) + Math.abs(py - 565134) < 1400 && (ground.geo.type(px + 24, py) < 2 || ground.geo.type(px - 24, py) < 2 || ground.geo.type(px, py + 24) < 2 || ground.geo.type(px, py - 24) < 2)) continue;
         if (Math.hypot(px - 600700, py - 573300) < 700 && (kind === 0 || value < .9)) continue;
         if (kind < 0 || !flat && kind === 0) continue;
+        if (skoga) {
+          const lush = Math.max(0, Math.min(1, (patch - .21) * 1.77));
+          if (value > .43 + .53 * lush) continue;
+          kind = 0;
+          cover[0] = plant.grass; cover[1] = pick > .63 ? plant.panicle : plant.tussock;
+          cover[2] = .14 + .22 * lush; cover[3] = .12;
+          size = .41 + .36 * lush + .15 * value;
+        }
+        // 米湖假火山口的北风坡以低矮苔草和石南为主。越接近低湿草甸，草丛越高。
+        if (kind === 0 && Math.abs(px - 590974) + Math.abs(py - 565134) < 980) {
+          const summit = T.MathUtils.smoothstep(bed, 278, 285)
+            * (1 - T.MathUtils.smoothstep(Math.hypot(px - 590974, py - 565134), 355, 670));
+          size *= 1 - summit * (.49 + .25 * (1 - patch));
+          if (pick < summit * .77) {
+            cover[0] = plant.tussock; cover[1] = plant.heath; cover[2] = .22;
+          }
+        }
         if (lawn) {
           if (kind === 0) { cover[0] = plant.grass; cover[1] = -1; cover[2] = 0; size = .34; }
           else size *= .5;
@@ -338,7 +455,15 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
           if (gap > 0) gap = Math.min(gap, junctionClearance(ground.roads, q.s, px, py));
         }
         if (gap < (kind === 0 ? .75 : kind === 1 ? 1.5 : 3.4)) continue;
+        if (kind === 0 && cover[0] === plant.lupin) {
+          // 砾肩上花穗稀疏，过了沟沿才会成片。用路肩外的实距，左、右坡各自衔接。
+          const margin = .36 + .64 * T.MathUtils.smoothstep(gap, .7, 4.6);
+          cover[2] = 1 - (1 - cover[2]) * margin;
+        }
         const pool = pools[kind], dst = pool.count++;
+        // 只处理落进可见圈内的迟到格。普通边缘用逐根距离淡入，
+        // 地形重采样保留旧格进度，首次加载和传送也不在眼前长一遍。
+        if (prior !== kind) arrived[k] = !fresh && u.seconds ? -2 : -1;
         owner[k] = kind;
         index[k] = dst;
         members[kind][dst] = k;
@@ -362,7 +487,7 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         let rise = 0;
         for (let c = 0; c < 4; c++) {
           const ax = c%2 ? span : -span, az = c >= 2 ? span : -span;
-          const lift = plantingHeight(ground, px + mat[0]*ax + mat[8]*az, py - mat[2]*ax - mat[10]*az, x, y, ringHalf) - bed;
+          const lift = plantingHeight(terrain, px + mat[0]*ax + mat[8]*az, py - mat[2]*ax - mat[10]*az, x, y, ringHalf) - bed;
           pool.lift[dst*4 + c] = lift;
           rise = Math.max(rise, Math.abs(lift));
         }
@@ -370,23 +495,31 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         radii[k] = pool.radius*Math.max(1, dummy.scale.x) + 2.2*rise;
         pool.dirty = true;
       }
-      yield;
     }
+    // 共享队列还负责路床和地物。重贴地的低优先级任务不抢下一帧的新草和碎石。
+    if (revisit) jobs.add(populate(x, y, tier, id, fresh, true), -.125, 'groundCover', replant);
   }
   return {
     root,
     cull(frustum) {
-      const eye=u.eye.value, offset=u.offset.value, reach2=(u.reach.value+3)**2;
+      // 低档视距短，远草格的对角根系离中心近 6 米。提前提交外圈，给距离渐隐留出一帧高速位移。
+      const eye=u.eye.value, offset=u.offset.value;
+      const margin=3+(dense?1:2.5)*Math.max(0,1-u.grassLevel.value);
+      const reach2=(u.reach.value+margin)**2, late2=(u.reach.value+margin-2)**2;
+      const now=u.seconds?.value ?? 0;
       const inner2=Math.max(0,u.innerBand.value.x-cardSpan(dense)*.6)**2;
       for (const [kind, pool] of pools.entries()) {
-        const mesh=pool.mesh, matrix=pool.matrix;
-        let count=0, changed=false;
+        const {mesh, matrix, entering}=pool;
+        let count=0, changed=false, fading=false;
         for (let i=0; i<pool.count; i++) {
           const p=i*16, x=matrix[p+12], z=matrix[p+14];
           const distance2=(x-eye.x)**2+(z-eye.y)**2;
+          const slot=members[kind][i];
+          // 任务发出时的车位可能已经落后数米，以本帧实际车位判定是否迟到。
+          if (arrived[slot]===-2) arrived[slot]=distance2<late2?now:-1;
           if (distance2>=reach2 || distance2<inner2) continue;
           sphere.center.set(x+offset.x,matrix[p+13],z+offset.y);
-          sphere.radius=radii[members[kind][i]];
+          sphere.radius=radii[slot];
           if (!frustum.intersectsSphere(sphere)) continue;
           if (pool.dirty || count>=mesh.count || pool.visible[count]!==i) {
             for (const name of parts) {
@@ -396,11 +529,22 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
             pool.visible[count]=i;
             changed=true;
           }
+          // 生成队列偶尔会被高优先级的地形解码占满。恢复后的首帧仍从小尺寸开始。
+          let hidden=0;
+          if (arrived[slot]>=0) {
+            hidden=1-T.MathUtils.smoothstep(now-arrived[slot],0,.16);
+            if (!hidden) arrived[slot]=-1;
+          }
+          if (entering.array[count]!==hidden) {
+            entering.array[count]=hidden;
+            fading=true;
+          }
           count++;
         }
+        if (changed) for (const name of parts) uploadInstances(pool.targets[name], count);
+        if (fading || count > mesh.count) uploadInstances(entering, count);
         mesh.count=count;
         mesh.visible=count>0;
-        if (changed) for (const name of parts) pool.targets[name].needsUpdate=true;
         pool.dirty=false;
       }
     },
@@ -412,16 +556,20 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         return;
       }
       root.visible=true;
-      const x1 = Math.round(x / step),
-        y1 = Math.round(y / step);
+      const x1 = Math.floor(x / step),
+        y1 = Math.floor(y / step);
       const jumped = cx === undefined || Math.abs(x1 - cx) >= side || Math.abs(y1 - cy) >= side;
-      if (level !== tier) {
-        const g = kinds[0][0], { tufts, perTuft } = g.userData;
-        g.setDrawRange(0, Math.ceil(tufts*(tier === 2 ? 1 : tier === 1 ? .66 : .5))*perTuft);
-      }
-      if (jumped || level !== tier) {
+      // 升档时提前补齐大圈，降档等视距收完再缩小窗口。切换地形精度只重新贴坡。
+      const amount = Math.fround(climate.u.sceneryLevel?.value ?? tier), windowTier = Math.ceil(amount);
+      const revision = (ground.geo.version ?? 0)*2 + Number(tier === 0);
+      u.grassLevel.value = amount;
+      drawMeadow(kinds[0][0], amount, u.winter.value);
+      const fresh = jumped;
+      if (fresh) {
         baseX = ox;
         baseY = oy;
+        keys.fill(-1);
+        stamp.fill(-1);
         owner.fill(-1);
         for (const pool of pools) {
           pool.mesh.count = pool.count = 0;
@@ -440,26 +588,33 @@ function coverPatch(scene, ground, climate, jobs, dense, map) {
         baseX = ox;
         baseY = oy;
       }
-      if (jumped || version !== ground.geo.version || level !== tier) {
-        keys.fill(-1);
-        cx = undefined;
-        level = tier;
-        version = ground.geo.version;
-      }
       u.windPhase.value.set((.092*baseX-.047*baseY)%(Math.PI*2),(-.21*baseX-.16*baseY)%(Math.PI*2));
       if(dense)u.innerBand.value.set(.15,.5);
-      else if(tier===0)u.innerBand.value.set(5,10);
-      else if(tier===2)u.innerBand.value.set(14,25);
-      else u.innerBand.value.set(7,14);
-      u.thick.value = [.1, .5, 1][tier];
+      else u.innerBand.value.set(atDetail(amount,5,7,14),atDetail(amount,10,14,25));
+      u.thick.value = atDetail(amount,.1,.5,1);
       u.eye.value.set(x - baseX, baseY - y);
       u.offset.value.set(baseX - ox, oy - baseY);
       u.worldOrigin.value.set(ox, oy);
-      u.reach.value = dense ? [12, 17, 28][tier] : tier === 2 ? 150 : tier===1 ? 92 : 46;
+      u.reach.value = dense ? atDetail(amount,12,17,28) : atDetail(amount,46,92,150);
+      if (!jumped && windowTier < level) {
+        const limit = (u.reach.value + step * 2.5) ** 2;
+        for (const [kind, pool] of pools.entries()) for (let i = pool.count-1; i >= 0; --i) {
+          const dx = pool.matrix[i*16+12] - u.eye.value.x, dz = pool.matrix[i*16+14] - u.eye.value.y;
+          if (dx*dx + dz*dz <= limit) continue;
+          const k = members[kind][i];
+          remove(k);
+          keys[k] = -1;
+        }
+      }
+      if (jumped || version !== revision || level !== windowTier) {
+        cx = undefined;
+        level = windowTier;
+        version = revision;
+      }
       if (x1 !== cx || y1 !== cy) {
         cx = x1;
         cy = y1;
-        jobs.add(populate(x, y, tier, ++sequence), 0, 'groundCover', populate);
+        jobs.add(populate(x, y, windowTier, ++sequence, fresh), 0, 'groundCover', populate);
       }
     },
   };

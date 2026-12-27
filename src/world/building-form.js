@@ -1,9 +1,8 @@
 import { district, finish, roofs } from './building-style.js';
-import { nearbyBuildingCount, seaUnder } from './settlement-data.js';
+import { houses, nearbyBuildingCount } from './settlement-data.js';
 import { shopFront, shopDetail } from './streets.js';
 
 const pipeColors = [0x707b77, 0x87908d, 0x626c6b];
-const gutterRange = [72, 112, 138];
 const floorHeights = { 3: 3.5, 4: 3.7, 7: 2.56, 8: 4.1, 9: 2.8, 11: 2.81 };
 const roofPitches = { 5: 0.15, 6: 0.29, 7: 0.24, 8: 0.62, 11: 0.37 };
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -65,7 +64,7 @@ function plotLevel(ctx, x, y, w, d, cos, sin, distance) {
   let plot = ctx.plots.get(key);
   if (plot) return plot;
   const street =
-    distance < (ctx.tier ? 390 : 145)
+    distance < (ctx.tier ? 390 : 238)
       ? ctx.ground.roads.nearest(x, y, Math.max(36, Math.min(85, Math.max(w, d) * 0.72 + 12)))
       : null;
   const center = ctx.ground.height(x, y);
@@ -103,7 +102,7 @@ function tents(x, y, seed, count, spread, ctx) {
   return 0;
 }
 
-export function drawBuilding(row, ctx) {
+export function drawBuilding(row, ctx, kindOnly = false) {
   const [
     px,
     py,
@@ -132,7 +131,7 @@ export function drawBuilding(row, ctx) {
     depth = d * 0.92,
     length = Math.max(width, depth),
     span = Math.min(width, depth);
-  if (use === 14) return hayBales(px, py, w, d, a, ctx);
+  if (use === 14) return kindOnly ? use : hayBales(px, py, w, d, a, ctx);
   const where = use === 15 ? 'farm' : district(parentX, parentY, nearbyBuildingCount);
   let kind = classify(use, area, parentLength, parentSpan, capital, seed, where),
     levels = stories(kind, storedLevels, area, seed);
@@ -146,9 +145,10 @@ export function drawBuilding(row, ctx) {
       shed = true;
     } else levels = 2;
   }
-  const look = finish(kind, area, where, seed, kind === 5 && ctx.coastal(parentX, parentY));
   // Landmannalaugar 只有营地：深色木屋、小棚换成帐篷。
   const camp = Math.hypot(px - 497000, py - 387500) < 700;
+  if (kindOnly) return camp && area < 50 ? 0 : kind;
+  const look = finish(kind, area, where, seed, kind === 5 && ctx.coastal(parentX, parentY));
   if (camp) {
     if (area < 50) return tents(px, py, seed, 3, 7, ctx);
     levels = 1;
@@ -164,6 +164,8 @@ export function drawBuilding(row, ctx) {
     utility = farm || kind === 5,
     home = kind === 1 || kind === 11 || (kind === 12 && area < 240);
   const distance = Math.hypot(px - ctx.x, py - ctx.y);
+  // 视点可在整个 192 米格内移动。近楼的门廊、排水管和庭院不能随格心跳变。
+  const near = Math.max(Math.abs(px - ctx.x), Math.abs(py - ctx.y)) < 160;
   const cos = Math.cos(a),
     sin = Math.sin(a);
   const roofAngle = width >= depth ? a : a + Math.PI * 0.5;
@@ -189,7 +191,7 @@ export function drawBuilding(row, ctx) {
   const z = plot.z + (raised ? 0.5 + 0.11 * (seed % 4) : 0);
   let bottom = Math.min(z, ground.height(px, py)) - 0.48;
   if (distance < (tier ? 1050 : 320)) {
-    const step = distance < 150 ? 1 : 2;
+    const step = distance < 220 ? 1 : 2;
     for (let i = -1; i <= 1; i += step)
       for (let j = -1; j <= 1; j += step) {
         const u = (i * width) / 2,
@@ -198,8 +200,8 @@ export function drawBuilding(row, ctx) {
       }
   }
   // 岸线资料比码头粗：仍落在海面上的房子垫一块水泥码头。
-  if (primary && seaUnder(px, py, width, depth, a))
-    add('box', px, py, (z + 0.12 - 1.6) / 2, width + 4, z + 0.12 + 1.6, depth + 4, a, 0x8a877e);
+  if (row.quay)
+    add('box', px, py, (z + 0.12 - 1.6) / 2, width + 1, z + 0.12 + 1.6, depth + 1, a, 0x8a877e);
   function part(type, along, across, h, xsize, ysize, zsize, color, angle = roofAngle) {
     add(
       type,
@@ -215,6 +217,27 @@ export function drawBuilding(row, ctx) {
       coat,
     );
   }
+  // KEF 取车道旁的窄长廊。沿地图轮廓布置四组玻璃入口，柱脚与墙同宽。
+  if (w === 96 && d === 4 && Math.abs(px - 322719) < 1 && Math.abs(py - 393306) < 1) {
+    const front = -depth * .5, cap = z + 3.48;
+    wall(px, py, bottom, cap, width, depth, a, 0x53616a, z + .10 - bottom, 2, 3 + 16 * 4 + 128 * 2 + 1024, 4, 1);
+    part('box', 0, -.44, cap + .10, width + .48, .24, depth + 1.46, 0x9a9e9c);
+    part('box', 0, front - 1.12, cap + .03, width + .45, .25, .17, 0x1d3846);
+    if (decorate && distance < (tier ? 235 : 211)) {
+      part('box', 0, front - 1.21, cap + .04, width + .25, .074, .07, 0xf0bf52);
+      for (let i = -8; i <= 8; i++) {
+        const along = (width - .28) * i / 16;
+        part('box', along, front + .064, z + 1.77, .22, 3.42, .17, 0xbcc2bb);
+        part('box', along, front - .42, cap - .17, .21, .31, 1.4, 0x364854);
+      }
+      for (const i of [-3, -1, 1, 3]) {
+        const entry = i * (width - .28) / 8;
+        part('box', entry, front - .56, cap - .61, 4.7, .31, 1.34, 0x15354a);
+        part('box', entry, front - 1.24, cap - .61, 3.9, .086, .035, 0xffc25c);
+      }
+    }
+    return 3;
+  }
   if (kind === 10) {
     // 圆罐立在矩形基础上，基础与导入的碰撞轮廓相接。
     add('box', px, py, (z + 0.36 + bottom) * 0.5, width, z + 0.36 - bottom, depth, a, 0x9d9b90);
@@ -225,7 +248,7 @@ export function drawBuilding(row, ctx) {
     for (let i = 0; i < count; i++) {
       const along = ((i + 0.5) * length) / count - length / 2;
       part('tank', along, 0, z + 0.33, diameter, h, diameter, 0x9ba7a3);
-      if (!decorate || distance > (tier ? 180 : 56)) continue;
+      if (!decorate || (!near && (!tier || distance > 180))) continue;
       const cx = px + along * rc,
         cy = py + along * rs;
       const face = access ? Math.atan2(access.y - cy, access.x - cx) : a;
@@ -265,7 +288,7 @@ export function drawBuilding(row, ctx) {
     sign = front < 2 ? 1 : -1;
   const frontSpan = lateral ? depth : width,
     halfLength = (lateral ? width : depth) / 2;
-  if (shop && street && primary && distance < (tier ? 170 : 90) && (ctx.shops = (ctx.shops || 0) + 1) <= 14) {
+  if (shop && street && primary && distance < 238) {
     // 朝街立面的外法线：局部 x 为 (cos, sin)，z 为 (sin, -cos)。
     const nx = lateral ? cos * sign : sin * sign, ny = lateral ? sin * sign : -cos * sign;
     shopDetail(shop, { x: px + nx * halfLength, y: py + ny * halfLength, nx, ny, wide: frontSpan, z }, seed, add);
@@ -365,7 +388,7 @@ export function drawBuilding(row, ctx) {
     !splitWing &&
     (home || kind === 2 || kind === 3 || kind === 4 || kind === 12) &&
     (roof === 'roof' || roof === 'hip') &&
-    distance < gutterRange[tier]
+    near
   ) {
     const gutterY = top - rise * 0.035,
       edge = (span + overhang) / 2 + 0.045;
@@ -376,8 +399,9 @@ export function drawBuilding(row, ctx) {
         ? 1
         : -1;
     for (const side of [-1, 1]) {
+      if (side !== roadSide && !tier) continue;
       part('box', 0, side * edge, gutterY, length + overhang, 0.12, 0.135, metal);
-      if (distance > 65 && side !== roadSide) continue;
+      if (side !== roadSide && distance > 35) continue;
       const end = (seed + Number(side > 0)) % 2 ? 1 : -1;
       const along = end * (length / 2 - 0.31 - (seed % 4) * 0.065);
       const pipe = side * (span / 2 + 0.075),
@@ -386,10 +410,14 @@ export function drawBuilding(row, ctx) {
       const foot = ground.height(pxPipe, pyPipe) + 0.16;
       const bend = gutterY - 0.24;
       if (foot >= bend) continue;
+      if (!tier) {
+        part('box', along, pipe, (gutterY + foot) / 2, .1, gutterY - foot, .1, metal);
+        continue;
+      }
       part('box', along, side * edge, gutterY - 0.12, 0.104, 0.24, 0.104, metal);
       part('box', along, (side * edge + pipe) / 2, bend, 0.103, 0.11, edge - Math.abs(pipe) + 0.1, metal);
       part('box', along, pipe, (bend + foot) / 2, 0.1, bend - foot, 0.1, metal);
-      if (distance < 48 && tier) {
+      if (distance < 40) {
         part('box', along, pipe, foot + Math.min(1.25, (bend - foot) * 0.4), 0.125, 0.055, 0.13, 0x515b57);
         part('box', along, pipe + side * 0.075, foot, 0.106, 0.095, 0.25, metal);
       }
@@ -403,14 +431,15 @@ export function drawBuilding(row, ctx) {
     part('box', along, 0, (belfry + crown) * 0.5, tw, crown - belfry, tw, 0xe1dfce);
     part('spire', along, 0, crown, tw * 1.14, tw * 2.1, tw * 1.14, tint);
   }
-  if (!decorate) return kind;
-  if (kind === 1 || kind === 6) flagpole();
   if (
     tier && home && roof === 'roof' && !splitWing && where === 'old' && rise > 2.5 && length > 6.4 &&
     distance < (tier > 1 ? 330 : 210) && seed % 4 !== 3
   ) dormers();
+  // 老虎窗决定屋顶轮廓，使用墙和屋顶批次，不该受五金小件剩余名额的影响。
+  if (!decorate) return kind;
+  if (kind === 1 || kind === 6) flagpole();
   if ((kind === 2 || kind === 12) && levels > 2 && where !== 'old' && !setback && tier && distance < (tier > 1 ? 330 : 190)) balconies();
-  if (primary && distance < (capital ? (tier ? 275 : 120) : tier ? 660 : 280)) {
+  if (primary && distance < (capital ? (tier ? 275 : 211) : tier ? 660 : 280)) {
     if (home && roof === 'roof' && !splitWing && where !== 'old' && span > 6.6 && length > 9.2 && kind === 1 && seed % 5 === 1) {
       const side = seed % 2 ? 1 : -1,
         wing = clamp(length * 0.34, 2.7, 5.8);
@@ -432,7 +461,7 @@ export function drawBuilding(row, ctx) {
         across = span * 0.092,
         base = top + rise * (1 - (2 * across) / (span + overhang));
       part('box', along, across, base + 0.38, 0.47, 1.13, 0.59, look.trim ? 0x8e8a80 : tint);
-      if (distance < 125) part('box', along, across, base + 0.94, 0.59, 0.12, 0.71, 0x515552);
+      if (near) part('box', along, across, base + 0.94, 0.59, 0.12, 0.71, 0x515552);
     } else if ([2, 3, 4, 5].includes(kind) && roof === 'flat' && !splitWing && length > 11) {
       const vents = kind === 5 && length > 35 ? 2 : 1;
       for (let i = 0; i < vents; i++) {
@@ -499,7 +528,7 @@ export function drawBuilding(row, ctx) {
     add('box', x, y, h + 3.6, 0.09, 7.4, 0.09, a, 0xd9dad4);
     add('box', x, y, h + 7.36, 0.17, 0.13, 0.17, a, 0xb79a4a);
   }
-  if (!street || distance > (tier ? 220 : 74) || ![1, 2, 3, 4, 5, 6, 11, 12].includes(kind)) return kind;
+  if (!street || (!near && (!tier || distance > 220)) || ![1, 2, 3, 4, 5, 6, 11, 12].includes(kind)) return kind;
   const clearance = normalDistance - halfLength - street.s.half;
   if (clearance < 1.65) return kind;
   const nx = sign * (lateral ? cos : sin),
@@ -548,6 +577,55 @@ export function drawBuilding(row, ctx) {
     const groundY = lowest - 0.13;
     frontage(offset, out, (groundY + top) * 0.5, w, top - groundY, d, tint);
   }
+  // 老城区临街住宅常有深前院。沿门廊法线探到同一条街的人行道，
+  // 若前面隔了另一户、陡坡或路口，就不把便道铺过去。
+  function frontWalk(start) {
+    if (!near || !tier || where !== 'old' || kind !== 1 || !street.s.edge.street ||
+        clearance < 6 || clearance > 17 || splitWing) return 0;
+    const cosine = normalDistance / street.d;
+    if (cosine < .93) return 0;
+    const width = 1.38;
+    const end = (street.d - street.s.half - 1.42) / cosine - halfLength;
+    if (end - start < 1.5 || !offRoad(0, end, width)) return 0;
+    const x = px + nx * halfLength, y = py + ny * halfLength;
+    const target = ground.contact(x + nx * end, y + ny * end);
+    if (!target.sidewalk || target.nearest.s.edge !== street.s.edge) return 0;
+    for (const b of houses(x + nx * end * .5, y + ny * end * .5, 20)) {
+      if (b === row) continue;
+      const u = b[0] - x, v = b[1] - y;
+      const along = u * nx + v * ny, across = Math.abs(u * tx + v * ty);
+      const r = Math.hypot(b[2], b[3]) * .46;
+      if (along > 0 && along - r < end && across < r + width * .5) return 0;
+    }
+    const curb = target.h - floorAt(0, end);
+    if (curb < -.09 || curb > .60) return 0;
+    const steps = clamp(Math.round(curb / .16), 0, 3);
+    const run = end - .32 * steps - start;
+    if (run < 1.2) return 0;
+    const count = Math.ceil(run / 1.52), stride = run / count;
+    const levels = [floorAt(0, start) + .035];
+    for (let i = 1; i <= count; i++) {
+      const x = start + stride * i;
+      const h = i === count ? target.h - steps * .16 : floorAt(0, x) + .035;
+      if (Math.abs(h - levels[i - 1]) > .20 * stride) return 0;
+      for (const side of [-.5, .5]) {
+        const gap = h - floorAt(width * side, x);
+        if (gap < -.065 || gap > .16) return 0;
+      }
+      levels.push(h);
+    }
+    for (let i = 0; i < count; i++) {
+      const rise = levels[i + 1] - levels[i], angle = Math.atan2(rise, stride);
+      const center = start + (i + .5) * stride + .12 * Math.sin(angle);
+      add('box', x + nx * center, y + ny * center, (levels[i] + levels[i + 1]) / 2 - .12 * Math.cos(angle),
+        width, .24, Math.hypot(stride, rise) - .018, -Math.atan2(nx, ny),
+        (seed + i) % 3 ? 0x99998f : 0xa6a59b, angle);
+    }
+    for (let i = 0; i < steps; i++)
+      grounded(0, end - .16 - i * .32, target.h - i * .16, width + .04, .33, 0x979789);
+    return end;
+  }
+  let walkway = 0;
   if (home || kind === 2) {
     const entrances = kind === 11 ? units : 1;
     for (let j = 0; j < entrances; j++) {
@@ -561,6 +639,7 @@ export function drawBuilding(row, ctx) {
       );
       for (let k = 1; k <= steps && (k < 3 || offRoad(offset, 0.9 + k * 0.32, 1.72)); k++)
         grounded(offset, 0.72 + 0.32 * k, z + 0.22 - k * 0.16, 1.72, 0.34, 0x95968c);
+      if (entrances === 1) walkway = frontWalk(.85 + .32 * steps);
       if (clearance > 2.45 && (kind !== 1 || seed % 4 !== 1)) {
         const porchWidth = kind === 2 ? 2.8 : 1.94,
           porchZ = z + 2.42;
@@ -604,24 +683,34 @@ export function drawBuilding(row, ctx) {
     clearance > 4.1 &&
     frontSpan > 6 &&
     seed % 3 !== 0 &&
-    distance < (capital ? 105 : 150)
+    near
   ) {
-    const out = Math.min(4, clearance - 1.5);
+    const out = walkway ? Math.min(walkway - .9, 11) : Math.min(4, clearance - 1.5);
     for (let j = 0; j < units; j++)
       for (const s of [-1, 1]) {
         const middle = frontSpan * ((j + 0.5) / units - 0.5);
-        const near = middle + s * 1.03,
+        const gate = middle + s * 1.03,
           far = middle + s * ((frontSpan / units) * 0.45),
-          rail = Math.abs(far - near);
-        if (rail < 0.5 || !offRoad((near + far) / 2, out, rail)) continue;
-        const base = ground.height(
-          px + nx * (halfLength + out) + (tx * (near + far)) / 2,
-          py + ny * (halfLength + out) + (ty * (near + far)) / 2,
-        );
+          rail = Math.abs(far - gate), center = (gate + far) * .5;
+        if (rail < .5 || !offRoad(center, out, rail)) continue;
+        const low = floorAt(gate, out), high = floorAt(far, out);
+        if (Math.abs(high - low) > rail * .21) continue;
         const posts = Math.ceil(rail / 1.82);
-        for (let k = 0; k <= posts; k++)
-          frontage(near + ((far - near) * k) / posts, out, base + 0.4, 0.094, 0.88, 0.094, 0xa4a698);
-        for (const h of [0.31, 0.61]) frontage((near + far) / 2, out, base + h, rail, 0.106, 0.061, 0xa9ad9f);
+        for (let k = 0; k <= posts; k++) {
+          const u = gate + ((far - gate) * k) / posts;
+          const top = low + .86 + (high - low) * k / posts, base = floorAt(u, out) - .1;
+          if (top > base) frontage(u, out, (top + base) / 2, .094, top - base, .094, 0xa4a698);
+        }
+        for (const h of [.31, .61])
+          add('box', px + nx * (halfLength + out) + tx * center, py + ny * (halfLength + out) + ty * center,
+            (low + high) / 2 + h, .061, .106, Math.hypot(rail, high - low),
+            -Math.atan2(tx * s, ty * s), 0xa9ad9f, Math.atan2(high - low, rail));
+        if (walkway && s > 0) {
+          const enamel = seed % 2 ? 0x884637 : 0x354e57;
+          frontage(gate, out + .12, low + .8, .44, .29, .17, enamel);
+          frontage(gate, out + .13, low + .96, .47, .043, .22, 0x53595a);
+          frontage(gate, out + .21, low + .865, .32, .035, .018, 0x282f31);
+        }
       }
   }
   return kind;

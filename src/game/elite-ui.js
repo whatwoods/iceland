@@ -1,13 +1,16 @@
 // 名路十场的画面：赛前页、比赛条上的规则、结算、收尾，以及首页赛事里的那一栏。样式在 elite.css。
 import { cars } from '../drivetrain.js';
+import { PHYS } from './progress.js';
 import { h, num, svg, clock, grade, medal } from '../shell/kit.js';
 import { drawRidge } from '../ui/ridge.js';
+import { courseMap } from '../shell/course-map.js';
 import { buildCourse } from './course.js';
 import { classNeeds, lockOf, stampCount } from './career.js';
 import { liveryOf } from './liveries.js';
 import { alive, count, isElite, LAST, last, pageOf, crewOf, prizes, rows, taken } from './elite.js';
 import './elite.css';
 
+const bestTime = (f) => f?.phys === PHYS && Number.isFinite(f.seconds) ? clock(f.seconds) : '—';
 const short = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
 const km = (m) => (m / 1000).toFixed(1);
 const place = ['', '一', '二', '三', '四', '五', '六', '七'];
@@ -109,18 +112,20 @@ export function resultExtra(r, actions) {
 /** 六场、十场都拿下：整页收尾。s 是 elite.js 的 settle 给的。 */
 export function fillFinish(root, s, actions, done) {
   const p = actions.progress(), all = s.step === 2, events = rows(actions.events()).filter((e) => all || e.class === 'A'), coat = s.livery && liveryOf(s.livery);
-  const close = () => { root.hidden = true; done(); };
+  const left = rows(actions.events()).filter((e) => e.class === 'S' && !taken(p, e)).length;
+  const next = '还差 ' + left + ' 场 S 级' + (stampCount(p) < classNeeds.S ? '，盖满八枚章开' : '，去跑吧');
+  const close = () => { root.hidden = true; done(!!s.car); };
   root.className = 'modal elite-finish' + (all ? ' all' : '');
   root.replaceChildren(...[
     h('div.splash'),
     h('div.el-head', null,
       h('h2', null, all ? '名路十场' : 'A 级六场'),
-      h('p', null, all ? '全岛最好的十条路，都是你的了' : '全部拿下。还有四场 S 级' + (stampCount(p) < classNeeds.S ? '，盖满八枚章开' : '，去跑吧'))),
-    h('ol.el-roll', null, events.map((e, i) => h('li' + (e.class === 'S' ? '.s' : ''), { style: '--n:' + i }, letter(e), h('b', null, pageOf(e).big), h('span.num', null, clock(p.finishes[e.id].seconds))))),
+      h('p', null, s.car ? cars[s.car].name + ' 归你了' : all ? '全岛最好的十条路，都是你的了' : next)),
+    h('ol.el-roll', null, events.map((e, i) => h('li' + (e.class === 'S' ? '.s' : ''), { style: '--n:' + i }, letter(e), h('b', null, pageOf(e).big), h('span.num', null, bestTime(p.finishes[e.id]))))),
     h('div.el-award', null, h('b.num', null, '+' + num(s.money)), h('span', null, '克朗'), coat ? h('em', null, '涂装　' + coat.name) : null),
     h('footer', null,
-      coat ? h('button', { onclick: (ev) => { actions.wear(coat); ev.currentTarget.textContent = '喷上了'; } }, '喷到这台车上') : null,
-      h('button.go', { onclick: close }, '接着开')),
+      coat ? h('button', { onclick: (ev) => { actions.wear(coat, s.car); ev.currentTarget.textContent = '喷上了'; } }, s.car ? '喷到新车上' : '喷到这台车上') : null,
+      h('button.go', { onclick: close }, s.car ? '领车' : '接着开')),
   ].filter(Boolean));
   root.hidden = false;
 }
@@ -133,14 +138,14 @@ export function elitePage(p, events, roads, geo, open) {
     const list = rows(events).filter((e) => e.class === cls), need = classNeeds[cls], shut = have < need;
     return h('section.el-group' + (shut ? '.shut' : '') + (cls === 'S' ? '.s' : ''), null,
       h('div.el-gh', null, letter(list[0]), h('b', null, cls + ' 级'), h('span', null, shut ? '还差 ' + (need - have) + ' 枚章，满 ' + need + ' 枚开' : '拿下 ' + count(p, events, cls) + '/' + list.length),
-        h('em', null, cls === 'A' ? '六场齐了　+' + num(prizes.A) + ' 克朗' : '十场齐了　+' + num(prizes.all) + ' 克朗，涂装「' + liveryOf(prizes.livery).name + '」')),
+        h('em', null, cls === 'A' ? '六场齐了　+' + num(prizes.A) + ' 克朗' : '十场齐了　' + cars[prizes.car].name + '、涂装和 ' + num(prizes.all) + ' 克朗')),
       h('div.el-posters', null, list.map((e) => {
-        const page = pageOf(e), f = p.finishes[e.id], canvas = h('canvas.ridge');
-        paint(canvas, () => buildCourse(roads, e), geo);
-        return h('button.el-poster' + (taken(p, e) ? '.on' : ''), { onclick: () => open(e) },
+        const page = pageOf(e), f = p.finishes[e.id], canvas = courseMap(()=>buildCourse(roads,e),roads,geo,true);
+        const best = bestTime(f);
+        return h('button.el-poster' + (taken(p, e) ? '.on' : ''), { 'data-id': e.id, onclick: () => open(e) },
           h('b', null, page.big), h('span', null, page.small), h('p', null, page.line),
           canvas,
-          h('em.num', null, taken(p, e) ? '拿下　' + clock(f.seconds) : f ? (e.rivals.length ? '第' + place[f.place] + '名　' : '') + clock(f.seconds) : km(e.length) + ' 公里'),
+          h('em.num', null, taken(p, e) ? '拿下　' + best : f ? (e.rivals.length ? '第' + place[f.place] + '名　' : '') + best : km(e.length) + ' 公里'),
           shut ? h('i.el-lock', { html: svg('lock') }) : null);
       })));
   };
@@ -148,8 +153,7 @@ export function elitePage(p, events, roads, geo, open) {
 }
 /** 点开后的卡片内容，按钮由外面给。 */
 export function eliteCard(p, e, roads, geo, buttons) {
-  const page = pageOf(e), f = p.finishes[e.id], canvas = h('canvas.ridge.wide'), crew = crewOf(e);
-  paint(canvas, () => buildCourse(roads, e), geo);
+  const page = pageOf(e), f = p.finishes[e.id], canvas = courseMap(()=>buildCourse(roads,e),roads,geo), crew = crewOf(e);
   const names = new Map();
   for (const c of crew) names.set(c.model, [...(names.get(c.model) || []), c.name]);
   return [

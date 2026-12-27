@@ -97,7 +97,7 @@ export function wheel({ progress, getCar, actions, close }) {
   function closet() {
     const z = wallet(progress()), id = getCar().id, now = progress().setup[id];
     return h('ul.wl-closet', null, liveries.filter((l) => z.liveries.includes(l.id)).map((l) =>
-      h('li', null, h('button' + (wearing(now, l) ? '.on' : ''), { onclick: () => { actions().wear(l); foot(); } }, swatch(l), h('span', null, l.name)))),
+      h('li', null, h('button' + (wearing(now, l) ? '.on' : ''), { disabled: !progress().owned.includes(id) || undefined, onclick: () => { actions().wear(l); foot(); } }, swatch(l), h('span', null, l.name)))),
       z.liveries.length ? null : h('li.none', null, '还没有涂装'));
   }
   const top = h('div.wl-top'), low = h('div.wl-low'), say = h('p.wl-say');
@@ -111,9 +111,9 @@ export function wheel({ progress, getCar, actions, close }) {
         h('nav', null, [['odds', '概率'], ['closet', '涂装 ' + z.liveries.length + '/' + liveries.length]].map(([k, name]) => h('button' + (view === k ? '.on' : ''), { onclick: () => ((view = k), foot()) }, name)),
           h('span', null, z.dry >= PITY - 1 ? '这次必出涂装或车' : '再抽 ' + (PITY - z.dry) + ' 次必出涂装或车')),
         view === 'odds' ? odds() : closet(),
-        view === 'odds' ? h('small', null, '概率不含保底。有了的车折车价 ' + TRADE * 10 + ' 成，涂装齐了折 ' + num(cash(FULL)) + ' 克朗。') : h('small', null, '点一套，喷到' + cars[getCar().id].name + '上。')),
+        view === 'odds' ? h('small', null, '概率不含保底。有了的车折车价 ' + TRADE * 10 + ' 成，涂装齐了折 ' + num(cash(FULL)) + ' 克朗。') : h('small', null, !q.owned.includes(getCar().id) ? '换回自己的车就能喷涂装' : '点一套，喷到' + cars[getCar().id].name + '上。')),
       h('div.wl-go', null,
-        l && !wearing(q.setup[getCar().id], l) ? h('button.btn', { onclick: () => { actions().wear(l); foot(); } }, '喷上') : null,
+        l && q.owned.includes(getCar().id) && !wearing(q.setup[getCar().id], l) ? h('button.btn', { onclick: () => { actions().wear(l); foot(); } }, '喷上') : null,
         h('button.btn.primary', { disabled: (!busy && q.spins < 1) || undefined, onclick: spin }, busy ? '停' : r && q.spins ? '再抽一次' : q.spins ? '抽一次' : '没有券了')));
     if (held) low.querySelector('.wl-go .primary').focus({ preventScroll: true });
   }

@@ -219,7 +219,20 @@ function traceBoundary(plan,fine) {
   for (let i = 0; i < ring.length; i++)
     winding += (angle(ring[(i + 1) % ring.length]) - angle(ring[i]) + Math.PI * 2) % (Math.PI * 2);
   plan.tight = winding > Math.PI * 2 + 0.01;
-  if (plan.tight) ring.sort((a, b) => angle(a) - angle(b));
+  if (plan.tight) {
+    ring.sort((a, b) => angle(a) - angle(b));
+    for (const arm of plan.arms) arm.overlap = true;
+    // 近端点有时插到另一条入路的口沿中间，切出缺少路面的楔形。
+    // 沿该点的极角找到最外截面。缺口下的轮胎本已读取该支路，保持接触判定不变。
+    for (const p of ring) for (const a of plan.arms) {
+      const r = p.x * a.ux + p.y * a.uy;
+      if (r <= .001) continue;
+      const scale = (a.mx * a.ux + a.my * a.uy) / r;
+      if (scale <= (p.cap?.scale || 1) + .0001) continue;
+      const x = p.x * scale, y = p.y * scale;
+      if ((x - a.mx) ** 2 + (y - a.my) ** 2 <= a.half ** 2 + .0001) p.cap = { x, y, a, scale };
+    }
+  }
   for (const p of ring) plan.extent = Math.max(plan.extent, Math.hypot(p.x, p.y) + 2.2);
   if (!fine) compact(plan);
   return plan;
@@ -461,7 +474,17 @@ function layout(plan, ground) {
         b = pairs[i];
       if (b.joinsPrevious && (a.walk || b.walk)) faces.push([a.curbTop, a.walkTop, b.curbTop], [b.curbTop, a.walkTop, b.walkTop]);
     }
-  return (plan.geometry = { version: ground.geo.version, verts, faces, strips, bodyFaces, walkFaces });
+  // 缺口仅补画，不覆盖原三角形，也不在重叠路口中间另立路缘。
+  const caps = [];
+  if (rough && plan.ring.some(p => p.cap)) {
+    const rim = plan.ring.map(({ cap }, i) => cap ? add(cap.x, cap.y, height + cap.a.rise) : body[i]);
+    for (let i = 0; i < body.length; i++) {
+      const j = (i + 1) % body.length;
+      if (rim[i] !== body[i]) caps.push([body[i], rim[i], body[j]]);
+      if (rim[j] !== body[j]) caps.push([body[j], rim[i], rim[j]]);
+    }
+  }
+  return (plan.geometry = { version: ground.geo.version, verts, faces, strips, bodyFaces, walkFaces, caps });
 }
 function gravelFraction(type) {
   if (type === 1) return 1;
@@ -469,6 +492,23 @@ function gravelFraction(type) {
   const base = type < -0.25 ? -0.39 : -0.18;
   return clamp((type - base) / 0.08, 0, 1);
 }
+// 两端路口或人行道在短街上偶有重叠。导向带贴最高的可见路面，轮胎仍按实际所在车道取样。
+export function junctionGuide(ground, s, t, x, y) {
+  const grade = ground.roadHeight(s, t) + .04;
+  let top = -Infinity;
+  for (const node of [s.edge.a, s.edge.b]) {
+    const plan = outline(ground.roads, node, true);
+    if (!plan?.ring.length || Math.hypot(x - plan.x, y - plan.y) > plan.extent) continue;
+    const { verts, faces, caps } = layout(plan, ground);
+    for (const triangles of [faces, caps]) for (const [ia, ib, ic] of triangles) {
+      const a = verts[ia], b = verts[ib], c = verts[ic];
+      const w = barycentric(a, b, c, x - plan.x, y - plan.y);
+      if (w) top = Math.max(top, w[0] * a.z + w[1] * b.z + w[2] * c.z);
+    }
+  }
+  return Number.isFinite(top) ? clamp(grade + .026, top + .096, top + .142) : grade + .086;
+}
+
 export function junctionSurface(roads, segment, x, y, ground, result) {
   if (!segment) return null;
   const edge = segment.edge, last = edge.segs[edge.segs.length - 1];
@@ -490,8 +530,8 @@ export function junctionSurface(roads, segment, x, y, ground, result) {
         w = barycentric(a, b, c, dx, dy);
       if (w) {
         if (result) {
-          result.junctionWalk = i >= walkFaces;
-          result.gravelFraction = result.junctionWalk
+          result.sidewalk = i >= walkFaces;
+          result.gravelFraction = result.sidewalk
             ? 0
             : clamp(w[0] * gravelFraction(a.type) + w[1] * gravelFraction(b.type) + w[2] * gravelFraction(c.type), 0, 1);
         }
@@ -522,9 +562,9 @@ function distantJunction(plan, ground, bx, by, positions, section, indices) {
     for (const j of selected) {
       const p = points[j],
         t = p.t;
-      const h = cornerHeight(corner, j, z);
-      const v = vertex(p.x, p.y, h),
-        inner = push(p.x, p.y, h, plan.gravel ? clamp(v.lat, -0.84, 0.84) : v.lat, v.along, v.type);
+      const q = p.cap || p, h = p.cap ? z + p.cap.a.rise : cornerHeight(corner, j, z);
+      const v = vertex(q.x, q.y, h),
+        inner = push(q.x, q.y, h, plan.gravel ? clamp(v.lat, -0.84, 0.84) : v.lat, v.along, v.type);
       ring.push({ index: inner, angle: Math.atan2(p.y, p.x) });
       const s1 = walkWidth(a) + shoulderWidth(a);
       const s2 = walkWidth(b) + shoulderWidth(b);
@@ -551,10 +591,10 @@ export function drawJunction(ground, node, x, y, detailReach, positions, section
     return;
   }
   if (!plan.fine) traceBoundary(plan,true);
-  const { verts, faces, strips, bodyFaces } = layout(plan, ground);
+  const { verts, faces, strips, bodyFaces, caps } = layout(plan, ground);
   const indexMap = new Map();
-  for (let i = 0; i < bodyFaces; i++)
-    for (const index of faces[i]) {
+  for (let i = 0; i < bodyFaces + caps.length; i++)
+    for (const index of i < bodyFaces ? faces[i] : caps[i - bodyFaces]) {
       if (!indexMap.has(index)) {
         const v = verts[index];
         indexMap.set(index, positions.length / 3);

@@ -1,18 +1,67 @@
 // 比赛的检查：熔岩第一道、越野线、对手守不守自己车的本事、杯赛限车、极光、旧成绩作废、首赛。node tools/race-check.mjs，约一分钟。
 import { spawnSync } from 'node:child_process';
 import { drive, events, island } from './play-lib.mjs';
-const { Race, GLOW, entrants } = await import('../src/game/race.js');
+const { Race, GLOW, bounds, bodyOverlap } = await import('../src/game/race.js');
 const { buildCourse, coursePoint } = await import('../src/game/course.js');
 const { won } = await import('../src/game/career.js');
 const { newProgress, retire, settleRace, PHYS } = await import('../src/game/progress.js');
 const { weekOf } = await import('../src/game/week.js');
-const { LEVEL, FIELD } = await import('../src/game/rivals.js');
+const { LEVEL, FIELD, pull } = await import('../src/game/rivals.js');
+const { seat } = await import('../src/game/locals.js');
+const { cars } = await import('../src/drivetrain.js');
 const { SPECS } = await import('../src/drive/specs.js');
 const { motion, plain, run, STEP } = await import('./drive/island.mjs');
 let failed = 0, passed = 0;
 const ok = (name, good, note = '') => { good ? passed++ : failed++; if (!good) console.log('不过  ' + name + (note !== '' ? '：' + note : '')); };
 const { ground } = await island(), all = events.events, by = (id) => all.find((e) => e.id === id);
 const make = (e, level) => new Race(e, buildCourse(ground.roads, e), e.class, level);
+
+// ===== 阵容：和游戏一样，先排阵容再请当地人入场。静音海岸是指定同款赛。 =====
+const seen = new Set(), ids = Object.keys(cars), ordinary = new Map();
+function grid(r, label) {
+  const models = r.grid.map((d) => d.model);
+  ok('至少四种车身 ' + label, new Set(models).size >= 4, models);
+  ok('发车时车身分开 ' + label, r.grid.every((a, i) => r.grid.slice(i + 1).every((b) => !bodyOverlap(a.pose, b.pose))), models);
+}
+for (const e of all) {
+  const r = make(e);
+  if (!e.elite && !e.special && r.ai.length) ordinary.set(e, r.ai.map(d => d.model).join());
+  seat(r, newProgress());
+  const models = r.ai.map((d) => d.model);
+  for (const id of models) seen.add(id);
+  if (e.id === 'elite-03') ok('静音海岸只开电车', models.every((id) => id === 'ev'));
+  else ok('对手车型不重样 ' + e.id, new Set(models).size === models.length, models);
+  if (models.length < 3 || e.id === 'elite-03') continue;
+  if (e.elite) grid(r, e.id);
+  else for (const id of ids) for (const won of [0, 1]) {
+    const race = new Race(e, r.course, cars[id].grade, 'normal', null, id);
+    seat(race, { career: { duels: { [e.region]: { w: won } } } });
+    const label = e.id + ' ' + id + ' 已赢 ' + won, line = race.ai.map(d => d.model);
+    grid(race, label);
+    ok('有同级对手 ' + label, line.some(model => cars[model].grade === e.class), line);
+    if (e.type === 'cross') ok('穿越只开砂石或越野车 ' + label, line.every(model => cars[model].discipline !== 'road'), line);
+    else if (!e.intro) ok('公路、环赛越野车至多两台 ' + label, line.filter(model => cars[model].discipline === 'offroad').length <= 2, line);
+  }
+}
+for (const id of ids) {
+  ok('能在赛事里见到 ' + id, seen.has(id));
+  ok('车身和物理都有数据 ' + id, bounds[id]?.width > 0 && bounds[id]?.length > 0 && !!SPECS[id]);
+}
+console.log('全岛赛事中可见 ' + seen.size + '/' + ids.length + ' 款对手车');
+
+// ===== 接触时仍分开车身，冲击看两台车在碰撞方向上接近得有多快。 =====
+function touch(dx, dy, vx, vy, impact = 0) {
+  const r = new Race(by('duel-01'), buildCourse(null, { points: [[0, 0], [5000, 0]] }));
+  r.phase = 'running';
+  const q = r.ai[0].pose, car = { x: q.x + dx, y: q.y + dy, heading: Math.PI / 2, speed: Math.hypot(vx, vy), vx, vy, impact };
+  r.step(1 / 30, car);
+  ok('接触后车身分开', !bodyOverlap(r.auto.pose, r.ai[0].pose));
+  return car.impact;
+}
+const brush = touch(0, 1, 20, 0);
+ok('并排轻擦算接触但不断连段', brush > 0.12 && brush < 0.48, brush);
+ok('追尾和横撞仍断连段', touch(-3, 0, 22, 0) > 0.48 && touch(0, 1, 2, -11) > 0.48);
+ok('同帧轻擦不能冲掉之前的重撞', touch(0, 1, 20, 0, 0.9) >= 0.9);
 
 // ===== 越野线 =====
 const lines = spawnSync(process.execPath, [new URL('./race-lines.mjs', import.meta.url).pathname, '--check'], { encoding: 'utf8' });
@@ -40,6 +89,16 @@ const real = (id) => {
   run(m, 20, () => { t += STEP; if (m.speed * 3.6 >= 50) at = Math.min(at, t); return { pilot: true, gas: 1 }; });
   return (own[id] = at);
 };
+const flat = make(by('road-04'));
+for (const id of ids) {
+  const d = { model: id, speed: 0, q: { index: 0 } };
+  let t = 0;
+  while (d.speed * 3.6 < 50 && t < 30) {
+    d.speed += pull(d, flat) / 30;
+    t += 1 / 30;
+  }
+  ok('每款对手车起步受实测数据约束 ' + id, t < 30 && t >= real(id) - 0.15, t);
+}
 for (const id of Object.keys(FIELD)) for (const e of all.filter((e) => e.type === id && !e.elite)) {
   const r = make(e, 'hard'), to = [], top = r.ai.map(() => 0);
   r.count = 0; r.strength = 1.2;
@@ -51,9 +110,25 @@ ok('难度三档依次变快', LEVEL.easy < LEVEL.normal && LEVEL.normal < LEVEL
 
 // ===== 杯赛 =====
 let swapped = 0;
-for (let i = 0; i < 80; i++) { const w = weekOf(i); for (const e of w.races) { const r = make(e), was = r.ai.map((d) => d.model).join(); r.only(w.rule.fits); swapped += was !== r.ai.map((d) => d.model).join(); ok(`第 ${i} 周 ${w.rule.name} ${e.id} 对手合规矩`, r.ai.every((d) => w.rule.fits(d.model)), r.ai.map((d) => d.model).join()); } }
+for (let i = 0; i < 191; i++) {
+  const w = weekOf(i), eligible = ids.filter(w.rule.fits);
+  ok('杯赛可凑齐四台 ' + w.rule.name, eligible.length >= 4);
+  for (const e of w.races) {
+    const key = i + ' ' + w.rule.name + ' ' + e.id;
+    const course = buildCourse(ground.roads, e);
+    for (const id of eligible) {
+      const r = new Race(e, course, cars[id].grade, 'normal', null, id), was = r.ai.map((d) => d.model).join();
+      r.only(w.rule.fits);
+      swapped += was !== r.ai.map((d) => d.model).join();
+      ok('杯赛对手合规 ' + key, r.ai.every((d) => w.rule.fits(d.model)), r.ai.map((d) => d.model));
+      grid(r, key + ' ' + id);
+    }
+  }
+}
 ok('确实有要换车的场次', swapped > 0);
-ok('平时的阵容没动', make(by('road-04')).ai.map((d) => d.model).sort().join() === entrants.C.slice().sort().join());
+// 普通场按赛道、级别和地形选车。逐场比对参加杯赛之前的出场次序，避免限车规则污染普通阵容。
+for (const [e, models] of ordinary)
+  ok('杯赛后普通阵容不变 ' + e.id, make(e).ai.map(d => d.model).join() === models);
 
 // ===== 极光、沙尘 =====
 {

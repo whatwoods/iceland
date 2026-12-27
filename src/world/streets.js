@@ -1,4 +1,5 @@
-// 认得出镇子的街面：两条彩虹路。占地之外的东西，没有碰撞。
+// 认得出镇子的街面：蓝教堂外的步行道和雷克雅未克的彩虹路。
+import { rainbowPaving } from './plaza-contact.js';
 import { project, convergence } from './projection.js';
 
 const rainbow = [0xc4343a, 0xe0782a, 0xe8c63a, 0x3f9a58, 0x3276b8, 0x74489a];
@@ -7,7 +8,27 @@ const [rx, ry] = project(64.14405, -21.92985);
 const [cx, cy] = project(65.2613, -14.0106);
 const bearing = ((125 - convergence(-14.0106)) * Math.PI) / 180;
 const ex = Math.sin(bearing), ey = Math.cos(bearing);
-const walk = { from: [cx + ex * 9, cy + ey * 9], to: [cx + ex * 84, cy + ey * 84] };
+
+// 蓝教堂门前的油漆和灰边共用同一张铺地，接缝处每个顶点都重合。
+// 前 31 米穿过草丘，越过草地边界后逐渐降至街面，两侧收进原地面。
+export function rainbowWalk(m, grade) {
+  function vertex(x, z) {
+    const slope = Math.min(1, Math.max(0, (z - 39) / 8));
+    const shoulder = Math.max(0, (Math.abs(x) - 2.16) / 1.68);
+    const lift = .31 - slope * .26 - Math.max(0, z - 80) * .02;
+    return [x, grade(x, z) + lift * (1 - shoulder) - shoulder * .09, z];
+  }
+  const edges = [-3.84, -3.16, -2.16, -1.44, -.72, 0, .72, 1.44, 2.16, 3.16, 3.84];
+  const tones = [0x736e66, 0x99958e, ...rainbow, 0x99958e, 0x736e66];
+  for (let i = 0; i < tones.length; i++) {
+    const x = u => edges[i + u];
+    m.grid(1, 38, (u, v) => vertex(x(u), 8.36 + v * 76), tones[i], rainbowPaving);
+    m.grid(1, 1, (u, v) => {
+      const [a, h, z] = vertex(x(u), 8.36);
+      return [a, h - v * .55, z];
+    }, 0x77756f);
+  }
+}
 
 export function onWalk(x, y) {
   const along = (x - cx) * ex + (y - cy) * ey, across = (y - cy) * ex - (x - cx) * ey;
@@ -27,13 +48,26 @@ export const walkHouses = [
 ]);
 
 const shopping = (name) => name === 'Skólavörðustígur' || name === 'Laugavegur' || name === 'Bankastræti';
-// 3×5 点阵字母，招牌用盒子拼，不占贴图。店名都是编的。
-const glyphs = {
-  A: '25755', B: '65656', D: '65556', F: '74644', H: '55755', I: '72227', K: '55655', L: '44447', N: '57775',
-  O: '75557', P: '75744', R: '65655', S: '74717', U: '55557', V: '55552', Y: '55222', E: '74647', M: '57755',
-};
-const shops = ['KAFFI HRAFN', 'LOPI', 'BOKIN', 'BAKARI SOL', 'SKIP OG SKEL', 'HEIMA', 'PYLSUR', 'NORDURLOPI'];
-const boards = [0x1f2a30, 0x6e2320, 0xe8e4d8, 0x24463a, 0x1d1d1f];
+// 虚构店名和门楣配色。把 8 块店牌画在路牌图集最后两行，换格时不再争用前 14 个名额。
+const shops = ['KAFFI HRAFN', 'LOPI', 'BÓKIN', 'BAKARÍ SÓL', 'SKIP OG SKEL', 'HEIMA', 'PYLSUR', 'NORÐURLOPI'];
+const boards = ['#1f3840', '#732724', '#e8e4d8', '#24463a', '#233858', '#3e2c26', '#962f23', '#2f5149'];
+export const streetSlots = 64 - shops.length;
+export function shopAtlas(ctx) {
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  shops.forEach((name, i) => {
+    const n = i + streetSlots, x = (n % 4) * 256, y = Math.floor(n / 4) * 64;
+    ctx.fillStyle = boards[i];
+    ctx.fillRect(x, y, 256, 64);
+    ctx.strokeStyle = ctx.fillStyle = i === 2 ? '#23282b' : '#f1ecdd';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(x + 5, y + 5, 246, 54);
+    ctx.font = i % 3 ? 'bold 33px Arial' : 'bold 35px Georgia, serif';
+    ctx.fillText(name, x + 128, y + 34, 226);
+  });
+  ctx.restore();
+}
 /** 商业街两旁的房子：一部分刷成浅色混凝土楼，石头老屋一栋，临街挂招牌。在 drawBuilding 里调用。 */
 export function shopFront(px, py, seed, roads) {
   if (Math.hypot(px - rx, py - ry) > 450) return null;
@@ -42,7 +76,7 @@ export function shopFront(px, py, seed, roads) {
   const stone = Math.hypot(px - jail[0], py - jail[1]) < 16;
   const paint = stone ? { wall: 0x4f4c47, clad: 4, roof: 3 }
     : seed % 5 < 2 ? { wall: [0xdbd8cd, 0xcbc7bb, 0xe4e1d6][seed % 3], clad: 1, roof: seed % 2 ? 2 : 3 } : null;
-  return { paint, stone, sign: !stone && seed % 3 !== 0 };
+  return { paint, stone, sign: !stone && seed % 5 < 2 };
 }
 const jail = project(64.1459, -21.9312);
 /** face：立面中点 (x, y)，外法线 (nx, ny)，立面宽 wide，地面高 z。 */
@@ -60,28 +94,26 @@ export function shopDetail(shop, { x, y, nx, ny, wide, z }, seed, add) {
     return;
   }
   if (!shop.sign) return;
-  const name = shops[seed % shops.length];
-  const cell = Math.min(.085, (wide - .8) / (name.length * 4));
-  if (cell < .045) return;
-  const color = boards[seed % boards.length], ink = color === 0xe8e4d8 ? 0x23282b : 0xece9df;
-  const long = name.length * 4 * cell;
-  put(0, .09, 2.98, long + .3, cell * 5 + .22, .1, color);
-  [...name].forEach((letter, i) => {
-    const rows = glyphs[letter];
-    if (!rows) return;
-    // 一行里连着的格子并成一条。
-    for (let r = 0; r < 5; r++)
-      for (let c = 0; c < 3; c++) {
-        if (!(+rows[r] & (4 >> c))) continue;
-        let end = c + 1;
-        while (end < 3 && +rows[r] & (4 >> end)) end++;
-        put(long / 2 - (i * 4 + (c + end) / 2) * cell, .15, 2.98 + (2 - r) * cell, cell * (end - c), cell, .03, ink);
-        c = end;
-      }
-  });
+  const index = seed % shops.length;
+  const width = Math.min(wide - .5, .7 + shops[index].length * .34);
+  if (width < 1.8) return;
+  put(0, .08, 2.98, width + .09, .76, .13, 0x474640);
+  add('board', x + nx * .16, y + ny * .16, z + 2.98, width, .68, 1, Math.atan2(nx, -ny), streetSlots + index);
 }
 
-export function dressStreets({ x, y, ground, add }) {
+// 彩虹街总在同一条街上。只缓存贴在路面、人行道上的部分，地形升级后重采样。
+const furnishings = new WeakMap();
+export function* dressStreets({ x, y, ground, add }) {
+  let parts, fixed;
+  function placePart(...args) {
+    if (parts) parts.push(args);
+    add(...args);
+  }
+  function height(x, y) {
+    const q = ground.contact(x, y);
+    if (!q.hit && !q.sidewalk) fixed = false;
+    return q.h;
+  }
   function strip(px, py, qx, qy, offset, width, lift, color) {
     const long = Math.hypot(qx - px, qy - py);
     // 长条按地形分段铺。
@@ -94,8 +126,8 @@ export function dressStreets({ x, y, ground, add }) {
     const dx = qx - px, dy = qy - py, len = Math.hypot(dx, dy);
     const nx = -dy / len, ny = dx / len;
     const ax = px + nx * offset, ay = py + ny * offset, bx = qx + nx * offset, by = qy + ny * offset;
-    const a = ground.contact(ax, ay).h, b = ground.contact(bx, by).h;
-    add('box', (ax + bx) / 2, (ay + by) / 2, (a + b) / 2 + lift, width, 0.05, Math.hypot(len, b - a) + 0.04,
+    const a = height(ax, ay), b = height(bx, by);
+    placePart('box', (ax + bx) / 2, (ay + by) / 2, (a + b) / 2 + lift, width, 0.05, Math.hypot(len, b - a) + 0.04,
       -Math.atan2(dx, dy), color, Math.atan2(b - a, len));
   }
   function bands(px, py, qx, qy, lift, width) {
@@ -105,13 +137,22 @@ export function dressStreets({ x, y, ground, add }) {
         strip(px + ((qx - px) * i) / n, py + ((qy - py) * i) / n, px + ((qx - px) * (i + 1)) / n, py + ((qy - py) * (i + 1)) / n,
           (j - 2.5) * width, width, lift, color));
   }
-  if (Math.hypot(x - cx, y - cy) < 900) {
-    strip(...walk.from, ...walk.to, 0, 6.4, 0.13, 0x8d8a82);
-    bands(...walk.from, ...walk.to, 0.17, 0.72);
-  }
   if (Math.hypot(x - rx, y - ry) > 700) return;
+  let cache = furnishings.get(ground);
+  if (!cache || cache.version !== ground.geo.version) {
+    cache = { version: ground.geo.version, sections: new Map() };
+    furnishings.set(ground, cache);
+  }
   for (const s of ground.roads.segments(rx, ry, 260)) {
     if (!shopping(s.edge.attr[1])) continue;
+    yield;
+    const known = cache.sections.get(s);
+    if (known) {
+      for (const args of known) add(...args);
+      continue;
+    }
+    parts = [];
+    fixed = true;
     if (s.edge.attr[1] === 'Skólavörðustígur' && Math.hypot(s.x + s.dx / 2 - rx, s.y + s.dy / 2 - ry) < 85)
       bands(s.x, s.y, s.x + s.dx, s.y + s.dy, 0.04, (s.half * 1.7) / 6);
     // 人行道边的石路桩和黑色路灯，按路线里程排；路口处让开。
@@ -121,15 +162,16 @@ export function dressStreets({ x, y, ground, add }) {
         const px = s.x + ux * along - uy * off, py = s.y + uy * along + ux * off;
         const near = ground.roads.nearest(px, py, 6);
         if (near && near.s.edge !== s.edge && near.d < near.s.half + .8) continue;
-        visit(px, py, ground.contact(px, py).h);
+        visit(px, py, height(px, py));
       }
     };
     for (const side of [-1, 1])
-      place(3.2, side * (s.half + .28), (px, py, h) => add('box', px, py, h + .38, .2, .78, .2, yaw, 0x6d6a63));
+      place(3.2, side * (s.half + .28), (px, py, h) => placePart('box', px, py, h + .38, .2, .78, .2, yaw, 0x6d6a63));
     place(22, s.half + .5, (px, py, h) => {
-      add('box', px, py, h + 2.1, .11, 4.2, .11, yaw, 0x25292b);
-      add('box', px, py, h + 4.3, .46, .22, .46, yaw, 0x25292b);
-      add('box', px, py, h + 4.15, .3, .12, .3, yaw, 0xf1e3b4);
+      placePart('box', px, py, h + 2.1, .11, 4.2, .11, yaw, 0x25292b);
+      placePart('box', px, py, h + 4.3, .46, .22, .46, yaw, 0x25292b);
+      placePart('box', px, py, h + 4.15, .3, .12, .3, yaw, 0xf1e3b4);
     });
+    if (fixed) cache.sections.set(s, parts);
   }
 }

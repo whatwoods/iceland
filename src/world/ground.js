@@ -1,10 +1,14 @@
+import { apronEdge } from './airport-apron.js';
 import { westLava } from './projection.js';
 import { springs } from '../game/discovery-models.js';
 import { texture } from './data.js';
 import { foot } from './roads.js';
-import { roadElevation } from './road-grade.js';
+import { lowArch, roadElevation } from './road-grade.js';
+import { tunnelCover } from './tunnel-cover.js';
 import { junctionEnd, junctionSurface } from './road-junction.js';
 import { profiledRoad, roadSurfaceHeight, setRoadSection, smoothFraction, vergeHeight } from './road-section.js';
+
+import { basinWater, waterline } from './harbours.js';
 
 export const bedSize = 192,
   bedStep = 2,
@@ -19,10 +23,45 @@ function roadbed(size, step, stride, data) {
     data,
     spare: new Float32Array(data.length),
     weights: new Uint8Array(data.length),
+    spareWeights: new Uint8Array(data.length),
     x: -1e6,
     y: -1e6,
     generation: 0,
   };
+}
+// 顺序也要相同。窗口跨过路网索引格时两段路的遍历顺序可能改变，
+// 在路口等距的采样点上，后写入的路段获胜。
+function sameSegments(a, b) {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+function copyBlock(bed, width, to, from) {
+  const { size, data, weights, spare, spareWeights } = bed;
+  for (let row = 0; row < width; row++, to += size, from += size) {
+    for (let i = 0; i < width; i++) {
+      spare[to + i] = data[from + i];
+      spareWeights[to + i] = weights[from + i];
+    }
+  }
+}
+function gradeRadius(s, profiled = profiledRoad(s)) {
+  return s.half + (s.edge.attr[5] ? 13 : (profiled || s.edge.attr[4]) ? 12 : 6);
+}
+// 长隧道远端的高程可能在随车移动的 3–3.75 km 混合带内。
+// 同一窗口的路面与覆土使用同一取样中心和断面缓存，不随任务执行次序改变。
+export function roadSample(ground, focusX, focusY) {
+  const sample = Object.create(ground);
+  sample.geo = Object.create(ground.geo);
+  sample.geo.focusX = focusX;
+  sample.geo.focusY = focusY;
+  if (ground.geo.fine) {
+    sample.geo.fine = Object.create(ground.geo.fine);
+    sample.geo.fine.geo = sample.geo;
+  }
+  sample.profiles = Array.from({ length: 1024 }, () => ({ key: null }));
+  sample.crossProfiles = Array.from({ length: 1024 }, () => ({ key: null }));
+  return sample;
 }
 export function relief(x, y, type) {
   if (type < 2) return 0;
@@ -37,7 +76,7 @@ export function relief(x, y, type) {
   // 米湖南岸是平整的草岸和湖水，不起草丘（否则水边冒出一片点阵）。
   const hummock =
     (type === 6 || type === 7) && Math.abs(x - 590974) + Math.abs(y - 565134) > 1400
-      ? 0.24 * (0.5 + 0.5 * Math.sin(x * 0.74 + Math.sin(y * 0.49)) * Math.cos(y * 0.87 + x * 0.13)) ** 3
+      ? 0.24 * smoothFraction(apronEdge(x, y) / 4) * (0.5 + 0.5 * Math.sin(x * 0.74 + Math.sin(y * 0.49)) * Math.cos(y * 0.87 + x * 0.13)) ** 3
       : 0;
   return hummock + lava + amp * (Math.sin(x * 0.31 + y * 0.19) * 0.4 + Math.sin(x * 0.081 - y * 0.117) * 0.6);
 }
@@ -62,7 +101,8 @@ export class Ground {
     ];
   }
   natural(x, y, type=this.geo.type(x, y)) {
-    const h = this.geo.base(x, y) + relief(x, y, type);
+    let h = this.geo.base(x, y) + relief(x, y, type);
+    if (h < 8) h += (waterline - h) * basinWater(x, y);
     const s = this.spring;
     if (!s || Math.abs(x-s.x)+Math.abs(y-s.y)>s.r*3) return h;
     const dx=x-s.x, dy=y-s.y;
@@ -107,8 +147,7 @@ export class Ground {
     this.sectionEnds.set(edge, ends);
     return ends;
   }
-  roadSection(s, t, sign, out) {
-    const center = this.roadHeight(s, t) + 0.04;
+  roadSection(s, t, sign, out, center = this.roadHeight(s, t) + 0.04) {
     if (!profiledRoad(s)) return setRoadSection(out, s, center, 0, 0, 0);
     const edge = s.edge,
       station = s.along + s.len * t,
@@ -188,8 +227,14 @@ export class Ground {
     return hit;
   }
   contact(x, y, bodyHeight = Infinity, result = { nearest: {} }) {
+    // 只在离开车道后用已显示的铺地抬高接触面，水深和桥面仍由原逻辑决定。
+    const q = this.surfaceContact(x, y, bodyHeight, result);
+    if (!q.hit && this.geo.cityPaving) q.h = this.geo.cityPaving(x, y, q.h);
+    return q;
+  }
+  surfaceContact(x, y, bodyHeight, result) {
     result.gravelFraction = 0;
-    result.junctionWalk = false;
+    result.sidewalk = false;
     const hit = this.roadHit(x, y, 14, result.nearest);
     if (hit) {
       const s = hit.s,
@@ -200,7 +245,7 @@ export class Ground {
         const junction = junctionSurface(this.roads, s, x, y, this, result);
         if (junction !== null && (!s.edge.attr[4] || junction < bodyHeight + 1.4)) {
           result.h = junction;
-          result.hit = result.junctionWalk ? null : hit;
+          result.hit = result.sidewalk ? null : hit;
           return result;
         }
       }
@@ -216,6 +261,7 @@ export class Ground {
         const outside = hit.d - edge,
           walk = s.edge.street ? (s.edge.village ? 0.83 : 1.48) : 0;
         if (outside < walk) {
+          result.sidewalk = true;
           result.h = section.center + 0.14 * smoothFraction(outside / 0.18) + (0.01 * outside) / walk;
           result.hit = null;
           return result;
@@ -251,93 +297,196 @@ export class Ground {
       const bx = origin(x),
         by = origin(y),
         tag = bx + ',' + by + ',' + this.geo.version;
-      if (bed.tag === tag) continue;
+      if (bed.tag === tag && bed.requestSpring === this.spring) continue;
       bed.tag = tag;
-      this.jobs.add(this.grade(bed, bx, by, ++bed.generation), bed.step === bedStep ? 1 : -1, 'roadbed', bed);
+      bed.requestSpring = this.spring;
+      const near = bed.step === bedStep;
+      const current = bed.current;
+      const request = { bx, by, version: this.geo.version, spring: this.spring, focusX: this.geo.focusX, focusY: this.geo.focusY };
+      // 斜过格角时，几帧内可能连续切两次。当前窗口仍覆盖车位就先完成，再追最新位置。
+      // 近层半宽 192 米。两步内旧中心到车位每轴最多 160 米，仍有 32 米余地。
+      // 传送到更远位置或地形换版时立即放弃后台作业。
+      if (near && current && request.version === current.version && request.spring === current.spring &&
+          Math.max(Math.abs(bx - current.bx), Math.abs(by - current.by)) <= 2 * bed.stride) {
+        bed.pending = bx === current.bx && by === current.by ? null : request;
+        continue;
+      }
+      bed.current = bed.pending = null;
+      this.jobs.add(this.follow(bed, ++bed.generation, request), near ? 1 : -1, 'roadbed', bed);
     }
   }
-  *grade(bed, bx, by, generation) {
-    if (generation !== bed.generation) return;
-    const { size, step, spare: data, weights } = bed,
-      span = size * step;
-    for (let i = 0; i < data.length; i += 16384) {
+  *follow(bed, generation, request) {
+    while (request && generation === bed.generation) {
+      // 等到第一次执行前，另一张地形瓦片也可能已经到达。
+      if (request.version !== this.geo.version || request.spring !== this.spring) return;
+      bed.current = request;
+      const { bx, by, focusX, focusY } = request;
+      yield* this.grade(bed, bx, by, generation, focusX, focusY);
       if (generation !== bed.generation) return;
+      request = bed.pending;
+      bed.current = bed.pending = null;
+    }
+  }
+  *grade(bed, bx, by, generation, focusX, focusY) {
+    if (generation !== bed.generation) return;
+    const { size, step, stride, spare: data, spareWeights: weights } = bed;
+    const span = size * step, width = stride / step, columns = size / width;
+    const version = this.geo.version, spring = this.spring;
+    const stale = () => generation !== bed.generation || version !== this.geo.version || spring !== this.spring;
+    // 两档都按各自平移的最小步长分块，每块 32×32 个点。新旧坐标完全对齐。
+    // 路段名单仍取完整窗口，避免断面、交叉点和洞口被裁进另一块。
+    const blocks = new Array(columns * columns), ordered = [];
+    const tunnels = step === outerStep ? [] : null;
+    let count = 0, longSpan = false;
+    for (const s of this.roads.segments(bx + span / 2, by + span / 2, span / 2 + 24)) {
+      if ((++count & 31) === 0) {
+        yield;
+        if (stale()) return;
+      }
+      // 长隧道或长桥的另一端可进入随车移动的 3–3.75 km 高程过渡带。
+      // 即使地形版本没变，端点采样也可能改变整段纵坡及相邻引道。
+      if ((s.edge.attr[4] || s.edge.attr[5]) && s.edge.length > 512) longSpan = true;
+      if (s.edge.attr[4] && !lowArch(this.roads, s.edge)) continue;
+      if (tunnels && s.edge.attr[5]) tunnels.push(s);
+      ordered.push(s);
+      if (longSpan) continue;
+      const radius = gradeRadius(s), { x, y, dx, dy } = s;
+      const left = Math.max(0, Math.floor((Math.min(x, x + dx) - bx - radius) / stride));
+      const right = Math.min(columns - 1, Math.floor((Math.max(x, x + dx) - bx + radius) / stride));
+      const bottom = Math.max(0, Math.floor((Math.min(y, y + dy) - by - radius) / stride));
+      const top = Math.min(columns - 1, Math.floor((Math.max(y, y + dy) - by + radius) / stride));
+      for (let j = bottom; j <= top; j++) for (let i = left; i <= right; i++)
+        (blocks[j * columns + i] ??= []).push(s);
+    }
+    const old = version === bed.version && spring === bed.spring && bed.blocks;
+    const shiftX = (bx - bed.x) / stride, shiftY = (by - bed.y) / stride;
+    const section = {};
+    for (let i = 0; i < data.length; i += 16384) {
       data.fill(0, i, i + 16384);
       weights.fill(0, i, i + 16384);
       yield;
+      if (stale()) return;
     }
-    const section = {};
-    for (const s of this.roads.segments(bx + span / 2, by + span / 2, span / 2 + 24)) {
-      yield;
-      if (generation !== bed.generation) return;
-      if (s.edge.attr[4]) continue;
+    const source = longSpan ? roadSample(this, focusX, focusY) : this;
+    const changed = !longSpan && old?.length ? new Set() : null;
+    const copied = changed && new Uint8Array(blocks.length);
+    if (changed) for (let block = 0; block < blocks.length; block++) {
+      if ((block & 7) === 0) {
+        yield;
+        if (stale()) return;
+      }
+      const group = blocks[block];
+      if (!group) continue;
+      const col = block % columns, row = Math.floor(block / columns);
+      const u = col + shiftX, v = row + shiftY;
+      if (u >= 0 && v >= 0 && u < columns && v < columns && sameSegments(old[v * columns + u], group)) {
+        // 只读已发布的完整块。若中途传送，新的计算可以安全覆盖备用缓冲。
+        copyBlock(bed, width, (row * size + col) * width, (v * size + u) * width);
+        copied[block] = 1;
+      } else for (const s of group) changed.add(s);
+    }
+    // 仍按原路网顺序遍历。按块逐个算会改变沿程取样的先后，尤其在路段边界。
+    yield* source.gradeSegments(bed, ordered, bx, by, changed, copied, section, stale);
+    if (stale()) return;
+    const cover = tunnels?.length ? yield* tunnelCover(source, tunnels, bx, by, span) : undefined;
+    if (stale()) return;
+    if (tunnels) bed.cover = cover;
+    bed.x = bx;
+    bed.y = by;
+    bed.version = version;
+    bed.spring = spring;
+    bed.blocks = longSpan ? null : blocks;
+    bed.spareWeights = bed.weights;
+    bed.weights = weights;
+    bed.data.set(data);
+    this.bedTexture.needsUpdate = true;
+  }
+  *gradeSegments(bed, group, bx, by, changed, copied, section, stale) {
+    const { size, step, stride, spare: data, spareWeights: weights } = bed;
+    const width = stride / step, columns = size / width;
+    let samples = 0, widths = 0, scanned = 0, count = 0;
+    for (const s of group) {
+      if ((++count & 127) === 0) {
+        yield;
+        if (stale()) return;
+      }
+      if (changed && !changed.has(s)) continue;
+      const bridge = s.edge.attr[4];
       const { x: sx, y: sy, dx, dy, len } = s;
       const profiled = profiledRoad(s);
-      const radius = s.half + (s.edge.attr[5] ? 13 : profiled ? 12 : 6);
-      const radius2 = radius * radius,
-        len2 = len * len,
-        shoulder = s.edge.attr[5] ? 11 : 5;
+      const radius = gradeRadius(s, profiled), radius2 = radius * radius;
+      const len2 = len * len, shoulder = s.edge.attr[5] ? 11 : 5;
       const x0 = Math.max(0, Math.floor((Math.min(sx, sx + dx) - bx - radius) / step));
       const x1 = Math.min(size - 1, Math.ceil((Math.max(sx, sx + dx) - bx + radius) / step));
       const y0 = Math.max(0, Math.floor((Math.min(sy, sy + dy) - by - radius) / step));
       const y1 = Math.min(size - 1, Math.ceil((Math.max(sy, sy + dy) - by + radius) / step));
+      // 每批最多算八个完整断面或十六次宽度。窄路换行时无需反复让出线程。
+      // 长斜线的包围框可能大半是空的，仍按扫描格数限制单批工作量。
       for (let j = y0; j <= y1; j++) {
         const y = by + j * step,
           v = y - sy;
-        for (let left = x0; left <= x1; left += 8) {
-          if (generation !== bed.generation) return;
-          const end = Math.min(left + 8, x1 + 1);
-          for (let i = left; i < end; i++) {
-            const x = bx + i * step,
-              u = x - sx;
-            const t = Math.min(1, Math.max(0, (u * dx + v * dy) / len2));
-            const squared = (u - t * dx) ** 2 + (v - t * dy) ** 2;
-            if (squared > radius2) continue;
-            const d = Math.sqrt(squared),
-              k = j * size + i;
-            // 离中心线近的路段决定路床，防止岔口另一支的路旁水沟压低通车面。
-            const priority = Math.max(1, Math.round(255 - 220 * Math.min(1, d / radius)));
-            if (priority < weights[k]) continue;
-            const sign = v * dx - u * dy < 0 ? -1 : 1;
-            if (profiled) this.roadSection(s, t, sign, section);
-            const fade = profiled ? section.shapeWeight : 0;
-            const legacyEnd = s.half + (s.edge.attr[5] ? 13 : 6);
-            const shapedEnd = profiled ? section.half + section.shoulder + section.fillWidth : 0;
-            if (d >= Math.max(fade < 1 ? legacyEnd : 0, shapedEnd)) continue;
-            const type = this.geo.type(x, y);
-            const natural = this.natural(x, y, type),
-              clearance = type === 6 || type === 7 ? 0.36 : 0.21;
-            let delta = 0;
-            if (fade < 1 && d < legacyEnd) {
-              const w = Math.min(1, (legacyEnd - d) / shoulder);
-              const road = profiled ? section.center - 0.04 : this.roadHeight(s, t);
-              delta = (1 - fade) * w * (road - clearance - natural);
-            }
-            if (fade && d < shapedEnd) {
-              const outside = d - section.half - section.shoulder;
-              // 近处的沟坡与地形采用不同三角网，土层下留出余量，坡脚再接回原地面。
-              const soilClearance = step === bedStep ? .18 * smoothFraction((shapedEnd - d) / 1.8) : 0;
-              const allowance = Math.max(soilClearance, (1 - smoothFraction(Math.max(0, outside) / 2.8)) * clearance);
-              let bedHeight = vergeHeight(section, d, natural);
-              if (step === bedStep && section.ditchDepth && outside > -step && outside < section.ditchWidth + step) {
-                // 沟底可能落在四个格点之间，格点要容纳其半格对角范围内的最低沟面。
-                const reach = step * Math.SQRT1_2;
-                const shift = Math.max(-reach, Math.min(reach, .48 * section.ditchWidth - outside));
-                bedHeight = Math.min(bedHeight, vergeHeight(section, d + shift, natural));
-              }
-              delta += fade * (bedHeight - allowance - natural);
-            }
-            data[k] = delta;
-            weights[k] = priority;
+        const row = Math.floor(j / width) * columns;
+        for (let i = x0; i <= x1; i++) {
+          if (copied && copied[row + Math.floor(i / width)]) {
+            i = (Math.floor(i / width) + 1) * width - 1;
+            continue;
           }
-          yield;
+          if (samples === 8 || widths === 16 || scanned === 128) {
+            yield;
+            if (stale()) return;
+            samples = widths = scanned = 0;
+          }
+          scanned++;
+          const x = bx + i * step,
+            u = x - sx;
+          const t = Math.min(1, Math.max(0, (u * dx + v * dy) / len2));
+          const squared = (u - t * dx) ** 2 + (v - t * dy) ** 2;
+          if (squared > radius2) continue;
+          const d = Math.sqrt(squared),
+            k = j * size + i;
+          // 离中心线近的路段决定路床，防止岔口另一支的路旁水沟压低通车面。
+          const priority = Math.max(1, Math.round(255 - 220 * Math.min(1, d / radius)));
+          if (priority < weights[k]) continue;
+          // 路肩外的搜索半径按最宽断面留足。先取宽度，超出真实坡脚就不再采样路面和地形高度。
+          const sign = v * dx - u * dy < 0 ? -1 : 1;
+          if (profiled) {
+            widths++;
+            this.roadSection(s, t, sign, section, 0);
+          }
+          const fade = profiled ? section.shapeWeight : 0;
+          const legacyEnd = s.half + (s.edge.attr[5] ? 13 : 6);
+          const shapedEnd = profiled ? section.half + section.shoulder + section.fillWidth : 0;
+          if (d >= Math.max(fade < 1 ? legacyEnd : 0, shapedEnd)) continue;
+          samples++;
+          if (profiled) section.center = this.roadHeight(s, t) + .04;
+          const type = this.geo.type(x, y);
+          const natural = this.natural(x, y, type),
+            clearance = bridge ? .5 : type === 6 || type === 7 ? 0.36 : 0.21;
+          let delta = 0;
+          if (fade < 1 && d < legacyEnd) {
+            const w = Math.min(1, (legacyEnd - d) / shoulder);
+            const road = profiled ? section.center - 0.04 : this.roadHeight(s, t);
+            delta = (1 - fade) * w * (road - clearance - natural);
+          }
+          if (fade && d < shapedEnd) {
+            const outside = d - section.half - section.shoulder;
+            // 近处的沟坡与地形采用不同三角网，土层下留出余量，坡脚再接回原地面。
+            const soilClearance = step === bedStep ? .18 * smoothFraction((shapedEnd - d) / 1.8) : 0;
+            const allowance = Math.max(soilClearance, (1 - smoothFraction(Math.max(0, outside) / 2.8)) * clearance);
+            let bedHeight = vergeHeight(section, d, natural);
+            if (step === bedStep && section.ditchDepth && outside > -step && outside < section.ditchWidth + step) {
+              // 沟底可能落在四个格点之间，格点要容纳其半格对角范围内的最低沟面。
+              const reach = step * Math.SQRT1_2;
+              const shift = Math.max(-reach, Math.min(reach, .48 * section.ditchWidth - outside));
+              bedHeight = Math.min(bedHeight, vergeHeight(section, d + shift, natural));
+            }
+            delta += fade * (bedHeight - allowance - natural);
+          }
+          // 短桥只削去冒出桥面的土，保留桥下的河床，不把低洼处填成路堤。
+          data[k] = bridge ? Math.min(0, delta) : delta;
+          weights[k] = priority;
         }
       }
     }
-    if (generation !== bed.generation) return;
-    bed.x = bx;
-    bed.y = by;
-    bed.data.set(data);
-    this.bedTexture.needsUpdate = true;
   }
 }

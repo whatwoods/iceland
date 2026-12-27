@@ -1,0 +1,142 @@
+/* 赏车的画布仍是车库转台。整页只保留视角、车型及试音操作。 */
+.gr-inspect, .st-view button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  clip-path: var(--cut-s);
+  background: rgba(14,15,17,.84);
+  color: white;
+  line-height: 1;
+  touch-action: manipulation;
+}
+.gr-inspect i, .st-view i { display: inline-flex; }
+.gr-inspect {
+  position: absolute;
+  z-index: 3;
+  bottom: calc(var(--foot) + 1.35rem);
+  right: calc(var(--side) + var(--edge) + 9rem);
+  padding: 0 1.45rem;
+  gap: .55rem;
+  font-size: 1.85rem;
+  height: 4.3rem;
+}
+.gr-inspect .ico, .st-view .ico { width: 2.15rem; height: 2.15rem; }
+body.pc .gr-inspect {
+  bottom: calc(var(--foot) + 3.55rem);
+  right: calc(var(--side) + var(--edge) + 16.5rem);
+  height: 5.6rem;
+  padding: 0 2.4rem;
+  font-size: 2.4rem;
+}
+body.pc .gr-inspect .ico { width: 2.65rem; height: 2.65rem; }
+#garage.inspecting > :not(.gr-stage,.st-view) { display:none; }
+#garage.inspecting .gr-stage { inset: 0; }
+#garage.inspecting .gr-stage:active { cursor:grabbing; }
+.st-view {
+  --ctrl: 4.6rem;
+  --fs: 1.84rem;
+  --foot-space: calc(var(--B) + .35rem);
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  background: linear-gradient(#06090d9e,transparent 23%, transparent 72%,#06080bc9);
+  color:#fff;
+  pointer-events:none;
+}
+.st-view button { pointer-events:auto; height:var(--ctrl); font-size:var(--fs); }
+.st-view button[aria-pressed=true], .st-view button.held, .st-view .st-sound { background:var(--y); color:var(--k); }
+.st-view .st-sound.held { color:var(--k); background:white; }
+.st-view header, .st-modes, .st-cars, .st-camera, .st-audio, .st-name > div, .st-plate {
+  display:flex;
+  align-items:center;
+}
+.st-view header, .st-modes, .st-camera, .st-audio, .st-cars, .st-note { position:absolute; }
+.st-view header, .st-modes { top:var(--T); }
+.st-view header { left:var(--L); gap:1.2rem; }
+.st-view .icon-btn, .st-camera button { padding:0; width:calc(var(--ctrl) + .42rem); flex:none; }
+.st-view .icon-btn { transform:none; margin:0; }
+.st-name { text-shadow:0 .15rem .8rem #000; }
+.st-name > div { gap:.75rem; }
+.st-plate { padding:0 .83rem 0 .3rem; gap:.48rem; background:#0e0f11; clip-path:var(--cut-s); }
+.st-plate .cls { height:2.38rem; clip-path:var(--cut-s); font:italic 800 1.76rem/1 var(--num); border-radius:0; }
+.st-plate b { font-size:2.03rem; }
+.st-name h2 { color:#fff; font-size:2.45rem; line-height:1.16; white-space:nowrap; }
+.st-facts { margin-top:.3rem; line-height:1.1; font-size:1.38rem; color:#e1e4e9; }
+.st-modes { right:var(--R); }
+.st-modes button { padding:0 1.8rem; }
+.st-modes button+button, .st-camera button+button { margin-left:-.34rem; }
+.st-audio, .st-cars, .st-camera { bottom:var(--foot-space); }
+.st-cars { left:var(--L); gap:.4rem; }
+.st-cars b {
+  min-width:6.6rem;
+  text-align:center;
+  font-size:2rem;
+  text-shadow:0 1px 4px black;
+}
+.st-camera { left:50%; transform:translateX(-50%); }
+.st-audio { right:var(--R); gap:.9rem; }
+.st-view .st-sound { gap:.63rem; padding:0 1.6rem; touch-action:none; }
+.st-dial { width:9.5rem; color:white; }
+.st-dial > div { display:flex; align-items:baseline; justify-content:flex-end; gap:.5rem; text-shadow:0 1px 3px black; }
+.st-dial b { font-size:2.4rem; line-height:1; }
+.st-dial small { font-size:1.2rem; }
+.st-dial > span { display:block; height:.48rem; margin:.36rem 0 0; background:#9fa3a855; transform:skewX(-17deg); }
+.st-dial i { display:block; height:100%; transform-origin:left; background:var(--y); }
+.st-dial.limiting i { background:#ff5342; }
+.st-dial.limiting b { color:#ff8270; }
+.st-note:not(:empty), .gr-stage[data-waiting=seat]:not([aria-busy])::after {
+  position:absolute;
+  top:calc(var(--T) + var(--ctrl,4.6rem) + 1.2rem);
+  right:var(--R);
+  padding:.6rem 1rem;
+  font-size:1.53rem;
+  color:white;
+  background:#14171bdd;
+}
+.gr-stage[data-waiting=seat]:not([aria-busy])::after { content:'载入驾驶舱…'; }
+
+body.pc .st-view { --ctrl:5.65rem; --fs:2.35rem; --foot-space:calc(var(--B) + 1.55rem); }
+body.pc .st-name h2 { font-size:4rem; }
+body.pc .st-plate .cls { height:3.7rem; font-size:2.8rem; min-width:4.8rem; }
+body.pc .st-plate b { font-size:3rem; }
+body.pc .st-facts { font-size:1.9rem; }
+body.pc .st-modes button, body.pc .st-audio button { padding:0 2.85rem; }
+body.pc .st-audio { gap:2rem; }
+body.pc .st-dial { width:15rem; }
+body.pc .st-dial b { font-size:3.35rem; }
+body.pc .st-dial small { font-size:1.73rem; }
+body.pc .st-cars b { min-width:10rem; font-size:2.86rem; }
+body.pc .st-view .ico { width:2.86rem; height:2.86rem; }
+body.pc .st-view header { gap:2.25rem; }
+@media(max-width:740px) {
+  body.phone .st-name h2 { font-size:2.12rem; }
+  body.phone .st-view { --ctrl:4.2rem; --fs:1.7rem; }
+  body.phone .st-audio button, body.phone .st-modes button { padding:0 1.3rem; }
+  body.phone .gr-inspect { right:calc(var(--side) + var(--edge) + 7.4rem); bottom:calc(var(--foot) + 2.2rem); }
+}
+.st-view button:focus-visible, .gr-inspect:focus-visible { box-shadow:inset 0 0 0 2px white; }
+@media (hover:hover) {
+  .gr-inspect:hover, .st-view button:hover { color:var(--k); background:white; }
+}
+
+.st-view .st-shutter { margin-right:1.05rem; }
+.st-view .viewer { pointer-events:auto; }
+.st-view .viewer img { border-width:.18rem; }
+.st-view .v-btns { position:relative; }
+.st-view .v-btns span { position:absolute; left:115%; top:25%; white-space:nowrap; }
+.st-view .v-btns button { background:var(--y); color:var(--k); }
+.st-view .v-btns button:first-child { background:#383a40; color:white; }
+body.pc .st-view .st-modes .st-shutter { padding:0; }
+@media(max-width:740px) {
+  body.phone .st-view .st-modes .st-shutter { padding:0; margin-right:.5rem; }
+}
+
+.st-view .st-modes .st-night {width:calc(var(--ctrl) + .42rem); padding:0;}
+.st-name h2 {overflow:hidden;text-overflow:ellipsis;max-width:calc(100vw - var(--L) - var(--R) - 44rem);}
+body.pc .st-name h2 {max-width:calc(100vw - var(--L) - var(--R) - 62rem);}
+@media(max-width:740px){
+  body.phone .st-view .st-modes .icon-btn, body.phone .st-view .st-modes .st-night {padding:0;}
+  body.phone .st-name h2 {max-width:calc(100vw - var(--L) - var(--R) - 40rem);}
+  body.phone .st-modes button {padding-inline:1.05rem;}
+  body.phone .st-audio {gap:.43rem;}
+}

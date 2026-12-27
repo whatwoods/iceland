@@ -8,6 +8,20 @@ export const BASE = [
   { name: 'snow', grip: .38, peak: 1.8, slide: 1.03, roll: .04, relax: 1.5, rough: .008, wave: 2.9 },
   { name: 'ice', grip: .24, peak: 1.3, slide: .9, roll: .012, relax: 1.2 },
 ];
+// 内核默认的 1 是湿柏油，冰岛的 1 是砂石；雪和冰的下标也不同。
+export const hapticSurface = (i) => i === 0 ? 'tarmac' : i === 5 || i === 6 ? 'snow' : 'offroad';
+
+/** 四轮各占四分之一，离地的轮不计，斑驳冰雪按接触比例计入。返回按 BASE 排列的份额，调用方可复用 out。 */
+export function surfaceShares(wheels, out = new Float32Array(BASE.length)) {
+  out.fill(0);
+  for (const w of wheels) {
+    if (!w.contact || w.load <= 0) continue;
+    const mix = w.mix || 0;
+    out[w.surface] += .25 * (1 - mix);
+    if (mix) out[w.other] += .25 * mix;
+  }
+  return out;
+}
 const TYRES = [null, { 0: { grip: .95 }, 1: { grip: 1.12 }, 2: { grip: 1.15, roll: .8 }, 3: { grip: 1.08 }, 4: { grip: 1.08 } }, { 0: { grip: .92 }, 5: { grip: 1.6, slide: .93 }, 6: { grip: 1.7 } }];
 export function writeSurfaces(out, spec, setup = {}, weather = {}) {
   const tyre = TYRES[setup.tyres || 0];

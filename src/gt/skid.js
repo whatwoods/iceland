@@ -1,167 +1,202 @@
+// 每只轮胎独立接续，世界原点变化时整体平移。只上传新铺的一段或跨环的两段。
+import {
+  AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, DynamicDrawUsage,
+  Mesh, ShaderMaterial, SrcColorFactor, ZeroFactor,
+} from 'three';
 import { linearOutput } from '../render/scene-color.js';
-// 取自半岛环线 app/src/render/skid.js；改动：每铺一段只上传那一段（原来整块重传）。
-// 胎痕写进环形缓冲，胎烟复用固定数量的粒子。
-import { AddEquation, BufferAttribute, BufferGeometry, Color, CustomBlending, Mesh, Points, ShaderMaterial, SrcColorFactor, Vector3, ZeroFactor } from 'three';
+import { tyreContact } from './tyre-contact.js';
+import { tyreDebris } from './tyre-debris.js';
 
-const SEGS = 360;
-const HALF_W = 0.12;
-const STEP = 0.45;
-const LIFE = 1.7;
+const SEGMENTS = 1440, MIN_STEP = .19;
+// 柏油、砂石、沙地、苔原、熔岩、雪、冰的可抛料份额。
+const THROW = [0, 1, .76, .25, .48, .92, 0];
+const unit = (v) => Math.max(0, Math.min(1, v));
+const share = (p, s) => (p.surface === s ? 1 - p.mix : 0) + (p.other === s ? p.mix : 0);
 
-export function createSkid(opts) {
-  const N = SEGS * 2;
-  const pos = new Float32Array(N * 4 * 3);
-  const alpha = new Float32Array(N * 4);
-  const idx = new Uint16Array(N * 6);
-  for (let i = 0; i < N; i++) {
+export function createSkid(u) {
+  const g = new BufferGeometry(), index = new Uint16Array(SEGMENTS * 6);
+  for (let i = 0; i < SEGMENTS; i++) {
     const v = i * 4;
-    idx.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i * 6);
+    index.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i * 6);
   }
-  const g = new BufferGeometry();
-  const posA = new BufferAttribute(pos, 3);
-  const alphaA = new BufferAttribute(alpha, 1);
-  g.setAttribute('position', posA);
-  g.setAttribute('aA', alphaA);
-  g.setIndex(new BufferAttribute(idx, 1));
+  g.setIndex(new BufferAttribute(index, 1));
+  g.setDrawRange(0, 0);
+  function stream(name, size) {
+    const attr = new BufferAttribute(new Float32Array(SEGMENTS * 4 * size), size).setUsage(DynamicDrawUsage);
+    g.setAttribute(name, attr);
+    return attr;
+  }
+  const pos = stream('position', 3), stripe = stream('stripe', 4), age = stream('age', 3);
+  const streams = [pos, stripe, age], clock = { value: 0 };
   const marks = new Mesh(g, new ShaderMaterial({
-    vertexShader: 'attribute float aA; varying float vA;\n'
-      + 'void main() { vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    uniforms: { linearOutput },
-    fragmentShader: 'uniform float linearOutput;varying float vA;\nvoid main() { gl_FragColor = vec4(vec3(pow(1.0 - vA, 1. + 1.2 * linearOutput)), 1.0); }',
-    transparent: true,
-    depthWrite: false,
-    blending: CustomBlending,
-    blendEquation: AddEquation,
-    blendSrc: ZeroFactor,
-    blendDst: SrcColorFactor,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    uniforms: { linearOutput, clock },
+    vertexShader: `
+    attribute vec4 stripe;
+    attribute vec3 age;
+    uniform float clock;
+    varying vec4 printData;
+    varying float snow;
+    void main(){
+      vec4 eye=modelViewMatrix*vec4(position,1.);
+      float fade=1.-smoothstep(age.y*.63,age.y,clock-age.x);
+      printData=vec4(stripe.xy,stripe.z*fade*(1.-smoothstep(48.,96.,-eye.z)),stripe.w);
+      snow=age.z;
+      gl_Position=projectionMatrix*eye;
+    }`,
+    fragmentShader: `
+    uniform float linearOutput;
+    varying vec4 printData;
+    varying float snow;
+    void main(){
+      // 胎面纵槽和胎肩八字块。小于像素时退回平均值，远处不闪烁。
+      float q=abs(printData.x),t=printData.y;
+      float aa=max(.018,fwidth(q)),closeUp=1.-smoothstep(.25,.74,fwidth(t));
+      float rib=1.-smoothstep(.032,.032+aa,min(abs(q-.27),abs(q-.62)));
+      float chevron=abs(fract(t-1.38*q)-.5);
+      float tread=1.-smoothstep(.21,.25+fwidth(t)*.42,chevron);
+      float edge=1.-smoothstep(.72,1.,q);
+      float depth=mix(1.-.34*rib,.71+.39*tread-.22*rib,printData.w);
+      float occlusion=printData.z*edge*mix(.89,depth,closeUp);
+      vec3 absorb=mix(vec3(1.,.99,.97),vec3(1.,.85,.68),snow);
+      gl_FragColor=vec4(pow(max(vec3(.15),1.-occlusion*absorb),vec3(1.+1.2*linearOutput)),1.);
+    }`,
+    side: DoubleSide, transparent: true, forceSinglePass: true, depthWrite: false,
+    blending: CustomBlending, blendEquation: AddEquation, blendSrc: ZeroFactor, blendDst: SrcColorFactor,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -5,
   }));
   marks.frustumCulled = false;
   marks.renderOrder = 1;
-  let head = 0;
-  const last = [null, null];
+  const chips = tyreDebris(u);
+  marks.add(chips.mesh);
+  const last = Array.from({ length: 4 }, () => ({ active: false, budget: 0 }));
+  const p = {}, sample = { nearest: {} }, mid = [0, 0, 0];
+  let head = 0, count = 0, owner = null, until = 0;
 
-  function lay(w, x, y, z, a) {
-    const L = last[w];
-    if (L) {
-      const dx = x - L.x;
-      const dz = z - L.z;
-      const d = Math.hypot(dx, dz);
-      if (d < STEP) return;
-      if (d > STEP * 6) { last[w] = null; return lay(w, x, y, z, a); }
-      const rx = (dz / d) * HALF_W;
-      const rz = (-dx / d) * HALF_W;
-      const i = head;
-      head = (head + 1) % N;
-      const p = i * 12;
-      pos[p] = L.x + L.rx; pos[p + 1] = L.y; pos[p + 2] = L.z + L.rz;
-      pos[p + 3] = L.x - L.rx; pos[p + 4] = L.y; pos[p + 5] = L.z - L.rz;
-      pos[p + 6] = x + rx; pos[p + 7] = y; pos[p + 8] = z + rz;
-      pos[p + 9] = x - rx; pos[p + 10] = y; pos[p + 11] = z - rz;
-      alpha[i * 4] = alpha[i * 4 + 1] = L.a;
-      alpha[i * 4 + 2] = alpha[i * 4 + 3] = a;
-      posA.addUpdateRange(p, 12); alphaA.addUpdateRange(i * 4, 4);
-      posA.needsUpdate = true;
-      alphaA.needsUpdate = true;
-      last[w] = { x, y, z, rx, rz, a };
-    } else last[w] = { x, y, z, rx: 0, rz: 0, a: 0 };
+  function edge(i, x, y, z, rx, ry, rz, distance, darkness, softness, snow, life) {
+    pos.setXYZ(i, x + rx, y + ry, z + rz);
+    pos.setXYZ(i + 1, x - rx, y - ry, z - rz);
+    stripe.setXYZW(i, -1, distance, darkness, softness);
+    stripe.setXYZW(i + 1, 1, distance, darkness, softness);
+    age.setXYZ(i, clock.value, life, snow);
+    age.setXYZ(i + 1, clock.value, life, snow);
   }
-
-  const M = opts.smoke || 0;
-  let smoke = null;
-  const sp = new Float32Array(Math.max(1, M) * 3);
-  const sv = new Float32Array(Math.max(1, M) * 3);
-  const sAge = new Float32Array(Math.max(1, M)).fill(-1);
-  const sAgeA = new BufferAttribute(sAge, 1);
-  const spA = new BufferAttribute(sp, 3);
-  let next = 0;
-  const emit = [0, 0];
-  const uScale = { value: 400 };
-  if (M) {
-    const sg = new BufferGeometry();
-    sg.setAttribute('position', spA);
-    sg.setAttribute('aAge', sAgeA);
-    smoke = new Points(sg, new ShaderMaterial({
-      uniforms: { uScale, uCol: { value: new Color().fromArray(opts.color || [0.5, 0.5, 0.5]) } },
-      vertexShader: 'attribute float aAge; uniform float uScale; varying float vA;\n'
-        + 'void main() {\n'
-        + '  vec4 p = modelViewMatrix * vec4(position, 1.0);\n'
-        + '  float d = -p.z;\n'
-        + '  float t = clamp(aAge, 0.0, 1.0);\n'
-        + '  vA = aAge < 0.0 ? 0.0 : 0.3 * (1.0 - t) * smoothstep(0.0, 0.08, t) * smoothstep(4.0, 9.0, d);\n'
-        + '  gl_PointSize = aAge < 0.0 ? 0.0 : (0.8 + 2.8 * sqrt(t)) * uScale / max(d, 0.5);\n'
-        + '  gl_Position = projectionMatrix * p;\n'
-        + '}',
-      fragmentShader: 'uniform vec3 uCol; varying float vA;\n'
-        + 'void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard; float k = (1.0 - r) * (1.0 - r); gl_FragColor = vec4(uCol, vA * k); }',
-      transparent: true,
-      depthWrite: false,
-    }));
-    smoke.frustumCulled = false;
-    smoke.renderOrder = 4;
-  }
-
-  const wp = new Vector3();
-  const prevC = [new Vector3(), new Vector3()];
-  let had = false;
-
-  return {
-    marks,
-    smoke,
-    shift(dx,dz) {
-      for (const array of [pos,sp]) for(let i=0;i<array.length;i+=3) {array[i]+=dx;array[i+2]+=dz;}
-      for(const p of [...prevC,...last]) if(p) {p.x+=dx;p.z+=dz;}
-      posA.clearUpdateRanges();posA.addUpdateRange(0,pos.length);posA.needsUpdate=true;
-      spA.needsUpdate=true;
-    },
-    // 生成胎痕前先更新车身的世界矩阵。
-    update(carRoot, drift, dt, scale, jumped) {
-      if (jumped) { last[0] = last[1] = null; had = false; }
-      uScale.value = scale;
-      for (let w = 0; w < 2; w++) {
-        const c = opts.wheels[w];
-        carRoot.localToWorld(wp.set(c[0], 0.02, c[1]));
-        if (drift > 0.12) lay(w, wp.x, wp.y, wp.z, Math.min(0.55, drift * 0.6));
-        else last[w] = null;
-        if (smoke && had && dt > 0) {
-          emit[w] += drift > 0.25 ? dt * 22 * drift * (M / 48) : 0;
-          const vx = (wp.x - prevC[w].x) / dt;
-          const vz = (wp.z - prevC[w].z) / dt;
-          while (emit[w] >= 1) {
-            emit[w] -= 1;
-            const i = next;
-            next = (next + 1) % M;
-            sp[i * 3] = wp.x + (Math.random() - 0.5) * 0.4;
-            sp[i * 3 + 1] = wp.y + 0.25;
-            sp[i * 3 + 2] = wp.z + (Math.random() - 0.5) * 0.4;
-            sv[i * 3] = vx * 0.3 + (Math.random() - 0.5) * 1.6;
-            sv[i * 3 + 1] = 0.5 + Math.random() * 0.6;
-            sv[i * 3 + 2] = vz * 0.3 + (Math.random() - 0.5) * 1.6;
-            sAge[i] = 0;
-          }
+  function lay(car, ox, oy, prev, dir, darkness, softness, snow, life, dt) {
+    const dx = p.x - prev.x, dz = p.z - prev.z;
+    const d = prev.active ? Math.hypot(dx, dz) : 0;
+    if (prev.active && (prev.dir !== dir || d > Math.max(2.6, dt * Math.abs(car.speed) * 1.55 + .6))) prev.active = false;
+    if (prev.active && d < MIN_STEP) return;
+    // 取显示帧的地面高度，去掉悬挂阻尼和细碎路噪造成的厘米级高低差。桥下、隧道口不借错层。
+    const road = car.ground.contact(p.x + ox, oy - p.z, car.h, sample);
+    const y = (Math.abs(road.h - p.y) < .28 ? road.h : p.y) + .006;
+    if (prev.active && Math.abs(y - prev.y) > .16 + d * .7) prev.active = false;
+    // 高速或显示掉帧时，长直线横跨路拱会穿进地面。最多补两个地面点，不跨层续写。
+    const n = prev.active ? Math.min(3, Math.ceil(d / 1.18)) : 1;
+    for (let k = 1; k < n; k++) {
+      const h = car.ground.contact(prev.x + ox + dx * k / n, oy - prev.z - dz * k / n, car.h, sample).h;
+      if (Math.abs(h + .006 - (prev.y + (y - prev.y) * k / n)) > .28) { prev.active = false; break; }
+      mid[k] = h + .006;
+    }
+    const width = p.width * .5;
+    let rx = width * p.fz, rz = -width * p.fx;
+    if (prev.active) {
+      // 横甩时用行迹切线定宽，不让横着滑行的轮胎把带子压成一条线。
+      rx = width * dz / d; rz = -width * dx / d;
+      if (rx * prev.rx + rz * prev.rz < 0) { rx = -rx; rz = -rz; }
+    }
+    const ry = -(p.nx * rx + p.nz * rz) / Math.max(.55, p.ny);
+    if (prev.active) {
+      // 与 car-looks 的胎面节数相同。倒车时倒着走同一条纹路。
+      const blocks = car.spec.discipline === 'offroad' ? 31 : 61;
+      const delta = dir * d * blocks / (2 * Math.PI * p.radius);
+      for (let k = 1; k <= n; k++) {
+        const i = head * 4, t = k / n;
+        edge(i, prev.x, prev.y, prev.z, prev.rx, prev.ry, prev.rz, prev.distance, prev.dark, prev.soft, prev.snow, prev.life);
+        const x = p.x - dx * (1 - t), z = p.z - dz * (1 - t), h = k === n ? y : mid[k];
+        const distance = prev.distance + delta / n;
+        edge(i + 2, x, h, z, rx, ry, rz, distance, darkness, softness, snow, life);
+        head = (head + 1) % SEGMENTS;
+        if (k < n) {
+          prev.x = x; prev.y = h; prev.z = z;
+          prev.rx = rx; prev.ry = ry; prev.rz = rz;
+          prev.soft = softness; prev.snow = snow; prev.life = life;
         }
-        prevC[w].copy(wp);
+        prev.distance = distance % 1;
+        prev.dark = darkness;
       }
-      had = true;
-      if (!smoke) return;
-      let live = false;
-      const drag = Math.exp(-dt * 1.8);
-      for (let i = 0; i < M; i++) {
-        if (sAge[i] < 0) continue;
-        sAge[i] += dt / LIFE;
-        if (sAge[i] >= 1) { sAge[i] = -1; continue; }
-        live = true;
-        sv[i * 3] *= drag;
-        sv[i * 3 + 2] *= drag;
-        sp[i * 3] += sv[i * 3] * dt;
-        sp[i * 3 + 1] += sv[i * 3 + 1] * dt;
-        sp[i * 3 + 2] += sv[i * 3 + 2] * dt;
+      count = Math.min(count + n, SEGMENTS);
+      until = Math.max(until, clock.value + life);
+    } else {
+      prev.distance = prev.dark = 0;
+      prev.active = true;
+    }
+    prev.x = p.x; prev.y = y; prev.z = p.z;
+    prev.rx = rx; prev.ry = ry; prev.rz = rz;
+    prev.dir = dir; prev.soft = softness; prev.snow = snow; prev.life = life;
+  }
+
+  function shift(dx, dz) {
+    for (let j = 0; j < count * 12; j += 3) { pos.array[j] += dx; pos.array[j + 2] += dz; }
+    for (const a of last) if (a.active) { a.x += dx; a.z += dz; }
+    if (count) {
+      pos.clearUpdateRanges();
+      pos.addUpdateRange(0, count * 12);
+      pos.needsUpdate = true;
+    }
+    chips.shift(dx, dz);
+  }
+
+  function update(car, ox, oy, dt, visible, tier, snap) {
+    const jump = owner !== car.core || snap || visible !== marks.visible;
+    owner = car.core;
+    marks.visible = visible;
+    if (jump) for (const a of last) { a.active = false; a.budget = 0; }
+    const start = chips.begin(dt, jump);
+    clock.value += dt;
+    if (clock.value > until) {
+      if (count) for (const a of last) a.active = false;
+      count = head = clock.value = until = 0;
+      g.setDrawRange(0, 0);
+    }
+    if (!visible || dt <= 0) return;
+    const first = head, controls = car.core.controls;
+    const wet = car.hit?.s.edge.attr[5] ? 0 : u.wetness.value;
+    for (let i = 0; i < 4; i++) {
+      const a = last[i];
+      if (!tyreContact(car, i, ox, oy, p) || p.depth > .018) { a.active = false; a.budget = 0; continue; }
+      const speed = Math.hypot(p.vLong, p.vLat);
+      if (speed < .38) { a.active = false; a.budget = 0; continue; }
+      const dir = p.vLong < 0 ? -1 : 1;
+      const skid = unit((Math.max(Math.abs(p.spin) * .69, Math.abs(p.vLat)) - .95) / (1.5 + speed * .17));
+      const brake = Math.max(unit((controls.brake - .37) * .92), i >= 2 ? controls.handbrake : 0);
+      const stress = Math.max(skid, brake * unit(speed / 16));
+      const road = share(p, 0), ice = share(p, 6), snow = share(p, 5), gravel = share(p, 1);
+      const loose = Math.max(0, 1 - road - ice - snow);
+      const rubber = unit((stress - .14) * 1.19) * .53 * (1 - .61 * wet);
+      const earth = .22 * gravel + .28 * share(p, 2) + .10 * (share(p, 3) + share(p, 4));
+      const dark = Math.sqrt(Math.min(1, p.load)) * (rubber * road + earth * (.85 + .68 * stress + .34 * wet) + snow * (.25 + .11 * stress) + ice * stress * .12);
+      // 锁死和空转会抹掉胎块的形状。
+      const tread = (loose + snow) * (1 - unit((Math.abs(p.spin) / Math.max(speed, 3) - .16) * 1.25));
+      if (dark > .023) lay(car, ox, oy, a, dir, dark, tread, snow, 35 - 13 * loose - 18 * wet, dt);
+      else a.active = false;
+      const other = p.mix ? p.mix * THROW[p.other] : 0;
+      const soil = (1 - p.mix) * THROW[p.surface] + other;
+      const rate = soil * unit((speed - 2.4) / 15);
+      a.budget += dt * (12 + 22 * stress) * rate * (.45 + tier * .275) * unit(p.load);
+      while (a.budget >= 1) {
+        a.budget--;
+        chips.eject(p, wet, stress, speed, dir, other / soil);
       }
-      smoke.visible = live;
-      spA.needsUpdate = true;
-      sAgeA.needsUpdate = true;
-    },
-  };
+    }
+    chips.finish(start);
+    if (head !== first) {
+      for (const attr of streams) {
+        const size = 4 * attr.itemSize;
+        attr.addUpdateRange(first * size, ((head > first ? head : SEGMENTS) - first) * size);
+        if (head && head < first) attr.addUpdateRange(0, head * size);
+        attr.needsUpdate = true;
+      }
+      g.setDrawRange(0, count * 6);
+    }
+  }
+  return { marks, shift, update };
 }

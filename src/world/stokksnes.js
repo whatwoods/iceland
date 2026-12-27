@@ -52,7 +52,7 @@ vec3 stokksnesFilm(vec3 color,vec2 p,vec3 V,float sand,float visibility,float fr
  // 薄水几乎是平的，只有一层细皱；风吹过的几片皱得明显些。
  vec2 at=vec2(local.x,-local.z);
  float ruffle=smoothstep(.45,.68,texture(field,q*.0083+.63).a)*smoothstep(.10,.45,wind);
- Waves waves=waterWaves(at,origin-vec2(500000.,400000.),dFdx(at),dFdy(at),vec3(0.,.03+.10*ruffle,.07+.25*ruffle),seconds);
+ Waves waves=waterWaves(at,dFdx(at),dFdy(at),vec3(0.,.03+.10*ruffle,.07+.25*ruffle),seconds);
  float rough=waves.rough+.0003;
  vec3 ray=waveMirror(V,waveNormal(waves.tilt),rough),mirror;
 #if LOW_TERRAIN == 1

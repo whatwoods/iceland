@@ -17,10 +17,15 @@ const rich = (owned) => Object.assign(newProgress(), { intro: 9, owned });
 
 // ===== 60 周的内容 =====
 {
-  let locks = 0, prev = null;
+  let locks = 0, prev = null, loans = 0;
   const seen = { rule: new Set(), trip: new Set(), livery: new Set(), race: new Set(), sight: new Set() };
   for (let i = first; i < first + WEEKS; i++) {
     const w = weekOf(i);
+    for (const [id, c] of Object.entries(cars)) if (c.discipline === 'gravel' && id !== 'classic') {
+      const e = listOf(w,id).at(-1).race;
+      assert.notEqual(e.type, 'cross', id + ' 缺长行程悬挂');
+      assert(!w.races.includes(e), '指定车赛和主赛重复');
+    }
     assert.equal(w.races.length, 3, i + ' 主赛不满三场');
     assert.equal(new Set(w.races.map((e) => e.id)).size, 3, i + ' 主赛重复');
     assert.equal(w.spots.length, 3);
@@ -32,8 +37,10 @@ const rich = (owned) => Object.assign(newProgress(), { intro: 9, owned });
     for (const owned of [['D'], ['D', 'C']]) {
       const p = rich(owned);
       at(EPOCH + i * WEEK + 1000);
-      const t = thisWeek(p);
-      assert(owned.includes(t.car), i + ' 单子给了没有的车');
+      const before = p.owned.slice(), t = thisWeek(p);
+      assert.equal(t.car, w.order[0], i + ' 借用与本周指定车不符');
+      if (!owned.includes(t.car)) loans++;
+      assert.deepEqual(p.owned, before);
       assert(listOf(w, t.car).length === 4);
       if (!owned.some(w.rule.fits)) locks++;
       if (owned.length === 2) assert(owned.some(w.rule.fits), i + ' 主赛全锁');
@@ -50,6 +57,10 @@ const rich = (owned) => Object.assign(newProgress(), { intro: 9, owned });
     seen.rule.add(w.rule.name); seen.trip.add(w.trip.id); seen.livery.add(w.livery.id); seen.sight.add(w.sight.name);
     w.races.forEach((e) => seen.race.add(e.id));
   }
+  assert(loans > 0, '借车没有覆盖新手');
+  const cycle = Object.keys(cars).map((_, index) => weekOf(index+2).order[0]);
+  assert.deepEqual(new Set(cycle), new Set(Object.keys(cars)), '扩容后每轮所有车型都能借到');
+  assert.notEqual(cycle.at(-1), weekOf(cycle.length+2).order[0]);
   assert.equal(points.main * 3 + points.list * 4 + points.spot * 3 + points.trip + points.day * 5, 100);
   assert.equal(scoreOf(0xffff), 100);
   assert(100 - points.day * 5 >= pays.gifts[1].at, '不做每日也要够得着第二份');

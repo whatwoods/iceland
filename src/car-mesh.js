@@ -128,7 +128,7 @@ export function* walk(idx, nv, visit) {
   }
 }
 export const GRID = 0.001;
-export const COLOR = 1, MIRROR = 2, SEEN = 4, UPSIDE = 63;
+export const COLOR = 1, MIRROR = 2, SEEN = 4, FRONT = 8, UPSIDE = 63;
 const linear = Float32Array.from({ length: 64 }, (_, i) => { const c = i / 63; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
 const undo = (v) => (v >>> 1) ^ -(v & 1);
 
@@ -159,7 +159,7 @@ export function* readChunks(raw, chunks) {
       ao[v] = (p < 0 ? 0 : (ao[p] + ao[q]) >> 1) + undo(raw[os + i]);
       i++;
     });
-    out.push({ part, seen: null, mirror: !!(flags & MIRROR), nv, idx, pos, nor, ao, rgb: tinted ? rgb : null, rough, metal, lamp, tint: [r, g, b], alpha });
+    out.push({ part, seen: null, front: !!(flags & FRONT), mirror: !!(flags & MIRROR), nv, idx, pos, nor, ao, rgb: tinted ? rgb : null, rough, metal, lamp, tint: [r, g, b], alpha });
   }
   for (const [n, c] of out.entries()) if (chunks[n][1] & SEEN) c.seen = raw.subarray(at, at += Math.ceil(c.idx.length / 3 * (c.mirror ? 2 : 1) / 8));
   return out;
@@ -189,7 +189,7 @@ export function* mergeChunks(list, lens) {
       const shade = lens ? 1 : c.ao[i] / 31;
       for (let k = 0; k < 3; k++) color[v * size + k] = Math.round(Math.min(255, c.tint[k] * shade * (c.rgb ? linear[c.rgb[i * 3 + k]] : 1)));
       if (lens) color[v * 4 + 3] = c.alpha;
-      finish[v * 4] = c.rough; finish[v * 4 + 1] = c.metal; finish[v * 4 + 2] = c.lamp;
+      finish[v * 4] = c.rough; finish[v * 4 + 1] = c.metal; finish[v * 4 + 2] = c.lamp; finish[v * 4 + 3] = c.front ? 255 : 0;
       if (i % 4096 === 4095) yield;
     }
     const base = v - c.nv;

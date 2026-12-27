@@ -122,43 +122,58 @@ export function warningAtlas() {
   const tex = new T.CanvasTexture(c);
   tex.colorSpace = T.SRGBColorSpace;
   tex.anisotropy = 4;
-  const names = [];
-  let cursor = 0;
+  // 同名隧道的不同洞段未必等长。第二、三排共七格可用，第八号格留给桥头斜纹。
+  // 生成时只预订位置，等路段提交才改字，避免覆盖当前画面或取消生成后留下错牌。
+  const current = [], pending = [];
+  function paintTunnel(i, name, length) {
+    ctx.save();
+    ctx.translate(i % 4 * CELL, Math.floor(i / 4) * CELL);
+    ctx.clearRect(0, 0, CELL, CELL);
+    ctx.fillStyle = '#1a55a8';
+    ctx.fillRect(0, 36, 256, 184);
+    ctx.strokeStyle = ctx.fillStyle = '#fff';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(6, 42, 244, 172);
+    // 洞口图标
+    ctx.beginPath();
+    ctx.moveTo(84, 134);
+    ctx.lineTo(84, 84);
+    ctx.quadraticCurveTo(128, 30, 172, 84);
+    ctx.lineTo(172, 134);
+    ctx.lineTo(152, 134);
+    ctx.lineTo(152, 94);
+    ctx.quadraticCurveTo(128, 66, 104, 94);
+    ctx.lineTo(104, 134);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(56, 138, 144, 8);
+    ctx.font = 'bold 30px Arial';
+    ctx.fillText(name, 128, 169, 232);
+    ctx.font = 'bold 26px Arial';
+    ctx.fillText(length + ' m', 128, 199);
+    ctx.restore();
+    tex.needsUpdate = true;
+  }
   return {
     tex,
+    begin() { pending.length = 0; },
     tunnel(name, meters) {
-      const found = names.indexOf(name);
-      if (found >= 0) return 4 + found;
-      const i = cursor++ % 4;
-      names[i] = name;
-      ctx.save();
-      ctx.translate(i * CELL, CELL);
-      ctx.clearRect(0, 0, CELL, CELL);
-      ctx.fillStyle = '#1a55a8';
-      ctx.fillRect(0, 36, 256, 184);
-      ctx.strokeStyle = ctx.fillStyle = '#fff';
-      ctx.lineWidth = 5;
-      ctx.strokeRect(6, 42, 244, 172);
-      // 洞口图标
-      ctx.beginPath();
-      ctx.moveTo(84, 134);
-      ctx.lineTo(84, 84);
-      ctx.quadraticCurveTo(128, 30, 172, 84);
-      ctx.lineTo(172, 134);
-      ctx.lineTo(152, 134);
-      ctx.lineTo(152, 94);
-      ctx.quadraticCurveTo(128, 66, 104, 94);
-      ctx.lineTo(104, 134);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillRect(56, 138, 144, 8);
-      ctx.font = 'bold 30px Arial';
-      ctx.fillText(name, 128, 169, 232);
-      ctx.font = 'bold 26px Arial';
-      ctx.fillText(Math.round(meters / 10) * 10 + ' m', 128, 199);
-      ctx.restore();
-      tex.needsUpdate = true;
-      return 4 + i;
+      const length = Math.round(meters / 10) * 10;
+      let i = pending.findIndex(p => p.name === name && p.length === length);
+      if (i < 0) {
+        if (pending.length === 7) return -1;
+        i = pending.length;
+        pending.push({ name, length });
+      }
+      return i < 4 ? i + 4 : i + 5;
+    },
+    commit() {
+      for (let i = 0; i < pending.length; i++) {
+        const p = pending[i];
+        if (current[i]?.name === p.name && current[i].length === p.length) continue;
+        paintTunnel(i < 4 ? i + 4 : i + 5, p.name, p.length);
+        current[i] = p;
+      }
     },
   };
 }

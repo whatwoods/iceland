@@ -42,5 +42,9 @@ export const lavaZones = {
   // 首都圈和凯夫拉维克的街区不是熔岩苔藓地。
   towns: [[360000, 404500, 9000, 8000], [326000, 392500, 4500, 3500]],
 };
-export const westLava = (x, y) => x < lavaZones.west.core[0] && y < lavaZones.west.core[1]
-  && lavaZones.towns.every(([cx, cy, rx, ry]) => Math.hypot((x - cx) / rx, (y - cy) / ry) > 1);
+export function westLava(x,y) {
+  if (x >= lavaZones.west.core[0] || y >= lavaZones.west.core[1]) return false;
+  for (const [cx,cy,rx,ry] of lavaZones.towns)
+    if (Math.abs(x-cx)<=rx && Math.abs(y-cy)<=ry && Math.hypot((x-cx)/rx,(y-cy)/ry) <= 1) return false;
+  return true;
+}

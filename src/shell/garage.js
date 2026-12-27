@@ -1,33 +1,42 @@
-// 车库：左边整块强调色，车压在巨字车名前；底边一条十四台；右边一块板，分性能、改装、天赋、涂装。
+// 车库：左边整块强调色，车压在巨字车名前；底边按原厂级别翻页；右边一块板，分性能、改装、天赋、涂装。
 // 手机改装先选件再选档；电脑六件一次摆开。不在营地只能看。
-import { cars, colors, finishes, freeColors } from '../drivetrain.js';
+import { cars, colors, disciplines, finishes, freeColors } from '../drivetrain.js';
 import { gradeAt, nextBand, PARTS, SCORE, SETS, SLIDES } from '../drive/parts.js';
 import { activeSet, canTune, figures, priceOf } from '../game/workshop.js';
 import { bond, LAST_NEEDS, LINES, nextNode, nodeState, readyNodes, tree } from '../game/mastery.js';
 import { regions } from '../game/career.js';
 import { liveries, wearing } from '../game/liveries.js';
-import { relicModels } from '../game/discovery-models.js';
+import { relicRewards } from '../game/discovery-models.js';
 import { accentOf } from '../ui/theme.js';
 import { onScreen, screen } from '../ui/screen.js';
 import { swatch as sample } from './wheel.js';
 import { coatNeeds } from './feats.js';
+import { inspector } from './inspect.js';
 import { turntable } from './turntable.js';
 import { h, svg, num, grade, iconButton } from './kit.js';
 import locations from '../../docs/data/landmarks.json' with { type: 'json' };
 import './garage.css';
 
-// 巨字和选车条用的短名。
-const short = { D: 'Jimny', camper: 'Hiace', C: 'GTI', box: '卫士', open: 'MX-5', pickup: 'Tasman', awd: '22B', B: 'H1', coupe: '240Z', gt: 'Vantage', buggy: '猛禽 R', ev: 'Model 3', classic: 'S1', super: 'Huracán' };
-const order = Object.keys(cars).sort((a, b) => SCORE[a] - SCORE[b]);
-// 不花钱的来路：遗车看地标表，章和终章见 docs/career.md。
-const relicOnly = ['box', 'camper', 'coupe', 'classic'];
+// 改装可以升组，翻页始终按原厂级别，避免装上一个件车就从眼前消失。
+const groups = [...new Set(Object.values(cars).map(c => c.grade))].sort((a,b) => 'DCBAS'.indexOf(a)-'DCBAS'.indexOf(b));
+const order = Object.keys(cars).sort((a, b) => groups.indexOf(cars[a].grade)-groups.indexOf(cars[b].grade) || SCORE[a]-SCORE[b]);
+const filters = [['all', '全部'], ...Object.entries(disciplines), ['mine', '我的']];
 const stampOf = Object.fromEntries(regions.map((r) => [r.prize, r.name]));
 const place = Object.fromEntries(regions.map((r) => [r.id, r.name]));
-const relicAt = (id) => locations.find((s) => relicModels.get(s.id) === id)?.region;
-const how = (id) => (id === 'C' ? '第一场赛事拿冠军，它就归你'
-  : relicOnly.includes(id) ? '遗车，丢在' + place[relicAt(id)] + '的荒野里，地图上有圈'
-  : id === 'super' ? '买下来，或者跑完环岛终章'
-  : stampOf[id] ? '买下来，或者盖上' + stampOf[id] + '的章' : '只能买');
+const relicAt = (id) => locations.find((s) => relicRewards.get(s.id)?.car === id)?.region;
+const origin = { story:'主线', relic:'遗车', winter:'冬季', elite:'名路' };
+const how = id => {
+  switch (cars[id].source) {
+    case 'relic': return '荒原遗车 · ' + (place[relicAt(id)] || '跟随地图上的搜索圈');
+    case 'winter': return '冬季第二圈，集齐八枚银章';
+    case 'elite': return '赢下全部十场名路挑战';
+    case 'story':
+      if (id === 'D') return '抵达冰岛时领取';
+      if (id === 'C') return '第一场赛事拿冠军';
+      return id === 'super' ? '跑完环岛终章' : '盖上' + stampOf[id] + '的章';
+    default: return '在营地购买';
+  }
+};
 
 const clamp = (v) => Math.max(0.03, Math.min(1, v));
 const log = (v, best, worst) => clamp(1 - Math.log(v / best) / Math.log(worst / best));
@@ -35,8 +44,8 @@ const fast = (id) => cars[id].grade === 'S' || cars[id].grade === 'A';
 /** 键、名字、单位、几位小数、条有多长、是不是越小越好。 */
 const METERS = [
   ['acc', (id) => (fast(id) ? '零到两百' : '零到一百'), '秒', 1, (v, id) => (fast(id) ? log(v, 4.2, 26) : log(v, 2.6, 23)), true],
-  ['top', () => '极速', '公里', 0, (v) => clamp(v / 385)],
-  ['stop', () => '百米刹停', '米', 0, (v) => clamp((52 - v) / 36), true],
+  ['top', () => '极速', 'km/h', 0, (v) => clamp(v / 385)],
+  ['stop', () => '100–0', '米', 0, (v) => clamp((52 - v) / 36), true],
   ['grip', () => '过弯', 'g', 2, (v) => clamp((v - 0.7) / 0.95)],
   ['rough', () => '野路', 'g', 2, (v) => clamp((v - 0.42) / 0.62)],
   ['snow', () => '冰雪', 'g', 2, (v) => clamp((v - 0.28) / 0.75)],
@@ -54,16 +63,19 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
   let id = order[0], tab = 'stats', page = '', pick = null, node = null, look = null, message = '', busy = false, shownScore = 0, shownMoney = 0, pending = 0, clocks = {}, barsWere = {};
   const root = h('section.overlay.shell.garage#garage', { hidden: true });
   const name = h('b.gr-name'), holder = h('div.gr-stage'), badge = h('div.gr-id'), panel = h('div.gr-panel'), strip = h('div.gr-strip'), nav = h('nav.gr-tabs'), stamp = h('div.gr-stamp', { hidden: true });
+  let kind = 'all';
+  const shelf = h('nav.gr-shelf', { 'aria-label': '按用途和原厂级别选车' });
   const full = h('h2');
   const wallet = h('div.gr-wallet', null, h('b.num'), h('small', null, '克朗'));
   root.append(
     h('div.gr-floor', null, name), holder, badge, stamp,
     h('div.gr-side', null, iconButton('back', '上一台', () => step(-1)), iconButton('next', '下一台', () => step(1))),
     h('header.gr-top', null, iconButton('back', '返回', () => close()), full, nav, wallet),
-    panel, strip,
+    panel, h('div.gr-deck', null, shelf, strip),
   );
   document.body.append(root);
-  const stage = turntable(holder);
+  const stage = turntable(holder, () => progress().km || 0);
+  const detail = inspector(root, stage, actions, step, fitTitle);
   const say = (sound, ...rest) => actions.chime?.(sound, ...rest);
 
   const setupOf = () => progress().setup[id] || {};
@@ -133,11 +145,11 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
     const p = progress(), c = cars[id], line = (text) => h('p.gr-note', null, text);
     const go = (what = '') => {
       const near = nearestCamp();
-      return btn([h('span', { html: svg('nav') }), near ? '去' + near.name + what : '营地还没开张'], () => near && navigate(near), near ? '.primary' : '', { disabled: !near || undefined });
+      return btn([h('span', { html: svg('nav') }), near ? '去' + near.name + what : '营地还没开张'], e => near && navigate(near,e.currentTarget), near ? '.primary' : '', { disabled: !near || actions.racing() || undefined });
     };
     if (!owns()) {
-      if (id === 'C' || relicOnly.includes(id)) return [line(how(id))];
-      if (!camp()) return [line(how(id)), go()];
+      if (c.source !== 'shop') return [line(how(id))];
+      if (!camp()) return [line(num(c.price) + ' 克朗 · ' + how(id)), go()];
       const lack = c.price - p.money;
       return [line(lack > 0 ? '还差 ' + num(lack) + ' 克朗' : how(id)), btn([lack > 0 ? '' : '买下', ...price(c.price)], () => (lack > 0 ? refuse('还差 ' + num(lack) + ' 克朗') : buy()), lack > 0 ? '.poor' : '.primary')];
     }
@@ -403,9 +415,11 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
     } else wallet.firstChild.textContent = num(p.money);
     const score = h('b.num', null, String(shownScore));
     full.textContent = c.name;
+    full.classList.toggle('long', c.name.length >= 14);
     badge.replaceChildren(
       h('div.sc', null, grade(f.grade), score, f.score !== now.score ? h('u.num' + (f.score > now.score ? '.up' : '.down'), null, (f.score > now.score ? '+' : '−') + Math.abs(f.score - now.score)) : null),
-      h('small', null, owns() ? (car().id === id ? '正开着' : '在库里') + (band ? '　再 ' + (band - f.score) + ' 分升 ' + gradeAt(band) : '') : '还没有'),
+      h('small', null, disciplines[c.discipline] + ' · ' + (owns() ? (car().id === id ? '正开着' : '在库里') +
+        (band ? '　再 ' + (band - f.score) + ' 分升 ' + gradeAt(band) : '') : car().id === id ? '本周借用' : '未拥有')),
     );
     roll('score', score, shownScore, f.score);
     shownScore = f.score;
@@ -422,13 +436,9 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
       if (note) note.replaceWith(text);
       else foot.prepend(text);
     }
-    strip.replaceChildren(...order.map((k) => {
-      const mine = p.owned.includes(k), g = figures(k, p.setup[k]);
-      return h('button.car' + (k === id ? '.on' : '') + (mine ? '' : '.no') + (car().id === k ? '.live' : ''), { 'data-k': 'car-' + k, 'aria-label': cars[k].name, onclick: () => select(k) },
-        h('i.' + g.grade.toLowerCase(), null, g.grade),
-        h('b', null, short[k]),
-        h('small.num', null, mine ? String(g.score) : k === 'C' ? h('span', { html: svg('flag') }) : relicOnly.includes(k) ? h('span', { html: svg('relic') }) : screen.pc ? num(cars[k].price) : h('span', { html: svg('lock') })));
-    }));
+    renderDeck(p);
+    const filtered = pool();
+    detail.update(id, setup, now, filtered.indexOf(id), filtered.length);
     if (held) root.querySelector('[data-k="' + held + '"]:not(:disabled)')?.focus({ preventScroll: true });
   }
   // 整页的强调色跟着正在看的这台车漆走。
@@ -437,7 +447,7 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
     root.style.setProperty('--y', accentOf(colors[setup.color] ?? cars[id].paint));
   }
   function title() {
-    name.textContent = short[id];
+    name.textContent = cars[id].short;
     name.classList.remove('in');
     void name.offsetWidth;
     name.classList.add('in');
@@ -451,18 +461,68 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
     name.style.fontSize = Math.min((wide * 0.97 * 100) / box, tall * 0.86).toFixed(1) + 'px';
   }
   function select(next) {
-    if (next === id) return;
+    if (next === id || busy) return;
     flush();
     [id, page, pick, look, node, message] = [next, '', null, null, null, ''];
     barsWere = {};
+    tint();
+    stage.show(id, setupOf()).catch((error) => { detail.close(); refuse(error.message); });
     render();
     title();
-    tint();
-    stage.show(id, setupOf()).catch((error) => refuse(error.message));
   }
-  const step = (d) => select(order[(order.indexOf(id) + d + order.length) % order.length]);
+  const pool = (which = kind) => order.filter(k => which === 'all' || (which === 'mine' ? owns(k) : cars[k].discipline === which));
+  function step(d) {
+    const ids = pool();
+    if (ids.length) select(ids[(ids.indexOf(id) + d + ids.length) % ids.length]);
+  }
+  function filter(which, target = '') {
+    if (busy) return;
+    const ids = pool(which).filter(k => !target || cars[k].grade === target);
+    if (!ids.length) return;
+    kind = which;
+    const next = ids.includes(id) ? id : ids.find(k => cars[k].grade === cars[id].grade) || ids[0];
+    if (next === id) render();
+    else select(next);
+  }
+  function renderDeck(p) {
+    const ids = pool(), group = cars[id].grade, page = ids.filter(k => cars[k].grade === group);
+    const button = (key, active, enabled, label, click, ...items) => h('button'+(active ? '.on' : ''), {
+      'data-k':key, 'aria-pressed':String(active), 'aria-label':label, disabled: !enabled || undefined, onclick:click,
+    }, ...items);
+    shelf.replaceChildren(
+      h('div.kinds', null, filters.map(([k, title]) => button('filter-'+k, kind === k, pool(k).length,
+        title + ' ' + pool(k).length + ' 台', () => filter(k), title))),
+      h('div.classes', null, groups.map(g => {
+        const n = ids.filter(k => cars[k].grade === g).length;
+        return button('class-'+g, group === g, n, g + ' 级 ' + n + ' 台', () => filter(kind, g), h('b.num', null, g), h('small.num', null, n));
+      })),
+    );
+    strip.setAttribute('aria-label', group + ' 级 · ' + page.length + ' 台');
+    strip.replaceChildren(...page.map(k => {
+      const c = cars[k], mine = owns(k), g = figures(k, p.setup[k]);
+      const tag = mine ? String(g.score) : origin[c.source] || num(c.price);
+      const status = mine ? '已拥有' : how(k);
+      return h('button.car' + (k === id ? '.on' : '') + (mine ? '' : '.no') + (car().id === k ? '.live' : ''), {
+        'data-k':'car-'+k, 'aria-label':c.name+'，'+status, 'aria-pressed':String(k === id), onclick: () => select(k),
+      }, h('i.'+g.grade.toLowerCase(), null, g.grade),
+      h('img', { src:'./cars/'+k+'.webp', alt:'', draggable:'false', onerror:e => e.target.hidden=true }),
+      h('b', null, c.short), h('small.num', null, tag));
+    }), h('div.gr-count', { 'aria-label': '已拥有 ' + p.owned.length + ' 台，共 ' + order.length + ' 台' },
+      h('b.num', null, p.owned.length), h('span.num', null, '/ ' + order.length), h('small', null, '已收藏')));
+  }
+  // 方向键和手柄仍走统一的焦点移动。翻页键直接换级，避免在长车单里逐台移焦。
+  addEventListener('keydown', e => {
+    if (root.hidden || busy || !['PageUp','PageDown'].includes(e.code)) return;
+    e.preventDefault();
+    if (detail.page(e.code === 'PageUp' ? -1 : 1)) return;
+    const available = groups.filter(g => pool().some(k => cars[k].grade === g));
+    const i = available.indexOf(cars[id].grade);
+    filter(kind, available[(i + (e.code === 'PageUp' ? -1 : 1) + available.length) % available.length]);
+    strip.querySelector('.on')?.focus({ preventScroll:true });
+  });
 
   function open() {
+    kind = 'all';
     id = order.includes(car().id) ? car().id : order[0];
     [tab, page, pick, look, node, message] = ['stats', '', null, null, null, ''];
     barsWere = {};
@@ -480,6 +540,7 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
   function close(silent) {
     if (root.hidden) return;
     flush();
+    detail.close(true);
     root.hidden = true;
     stamp.hidden = true;
     document.body.classList.remove('opaque');
@@ -493,5 +554,5 @@ export function garage({ actions, progress, car, nearestCamp, navigate, back }) 
     stage.fit();
     fitTitle();
   });
-  return { root, open, close };
+  return { root, open, close, leaveInspect:detail.close, page:detail.page };
 }

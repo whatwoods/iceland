@@ -1,18 +1,23 @@
 import * as T from 'three';
-import { reliefSegments } from './local-relief.js';
+import { reliefSegments, useReliefGrid } from './local-relief.js';
 import { ringExtent, terrainGridGLSL } from './terrain-grid.js';
 import { detailInner, detailOuter, baseHeightGLSL } from './grid.js';
 import { landMaterial } from './land-material.js';
 import { fineGLSL, fineLayer } from './fine-relief.js';
 import { coastalWavesGLSL, surfGLSL } from './shore-ground.js';
+import { waveOrigins } from './water-surface.js';
 import { airGLSL } from './climate.js';
-import { harbourGLSL } from './harbours.js';
+import { harbourGLSL, basinGLSL, portBlend, waterline } from './harbours.js';
+import { apronGLSL } from './airport-apron.js';
 import rivers from '../generated/rivers.js';
 import { fillHabitats, habitatVertexGLSL } from './woodland.js';
 import { fillTownGround } from './meadow-ground.js';
+import { braidRows, packBraidEdge } from './braids.js';
 import { bedSize, bedStep, outerSize, outerStep, bedTextureWidth } from './ground.js';
 
 const sampling = `
+${basinGLSL}
+${apronGLSL}
 uniform vec4 springBed;uniform vec2 springAxis;
 uniform highp usampler2D baseMap;
 uniform highp sampler2D detailMap,bedMap;
@@ -24,7 +29,10 @@ float coastGrid(vec2 p){
  ivec2 a=ivec2(floor(p));vec2 f=fract(p);
  return mix(mix(coastAt(a),coastAt(a+ivec2(1,0)),f.x),mix(coastAt(a+ivec2(0,1)),coastAt(a+1),f.x),f.y);
 }
-uniform bool coastalRelief,patchPass,patchVisible; uniform highp sampler2D reliefMap;uniform vec4 reliefRegion;
+uniform bool coastalRelief,patchPass,patchVisible;
+uniform highp sampler2D reliefMap;
+uniform vec4 reliefRegion,patchRegion;
+uniform float patchBlend;
 uniform vec2 gridOrigin,detailCenter,bedOrigin,outerOrigin,center;
 float classAt(vec2 p){
   ivec2 a=ivec2(floor((p-gridOrigin)/100.+.5)), sz=textureSize(geoMaps,0).xy;
@@ -91,12 +99,13 @@ float terrain(vec2 p){
   float h=elevation(p);
   float c=classAt(p),amp=c<2.?0.:c==3.?.23:c==5.?.14:.065;
   h+=amp*(sin(dot(p,vec2(.31,.19)))*.4+sin(dot(p,vec2(.081,-.117)))*.6);
-  if(c==6.||c==7.)h+=.24*pow(.5+.5*sin(p.x*.74+sin(p.y*.49))*cos(p.y*.87+p.x*.13),3.);
+  if(c==6.||c==7.)h+=.24*smoothstep(0.,4.,apronEdge(p))*pow(.5+.5*sin(p.x*.74+sin(p.y*.49))*cos(p.y*.87+p.x*.13),3.);
   if(c==5. || (c==3. && p.x<372000. && p.y<427000.)){
     float flow=sin(dot(p,vec2(.25,.17))+.84*sin(p.y*.41));
     float ribs=sin(dot(p,vec2(-.21,.39))+.76*sin(p.x*.18));
     h+=.43*flow*ribs+.15*sin(dot(p,vec2(.71,-.49)));
   }
+  if(h<8.)h=mix(h,${waterline},basinWater(p));
   if(springBed.w>0.){
     vec2 delta=p-springBed.xy;
     float r=length(vec2(dot(delta,springAxis),dot(delta,vec2(springAxis.y,-springAxis.x))/.76))/springBed.w;
@@ -133,12 +142,20 @@ export const terrainVertex = `
         return rise;
       }
       void main(){
-        if(patchPass){
-          xy=reliefRegion.xy+(position.xy+.5)*(reliefRegion.z-1.)*reliefRegion.w;
-          vec2 uv=(xy-reliefRegion.xy)/reliefRegion.w;
-          float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
+        float fineWeight=0.;
+        if(position.z<0.){
+          xy=position.xy;
+          // 隧道开挖带上方用未经路床压低的地形。远处宽格会把沟槽摊开，外侧随之放宽并埋回山坡。
+          float side=-position.z-1.;
+          float sink=.08+.82*max(0.,side-21.-min(92.,.10*gridRadius(xy-center)));
+          altitude=mix(uv.x,max(uv.x,elevation(xy)-sink),uv.y);
+        }else if(patchPass){
+          xy=patchRegion.xy+(position.xy+.5)*(patchRegion.z-1.)*patchRegion.w;
+          vec2 uv=(xy-patchRegion.xy)/patchRegion.w;
+          float edge=min(min(uv.x,uv.y),patchRegion.z-1.-max(uv.x,uv.y));
           altitude=terrain(xy);
-          if(edge<4.){
+          fineWeight=patchBlend*smoothstep(0.,4.,edge);
+          if(fineWeight<1.){
             float s=cellStep(xy);
             vec2 cell=floor(xy/s)*s,t=(xy-cell)/s;
             bool upper=t.x+t.y>=1.;
@@ -148,14 +165,15 @@ export const terrainVertex = `
               float weight=i==0?abs(1.-t.x-t.y):i==1?(upper?1.-t.y:t.x):(upper?1.-t.x:t.y);
               h+=weight*gridHeight(cell+corner*s,s);
             }
-            altitude=mix(h,altitude,smoothstep(0.,4.,edge));
+            altitude=mix(h,altitude,fineWeight);
           }
         }else{
           xy=gridVertex(position.xy,position.z);
           altitude=gridHeight(xy,position.z);
         }
         vegetationCover=landHabitat(xy);
-        float d=clamp(patchPass?0.:1.6*gridRadius(xy-center)/ringHalf,reliefRegion.z>0.?5.:20.,300.);
+        float low=reliefRegion.z>0.?5.:20.;
+        float d=mix(clamp(1.6*gridRadius(xy-center)/ringHalf,low,300.),low,fineWeight);
         vec2 gradient=vec2(0.);
         float curvature=0.;
         for(int i=0;i<4;i++){
@@ -180,7 +198,7 @@ export const terrainVertex = `
         float surfaceHeight=altitude;
         coastal=vec2(coastRegion(xy),0.);
         vec2 heave=vec2(0.);
-        if(altitude<26. && !(coastal.x==0. && altitude>9.)){
+        if(position.z>=0. && altitude<26. && !(coastal.x==0. && altitude>9.)){
           float shore=shoreAt(xy);
           if(shore<90.){
             coastal.y=coastalFetch(xy);
@@ -201,9 +219,7 @@ export const terrainVertex = `
               // 网格圈的外沿要落在外圈那条边上：奇数顶点取两邻的平均，和地形高程同一个办法，接缝处才不漏天。
               float cell=position.z,merge=0.;vec2 step_=vec2(0.);
               if(patchPass){
-                vec2 uv=(xy-reliefRegion.xy)/reliefRegion.w;
-                float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
-                cell=mix(cellStep(xy),position.z*(reliefRegion.z-1.)*reliefRegion.w,smoothstep(0.,4.,edge));
+                cell=mix(cellStep(xy),position.z*(patchRegion.z-1.)*patchRegion.w,fineWeight);
               }else{
                 float extent=ringExtent(cell);
                 merge=smoothstep(extent-min(5.,extent*.25),extent-1.,gridRadius(xy-center)/cell);
@@ -265,11 +281,37 @@ export function* clipmapGeometry(n = 32) {
   g.setIndex(new T.BufferAttribute(idx, 1));
   return g;
 }
+// 只检查泥沙河附近的漏格。等全部判完再回填，避免新格子改变后续流向。
+export function fillRiverGaps(field, width) {
+  const gaps = [];
+  const around = [-1, 1, -width, width, -width - 1, -width + 1, width - 1, width + 1];
+  for (let source = 0; source < field.length; source++) {
+    if (field[source] <= 127) continue;
+    for (const offset of around) {
+      const k = source + offset;
+      if (k <= width || k >= field.length - width - 1 || field[k] > 127) continue;
+      let silty = 0;
+      for (const d of around) {
+        if (field[k + d] <= 127) continue;
+        // 只由原来取流向的首个泥沙邻居回填。
+        if (!silty && k + d !== source) break;
+        if (++silty === 3) {
+          gaps.push(k, field[source]);
+          break;
+        }
+      }
+    }
+  }
+  for (let i = 0; i < gaps.length; i += 2) field[gaps[i]] = gaps[i + 1];
+}
+
 export function landscape(scene, geo, ground, climate, geometry) {
   const maps = new T.DataArrayTexture(geo.mapLayers, geo.w, geo.h, fineLayer + 1);
   geo.mapTexture = maps;
   maps.onUpdate = () => { geo.fine.uploaded = true; };
   maps.format = T.RedFormat;
+  // 水道图连续取样，其余地图记录仍由 texelFetch 按格读取。
+  maps.magFilter = maps.minFilter = T.LinearFilter;
   maps.needsUpdate = true;
   const row = 3 * geo.w * geo.h;
   const field = geo.mapLayers.subarray(row, row + rivers.width * rivers.height);
@@ -286,15 +328,7 @@ export function landscape(scene, geo, ground, climate, geometry) {
     k += delta;
     field[k] = bytes.charCodeAt(i++);
   }
-  // 辫状河滩中间漏标的格子补上：四周有三格以上是泥沙河，就跟着邻居流。空着会在河滩里画出一汪清水。
-  const gaps = [], W = rivers.width;
-  for (let k = W + 1; k < field.length - W - 1; k++) {
-    if (field[k] > 127) continue;
-    let silty = 0, code = 0;
-    for (const d of [-1, 1, -W, W, -W - 1, -W + 1, W - 1, W + 1]) if (field[k + d] > 127) { silty++; code = code || field[k + d]; }
-    if (silty > 2) gaps.push(k, code);
-  }
-  for (let i = 0; i < gaps.length; i += 2) field[gaps[i]] = gaps[i + 1];
+  fillRiverGaps(field, rivers.width);
   geo.riverCode = Object.assign((i, j) => (i < 0 || j < 0 || i >= rivers.width || j >= rivers.height ? 0 : field[i + j * rivers.width]), { origin: [geo.x, geo.y] });
   const ao = climate.u.terrainAO.value.image;
   const canvas = document.createElement('canvas');
@@ -304,13 +338,19 @@ export function landscape(scene, geo, ground, climate, geometry) {
   ctx.drawImage(ao, 0, 0);
   const pixels = ctx.getImageData(0, 0, ao.width, ao.height).data;
   for (let i = 0; i < ao.width * ao.height; i++) geo.mapLayers[row + field.length + i] = pixels[i * 4];
-  const habitatStart=fillTownGround(geo.mapLayers, row + field.length + ao.width * ao.height);
-  fillHabitats(geo.mapLayers,habitatStart);
+  const edgeStart = row + (geo.h - braidRows) * geo.w;
+  const records = geo.mapLayers.subarray(0, edgeStart);
+  const habitatStart = fillTownGround(records, row + field.length + ao.width * ao.height);
+  fillHabitats(records, habitatStart);
+  let edgeReady = false;
   const uniforms = {
     ...climate.u,
     habitatOffset: {value: habitatStart-row},
+    fineBraid: { value: false },
     patchPass: { value: false },
     patchVisible: { value: false },
+    patchRegion: { value:new T.Vector4(0,0,0,1) },
+    patchBlend: { value:1 },
     coastalRelief: geo.relief.coastal,
     reliefMap: { value: geo.relief.texture },
     reliefRegion: geo.relief.region,
@@ -334,6 +374,7 @@ export function landscape(scene, geo, ground, climate, geometry) {
     fineCenter: geo.fine.center,
     bedOrigin: { value: new T.Vector2() },
     origin: { value: new T.Vector2() },
+    wavePhase: waveOrigins(),
     center: { value: new T.Vector2() },
 
     debugMap: { value: false },
@@ -355,7 +396,9 @@ export function landscape(scene, geo, ground, climate, geometry) {
     vertexShader: terrain.material.vertexShader,
     fragmentShader: terrain.material.fragmentShader,
   });
-  const grids = new Map([64, 144, 208].map((n) => {
+  const grids = new Map();
+  function gridFor(n) {
+    if (grids.has(n)) return grids.get(n);
     const pos = new Float32Array((n + 1) * (n + 1) * 3),
       idx = new Uint16Array(n * n * 6);
     let k = 0;
@@ -366,21 +409,26 @@ export function landscape(scene, geo, ground, climate, geometry) {
         pos[i * 3 + 1] = y / n - 0.5;
         pos[i * 3 + 2] = 1 / n;
         if (x && y) {
-          idx.set([i - n - 2, i - n - 1, i - 1, i - n - 1, i, i - 1], k);
-          k += 6;
+          idx[k++] = i - n - 2; idx[k++] = i - n - 1; idx[k++] = i - 1;
+          idx[k++] = i - n - 1; idx[k++] = i; idx[k++] = i - 1;
         }
       }
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(pos, 3));
     g.setIndex(new T.BufferAttribute(idx, 1));
-    return [n, g];
-  }));
-  const patch = new T.Mesh(grids.get(64), patchMaterial);
+    grids.set(n, g);
+    return g;
+  }
+  const patch = new T.Mesh(gridFor(64), patchMaterial);
   patch.frustumCulled = false;
   patch.visible = false;
   scene.add(patch);
   terrain.frustumCulled = false;
   scene.add(terrain);
+  const lid = new T.Mesh(new T.BufferGeometry(), terrain.material);
+  lid.frustumCulled = lid.visible = false;
+  terrain.add(lid);
+  let currentCover;
   return {
     uniforms,
     mesh: terrain,
@@ -406,9 +454,42 @@ export function landscape(scene, geo, ground, climate, geometry) {
       }
     },
     update(x, y, ox, oy, heading) {
-      const samples = geo.relief.active?.size ?? 0;
-      patch.geometry = grids.get(reliefSegments(samples));
-      patch.visible = uniforms.patchVisible.value = !!geo.relief.active && climate.u.detailLevel.value > 0.5;
+      const cover = ground.beds[1].cover;
+      if (cover !== currentCover) {
+        lid.geometry.dispose();
+        lid.geometry = new T.BufferGeometry();
+        lid.visible = !!cover;
+        if (cover) {
+          lid.geometry.setAttribute('position', new T.BufferAttribute(cover.position, 3));
+          lid.geometry.setAttribute('uv', new T.BufferAttribute(cover.uv, 2));
+          lid.geometry.setIndex(new T.BufferAttribute(cover.index, 1));
+        }
+        currentCover = cover;
+      }
+      // 预览图阶段不生成河床。地表图集换好后复用其原始字节，一次填好，切换档位不再上传。
+      const width = uniforms.photoResponse.value.image.width;
+      uniforms.fineBraid.value = width > 32 && width < 512;
+      if (uniforms.fineBraid.value && !edgeReady) {
+        packBraidEdge(geo.mapLayers.subarray(edgeStart, row + geo.h * geo.w), geo.w);
+        if (geo.fine.uploaded) maps.addLayerUpdate(3);
+        maps.needsUpdate = true;
+        edgeReady = true;
+      }
+      // 港口用细网格截住泊位边缘。地形的采样范围仍由 reliefRegion 决定，
+      // 船下不跟随车位换格。远离码头先和大环相合，再撤去这块网。
+      const port=geo.port, scan=geo.relief.active;
+      const local=useReliefGrid(scan);
+      patch.visible = uniforms.patchVisible.value = !!(port || (local && climate.u.detailLevel.value>.5));
+      if (lid.visible) lid.material = patch.visible ? patchMaterial : terrain.material;
+      if (port) {
+        uniforms.patchRegion.value.set(port.x,port.y,port.n+1,port.step);
+        uniforms.patchBlend.value=portBlend(port,x,y);
+        patch.geometry=gridFor(port.n);
+      } else if (patch.visible) {
+        uniforms.patchRegion.value.copy(geo.relief.region.value);
+        uniforms.patchBlend.value=1;
+        patch.geometry=gridFor(reliefSegments(scan.size,scan.name));
+      }
       const spring=ground.spring;
       if(spring) {
         uniforms.springBed.value.set(spring.x,spring.y,ground.springBase,spring.r);
@@ -416,6 +497,7 @@ export function landscape(scene, geo, ground, climate, geometry) {
       } else uniforms.springBed.value.w=0;
       uniforms.center.value.set(x, y);
       uniforms.origin.value.set(ox, oy);
+      uniforms.wavePhase.update(ox, oy);
       uniforms.detailCenter.value.set(geo.tx, geo.ty);
       uniforms.bedOrigin.value.set(ground.beds[0].x, ground.beds[0].y);
       uniforms.outerOrigin.value.set(ground.beds[1].x, ground.beds[1].y);
@@ -428,6 +510,7 @@ export function atmosphere(scene, climate) {
   const mesh = new T.Mesh(
     new T.SphereGeometry(65000, 32, 16),
     new T.ShaderMaterial({
+      defines: { SKY_DOME: 1 },
       side: T.BackSide,
       depthWrite: false,
       uniforms: climate.u,
@@ -436,6 +519,7 @@ export function atmosphere(scene, climate) {
       fragmentShader:
         airGLSL + `varying vec3 dir;void main(){
           auroraSteps=detailLevel>1.5?10:detailLevel>.5?7:4;vec3 v=normalize(dir),c;
+          skyPixel=max(length(dFdx(v)),length(dFdy(v)));
           // 地平线以下只会从地形网格圈的细缝里露出来：给一个地面该有的暗色，不然水面和远岸上全是白点白线。
           float reach=max(2.,cameraPosition.y)/max(1e-5,-v.y);
           if(v.y<0.&&reach<30000.)c=mix(haze(horizonColor(v)*vec3(.40,.44,.48),v,reach,0.),horizonColor(v),smoothstep(15000.,30000.,reach));
@@ -445,5 +529,6 @@ export function atmosphere(scene, climate) {
   );
   mesh.frustumCulled = false;
   mesh.renderOrder = 9;
+  mesh.layers.enable(6); // 后视镜
   scene.add(mesh);
 }

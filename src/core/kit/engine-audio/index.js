@@ -315,7 +315,18 @@ export function createEngineAudio(options = {}) {
     if (rpm < idle + 500) rpm += Math.sin(wander * 8.2) * 25 + Math.sin(wander * 2.3) * 20;
 
     play(player.nodes, heard, player.out, rpm, ld, 0.45 + 0.55 * Math.pow(clamp(rpm / R, 0, 1.1), 0.9), 1, dt, t);
-    set(n.tilt.gain, -6 + 6 * ld, 0.05);
+    set(n.tilt.gain, -6 + 6 * ld + (o.mix?.tilt || 0), 0.05);
+    // Insert once on opt-in. Leave a flat response when returning to stock.
+    if (o.mix && !n.speechBand) {
+      n.speechBand = filter('peaking',1300,.58,n.engLP);
+      n.tilt.disconnect(n.engLP);
+      n.tilt.connect(n.speechBand);
+    }
+    if (n.speechBand) set(n.speechBand.gain, o.mix?.speaking ? -5 : 0, o.mix?.speaking ? .025 : .16);
+    if (o.mix || n.focused) {
+      set(n.eng.gain, .9 * (o.mix?.engineGain ?? 1), .045);
+      n.focused = !!o.mix;
+    }
     set(n.engLP.frequency, 2600 + 6000 * Math.pow(ld, 1.4) + 1000 * (rpm / R), 0.05);
     set(n.intake.gain, 0.06 * ld * Math.pow(clamp(rpm / R, 0, 1.1), 1.6), 0.04);
     // gear whine: output-shaft speed, louder on the overrun
@@ -362,11 +373,13 @@ export function createEngineAudio(options = {}) {
       const tel = p.other.tel, E = set.engine, d = Math.max(p.d, 1);
       const closing = -((p.other.body.vx - car.body.vx) * p.dx + (p.other.body.vz - car.body.vz) * p.dz) / d;
       const rpm = clamp(tel.rpm || E.idle, E.idle * 0.6, E.redline * 1.07), ld = clamp(tel.throttle || 0, 0, 1);
-      play(e.nodes, set, e.lp, rpm, ld, 0.45 + 0.55 * Math.pow(clamp(rpm / E.redline, 0, 1.1), 0.9), 1 + clamp(closing / 340, -0.12, 0.12), dt, t, far);
-      e.out.gain.setTargetAtTime(0.7 / (1 + (d / 10) ** 2), t, 0.05);
+      // Bounded radial Doppler and closer lateral separation for the optional mix.
+      const doppler = o.mix ? clamp(340 / (340 - clamp(closing,-75,75)),.83,1.23) : 1 + clamp(closing / 340, -.12, .12);
+      play(e.nodes, set, e.lp, rpm, ld, 0.45 + 0.55 * Math.pow(clamp(rpm / E.redline, 0, 1.1), 0.9), doppler, dt, t, far);
+      e.out.gain.setTargetAtTime(o.mix ? .78 / (1 + (d/9)**1.7) : 0.7 / (1 + (d / 10) ** 2), t, 0.05);
       e.lp.frequency.setTargetAtTime(1200 + 7000 / (1 + d / 15), t, 0.05);
       // x is to the left here; a panner's +1 is the right ear
-      if (e.pan) e.pan.pan.setTargetAtTime(clamp(-(p.dx * Math.cos(heading) - p.dz * Math.sin(heading)) / (d + 4), -1, 1), t, 0.05);
+      if (e.pan) e.pan.pan.setTargetAtTime(clamp(-(p.dx * Math.cos(heading) - p.dz * Math.sin(heading)) / (d + (o.mix ? .9 : 4)), -1, 1), t, o.mix ? .022 : .05);
     }
   }
 

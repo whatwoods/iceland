@@ -8,6 +8,7 @@ import { buildCourse, coursePoint } from '../src/game/course.js';
 import { Race, advanceDriver, bodyOverlap } from '../src/game/race.js';
 import { Challenges, Combo } from '../src/game/activities.js';
 import { dailyBook, award, newProgress, settleRace, levelOf } from '../src/game/progress.js';
+import { claimRelic } from '../src/game/discovery-models.js';
 import { RoadSurvey } from '../src/game/road-survey.js';
 import { validate, fresh } from '../src/store.js';
 import { project } from '../src/world/projection.js';
@@ -269,7 +270,7 @@ for (const e of data.events) {
 save.progress.feats = { got: { 'road-km': 3 }, n: {}, last: [], fresh: [], wait: [] };
 save.progress.roads = data.collections.map((r) => r.id);
 save.progress.camps = data.camps.map((c) => c.id);
-save.progress.liveries = Object.keys(cars).slice(0, 8);
+for (const s of sites) if (s.kind === 'relic') claimRelic(save.progress, s.id);
 save.progress.certificate = result.laps[0];
 for (const id of save.progress.owned)
   save.progress.setup[id] = {
@@ -293,6 +294,7 @@ assert.deepEqual(validate(JSON.parse(stored), roads.edges.length), save);
 result.saveBytes = Buffer.byteLength(stored);
 verify(result.saveBytes <= 200000, '存档体积');
 const player = newProgress();
+const firstAprice = Math.min(...Object.values(cars).filter((c) => c.source === 'shop' && c.grade === 'A').map((c) => c.price));
 let firstA = null;
 for (let minute = 1; minute <= 1200; minute++) {
   if (minute % 5 === 0) award(player, 'road', 1);
@@ -302,7 +304,7 @@ for (let minute = 1; minute <= 1200; minute++) {
   } else if (minute > 600 && minute % 12 === 0) award(player, 'rally', 0.75);
   if (minute % 12 === 0) award(player, minute % 24 === 0 && minute <= 960 ? 'sight' : 'roadBook');
   player.xp += 18;
-  if (!firstA && player.money >= cars.gt.price) firstA = minute;
+  if (!firstA && player.money >= firstAprice) firstA = minute;
   if (minute === 15 || minute % 60 === 0)
     result.economy.push({ minute, money: player.money, xp: player.xp, level: levelOf(player.xp) });
 }

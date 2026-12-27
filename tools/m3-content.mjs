@@ -391,7 +391,9 @@ for (const [i, k] of [17, 16, 9, 18].entries()) {
   const p = centers[k],
     q = waypoint(roads, p.slice(1, 4)),
     lead = roads.ahead(q, -1, 480);
-  add('duel', p, walk(snapRoad(roads, lead[0], lead[1]), 1, 6400 + i * 750));
+  const e = add('duel', p, walk(snapRoad(roads, lead[0], lead[1]), 1, 6400 + i * 750));
+  // 米湖是当地人开自己车上阵的单挑。标定时就用拉芬的 Hiace，避免误拿更快的 GTI 定配速。
+  if (e.region === 'north') e.rivals = ['camper'];
 }
 const specs = [
   ['plane', '南岸低空航线', 8, 'clear', 13],
@@ -550,6 +552,16 @@ for (let i = 0; i < 150; i++) {
   };
   occupied.push(row.start);
   challenges.push(row);
+}
+
+// 单行道的桩号未必沿行车方向增长。有一段顺桩号要绕 1.3 公里，同两扇门反过来刚好 310 米。
+// 排完全部候选再调门，存档与周活动仍共用原编号。
+for (const row of challenges) if (row.length) {
+  const from = snapRoad(roads, ...row.start), to = snapRoad(roads, ...row.end);
+  if (shortest(roads, from, to).length > row.length * 1.2 && Math.abs(shortest(roads, to, from).length - row.length) < 6) {
+    [row.start, row.end] = [row.end, row.start];
+    row.edge = to.s.edge.id;
+  }
 }
 
 const groups = new Map();

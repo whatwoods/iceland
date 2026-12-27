@@ -23,15 +23,25 @@ float headAtt(float r2){return pow(max(r2,64.)*.015625,.42)/max(r2,9.);}
 vec3 headLight(vec3 P,vec3 N,float wrap){
  if(headK.x<.002&&lampN<.5)return vec3(0.);
  vec3 sum=vec3(0.),to=headP-P;float r2=dot(to,to);
- if(headK.x>.002&&r2<40000.){
-  vec3 L=to*inversesqrt(r2),s=headR*headK.z;
+ if(headK.x>.002&&r2<44100.){
+  // 两束灯在 18–25 米合并。190–210 米让余光平滑消散，远处的路牌不会越界就熄灭。
+  vec3 L=to*inversesqrt(r2),s=headR*headK.z*(1.-smoothstep(324.,625.,r2));
   float b=r2<625.?.5*(beamLobe(-normalize(to+s))+beamLobe(-normalize(to-s))):beamLobe(-L);
   float nl=max(0.,(dot(N,L)+wrap)/(1.+wrap));
   // 照亮的地面再反到背光的侧面：半个反射源放在车前 11 米的地上。
   vec3 q=headP+headF*11.-headU*.6-P;float q2=dot(q,q);
   float fill=headK.w*max(0.,.55+.45*dot(N,q)*inversesqrt(q2+.01))/(q2+30.);
   float e=b*headAtt(r2)*nl*4200.+fill;
-  sum=vec3(1.,.915,.765)*(e/(1.+.6*e));
+  // 近处两枚灯罩还透出低角度散光。随灯壳前沿和横向距离一起衰减，
+  // 避免低灯锥在车前一米切出一条亮线，也不把车身下方照白。
+  if(r2<49.){
+    float ahead=-dot(to,headF),across=abs(dot(to,headR));
+    float low=smoothstep(-.6,.73,ahead)*(1.-smoothstep(1.1,5.4,ahead));
+    float falloff=1./(1.+sq((across-.48)/1.74)+sq((ahead-.8)/2.08));
+    float ground=clamp(dot(N,headU)*.66+.34,0.,1.);
+    e=mix(e*.36,e,smoothstep(.7,4.9,ahead))+.36*low*falloff*ground*headK.x;
+  }
+  sum=vec3(1.,.915,.765)*(e/(1.+.6*e))*(1.-smoothstep(36100.,44100.,r2));
  }
  for(int i=0;i<4;i++){
   if(float(i)>=lampN)break;
@@ -71,5 +81,5 @@ export function updateLamps(u, car, high = false) {
   u.headP.value.set(e[12] + e[4] * h + e[8] * front, e[13] + e[5] * h + e[9] * front, e[14] + e[6] * h + e[10] * front);
   const on = 1 - T.MathUtils.smoothstep(u.daylight.value, .30, .85);
   const fog = Math.max(u.mist.value * 260, u.flakes.value);
-  u.headK.value.set(Math.max(on, Math.min(1, fog) * (.5 - .43 * u.daylight.value)) , high ? on : 0, .62, on * (2.2 + 4.8 * u.winter.value));
+  u.headK.value.set(Math.max(on, Math.min(1, fog) * (.5 - .43 * u.daylight.value)) , Number(high) * on, .62, on * (2.2 + 4.8 * u.winter.value));
 }

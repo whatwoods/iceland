@@ -1,22 +1,43 @@
-// 从车模库取 14 台车，重编码成 public/cars/<id>.bin（近）、<id>-far.bin（对手和遗车）、
+// 从车模库按车型目录取车，重编码成 public/cars/<id>.bin（近）、<id>-far.bin（对手和遗车）、
 // <id>-cabin.bin 和 .jpg（舱内视角，原样照搬），尺寸写进 src/generated/garage.js。
+// 只改座舱细节时追加 --cabin-only，眼位或车身改变仍须整车同步。
 // 环境变量 ZOPFLI=1 试跑时快些。
 // 用法：node tools/sync-cars.mjs [车模库目录] [只重做哪几台，逗号分隔]。车模库里改了车就重跑。
 // 文件：4 字节头长、JSON 头（chunks）、deflate 流。
+import { tailLights } from './rear-lamps.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { createRequire } from 'node:module';
-import { decodeVertex, decodeIndex, walk, readChunks, GRID, COLOR, MIRROR, SEEN, UPSIDE } from '../src/car-mesh.js';
+import { decodeVertex, decodeIndex, walk, readChunks, GRID, COLOR, MIRROR, SEEN, FRONT, UPSIDE } from '../src/car-mesh.js';
 const zopfli = createRequire(import.meta.url)('@gfx/zopfli');
 const library = path.resolve(process.argv[2] || new URL('../../car-models', import.meta.url).pathname);
+// 和车模库共用同版 meshopt 编码器。
+const { MeshoptEncoder } = await import(createRequire(path.join(library,'package.json')).resolve('meshoptimizer'));
+await MeshoptEncoder.ready;
 // tyre：换大轮胎的倍数；lift：车身抬高（米）
 const roster = {
   D: 'suzuki-jimny', C: 'golf-gti-mk1', box: 'land-rover-defender', open: 'mazda-mx5', pickup: 'kia-tasman', camper: 'toyota-hiace',
   awd: 'subaru-22b', B: 'hummer-h1', coupe: 'nissan-240z', gt: 'aston-vantage', buggy: 'ford-raptor-r', ev: 'tesla-model-3',
   classic: 'audi-quattro-s1', super: 'lamborghini-huracan',
+  mini: 'mini-cooper-cenobyte', giulia: 'giulia-meireles', delta: 'delta-tarantula', rx7: 'rx7-wallon',
+  s14: 'nissan-s14-lexyc16', stratos: 'stratos-slater', duster: 'duster-razor24', civic: 'honda-civic-dhiru',
+  m3: 'm3-meireles', a45: 'a45-lexyc16', f150: 'f150-djackson', wrangler: 'jeep-wrangler-3dfu',
+  testa: 'testarossa-lexyc16', p959: '959-apokaukos', r8: 'r8-ipfuentes', baja: 'subaru-desert-racer',
+  turbo: 'turbo-fewdd', raid: 'colorado-dakar',
 };
-const change = { C: { plate: [.48, .64] }, pickup: { plate: [.6, .74] }, B: { tyre: 1.12, lift: .05 } };
+const change = {
+  wrangler: { openWheels:true }, p959: { tyre:1.085, lift:.069 }, a45: { tyre:1.035, lift:.042 },
+  stratos: { tyre:1.045, lift:.038 }, f150: { tyre:1.095, lift:.065 },
+  baja: { openWheels: true, plate: [1.14, 1.18] }, C: { plate: [.48, .64] }, pickup: { plate: [.6, .74] }, B: { tyre: 1.12, lift: .05 },
+};
+// 平整区域的上方还可能有备胎、保险杠和行李架。正后方及两档俯视的测量修正。
+const plateOffsets = { D:[-.074,-.066], C:[-.03,0], open:[-.01,0], camper:[-.032,0],
+  gt:[-.04,0], wrangler:[.01,0], testa:[0,-.005] };
+function mount(id, plate) {
+  if (plate.length!==3 || plate.some(v=>!Number.isFinite(v))) throw Error(id+' 找不到车牌位置');
+  return plate.map((v,k)=>+(v+(plateOffsets[id]?.[k] || 0)).toFixed(3));
+}
 const lin = (c) => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
 const zig = (d) => ((d << 1) ^ (d >> 31)) & 0xffff;
 const lampGroups = /^(lamp|lampFace|lampLight|bowl|reflector|tailLamp|tailFace|turnF)$/;
@@ -45,7 +66,7 @@ function read(def) {
     if (mat.hex) tint.forEach((v, k) => { tint[k] = v * .9; });
     const lamp = group === 'glow' ? 255 : lampGroups.test(group) ? 128 : 0;
     list.push({
-      part: slot(part, group, mat, corner), flags: (flags & 1 ? COLOR : 0) | (flags & 2 ? MIRROR : 0), nv, ni, idx, si,
+      part: slot(part, group, mat, corner), flags: (flags & 1 ? COLOR : 0) | (flags & 2 ? MIRROR : 0) | (group === 'windowLining' && mat.front ? FRONT : 0), nv, ni, idx, si,
       pos: Int32Array.from({ length: nv * 3 }, (_, i) => Math.round(p[(i / 3 | 0) * 4 + i % 3] * def.grid / GRID)),
       nor: Int32Array.from({ length: nv * 2 }, (_, i) => { const o = (i >> 1) * 4; return Math.round(n[o + (i & 1)] / n[o + 2] * UPSIDE); }),
       ao: Uint8Array.from({ length: nv }, (_, i) => p[i * 4 + 3] >> 1),
@@ -65,6 +86,34 @@ function read(def) {
     }
   }
   return list;
+}
+// H1 的矩形镜原本收在 A 柱正后方。沿原来的双支臂向侧窗展开，内端仍焊在门框。
+// 同步两侧外壳在驾驶位的可见标记，远模不画内饰。
+function extendHummer(list) {
+  for (const m of list) {
+    if (m.part !== 'paint' && m.part !== 'detail') continue;
+    const points = new Set();
+    for (let i=0; i<m.idx.length; i+=3) {
+      for (let k=i;k<i+3;k++) {
+        const j=m.idx[k]*3;
+        if (Math.abs(m.pos[j])<1061 || m.pos[j+1]<1280 || m.pos[j+2]<690) continue;
+        for (let p=i; p<i+3; p++) {
+          const q=m.idx[p]*3;
+          if (Math.abs(m.pos[q])>1032 && m.pos[q+2]>730) points.add(q);
+        }
+        if (m.seen) {
+          const t=i/3;
+          m.seen[t>>3] |= 1 << (t&7);
+          if (m.flags & MIRROR) {
+            const n=t+m.idx.length/3;
+            m.seen[n>>3] |= 1 << (n&7);
+          }
+        }
+        break;
+      }
+    }
+    for (const j of points) m.pos[j+2]-=188;
+  }
 }
 async function pack(list) {
   const P = [], N = [], A = [], C = [], I = [], meta = [];
@@ -196,31 +245,59 @@ const extent = (list) => {
 };
 // 路上的车流：[编号, 车模, 类别, 常见程度]。类别 car 轿车，suv 越野车（高地公路只有它们），heavy 大车。中模 <编号>-far.bin，小模 <编号>-dot.bin。
 const roadside = [
-  ['yaris', 'toyota-gr-yaris', 'car', 5], ['camry', 'toyota-camry', 'car', 4], ['ev', 'tesla-model-3', 'car', 6], ['mini', 'mini-cooper-s', 'car', 2], ['civic', 'honda-civic-ek9', 'car', 2],
+  ['yaris', 'toyota-gr-yaris', 'car', 5], ['camry', 'toyota-camry', 'car', 4], ['ev', 'tesla-model-3', 'car', 6], ['mini', roster.mini, 'car', 2], ['civic', roster.civic, 'car', 2],
   ['cruiser', 'toyota-land-cruiser', 'suv', 7], ['D', 'suzuki-jimny', 'suv', 5], ['box', 'land-rover-defender', 'suv', 4], ['pickup', 'kia-tasman', 'suv', 3], ['bronco', 'ford-bronco', 'suv', 2],
   ['camper', 'toyota-hiace', 'car', 5], ['truck', 'box-truck', 'heavy', 4], ['tractor', 'man-tgx', 'heavy', 2], ['bus', 'town-bus', 'heavy', 3],
 ];
+function writeCabin(id, driver) {
+  const { g, mats, steer, atlasGroups, grainRects, grid, display, n } = driver;
+  fs.writeFileSync(new URL(id + '-cabin.bin', target), file({ size: n, grid, g, mats, steer, atlasGroups, grainRects, display, meters:driver.meters }, Buffer.from(driver.data, 'base64')));
+  fs.writeFileSync(new URL(id + '-cabin.jpg', target), Buffer.from(driver.atlas.split(',')[1], 'base64'));
+}
 const only = process.argv[3]?.split(','), out = {};
+if (only) for (const id of only) {
+  if (!Object.hasOwn(roster, id) && !roadside.some(item => item[0] === id)) throw Error('车号不存在 '+id);
+}
+if (process.argv.includes('--plates-only')) {
+  const known = (await import(table)).default;
+  for (const id of only || Object.keys(roster)) {
+    const car=known[id], { lift=0,plate }=change[id] || {};
+    car.plate=mount(id,plateSpot(read(await load(roster[id])),lift,plate));
+    console.log('车牌',id,car.plate);
+  }
+  fs.writeFileSync(table, 'export default ' + JSON.stringify(known,null,1) + ';\n');
+  process.exit(0);
+}
+if (process.argv.includes('--cabin-only')) {
+  for (const id of only || Object.keys(roster)) {
+    if (!Object.hasOwn(roster, id)) throw Error('这台车没有座舱 '+id);
+    writeCabin(id, await load(roster[id] + '/driver'));
+    console.log('重建座舱', id);
+  }
+  process.exit(0);
+}
 await Promise.all(Object.entries(roster).filter(([id]) => !only || only.includes(id)).map(async ([id, name]) => {
   const [def, far, cabin, driver] = await Promise.all([load(name), load(name + '/lod1'), load(name + '/silhouette'), load(name + '/driver')]);
   const outside = read(def), lining = read(cabin).map((m) => ({ ...m, part: 'cabin' })), moved = tuck(lining, outside), rings = dropWheel(outside, driver.steer.pos), body = [...outside, ...lining], { tyre = 1, lift = 0, plate } = change[id] || {};
-  const [width, height, length] = extent(body), rear = def.wheel.rear || [1, 1];
+  const [shellWidth, height, length] = extent(body), rear = def.wheel.rear || [1, 1];
   const radius = [0, 1, 2, 3].map((i) => (def.wheel.radii?.[i] ?? def.wheel.r) * tyre);
-  const [near, low] = await Promise.all([pack(body), pack(read(far))]);
+  // 裸露车轮的原型车，碰撞宽度量到胎肩。
+  const width = change[id]?.openWheels ? +Math.max(shellWidth, ...def.wheel.pos.map((h, i) => Math.abs(h[0]) * 2 + (def.wheel.widths?.[i] ?? def.wheel.w) * tyre)).toFixed(3) : shellWidth;
+  if (id === 'B') extendHummer(outside);
+  const [near, low] = await Promise.all([pack(tailLights(id,body,MeshoptEncoder,false)), pack(tailLights(id,read(far),MeshoptEncoder,true))]);
   fs.writeFileSync(new URL(id + '.bin', target), near);
   fs.writeFileSync(new URL(id + '-far.bin', target), low);
-  const { g, mats, steer, atlasGroups, grainRects, grid, display, n } = driver;
-  fs.writeFileSync(new URL(id + '-cabin.bin', target), file({ size: n, grid, g, mats, steer, atlasGroups, grainRects, display }, Buffer.from(driver.data, 'base64')));
-  fs.writeFileSync(new URL(id + '-cabin.jpg', target), Buffer.from(driver.atlas.split(',')[1], 'base64'));
+  writeCabin(id, driver);
   out[id] = {
     source: name, width, height: +(height + lift).toFixed(3), length, lift, tyre, rear: rear.map((v) => +v.toFixed(4)),
     hubs: def.wheel.pos.map(([x, , z], i) => [+x.toFixed(4), +radius[i].toFixed(4), +z.toFixed(4)]),
-    eye: def.cockpit.eye, paint: def.paint, plate: plateSpot(outside, lift, plate),
+    eye: def.cockpit.eye, paint: def.paint, plate: mount(id,plateSpot(outside, lift, plate)),
   };
   console.log('内衬压低', String(moved).padEnd(5), '去掉的方向盘面', String(rings).padEnd(5), id.padEnd(8), name.padEnd(20), `${width}×${height}×${length}`, '轴距', (def.wheel.pos[0][2] - def.wheel.pos[2][2]).toFixed(2), 'KB', near.length >> 10, low.length >> 10, '漆 0x' + def.paint.toString(16), '牌', out[id].plate.join(','));
 }));
 // 可以分几路同时跑：写之前重读一遍，只换自己做的那几台
 const flow = await Promise.all(roadside.map(async ([id, name, kind, share]) => {
+  if (roster[id] && roster[id] !== name) throw Error('车流和车库来源不一致 '+id);
   const own = !roster[id], [def, mid, dot] = await Promise.all([load(name), load(name + '/lod1'), load(name + '/lod2')]);
   if (!only || only.includes(id)) {
     if (own) fs.writeFileSync(new URL(id + '-far.bin', target), await pack(read(mid)));

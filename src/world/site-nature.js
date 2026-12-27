@@ -1,36 +1,64 @@
-import { fbm, trail } from './falls.js';
-import { finish as f, noise } from './site-mesh.js';
+import { fbm } from './falls.js';
 
-export function gorge(m, s, groundAt, fine) {
-  const rift = s.type === 'rift',
-    n = fine ? 80 : 32,
-    span = rift ? 520 : 460;
+// Fjaðrárgljúfur 十米高程图。沿峡谷每二十米量一次最低点上方 0.8 米内的河床中心。
+// 局部 z 从上游 -240 到下游 240。过弯时东西两岸跟随同一条河道。
+const axis = [45, 42, 39, 30, 21, 18, 9, 2, 0, -2, -11, -18, -21, -35, -45, -45, -44, -48, -57, -63, -75, -78, -83, -90, -92];
+function smooth(t) {
+  t = Math.min(1, Math.max(0, t));
+  return t * t * (3 - 2 * t);
+}
+
+export function gorge(m, site, groundAt, fine) {
+  const n = fine ? 92 : 46, rows = fine ? 10 : 5, crown = fine ? 6 : 3;
+  const edges = [];
   for (const side of [-1, 1]) {
-    const rim = (u, v) => {
-      const z = (u - 0.5) * span,
-        meander = rift ? 3 * Math.sin(z * 0.035) : 18 * Math.sin(z * 0.026) + 11 * Math.sin(z * 0.049);
-      const width = rift ? 10 : 26,
-        step = rift ? 6 : 12;
-      const d = meander + side * (width + step * v + 2.3 * Math.sin(z * 0.19) + 1.2 * Math.cos(z * 0.58));
-      const foot = groundAt(meander, z);
-      const top =
-        groundAt(meander + side * (width + step * 2), z) +
-        (rift ? (side > 0 ? 11 : 5) : 14) +
-        3 * Math.sin(z * 0.105);
-      const gap = rift ? 0 : Math.max(0, 1 - Math.hypot(d - 31, z + 97) / 59);
-      return [d, foot - 2 + (Math.max(foot + 3, top) - foot + 2) * v * (1 - gap), z];
+    const seed = side > 0 ? 43 : 67;
+    const stations = [];
+    function station(u) {
+      const i = Math.round(u * n);
+      if (stations[i]) return stations[i];
+      const z = (u - .5) * 460, k = (z + 240) / 20, a = Math.floor(k);
+      const mid = axis[a] + (k - a) * (axis[a + 1] - axis[a]);
+      const tie = smooth((230 - Math.abs(z)) / 38);
+      const out = 13 + 2.5 * fbm(z * .067, seed) + 6 * fbm(z * .024, seed + 19);
+      const x = mid + side * out;
+      // 峡口东侧有停车道。向山里收窄苔沿，在原地面下收口。
+      const span = side > 0 ? 1 - .55 * smooth((z - 153) / 40) : 1;
+      const bank = x + side * span * (28 + 5 * fbm(z * .031, seed + 73));
+      const bed = groundAt(x, z), hill = groundAt(bank, z);
+      const rise = Math.max(0, hill - bed);
+      const lip = x + side * (3.7 + 2.5 * fbm(z * .043, seed + 11));
+      const height = Math.min(36, rise * .85 + 2.5 + 3.6 * fbm(z * .051, seed + 65));
+      const top = bed - 4 + (4 + height) * tie;
+      return stations[i] = { x, z, lip, top, bank, tie, foot: bed - 4 };
+    }
+    const wall = (u, v) => {
+      const { x, z, lip, top, foot, tie } = station(u);
+      if (v === 1) return [lip, top, z];
+      const y = foot + (top - foot) * v;
+      const seams = fbm(y * .19 + z * .014, seed) + fbm(z * .19, y * .12);
+      const shift = (lip - x) * v + side * 1.2 * tie * seams * Math.sin(v * Math.PI);
+      return [x + shift, y, z];
     };
-    m.grid(n, 6, rim, rift ? 0x504a41 : 0x57534a, f.rock);
-    m.grid(
-      n,
-      4,
-      (u, v) => {
-        const [x, h, z] = rim(u, 1),
-          tx = x + side * v * (rift ? 10 : 23);
-        return [tx, h * (1 - v) + (groundAt(tx, z) - 0.5) * v, z];
-      },
-      rift ? 0x65663f : 0x778344,
-      f.grass,
-    );
+    const cap = (u, v) => {
+      const { lip, top, z, bank, tie } = station(u);
+      if (!v) return [lip, top, z];
+      const x = lip + (bank - lip) * v;
+      const edge = groundAt(x, z) - 4;
+      const swell = 1.5 + 1.25 * fbm(z * .081, seed + v * 4);
+      const y = top + (edge - top) * smooth(v) + Math.sin(v * Math.PI) * swell * tie;
+      return [x, Math.max(y, edge + 4.18 * tie * (1 - smooth((v - .48) / .52))), z];
+    };
+    m.grid(n, rows, wall, (u, v) => [.84, .28 + .36 * v, (1 - v) ** 3], 80);
+    m.grid(n, crown, cap, () => [1, .78, 0], 81.2);
+    edges.push([n, u => wall(u, 0)], [n, u => cap(u, 1)]);
+    for (const u of [0, 1]) edges.push([rows, v => wall(u, v)], [crown, v => cap(u, v)]);
+  }
+  // 远处粗网格会削掉窄山脊，流畅档相差可达十二米。沿原边向下封口，不改变崖线。
+  for (const [count, edge] of edges) {
+    m.grid(count, 1, (u, v) => {
+      const [x, y, z] = edge(u);
+      return [x, y - (1 - v) * 20, z];
+    }, 0x4c493f, 1);
   }
 }

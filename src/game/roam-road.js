@@ -237,7 +237,7 @@ export function giveWay(around, from, to) {
 /** 玩家的车和它碰上：把玩家推开。返回撞上时的相对速度，没碰是 0。 */
 const mine = { bounds: null }, its = { bounds: null };
 export function bump(car, a) {
-  if (Math.abs(car.x - a.x) > 8 || Math.abs(car.y - a.y) > 8) return 0;
+  if (a.cover === 0 || Math.abs(car.x - a.x) > 8 || Math.abs(car.y - a.y) > 8 || Math.abs(car.h - a.h) > 2.4) return 0;
   mine.x = car.x;
   mine.y = car.y;
   mine.ux = Math.sin(car.heading);

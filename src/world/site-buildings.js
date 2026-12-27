@@ -1,7 +1,11 @@
+import { rainbowWalk } from './streets.js';
+import { terminal } from './airport-terminal.js';
 import { ShapeUtils, Vector2 } from 'three';
-import { harpaWall, harpaPlaza } from './harpa-quay.js';
-import { harbours } from './harbours.js';
+import { harpaWall, harpaWalk, harpaIsland, harpaLamps } from './harpa-quay.js';
+import { harbours, fishStores, loadingDepth, gangway, quayBase, quayProfile } from './harbours.js';
 import { finish as f } from './site-mesh.js';
+import { approachStone } from './plaza-contact.js';
+import { stairBeds, stepStone } from './meadow-flowers.js';
 
 const white = 0xe9e6d8,
   slate = 0x444a49,
@@ -16,8 +20,10 @@ function opening(m, x, y, z, w, h) {
 export function* architecture(m, s, detail, grade, geo) {
   const id = s.id;
   if (s.type === 'church') {
-    yield* church(m, id, detail);
-    if (id === 'akureyrarkirkja') yield* stairway(m, grade);
+    yield* church(m, id, detail, grade);
+    if (id === 'seydisfjardarkirkja') rainbowWalk(m, grade);
+    if (id === 'hallgrimskirkja') forecourt(m, grade);
+    if (id === 'akureyrarkirkja') yield* stairway(m, grade, detail);
     return;
   }
   if (id === 'reykjanesviti') {
@@ -26,7 +32,7 @@ export function* architecture(m, s, detail, grade, geo) {
       -0.6,
       0,
       [
-        [0, 4.8, 4.8],
+        [-.6, 4.8, 4.8],
         [1.9, 4.8, 4.8],
         [2.1, 3.9, 3.9],
         [19, 3.05, 3.05],
@@ -91,24 +97,64 @@ export function* architecture(m, s, detail, grade, geo) {
     return;
   }
   if (id === 'harpa') {
-    yield* concertHall(m);
+    yield* concertHall(m, grade);
     return;
   }
   if (id === 'keflavik-airport') {
     yield* terminal(m, detail, grade);
     return;
   }
-  for (let i = -2; i <= 2; i++) {
-    const x = i * 19 + Math.sin(i * 5.1) * 3,
-      z = Math.sin(i * 2.8) * 7 - (id === 'eskifjordur-harbour' ? 5 : 0), // 让开 Strandgata
-      w = 11 + (i & 1) * 4,
-      tall = i % 2 === 0 ? 4.8 : 3.4;
-    const color = [0xd8d4c6, 0x7c3a20, 0x8a3f22, 0x7c3a20, 0x4a6272][i + 2];
-    m.box(x, 1, -14 + z, w, tall, 11, color);
-    if (Math.abs(i) < 2) for (const side of [-1, 1])
-      m.grid(1, 1, (u, v) => [x + side * (w / 2 + .3) * (1 - u), 1 + tall + u * 3 + v * .25, z - 8.15], white);
-    m.gable(x, 1 + tall, -14 + z, w + .6, 3, 11.6, slate);
-    for (let j = -1; j <= 1; j++) opening(m, x + j * w * .26, 2.3, z - 8.3, 1.6, 1.7);
+  if (!harbours[id]) throw new Error('缺少地标建筑或港池数据 ' + id);
+  const sheds = fishStores(id), lifts = quayProfile(id,geo).rise;
+  for (const [i, [x, z, w, d]] of sheds.entries()) {
+    const tall = i % 2 === 0 ? 4.8 : 3.8, front = z + d/2;
+    const color = [0xd8d4c6, 0x7c3a20, 0x8a3f22, 0x7c3a20, 0x4a6272][i];
+    const roof = [0x384344, 0x393938, 0x616872, 0x363b43, 0x852f28][i];
+    // 胡萨维克门前是斜坡，各库按当地岸面定高。台板与墙基仍一直伸入潮下。
+    const rise = lifts[i];
+    m.box(x, -2.6, z, w + .32, 3.6+rise, d + .32, 0x656363);
+    // 两档都有装卸台和防撞条，前沿与碰撞用同一进深。
+    m.box(x, -1.8, front+.63, w-.4, 2.74+rise, 1.19, 0x85847e);
+    m.box(x, rise+.64, front+loadingDepth-.04, w-.4, .2, .08, 0x41403b);
+    m.box(x, rise+1, z, w, tall, d, color);
+    m.gable(x, rise + 1 + tall, z, w + .6, 3, d + .6, roof);
+    // 两头同色的木山墙。深色檐口垂到雨槽。
+    for (const side of [-1, 1]) {
+      const end = z + side*(d/2 + .33);
+      m.grid(1, 1, (u,v) => [x + (u-.5)*w*(1-v), rise+1+tall+2.9*v, end], color);
+      m.box(x + side*w/2, rise+1, front, .14, tall+.1, .18, white);
+      m.box(x + side*(w/2+.25), rise+.94+tall, z, .15, .18, d+.8, 0x353b39, f.metal);
+      const wx = x+side*w*.326;
+      opening(m, wx, rise+2.4, front+.11, 1.85, 1.31);
+      if (detail) {
+        m.box(wx, rise+2.49, front+.28, .084, 1.31, .07, white);
+        m.box(wx, rise+3.16, front+.28, 1.85, .072, .07, white);
+        m.box(wx, rise+2.36, front+.24, 2.14, .1, .46, 0xc3c5ba);
+        m.box(x+side*(w/2-.28), rise+.84, front+.2, .13, tall+.12, .13, 0x959999, f.metal);
+      }
+    }
+    const door = i%2 ? 0x404846 : 0x777e80, lintel = Math.min(3.38, tall-.37);
+    m.box(x, rise+1, front+.13, 3.6, lintel+.22, .23, white);
+    m.box(x, rise+1, front+.25, 3.28, lintel, .18, door, f.metal);
+    m.box(x, rise+1+tall+.42, front+.39, 1.88, .72, .06, white);
+    m.box(x, rise+1+tall+.52, front+.44, 1.66, .53, .06, window, f.glass);
+    if (detail) {
+      for (let k = 1; k < 8; k++)
+        m.box(x, rise+1+lintel*k/8, front+.35, 3.25, .026, .04, 0x22292c);
+      m.box(x, rise+1+tall+.51, front+.5, .066, .54, .07, white);
+      m.box(x, rise+1+lintel+.36, front+.32, .56, .11, .38, 0x3a4041, f.metal);
+      m.box(x, rise+1+lintel+.29, front+.39, .49, .07, .26, 0xffdea4);
+      for (const side of [-1,1]) m.box(x+side*2.29, rise+.91, front+.81, .18, .84, .18, 0xda9529);
+      for (const side of [-1,1]) {
+        const wall=x+side*(w/2+.04);
+        for (let j=-1; j<=1; j++) {
+          m.box(wall, rise+2.24, z+j*3.1, .17, 1.56, 1.93, white);
+          m.box(wall+side*.10, rise+2.36, z+j*3.1, .065, 1.31, 1.7, window, f.glass);
+          m.box(wall+side*.145, rise+2.36, z+j*3.1, .04, 1.31, .082, white);
+        }
+      }
+    }
+    yield;
   }
   yield* harbour(m, s, geo);
 }
@@ -283,7 +329,16 @@ function* harbour(m, s, geo) {
   const stones = [0x76756e, 0x8b8a81, 0x63635d, 0x9a988e, 0x57564f, 0x827d70];
   let rocks = 0;
   function rock(e, n, y, r) {
-    const i = rocks++, [x, z] = local([e + (noise(i, 1) - .5) * 2.6, n + (noise(i, 2) - .5) * 2.6]);
+    // 先取序号和偏移再避让公路，保留其余石块的原位与轮廓。
+    const i = rocks++;
+    e += (noise(i, 1) - .5) * 2.6;
+    n += (noise(i, 2) - .5) * 2.6;
+    if (h.streets) for (const [a, b] of h.streets) {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const t = Math.min(1, Math.max(0, ((e - a[0]) * dx + (n - a[1]) * dy) / (dx * dx + dy * dy)));
+      if ((e - a[0] - t * dx) ** 2 + (n - a[1] - t * dy) ** 2 < 6.5 ** 2) return;
+    }
+    const [x, z] = local([e, n]);
     const turn = noise(i, 3) * 6.3, size = r * (.45 + 1.1 * noise(i, 7) ** 2), tall = size * (.55 + .6 * noise(i, 4));
     m.grid(6, 3, (u, v) => {
       const k = Math.round(u * 6) % 6, row = Math.round(v * 3), a = turn + (k / 6) * Math.PI * 2 + row * .35;
@@ -316,19 +371,39 @@ function* harbour(m, s, geo) {
       });
       yield;
     }
-  // 一段顺着线的长条（可斜放）。
-  const bar = (e0, n0, e1, n1, width, y, thick, color) => {
-    const len = Math.hypot(e1 - e0, n1 - n0), ue = (e1 - e0) / len, un = (n1 - n0) / len;
-    m.grid(1, 1, (u, v) => {
-      const [x, z] = local([e0 + ue * len * u - un * (v - .5) * width, n0 + un * len * u + ue * (v - .5) * width]);
-      return [x, y, z];
-    }, color);
-    for (const side of [-.5, .5])
-      m.grid(1, 1, (u, v) => {
-        const [x, z] = local([e0 + ue * len * u - un * side * width, n0 + un * len * u + ue * side * width]);
-        return [x, y - thick * v, z];
-      }, color);
+  // 摆在任意方位的木梁，给引桥两端分别定高。
+  const bar = (e0, n0, e1, n1, width, y, thick, color, end = y) => {
+    const de=e1-e0, dn=n1-n0, len=Math.hypot(de,dn);
+    const point = (u,v,down=0) => {
+      const [x,z]=local([e0+de*u-dn*width*v/len,n0+dn*u+de*width*v/len]);
+      return [x,y+u*(end-y)-down,z];
+    };
+    m.grid(1,1,(u,v)=>point(u,v-.5),color);
+    for (const side of [-.5,.5]) m.grid(1,1,(u,v)=>point(u,side,thick*v),color);
+    if (width>1) for (const t of [0,1]) m.grid(1,1,(u,v)=>point(t,u-.5,thick*v),color);
   };
+  for (const path of quayProfile(s.id,geo).paths) {
+    const [[e,n],[e1,n1]]=path;
+    const de=e1-e, dn=n1-n, len=Math.hypot(de,dn);
+    const at=(t,side=0)=>[e+t*de-side*dn/len,n+t*dn+side*de/len];
+    const spans=Array.from(gangway(path));
+    for (const [a,b,top,end] of spans) {
+      bar(...at(a),...at(b),3.7,top-quayBase,.48,0x746354,end-quayBase);
+      for (const side of [-1.78,1.78])
+        bar(...at(a,side),...at(b,side),.13,top-quayBase+.12,.2,0x4a4036,end-quayBase+.12);
+    }
+    // 桩帽与引桥面一起升降。接上栈桥前最后一跨同样有支承。
+    const count=Math.ceil(len/4);
+    for (let i=0;i<=count;i++) {
+      const t=i/count, [a,b,y0,y1]=spans.find(q=>q[1]>=t-1e-6);
+      const top=y0+(y1-y0)*(t-a)/(b-a)-quayBase;
+      for (const side of [-1.46,1.46]) {
+        const [x,z]=local(at(t,side));
+        m.box(x,-1.6,z,.28,1.64+top,.28,0x464039);
+      }
+    }
+    yield;
+  }
   for (const [from, to] of h.piers) {
     bar(...from, ...to, 3.2, 1.05, .35, 0x8a7a66);
     along(from, to, 3.6, (e, n, ue, un) => {
@@ -500,32 +575,101 @@ function cottage(m, grade, x, z, w, d, h, wall, roof, frame) {
     for (const side of [-1, 1]) m.box(x + side * (w / 2 + .03), y + 1.1, z + k, .08, 1.5, 1.0, window, f.glass);
 }
 
-// 阿库雷里教堂门前顺坡下到街上的长台阶：中间有平台，两侧矮墙。
-function* stairway(m, grade) {
-  const step = 1.05;
-  for (let i = 0; i < 52; i++) {
-    const z = 15.5 + i * step, landing = i % 13 === 12;
-    const top = Math.max(grade(0, z), grade(0, z + step * .5)) + .85;
-    const wide = landing ? 9.4 : 6.6;
-    m.box(0, top - 1.7, z, wide, 1.7, step + .12, 0x77746d);
-    m.box(0, top, z - step * .42, wide, .05, .2, 0xc9c6bc);
-    for (const side of [-1, 1]) m.box(side * (wide / 2 + .3), top - 1.7, z, .6, 2.35, step + .08, 0x77746c);
-    const next = Math.max(grade(0, z + step), grade(0, z + step * 1.5)) + .85;
-    if (i < 51 && !landing) {
-      m.grid(1, 1, (u, v) => [(v - .5) * .09, top + (next - top) * u + .92 + (v - .5) * .02, z + step * u], 0xb9bdbc, f.metal);
-      if (i % 3 === 0) m.box(0, top, z, .08, .94, .08, 0x8d9291, f.metal);
+// 从门槛到街口的四段长阶。西侧长屋的东墙贴着最后一段，花台在屋角之前收住。
+function* stairway(m, grade, fine) {
+  const step = 1.05, first = 15.5 - step * .5, bay = step * 13, foot = first + bay * 4;
+  const width = (z, side) => {
+    const d = (z - first) / bay;
+    const flare = Math.max(0, 1 - Math.abs(d - Math.round(d)) * 4.16);
+    return 3.3 + (side < 0 && z > 50 ? 0 : 1.42 * flare);
+  };
+  const at = (u, z) => width(z, 1) * u - width(z, -1) * (1 - u);
+  // 踏面与立面分开算光，浅色石条在朝街的前缘。
+  function tread(z0, z1, y, drop) {
+    m.grid(1, 1, (u, v) => {
+      const z = z0 + (z1 - z0) * v;
+      return [at(u, z), y, z];
+    }, 0x999891, stepStone);
+    if (drop > 0) {
+      const lip = Math.min(drop, .044);
+      m.grid(1, 1, (u, v) => [at(u, z1), y - lip * v, z1], 0xe3ddd0, stepStone);
+      m.grid(1, 1, (u, v) => [at(u, z1), y - lip - v * (drop - lip), z1], 0x77736c, stepStone);
     }
-    for (const side of [-1, 1]) {
-      const x = side * (wide / 2 + 1.25);
-      m.box(x, top - 1.7, z, 1.3, 2.05, step + .1, 0x4d6130);
-      for (let j = 0; j < 3; j++) {
-        const n = Math.sin(i * 12.9 + j * 4.7 + side) * 43758.5, r = n - Math.floor(n);
-        m.box(x + (r - .5) * .85, top + .35, z - .36 + j * .34, .26 + r * .2, .12 + r * .14, .26, r > .82 ? 0xd9b83c : 0xe9e8de);
-      }
-    }
-    if (i % 13 === 12) yield;
   }
+  function rail(x, start, stop, top, bottom, count) {
+    const span = stop - start, down = bottom - top;
+    m.grid(4, 1, (u, v) => {
+      const a = u * Math.PI * 2;
+      return [x + .05 * Math.cos(a), top + v * down + .93 + .05 * Math.sin(a), start + v * span];
+    }, 0x9b9284, f.metal);
+    for (let i = 0; i <= count; i++)
+      m.box(x, top + down * i / count - .04, start + span * i / count, .066, .98, .066, 0x555955, f.metal);
+  }
+  const wall = [];
+  function run(start, stop, top, bottom, n) {
+    const dz = (stop - start) / n, dy = (top - bottom) / n;
+    for (let j = 0; j < n; j++) {
+      const z = start + j * dz, y = top - j * dy;
+      tread(z, z + dz, y, dy);
+      wall.push([z, y]);
+    }
+    if (dy > 0) {
+      const posts = Math.ceil((stop - start) / 2.1);
+      rail(0, start, stop, top, bottom, posts);
+      if (fine) for (const x of [-3.03, 3.03]) rail(x, start, stop, top, bottom, posts);
+    }
+  }
+  const tiers = [[first, .09]];
+  let y = .09;
+  run(10.3, 19.9, y, y, 8);
+  for (let i = 0; i < 4; i++) {
+    const z = first + (i + 1) * bay;
+    const target = grade(0, z) + [1.06, .99, .88, .32][i];
+    const next = Math.min(y, target), end = z - (i === 3 ? 0 : 1.16);
+    run(i === 0 ? 19.9 : z - bay + 1.16, end, y, next, [10, 18, 15, 12][i]);
+    if (i < 3) run(end, z + 1.16, next, next, 4);
+    tiers.push([z, next]);
+    y = next;
+    yield;
+  }
+  wall.push([foot, y]);
+  for (const side of [-1, 1]) {
+    for (const edge of [0, 1, 2]) m.grid(1, wall.length - 1, (u, v) => {
+      const [z, h] = wall[Math.round(v * (wall.length - 1))];
+      const t = edge + u;
+      const x = side * (width(z, side) + (t >= 2 ? .51 : 0));
+      return [x, t === 0 || t === 3 ? h - 2.45 : h + .62, z];
+    }, edge === 1 ? 0xd2cfc5 : 0x929087, stepStone);
+    for (const [z, h] of tiers) {
+      const x = side * (width(z, side) + .255);
+      m.box(x, h - 2.45, z, .72, 3.19, .72, 0x85817a, stepStone);
+      m.box(x, h + .74, z, .81, .115, .81, 0xcdc9bc, stepStone);
+      // 深色铸铁灯柱和磨砂玻璃灯罩。沿平台排布，底端一对照着街口。
+      const pole = z === foot ? 2.06 : 1.45;
+      m.rings(x, h + .85, z, [[0,.19,.19],[.19,.13,.13],[.29,.07,.07],[pole,.052,.052],[pole+.09,.25,.25]], 8, 0x43484a);
+      m.rings(x, h + .94 + pole, z, [[0,.19,.19],[.39,.246,.246]], 8, 0xffdfa5, 78);
+      m.rings(x, h + 1.32 + pole, z, [[0,.32,.32],[.12,.13,.13],[.22,0,0]], 8, 0x414749);
+    }
+    yield;
+  }
+  // 石路的下沿顺着街边斜切，最后一级落到人行道上。靠长屋一侧留出窄肩。
+  const path = (s, v) => {
+    const flare = Math.max(0, 1 - 6 * v);
+    const x = s * (2.45 + flare * (width(foot, Math.sign(s)) - 2.45));
+    const z = foot + v * (116.4 - 1.58 * x - foot);
+    const pavement = grade(x, z) + .135 - .36 * Math.max(0, (v - .84) / .16);
+    return [x, pavement + Math.max(0, 1 - 27 * v) * (y - pavement), z];
+  };
+  for (const [a, b, color] of [[-1,-.90,0x635f59],[-.90,.90,0xb0aaa0],[.90,1,0x635f59]])
+    m.grid(a < 0 && b > 0 ? 6 : 1, 33, (u, v) => path(a + (b - a) * u, v), color, approachStone);
+  for (const side of [-1, 1]) m.grid(1, 33, (u, v) => {
+    const p = path(side, v);
+    p[1] -= .66 * u;
+    return p;
+  }, 0x756f64, stepStone);
+  yield* stairBeds(m, grade, step, fine);
 }
+
 const harpaGlass = 50, terminalGlass = 51, recessedGlass = 52;
 const trim = 0xd7d8cc, concrete = 0xbdbab0;
 // 阿库雷里教堂的暖灰抹面：模型面用 73，程序面用 74（不吃模型的烘焙贴图）。
@@ -558,8 +702,11 @@ function reveal(m, x, y, z, nx, nz, w, h, depth, tint, pointed = false) {
   bar(-w * .5, w * .5, .58 * h, .58 * h + Math.min(.085, h * .045));
 }
 
-function clock(m, nx) {
-  const place = (u, v, d) => [nx * (4.75 + d), 52.6 + v, 9 - nx * u];
+function clock(m, nx = 0) {
+  // 阿库雷里的钟设在正门上方，盘径只有 2.1 米。刻度缩短，表针仍需从街口读得出。
+  const place = nx
+    ? (u, v, d) => [nx * (4.75 + d), 52.6 + v, 9 - nx * u]
+    : (u, v, d) => [u * .565, 12.7 + v * .565, 10.4 + d];
   for (const [radius, depth, tint] of [[1.86, 0, 0x616564], [1.69, .025, 0xe1dfd3]])
     m.grid(24, 1, (u, v) => place(Math.cos(2 * Math.PI * u) * v * radius, Math.sin(2 * Math.PI * u) * v * radius, depth), tint);
   function hand(angle, inner, outer, width, depth) {
@@ -568,9 +715,10 @@ function clock(m, nx) {
       return place(Math.sin(a) * r + Math.cos(a) * (u - .5) * width, Math.cos(a) * r - Math.sin(a) * (u - .5) * width, depth);
     }, 0x343a39);
   }
-  for (let hour = 0; hour < 12; hour++) hand(hour * Math.PI / 6, 1.31, 1.54, .10, .048);
-  hand(0, -.16, 1.12, .12, .056);
-  hand(Math.PI * .5, -.12, .82, .13, .061);
+  for (let hour = 0; hour < 12; hour += nx ? 1 : 3)
+    hand(hour * Math.PI / 6, nx ? 1.31 : 1.19, 1.54, nx ? .10 : .20, .048);
+  hand(0, -.16, 1.12, nx ? .12 : .32, .056);
+  hand(Math.PI * .5, -.12, .82, nx ? .13 : .35, .061);
 }
 
 export function churchMaterial(id, kind, normalZ, z) {
@@ -583,8 +731,42 @@ export function churchMaterial(id, kind, normalZ, z) {
   return kind === 22 || kind === 27 || (kind >= 29 && kind <= 32) ? kind + 40 : kind;
 }
 
-function* church(m, id, fine) {
+// 莱夫雕像前的广场按周围巷口收边。每排给出纵向位置、左右边界。
+// 用各边内法线上的距离定坡度，避免两排交界处的石板高低不齐。
+function forecourt(m, grade) {
+  const rows = [[-1, -25, 33], [4, -33, 37.5], [8, -34, 37], [38, -34, 21],
+    [47, -28, 15], [52, -24, 6], [58, -16, -6]];
+  const sides = [];
+  for (let i = 1; i < rows.length; i++) for (const axis of [1, 2]) {
+    const a = rows[i - 1], b = rows[i], k = (b[axis] - a[axis]) / (b[0] - a[0]);
+    sides.push({ z: a[0], x: a[axis], k, normal: (axis === 1 ? 1 : -1) / Math.hypot(1, k) });
+  }
+  for (let i = 1; i < rows.length; i++) {
+    const [z0, a, b] = rows[i - 1], [z1, c, d] = rows[i];
+    m.grid(27, Math.ceil((z1 - z0) / 2), (u, v) => {
+      const z = z0 + (z1 - z0) * v, left = a + (c - a) * v, right = b + (d - b) * v;
+      const x = left + (right - left) * u;
+      let margin = Math.min(z - rows[0][0], rows[rows.length - 1][0] - z);
+      for (const edge of sides) margin = Math.min(margin, (x - edge.x - (z - edge.z) * edge.k) * edge.normal);
+      const slope = Math.max(0, 1 - margin / 5.5);
+      return [x, grade(x, z) + .20 - .46 * slope, z];
+    }, 0x928e84, 53);
+  }
+}
+
+function* church(m, id, fine, grade) {
+  // 主体用水平楼板，坡地下侧沿原构件外缘延长基座，保持建筑和车道位置。
+  function foundation(x, z, w, d, top, color) {
+    let floor = top;
+    for (const i of [-.5, 0, .5]) for (const j of [-.5, 0, .5])
+      floor = Math.min(floor, grade(x + w * i, z + d * j));
+    floor -= .84;
+    m.box(x, floor, z, w, top - floor, d, color ?? 0x79776f, color ? f.solid : f.rock);
+  }
   if (id === 'hallgrimskirkja') {
+    foundation(0, -18.55, 18.10, 47.98, -.38);
+    foundation(-5, 42, 5.06, 6.06, .015);
+    foundation(0, 17.85, 9.04, 4.54, -.04);
     for (const side of [-1, 1]) {
       clock(m, side);
       for (const axis of [0,1]) {
@@ -599,7 +781,7 @@ function* church(m, id, fine) {
       for (let i = 0; i < 7; i++) {
         const z = -38.3 + 6.2 * i;
         reveal(m, side * 9.02, 4.4, z, side, 0, 2.45, 11.7, .52, concrete, true);
-        m.box(side * 9.15, 0, z + 2.95, 1.16, 18.1, .55, concrete);
+        m.box(side * 9.15, -2.6, z + 2.95, 1.16, 20.7, .55, concrete);
       }
       m.box(side * 2.14, .78, 14.61, .42, 6.58, 1.05, concrete);
       yield;
@@ -612,9 +794,12 @@ function* church(m, id, fine) {
     return;
   }
   if (id === 'akureyrarkirkja') {
+    foundation(0, -5, 18.06, 30.06, -.38);
+    foundation(0, 10.17, 9.22, .44, .085);
     // 塔由一组细扶壁拼成，越靠中间越高；模型里的方塔在 landmarks.js 里剔掉。
     for (const side of [-1, 1]) {
       const tx = side * 6.9;
+      foundation(tx, 10.2, 4.75, 5.61, -.08);
       m.box(tx, -.1, 10.1, 4.4, 19, 4.3, 0x5d584e);
       for (let k = -2; k <= 2; k++) {
         const tall = [29, 25.6, 21.8][Math.abs(k)];
@@ -635,16 +820,14 @@ function* church(m, id, fine) {
     m.grid(2, 1, (u, v) => [(u - .5) * 9.2, 10.3 + v * 4.55 * (1 - Math.abs(u - .5)), 10.34], concrete, warmStone);
     m.box(0, 14.8, 10.2, .16, 1.5, .16, 0x8d8a80);
     m.box(0, 15.7, 10.2, .84, .16, .16, 0x8d8a80);
-    for (const [radius, depth, tint] of [[1.05, 0, 0x4d5152], [.9, .03, 0xe8e5da]])
-      m.grid(20, 1, (u, v) => [Math.cos(2 * Math.PI * u) * v * radius, 12.7 + Math.sin(2 * Math.PI * u) * v * radius, 10.4 + depth], tint);
-    m.box(0, 12.68, 10.46, .08, .66, .03, 0x2f3434);
-    m.box(.22, 12.66, 10.46, .52, .08, .03, 0x2f3434);
+    clock(m);
     return;
   }
   const black = id === 'budakirkja', blue = id === 'seydisfjardarkirkja';
   const w = black ? 5.8 : blue ? 8.4 : 8.8, h = black ? 8 : blue ? 13 : 18;
   const boards = black ? 0x333835 : blue ? 0x8aaeb8 : 0xd4d3c9;
-  m.box(0, -.28, -w * .26, w * 1.045, .54, w * 2.09, black ? 0x756f63 : 0x99998d);
+  foundation(0, -w * .26, w * 1.045, w * 2.09, .26, black ? 0x756f63 : 0x99998d);
+  foundation(0, w * .88, w * .406, w * .267, .015);
   for (const side of [-1, 1]) {
     m.box(side * w * .54, w * .64, -w * .26, w * .045, w * .032, w * 2.15, black ? slate : trim);
     for (const end of [-1, 1])
@@ -664,7 +847,7 @@ function* church(m, id, fine) {
   if (id === 'vikurkirkja') {
     // 门前的旗杆和冰岛国旗。
     const x = -w * 1.75, z = w * .9;
-    m.box(x, -.6, z, .14, 9.6, .14, 0xe4e4de);
+    m.box(x, -1.5, z, .14, 10.5, .14, 0xe4e4de);
     m.box(x + .9, 7.5, z, 1.66, 1.18, .05, 0x22457f);
     for (const side of [-.035, .035]) {
       m.box(x + .9, 7.95, z + side, 1.67, .28, .02, 0xf0efe8);
@@ -680,7 +863,7 @@ function* church(m, id, fine) {
     m.box(0,w*.327,w*1.020,w*.154,.065,.15,trim);
   }
   m.box(0, h * .598, w * .79, w * .424, h * .021, w * .424, black ? slate : trim);
-  m.box(0, .02, w * 1.045, w * .35, .19, w * .24, 0x908d82);
+  foundation(0, w * 1.045, w * .35, w * .24, blue ? .33 : .21, 0x908d82);
   if (!black) {
     const z = w * 1.05;
     m.gable(0, w * .348, z, w * .36, w * .12, w * .17, blue ? slate : red);
@@ -703,17 +886,39 @@ function* polygon(m, boundary, height, tint, material, steps) {
     }, tint, material);
     yield;
   }
-}
-export function* plaza(m, elev, base) {
-  const level = (x,z) => Math.max(.12, elev(x,z)-base)+.10;
-  yield* polygon(m, harpaPlaza, level, 0x898783, 55, 8);
-  for (const [x,z] of [[-26,78],[10,65],[27,62]]) {
-    const y=level(x,z);
-    m.box(x,y,z,3.6,.34,.98,0x747570);
-    m.box(x,y+.34,z,3.74,.12,1.06,0x9a8a73);
+  // 水边和临街的切面压到实地以下，接驳车道低头看也不会透过薄面。
+  for (let i = 0; i < boundary.length; i++) {
+    const a = boundary[i], b = boundary[(i + 1) % boundary.length];
+    m.grid(steps, 1, (u, v) => {
+      const x = a[0] + (b[0] - a[0]) * u, z = a[1] + (b[1] - a[1]) * u;
+      return [x, height(x, z) - .96 * v, z];
+    }, 0x62635f);
   }
 }
-function* concertHall(m) {
+export function* plaza(m, elev, base) {
+  // 东翼的路床抬高了临街人行道。把石板上沿顺坡接上路边石。
+  const level = (x, z) => Math.max(.12, elev(x, z) - base) + .14 +
+    Math.min(.24, Math.max(0, (x - 10) * .026)) * Math.min(1, Math.max(0, (52 - z) / 5));
+  for (const part of harpaWalk) yield* polygon(m, part, level, 0x908e8a, 55, 8);
+  yield* polygon(m, harpaIsland, (x, z) => level(x, z) + .045, 0x797a76, 55, 5);
+  // 两列矮灯与木条石凳分列步行区两侧，中间留出宽阔的迎宾视线。
+  for (const [x, z, side] of harpaLamps) {
+    const h = level(x, z);
+    m.box(x, h - .45, z, .48, .58, .46, 0x434944);
+    m.box(x, h + .12, z, .24, 2.58, .18, 0x354649);
+    m.box(x, h + 1.67, z + .04, .158, .91, .22, 0xffdaa5, 78);
+    m.box(x, h + 2.7, z, .31, .08, .27, 0x526066);
+    const bx = x + side * 1.41, by = level(bx, z);
+    m.box(bx, by - .47, z, .79, .82, 3.6, 0x686862);
+    m.box(bx, by + .29, z, .86, .066, 3.78, 0x383831);
+    for (let i = -2; i <= 2; i++)
+      m.box(bx + i * .173, by + .355, z, .158, .105, 3.78, 0xa28768);
+    m.box(bx - side * .398, by + .21, z, .06, .046, 3.4, 0xd49d67, 78);
+    yield;
+  }
+}
+
+function* concertHall(m, grade) {
   // 南面两翼错进近二十米。斜墙转角与屋冠用同一组实测建筑轮廓构建。
   const top = harpaWall.map(([x,z]) => [
     x*1.035 + (z+15)*.036, 36.7+.100*x+.043*z+3.0*Math.max(0,1-Math.abs(x+9)/38),
@@ -738,78 +943,24 @@ function* concertHall(m) {
   for(const [i,j,k] of triangles)
     m.grid(1,1,(u,v)=>top[i].map((n,axis)=>
       n+(top[j][axis]-n)*u*(1-v)+(top[k][axis]-n)*v),metalRoof);
-  m.box(-18,.26,26.6,26.5,4.85,2.1,0x35464a);
-  m.box(-18,5.11,27.3,28,.42,4.3,0x7b8484);
-  for(let i=-3;i<=3;i++) m.box(-18+i*3.52,.30,27.71,3.17,4.47,.14,window,terminalGlass);
+  // 门前地势比海边高一米多。雨棚留在两翼之间，玻璃自铺地向上接住灯带。
+  const sill = Math.max(grade(-29, 28), grade(-18, 28), grade(-7, 28)) + .13;
+  const cap = sill + 4.98;
+  m.box(-18, sill - .7, 26.6, 26.5, 5.68, 2.1, 0x293338);
+  m.box(-18, cap, 27.72, 28.4, .38, 4.94, 0x627273);
+  m.grid(1, 1, (u, v) => [-32.2 + u * 28.4, cap, 25.25 + v * 4.94], 0x66563f);
+  m.box(-18, cap - .155, 30.1, 27.82, .13, .1, 0xffcd89, 78);
+  for (let i = -3; i <= 3; i++) {
+    const x = -18 + i * 3.65;
+    m.grid(1, 1, (u, v) => [x + (u - .5) * 3.48, sill - .58 + v * 5.5, 27.71], window, terminalGlass);
+    m.box(x, sill - .58, 27.74, .075, 3.6, .11, 0x364043);
+    m.box(x, sill + 3, 27.74, 3.54, .105, .11, 0x292f32);
+    for (const k of [-1, 1]) m.box(x + k * .19, sill + .81, 27.81, .06, .81, .12, 0xceb189);
+    m.box(x, cap - .1, 29, 2.61, .10, .31, 0xffda96, 78);
+  }
 }
-const metalRoof=0x677172;
 
-function* terminal(m, fine, grade) {
-  const metal = 0x858a87, fascia = 0x535957, brick = 0x886654;
-  m.box(0, -.35, -11, 260, 13.0, 48, brick);
-  m.box(0, 12.6, -11, 261.1, .58, 49.1, metal);
-  // 首层后退形成柱廊，雨棚把首层入口与楼上的连续带窗分开。
-  m.box(-23, .06, 14.2, 196, 5.65, 5.4, 0x48504e, terminalGlass);
-  m.box(-23, 6.26, 15.3, 202, 5.9, 4.55, 0x4c646a, terminalGlass);
-  m.box(-23, 5.38, 18.8, 204, .86, 9.6, fascia);
-  m.box(-23, 6.13, 18.9, 204.5, .22, 9.9, 0xb7b6ac);
-  m.box(-23, 11.98, 15.45, 202.6, .62, 5.22, metal);
-  for (let i = -8; i <= 8; i++) {
-    const x = i * 12.04 - 23;
-    m.box(x, .04, 22.1, .64, 5.48, .64, 0xb3b0a4);
-    m.box(x, 6.34, 17.76, .32, 5.63, .42, fascia);
-    if (i % 5 === 0) {
-      m.box(x, .06, 18.53, 8.3, 3.92, 3.35, metal);
-      m.box(x, .1, 20.25, 7.76, 3.56, .14, window, terminalGlass);
-    }
-  }
-  for (let i = 0; i < 5; i++) {
-    const x = i * 32 - 96;
-    m.gable(x, 13.03, -10, 32.8, 5.9, 45.9, 0x87948f);
-    m.grid(1, 1, (u, v) => [x + (u - .5) * 30.6 * (1 - v), 13.08 + v * 5.33, 13.02], 0x55666a, terminalGlass);
-    m.box(x, 13.06, 13.16, .34, 5.2, .26, metal);
-    m.box(x, 12.89, 13.02, 32.7, .28, .58, fascia);
-    const bridge = i * 45 - 95;
-    m.box(bridge, 5.85, -46, 6, 3.96, 28, 0x9b9e97);
-    m.box(bridge, 6.65, -63, 5.1, 2.85, 9.0, 0x76838a);
-    m.box(bridge, 6.84, -68, 5.8, 3.05, 2.85, fascia);
-    if (fine) m.box(bridge, .13, -62, 1.25, 6.59, 2.3, slate);
-    yield;
-  }
-  for (let i = 0; i < 4; i++) {
-    const x = 86 + i * 11;
-    m.box(x, .10, 13.16, 7.72, 4.36, .55, fascia);
-    m.box(x, 4.52, 13.20, 8.6, .46, 1.46, metal);
-    m.box(x, 7.6, 13.18, 7.9, 2.12, .42, window, terminalGlass);
-  }
-  // 路缘和油漆随真实场地标高，车辆接近时不会沉入接机道。
-  const stripe = (x,z,w,d,tint) => {
-    m.grid(Math.ceil(w/7), Math.ceil(d/7), (u,v) => {
-      const px=x+(u-.5)*w, pz=z+(v-.5)*d;
-      return [px,grade(px,pz)+.387,pz];
-    }, tint);
-  };
-  for (const lane of [41.5,53.5,83.5])
-    for (let i=-10;i<=10;i++) stripe(i*13,lane,5,.19,0xd0cfc4);
-  for (let i=-10;i<=10;i++) stripe(i*5.8,68, .12,9,0xc4c3b9);
-  for (let i=0;i<7;i++) stripe(5.6+i,37.8,.53,10.1,0xdbd9cb);
-  for (const x of [-78,50]) {
-    const w=48,z=34.2,d=2.45;
-    m.grid(12,1,(u,v)=>{
-      const px=x+(u-.5)*w, pz=z+(v-.5)*d;
-      return [px,grade(px,pz)+.48,pz];
-    }, 0x93928a);
-    for(const side of [-1,1]) m.grid(12,1,(u,v)=>{
-      const px=x+(u-.5)*w,pz=z+side*d*.5;
-      return [px,grade(px,pz)+.31+.17*v,pz];
-    },0x7c7c73);
-  }
-  for (let i = -4; i <= 4; i++) {
-    const x=i*29,y=grade(x,34)+.30;
-    m.box(x, y, 34, .22, 9.3, .22, slate);
-    m.box(x + .6, y+9.1, 34, 1.55, .19, .48, 0xc6c8bf);
-  }
-}
+const metalRoof=0x677172;
 
 export const architectureSurface = `
 float architectureJoint(float p,float width){
@@ -852,7 +1003,17 @@ vec3 buildingGlass(float kind,vec2 face,vec3 N,vec3 V,float sunshine){
     glass=mix(glass,vec3(.38,.47,.245)*light,.44*smoothstep(.924,.96,seed));
     glass=mix(glass,vec3(.222,.443,.476)*light,.48*(1.-smoothstep(.035,.070,seed)));
     float fold=1.-smoothstep(0.,.015+aa*.43,min(abs(h.y-.57735*abs(h.x)),h.y<0.?abs(h.x):1.));
-    return mix(glass*(1.-fold*.09)*vec3(.62,.70,.72),vec3(.09,.115,.12)*light,frame*.78);
+    // 夜间灯光按白天同一组准砖的三片玻璃分区，海蓝色的光缓缓掠过琴房。
+    float night=1.-smoothstep(.04,.60,daylight);
+    float wave=.5+.5*sin(.29*id.x+.54*id.y+.10*seconds+.91*cos(.36*id.x-.27*id.y));
+    vec3 led=mix(vec3(.074,.181,.37),vec3(.094,.529,.492),smoothstep(.10,.86,wave));
+    led*=.26+.49*wave+.39*seed+.22*roof+.11*flank;
+    float line=architectureJoint((back.y+.4)/6.3-.88,.027);
+    float foyer=(.22+.41*ceiling+.36*line)*(.58+.42*backing)*(1.-.92*max(pier,diagonal));
+    float lobby=1.-smoothstep(4.,18.,face.y+id.x*.11);
+    glass+=night*(led*(1.-.75*lobby)+vec3(.86,.576,.32)*foyer*(.12+.89*lobby));
+    return mix(glass*(1.-fold*.24)*vec3(.71,.79,.82),vec3(.09,.115,.12)*light,frame*.81);
+
   }
   float fres=pow(1.-max(0.,dot(V,N)),3.);
   vec3 glass=mix(vec3(.133,.197,.213)*light,horizonColor(ray),.18+.26*fres);
@@ -864,10 +1025,33 @@ vec3 buildingGlass(float kind,vec2 face,vec3 N,vec3 V,float sunshine){
     interior*=.77+.23*cos(office*2.1)*cos(office*.37);
     interior=mix(interior,vec3(.148,.165,.16),max(partitions,(1.-smoothstep(.015,.085,story))*.8));
     float fixture=architectureJoint(back.y/5.8-.83,.021)*(1.-smoothstep(.28,.46,abs(fract(back.x/6.85)-.5)));
-    interior+=vec3(.28,.248,.178)*fixture;
     vec3 reflected=skyColor(normalize(vec3(ray.x,max(.042,.085+.52*ray.y),ray.z)),sunshine);
     reflected=mix(horizonColor(ray),reflected,.64);
     glass=mix(interior*light,reflected,.31+.26*fres);
+    float shade=1.-smoothstep(3.3,6.1,face.y);
+    glass*=mix(vec3(.79,.94,1.),vec3(.78,.81,.82),shade);
+    glass+=vec3(.30,.259,.178)*fixture*(1.-.64*daylight);
+    if(st.z<51.1){
+      // 入口从檐下看进暖色前厅，门扇上的竖梃用真实几何。
+      float belt=architectureJoint(back.y/5.8-.75,.022);
+      float spill=(.54+.35*story+.24*belt)*(.78+.22*cos(back.x*.73));
+      glass+=vec3(1.,.69,.376)*spill*(1.-.67*partitions)*(1.-.92*daylight);
+      return glass;
+    }
+
+    if(st.z>51.1){
+      // 候机楼内的横向灯槽、服务台和区域告示牌，按后墙视差移动。
+      float lit=1.-smoothstep(.04,.73,daylight);
+      float bay=abs(fract((back.x+.56)/12.)-.5);
+      float room=1.-smoothstep(.32,.44,bay);
+      float desk=room*(1.-smoothstep(.18,.24,story));
+      float sign=room*smoothstep(.42,.45,story)*(1.-smoothstep(.525,.56,story));
+      vec3 hall=vec3(.27,.222,.158)*(.67+.33*sin(office*2.42));
+      glass+=hall*(.14+.81*lit)*(.8+.32*story)*(.42+.58*shade)*(1.-.88*partitions);
+      glass=mix(glass,vec3(.128,.142,.129)*(.48+.52*daylight),desk*.63);
+      glass=mix(glass,vec3(.042,.117,.151)+vec3(.47,.35,.17)*architectureJoint(back.y-.06,.094),sign*.77);
+      glass*=.73+.27*smoothstep(-.04,.56,face.y);
+    }
     float frame=max(architectureJoint(face.x/2.42,.021),architectureJoint(face.y/1.84,.025));
     return mix(glass,vec3(.148,.164,.161)*light,frame*.9);
   }
@@ -878,12 +1062,24 @@ vec3 forecourt(float kind,vec3 tint,vec2 uv,float grain){
   if(kind==55.){
     vec3 stone=texture(photoGround,vec3(uv*.59,11.)).rgb;
     float grit=dot(stone,vec3(.25,.60,.15));
-    float weathering=texture2D(field,uv*vec2(.073,.042)).g;
-    return tint*(.731+.55*grit+.052*weathering+.045*sand);
+    vec2 slab=vec2((uv.x+18.5)/1.55,(uv.y-28.)/.9);
+    float band=architectureJoint(slab.x/5.,.039);
+    float seam=max(architectureJoint(slab.x,.011),architectureJoint(slab.y,.018));
+    float tone=fract(39.32*fract(dot(floor(slab),vec2(.191,.307))));
+    float salt=texture2D(field,uv*.041).g;
+    vec3 basalt=tint*(.568+.74*grit+.080*salt+.062*sand+.13*tone);
+    return basalt*(1.-.46*seam)*(1.-.28*band);
+
   }
   if(kind==54.){
-    float lane=exp(-pow((uv.y-45.)*.22,2.))+.73*exp(-pow((uv.y-57.)*.24,2.));
-    return tint*(.825+.084*grain+.12*sand-.052*lane);
+    vec2 brick=uv/vec2(.44,.195);
+    brick.x+=.5*mod(floor(brick.y),2.);
+    float seam=max(architectureJoint(brick.x,.016),architectureJoint(brick.y,.034));
+    float tone=fract(39.32*fract(dot(floor(brick),vec2(.1391,.2417))));
+    float salt=texture2D(field,uv*vec2(.21,.034)).g;
+    float fade=1.-smoothstep(.18,.73,fwidth(brick.y));
+    vec3 clay=tint*(.838+.095*grain+.19*salt+.071*sand+.22*(tone-.5)*fade);
+    return mix(clay,vec3(.65,.56,.48),seam*.59);
   }
   vec2 tile=uv*vec2(.82,1.52);
   tile.x+=.5*mod(floor(tile.y),2.);
@@ -891,17 +1087,35 @@ vec3 forecourt(float kind,vec3 tint,vec2 uv,float grain){
   float tone=fract(sin(dot(floor(tile),vec2(9.3,28.17)))*340.61);
   return tint*(.91+.044*grain+.042*tone+.057*sand-.14*seam);
 }
+// 灯距、门洞和凳脚均按地标本地坐标计，不跟着相机移动。
+vec3 plazaLight(vec2 uv,vec3 lit,vec3 stone,vec3 V){
+  vec2 d=vec2(abs(uv.x+18.5)-15.5,uv.y-58.);
+  d.y-=clamp(floor(d.y/18.+.5),-1.,1.)*18.;
+  vec2 base=max(abs(d-vec2(1.41,0.))-vec2(.38,1.78),vec2(0.));
+  float shade=1.-.55*exp(-4.*length(base))-.43*exp(-4.*length(d));
+  float door=length(vec2(max(abs(uv.x+18.)-11.,0.),max(uv.y-29.,0.)));
+  float glow=1./(1.+.14*dot(d,d));
+  float strip=1.-smoothstep(1.55,2.20,abs(d.y));
+  float seat=strip*exp(-4.*abs(d.x-.86));
+  float entry=1./(1.+.032*door*door);
+  float night=1.-smoothstep(.05,.67,daylight);
+  vec3 spill=vec3(.59,.366,.186)*(glow+.53*seat+.69*entry);
+  float sea=1.-smoothstep(37.,96.,uv.y);
+  spill+=vec3(.042,.130,.164)*(.42+sea)*(.7+.3*sin(uv.x*.49+uv.y*.09));
+  // 抛光玄武岩在掠射角拖出短反光，接缝和石粒仍透出来。
+  float grazed=1.-smoothstep(.12,.52,V.y);
+  float sheen=exp(-1.9*abs(d.x))*(1.-smoothstep(.1,7.2,abs(d.y)));
+  spill+=vec3(.276,.188,.102)*(sheen+.19*entry)*grazed;
+  return (lit+night*spill*stone*1.57)*shade;
+}
+
 vec3 buildingLight(float k,vec2 face){
   if(k==62.){
     float column=cos(face.x*.73);
     float spill=exp(-max(local.y-3.,0.)*.027)*(.65+.35*column);
     return vec3(.242,.217,.167)*(.22+spill)*(1.-abs(normalize(objectNormal).y));
   }
-  if(k==50.){
-    vec2 bay=floor(face/vec2(3.5,3.0));
-    float wave=sin(bay.x*.31+bay.y*.48)+.35*cos(bay.x*.72-bay.y*.93);
-    return mix(vec3(.035,.085,.087),vec3(.154,.272,.283),smoothstep(.33,1.28,wave));
-  }
+  if(k==50.)return vec3(0.);
   if(k==51.){
     float bay=floor(face.x/7.26);
     return vec3(.165,.127,.072)*(.68+.32*cos(bay*2.52))*(1.-.65*smoothstep(4.,14.,local.y));

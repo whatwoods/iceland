@@ -187,13 +187,14 @@ for (const [width, height] of screens)
         }
         if (key === 'postcard') {
           const photo = await evaluate(`(async()=>{
-          const db=await new Promise((ok,no)=>{const r=indexedDB.open('iceland.postcards',1);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-          const blob=await new Promise((ok,no)=>{const r=db.transaction('images').objectStore('images').get('skogafoss');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-          const img=await createImageBitmap(blob);const out={bytes:blob.size,width:img.width,height:img.height};img.close();db.close();return out;
+          const r=await fetch('postcards/skogafoss.jpg');
+          const blob=await r.blob();
+          const img=await createImageBitmap(blob);
+          const out={bytes:blob.size,width:img.width,height:img.height,busy:__g.game.busy};
+          img.close();return out;
         })()`);
-          assert.equal(photo.width, 720);
-          assert.equal(photo.height, 405);
-          assert(photo.bytes <= 60000);
+          assert(photo.width>=1280&&photo.height*16===photo.width*9);
+          assert(!photo.busy,'明信片打断了驾驶');
           report[type].postcard = photo;
         }
       }

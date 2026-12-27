@@ -5,8 +5,9 @@ import { fadeScenery } from '../world/camera-fade.js';
 import { sunlitMaterial } from '../world/sunlit-material.js';
 import { airGLSL } from '../world/climate.js';
 import { farGeometry, loadCar } from '../fleet.js';
+import { finishBatch, releaseBatch, dropBatch } from '../render/instance-batch.js';
 import { coursePoint } from './course.js';
-import { rivalMaterial } from './rival-material.js';
+import { rivalMaterial, signalGeometry, signals } from './rival-material.js';
 import { sizeOf } from './roam-road.js';
 
 const wool = [0xf3ecdb, 0x6a5648, 0xe2d6bf], tau = Math.PI * 2;
@@ -93,6 +94,7 @@ function lamps(group) {
   }));
   mesh.frustumCulled = false;
   mesh.renderOrder = 13;
+  mesh.layers.enable(6);
   mesh.onBeforeRender = (r) => { pixels.value = r.domElement.height; };
   group.add(mesh);
   let n = 0;
@@ -257,13 +259,16 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
     paint ||= sunlitMaterial(rivalMaterial(env), env);
     f = { mesh: batch(new T.BufferGeometry(), 4, paint), lamp: null };
     f.mesh.castShadow = true;
+    f.mesh.layers.enable(6);
     fleet.set(id, f);
-    loadCar(id, '-far').then((file) => jobs.add(farGeometry(file), 2, 'roamFleet')).then(({ geometry }) => {
+    loadCar(id, '-far').then(async (file) => {
+      const { geometry } = await jobs.add(farGeometry(file), 2, 'roamFleet');
       f.mesh.geometry.dispose();
-      f.mesh.geometry = geometry;
+      f.mesh.geometry = signalGeometry(geometry, file, f.mesh.instanceMatrix.count);
       f.lamp = corners(geometry, sizeOf(id));
     }).catch((e) => {
       fleet.delete(id);
+      dropBatch(f.mesh, all);
       console.error(e);
     });
     return f;
@@ -329,10 +334,11 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
   }
   return function draw(event, eye, ox, oy, dt, camera, active) {
     if (!event) {
-      if (root.visible) {
+      if (root.visible || seen) {
         root.visible = false;
         seen = penSpot = null;
-        // 天上的几样很少来第二次，收掉显存；车和羊留着。
+        // 路遇结束后保留车的解码数据和羊。天上道具很少复现，整组回收。
+        for (const { mesh } of fleet.values()) releaseBatch(mesh);
         for (const [k, s] of Object.entries(sky)) {
           root.remove(s.mesh);
           s.mesh.geometry.dispose();
@@ -355,17 +361,27 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
     const s = event.s, day = env.u.daylight.value;
     for (const a of event.actors) {
       const f = car(a.model);
-      if (!f.lamp) continue;
+      // 首次下载时玩家可能已经追上。和普通车流一样，车身、灯光和接触必须同时出现。
+      if (!f.lamp) { a.cover = 0; continue; }
+      const away = Math.hypot(a.x - eye.x, a.y - eye.y);
+      // 搭把手允许在 17 米内停车。已停稳且隔着两台车长时，可让迟到的求助车渐入。
+      if (a.cover === 0 && away < 32 && !(a.parked && away > 10 && Math.abs(eye.speed) < 1.2)) continue;
+      // 进区路在 430 米外会换下一件路遇，先让已结束的车队驶远、逐渐退场。
+      const target = s.after ? 1 - smooth(310, 420, away) : 1;
+      const cover = a.cover ?? 0;
+      a.cover = dt ? Math.max(cover - dt * 3.6, Math.min(cover + dt * 3.6, target)) : target;
+      if (!a.cover) continue;
       at.position.set(a.x - ox, a.h, oy - a.y);
       at.rotation.set(0, Math.PI - Math.atan2(a.ux, a.uy), 0);
       at.rotateX(-a.pitch);
       at.rotateZ(a.roll);
       at.updateMatrix();
+      signals(f.mesh, 0, a.cover);
       stamp(f.mesh, at.matrix, a.tint);
       // 双闪一分钟八十多下；打招呼时闪得快。
       const lit = a.flash > 0 ? (a.flash % 0.4) > 0.2 : a.hazard && blink % 0.72 < 0.4;
-      if (!lit) continue;
-      const away = Math.hypot(a.x - eye.x, a.y - eye.y), face = ((eye.x - a.x) * a.ux + (eye.y - a.y) * a.uy) / Math.max(1, away);
+      if (!lit || a.cover < .5) continue;
+      const face = ((eye.x - a.x) * a.ux + (eye.y - a.y) * a.uy) / Math.max(1, away);
       for (const [x, y, z] of [face < 0.15 ? f.lamp.back : null, face > -0.15 ? f.lamp.front : null].filter(Boolean)) for (const k of [-1, 1]) {
         part.position.set(x * k, y, z).applyMatrix4(at.matrix);
         glow.add(part.position.x, part.position.y, part.position.z, 0.55 + 0.45 * (1 - day));
@@ -446,7 +462,7 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
     }
     for (const s of Object.values(sky)) if (!s.used) s.mesh.visible = false;
     glow.end();
-    for (const m of all) if (m.count) m.instanceMatrix.needsUpdate = m.instanceColor.needsUpdate = true;
+    for (const m of all) finishBatch(m, m.material === paint);
   };
 }
 function smooth(a, b, v) {

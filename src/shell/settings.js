@@ -3,6 +3,8 @@
 import { defaults, keyNames, keyOf, rebind, around } from '../settings.js';
 import { screen as device, onScreen } from '../ui/screen.js';
 import { h, svg } from './kit.js';
+import { cars } from '../drivetrain.js';
+import originals from '../generated/credits.js';
 import './settings.css';
 
 const pct = (v) => Math.round(v * 100) + '%';
@@ -79,6 +81,8 @@ const tabs = [
   { id: 'sound', name: '声音', rows: [
     slide('volume', '总音量', pct, '不管音乐'),
     slide('music', '音乐'),
+    seg('musicMode', '配乐', [['coast', '海岸'], ['ring', '环线']], '环线会随探索、比赛和冲线切换曲目'),
+    flip('recordings', '增强音效', '根据车轮接地、涡轮增压与沿途天气加入细节'),
     slide('engine', '引擎', pct, '对手和路上的车也算'),
     slide('tyres', '轮胎和路面', pct, '打滑、碎石、碰撞'),
     slide('nature', '风雨和海浪'),
@@ -228,5 +232,12 @@ export function settingsPage({ root, settings, change, reset, wipe, replay, raci
   };
 }
 function credits() {
-  return h('small.st-credits', { html: '得意黑、Archivo 字体 · SIL OFL 1.1<br>© OpenStreetMap contributors · ODbL<br>Copernicus DEM · ESA WorldCover 2021<br>地表影像改编自 © ESA WorldCover project 2021，含 Copernicus Sentinel 数据 · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a><br>ArcticDEM v4.1 · Polar Geospatial Center · CC BY 4.0' });
+  const link = (name, href) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, name);
+  const names = h('details.st-models', null,
+    h('summary', null, '车模与作者 · ' + originals.length + ' 份原作'),
+    h('p', null, '以下作品采用 ', link('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'),
+      ' 许可。制作时拆分了车轮，调整了材质、车灯和座舱，并为不同视距精简网格。'),
+    ...originals.map(([id, title, url, author, profile]) => h('div', null,
+      h('b', null, cars[id].short), h('span', null, link(title, url), ' · ', link(author, profile)))));
+  return h('div.st-credits', { html: '得意黑、Archivo 字体 · SIL OFL 1.1<br>© OpenStreetMap contributors · ODbL<br>Copernicus DEM · ESA WorldCover 2021<br>地表影像改编自 © ESA WorldCover project 2021，含 Copernicus Sentinel 数据 · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a><br>ArcticDEM v4.1 · Polar Geospatial Center · CC BY 4.0' }, names);
 }

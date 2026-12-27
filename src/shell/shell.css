@@ -929,7 +929,7 @@ body.opaque #hud {
   fill: none;
   stroke: var(--y);
   stroke-width: 3;
-  stroke-dasharray: 2 8;
+  stroke-linejoin: round;
   stroke-linecap: round;
 }
 .ring-map .stop {
@@ -1177,18 +1177,18 @@ body.pc .hp.split .hp-list {
   grid-template-columns: 1fr;
   margin-right: 54rem;
 }
-body.pc .hp.split .hp-row.on {
+body.pc .hp.split .hp-row.picked {
   background: var(--y);
   color: var(--k);
 }
-body.pc .hp.split .hp-row.on :is(.rt, .region) {
+body.pc .hp.split .hp-row.picked :is(.rt, .region) {
   color: inherit;
 }
-body.pc .hp.split .hp-row.on .evico {
+body.pc .hp.split .hp-row.picked .evico {
   background: var(--k);
   color: var(--y);
 }
-body.pc .hp.split .hp-row.on .medal {
+body.pc .hp.split .hp-row.picked .medal {
   box-shadow: 0 0 0 1px var(--k);
 }
 body.pc .hp.split .hp-sheet .stats .v {
@@ -1201,9 +1201,6 @@ body.pc .hp.split .hp-sheet {
   top: 19rem;
   bottom: auto;
   width: 51rem;
-}
-body.pc .hp.split .hp-sheet .ridge {
-  height: 16rem;
 }
 body.pc .hp.split.trips .hp-sheet {
   top: 13rem;

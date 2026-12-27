@@ -23,7 +23,7 @@ const WELCOME = 3000;
 const PLAIN = {
   hold: 0, guard: 0, top: 0, all: 1,
   drift: 1, jump: 1, rough: 1, near: 1, pass: 1, draft: 1, bend: 1, fast: 1,
-  snowDrift: 1, gravel: 1, driftGrow: 0, bendStep: 0, wade: 0, fastTime: 0,
+  snowDrift: 1, gravel: 1, snow: 1, sand: 1, driftGrow: 0, bendStep: 0, wade: 0, fastTime: 0,
   raceMoney: 1, raceXp: 1, clean: 1, find: 1, challenge: 1, trip: 1, welcome: 0, travel: 0,
 };
 export const NONE = Object.freeze({ ...PLAIN });
@@ -44,7 +44,7 @@ const N = {
   drift: ['横着走', 'curve', '漂移多三成', { drift: 1.3 }],
   jump: ['飞起来', 'lift', '飞跃多给一半', { jump: 1.5 }],
   rough: ['不走正路', 'rough', '越野多四成', { rough: 1.4 }],
-  travel: ['熟门熟路', 'next', '传送到开过的路免费', { travel: 1 }],
+  travel: ['熟门熟路', 'next', '地图快速旅行免车费', { travel: 1 }],
   welcome: ['初来乍到', 'flag', '每到一个新区，多给 3,000 克朗', { welcome: 1 }],
   find: ['寻宝', 'pin', '景点、温泉、遗车多给一半', { find: 1.5 }],
   dare: ['路边高手', 'star', '路边挑战多三成', { challenge: 1.3 }],
@@ -74,6 +74,24 @@ export const TREES = {
   buggy: ['hauler', '起飞', 'lift', '飞跃再翻倍', { jump: 2 }],
   classic: ['slider', '砂石皇后', 'rough', '砂石路上，什么都多一半', { gravel: 1.5 }],
   super: ['racer', '不抬脚', 'speed', '全速翻倍，两秒算一次', { fast: 2, fastTime: 2 }],
+  mini: ['slider', '钻空子', 'car', '擦身翻倍，连段多撑半秒', { near: 2, hold: 0.5 }],
+  giulia: ['slider', '老派巡游', 'road', '漂移多一半，公路之旅克朗多一半', { drift: 1.5, trip: 1.5 }],
+  delta: ['scout', '雪辙', 'snow', '冰雪上的动作都多六成', { snow: 1.6 }],
+  rx7: ['slider', '甩尾课', 'curve', '漂移翻倍，头一次撞不断', { drift: 2, guard: 1 }],
+  civic: ['racer', '抢内线', 'nav', '超车翻倍，好弯多一半', { pass: 2, bend: 1.5 }],
+  stratos: ['slider', '碎石弧', 'rough', '砂石多四成，漂移再多一半', { gravel: 1.4, drift: 1.5 }],
+  duster: ['scout', '探水', 'water', '涉水也算连段，分数翻倍', { wade: 2 }],
+  s14: ['slider', '连环摆', 'curve', '漂移多一半，连漂再加 5%，最多翻倍', { drift: 1.5, driftGrow: 0.05 }],
+  m3: ['racer', '直道突围', 'speed', '超车翻倍，全速多六成', { pass: 2, fast: 1.6 }],
+  a45: ['slider', '雪岭拉力', 'snow', '砂石多一半，冰雪漂移多七成半', { snowDrift: 1.75, gravel: 1.5 }],
+  f150: ['hauler', '重装腾跃', 'lift', '飞跃翻倍，连段多撑一秒', { jump: 2, hold: 1 }],
+  wrangler: ['scout', '攀岩', 'rough', '越野多七成半，每串再扛一次撞', { rough: 1.75, guard: 1 }],
+  testa: ['racer', '连弯', 'curve', '好弯多八成，连段多撑一秒半', { bend: 1.8, hold: 1.5 }],
+  p959: ['racer', '砂砾疾驰', 'rough', '砂石多八成，公路之旅克朗多一半', { gravel: 1.8, trip: 1.5 }],
+  r8: ['racer', '破风', 'next', '贴尾和超车都翻倍', { draft: 2, pass: 2 }],
+  baja: ['hauler', '黑沙冲浪', 'rough', '黑沙上翻倍，飞跃再多一半', { sand: 2, jump: 1.5 }],
+  turbo: ['racer', '计时圈', 'trophy', '好弯倍率多加半倍，不倒带夺冠多四成克朗', { clean: 1.4, bendStep: 0.5 }],
+  raid: ['hauler', '纵横荒原', 'rough', '越野翻倍，倍率上限再加一', { rough: 2, top: 1 }],
 };
 
 /** 一台车的九格：[{ id, line, depth, name, icon, text, perk, cost, after }] */
@@ -131,7 +149,7 @@ const sums = new WeakMap();
 /** 这台车点亮的天赋合起来的效果。每帧都会问，按点亮的格数记着。 */
 export function perks(p, id) {
   const got = p.mastery?.[id]?.got;
-  if (!got?.length || !TREES[id]) return NONE;
+  if (!got?.length || !TREES[id] || !p.owned.includes(id)) return NONE;
   const kept = sums.get(got);
   if (kept?.n === got.length) return kept.sum;
   const sum = { ...PLAIN };
@@ -150,6 +168,8 @@ export function weigh(q, kind, surface, times) {
     k *= Math.min(2, 1 + q.driftGrow * (times - 1));
   }
   if (surface === 1) k *= q.gravel;
+  if (surface === 2) k *= q.sand;
+  if (surface >= 5) k *= q.snow;
   return k;
 }
 /** 赛后按天赋补钱、补经验，直接记进这场的奖励里，结算页照着显示。 */

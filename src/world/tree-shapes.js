@@ -1,6 +1,8 @@
 import * as T from 'three';
 
 export const species = ['foliage', 'birch', 'spruce'];
+// 每行四格。前 14 格为枝叶、树皮和整棵树，后十格是五支桦树分冠的夏冬投影。
+export const atlasRows = 6;
 const TAU = Math.PI * 2;
 export function seeded(seed) {
   return () => {
@@ -16,7 +18,7 @@ function mix3(a, b, t) {
 export function treeModel(kind) {
   const tree = species.indexOf(kind),
     random = seeded(41977 + tree * 17492),
-    stems = [],
+    stems = [], crowns = [],
     sprays = [];
   const point = (p, az, reach, rise) => [
     p[0] + Math.cos(az) * reach,
@@ -40,14 +42,19 @@ export function treeModel(kind) {
     stems.push({ points, radii, sides });
   }
   // 一团树冠：叶簇朝外长在起伏的壳上，团心只有枝。下半壳稀，免得树底成球。
-  function lobe(center, rx, ry, count, reach, width) {
+  function lobe(center, rx, ry, count, reach, width, limb) {
     for (let i = 0; i < count; i++) {
       const h = 1 - (2 * (i + 0.5)) / count, az = i * 2.39996 + random() * 0.7;
       if (h < -0.55 && random() < 0.6) continue;
       const ring = Math.sqrt(1 - h * h), lump = 0.72 + 0.34 * random() + 0.1 * Math.sin(az * 3 + center[1] * 9);
       const d = [Math.cos(az) * ring, h, Math.sin(az) * ring], long = reach * (0.8 + 0.45 * random());
       const root = [0, 1, 2].map((k) => center[k] + d[k] * (k === 1 ? ry : rx) * lump - d[k] * long * 0.55);
-      spray(root, az + (random() - 0.5) * 1.1, long * (0.25 + 0.45 * ring), long * (0.45 * h + 0.62 + 0.3 * random()),
+      const turn = az + (random() - 0.5) * 1.1;
+      const end = point(root, turn, long * (0.25 + 0.45 * ring), long * (0.45 * h + 0.62 + 0.3 * random()));
+      // 保持原来不规则的冠缘，把小枝的根部接回木质枝，落叶后细枝也不悬空。
+      const start = limb ? mix3(limb, center, .62 + .38 * ((i * .618) % 1)) : root;
+      const dx = end[0] - start[0], dz = end[2] - start[2];
+      spray(start, Math.atan2(dz, dx), Math.hypot(dx, dz), end[1] - start[1],
         width * (0.85 + 0.4 * random()), (random() - 0.5) * 1.9);
     }
   }
@@ -68,11 +75,12 @@ export function treeModel(kind) {
       const elbow = point(root, az, reach * 0.6, 0.05 + 0.04 * random()), tip = point(elbow, az + 0.21, reach * 0.5, 0.075);
       const r = 0.0068 * (1 - 0.6 * t);
       stem([root, elbow, tip], [r, r * 0.6, 0.001], 3);
-      lobe(tip, 0.12 - 0.035 * t, 0.10, 9, 0.15, 0.088);
+      lobe(tip, 0.12 - 0.035 * t, 0.10, 9, 0.15, 0.088, elbow);
     }
     lobe([0.012, 0.1, 0.01], 0.2, 0.33, 34, 0.17, 0.10);
   } else if (tree === 1) {
     for (let j = 0; j < 5; j++) {
+      const firstStem = stems.length, firstSpray = sprays.length;
       const az = j * 2.51 + 0.17, tall = j === 0 ? 0.8 : 0.46 + random() * 0.27, out = j === 0 ? 0.45 : 1;
       const root = point([0, -0.5, 0], az, 0.018 + random() * 0.03, 0);
       const knee = point(root, az, (0.07 + random() * 0.05) * out, tall * 0.28);
@@ -83,9 +91,13 @@ export function treeModel(kind) {
         const t = i / 4, start = t < 0.5 ? mix3(knee, shoulder, t * 2) : mix3(shoulder, end, (t - 0.5) * 1.7);
         const dir = az + (i % 2 ? 1 : -1) * (0.7 + random() * 1.3), joint = point(start, dir, 0.115 * (1 - 0.45 * t), 0.055);
         stem([start, joint], [0.0042 * (1 - 0.47 * t), 0.0008], 3);
-        lobe(joint, 0.105, 0.085, 6, 0.135, 0.082);
+        lobe(joint, 0.105, 0.085, 6, 0.135, 0.082, start);
       }
-      lobe(end, 0.13, 0.115, 13, 0.145, 0.09);
+      lobe(end, 0.13, 0.115, 13, 0.145, 0.09, shoulder);
+      const trunk = stems[firstStem];
+      // 林中景保留五支主干，侧枝分冠单独烘制，能看见枝间的天空。
+      const branches = stems.slice(firstStem + 1);
+      crowns.push(crownProfile(trunk, branches, sprays.slice(firstSpray), -az));
     }
   } else {
     const trunk = [
@@ -150,9 +162,25 @@ export function treeModel(kind) {
       );
   }
   // 统一树根和冠幅，对应布局给的实际高度、宽度。远景烘制也使用同一套坐标。
-  const model = { tree, stems, sprays };
+  const model = { tree, stems, sprays, crowns };
   model.scale = bounds(model);
   return model;
+}
+
+function crownProfile(trunk, stems, sprays, angle) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  function extend(p) {
+    for (let i = 0; i < 3; i++) {
+      lo[i] = Math.min(lo[i], p[i]);
+      hi[i] = Math.max(hi[i], p[i]);
+    }
+  }
+  for (const s of stems) for (const p of s.points) extend(p);
+  for (const f of sprays) for (const t of [0, .5, 1]) for (const side of [-1, 0, 1]) extend(frondPoint(f, side, t));
+  const origin = [(lo[0] + hi[0]) * .5, lo[1], (lo[2] + hi[2]) * .5];
+  const width = Math.max(hi[0] - lo[0], hi[2] - lo[2]);
+  return { tree: 1, stems, sprays, angle, origin, scale: { w: 1 / width, h: 1 / (hi[1] - lo[1]) },
+    base: { ...trunk, sides: 3 } };
 }
 
 export function frondPoint(f, s, t) {
@@ -180,6 +208,7 @@ function bounds(model) {
 }
 
 export function treeGeometry(model, far) {
+  const grove = far === 'grove';
   const pos = [],
     uv = [],
     color = [],
@@ -191,7 +220,7 @@ export function treeGeometry(model, far) {
     pos.push(p[0], p[1], p[2]);
     normals.push(...normal);
     features.push(feature);
-    uv.push(((patch % 4) + 0.008 + u * 0.984) / 4, 1 - (Math.floor(patch / 4) + 0.992 - v * 0.984) / 4);
+    uv.push(((patch % 4) + 0.008 + u * 0.984) / 4, 1 - (Math.floor(patch / 4) + 0.992 - v * 0.984) / atlasRows);
     color.push(light, light, light);
   }
   const trunkPatch = model.tree === 2 ? 7 : 6,
@@ -200,8 +229,8 @@ export function treeGeometry(model, far) {
     tangent = new T.Vector3(),
     u = new T.Vector3(),
     v = new T.Vector3();
-  if (!far) {
-    for (const { points, radii, sides } of model.stems) {
+  if (!far || grove) {
+    for (const { points, radii, sides } of grove ? model.crowns.map((c) => c.base) : model.stems) {
       const base = pos.length / 3;
       for (let j = 0; j < points.length; j++) {
         const p = points[j],
@@ -235,7 +264,7 @@ export function treeGeometry(model, far) {
           idx.push(a, a + 1, b, b, a + 1, b + 1);
         }
     }
-    for (const f of model.sprays) {
+    if (!grove) for (const f of model.sprays) {
       const start = pos.length / 3;
       const needle = model.tree === 2;
       const corners = needle
@@ -288,28 +317,33 @@ export function treeGeometry(model, far) {
         start + 4,
       );
     }
-  } else {
-    // 三个折面轮廓沿树干相交，枝组投影和树冠明暗来自近景模型。
-    for (let k = 0; k < 3; k++) {
-      const angle = (k * Math.PI) / 3 + 0.17,
+  }
+  if (far) for (let j = 0; j < (grove ? model.crowns.length : 1); j++) {
+    // 分冠有两片折面，整冠有三片。卡片中心与尺寸来自同一投影坐标。
+    const crown = grove && model.crowns[j];
+    const x = grove ? crown.origin[0] * w : 0, z = grove ? crown.origin[2] * w : 0;
+    const foot = grove ? (crown.origin[1] + .5) * h - .5 : -.5;
+    const width = grove ? w / crown.scale.w : 1, height = grove ? h / crown.scale.h : 1;
+    const panels = grove ? 2 : 3;
+    for (let k = 0; k < panels; k++) {
+      const angle = (k * Math.PI) / panels + (grove ? crown.angle : .33),
         cs = Math.cos(angle),
         sn = Math.sin(angle),
         start = pos.length / 3;
-      const patch = model.tree === 2 && k === 1 ? 11 : 8 + model.tree;
+      const patch = grove ? 14 + j * 2 : model.tree === 2 && k === 1 ? 11 : 8 + model.tree;
       for (const t of [0, 1])
         for (const side of [-1, 0, 1]) {
           const across = side * 0.55,
             curl = (1 - Math.abs(side)) * 0.063;
-          n.set(cs * side + sn * 0.42, 0.37, -sn * side + cs * 0.42).normalize();
-          const flip = k === 2 ? -1 : 1;
+          const flip = k === 2 || (grove && k === 1) ? -1 : 1;
           put(
-            [cs * across + sn * curl, t * 1.04 - 0.52, -sn * across + cs * curl],
+            [x + (cs * across + sn * curl) * width, foot + (t * 1.04 - .02) * height, z + (-sn * across + cs * curl) * width],
             patch,
             (side * flip + 1) * 0.5,
             t,
             0.96,
-            feature + 2,
-            [n.x, n.y, n.z],
+            grove ? 5 : feature + 2,
+            [sn, 0, cs],
           );
         }
       idx.push(

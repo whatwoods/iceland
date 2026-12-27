@@ -1,14 +1,15 @@
-// 景点和温泉：从本区营地和本区每场赛事的起点沿导航开过去，进不进得了圈；遗车只报数，照旧要找。
+// 景点和温泉：从本区营地和本区每场赛事的起点沿导航开过去，进不进得了圈。遗车详查见 relic-check.mjs。
 // node tools/arrive-check.mjs [--list] [--write]（--write：地标或路网变了，重写 src/generated/stops.js）
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { world, project, coursePoint, nav, events as data } from './drive/island.mjs';
 import { convergence } from '../src/world/projection.js';
 import { arrived, place, RING } from '../src/game/arrive.js';
+import { landmarkPosition } from '../src/game/discovery-models.js';
 
 const { roads } = await world(), list = process.argv.includes('--list');
 const t0 = performance.now();
-const sites = JSON.parse(fs.readFileSync(new URL('../docs/data/landmarks.json', import.meta.url))).map((s) => place(roads, { ...s, start: project(s.lat, s.lon), view: project(s.camera.lat, s.camera.lon) }, null));
+const sites = JSON.parse(fs.readFileSync(new URL('../docs/data/landmarks.json', import.meta.url))).map((s) => place(roads, { ...s, start: landmarkPosition(s), view: project(s.camera.lat, s.camera.lon) }, null));
 const cost = performance.now() - t0;
 const stops = Object.fromEntries(sites.filter((s) => s.kind !== 'relic').map((s) => [s.id, (s.kind === 'sight' ? s.rings.slice(2) : [s.stop]).flat().map((v) => Math.round(v * 10) / 10)]));
 const file = new URL('../src/generated/stops.js', import.meta.url);
@@ -52,7 +53,7 @@ assert.ok(wildSprings.length < 8);
 console.log('要下路找的温泉 ' + wildSprings.length + ' 处：' + wildSprings.join('、'));
 console.log('停车点离图标一公里以上的 ' + far.length + ' 处：' + far.map((v) => v.join(' ') + ' 公里').join('、'));
 const relics = sites.filter((s) => s.kind === 'relic');
-console.log('遗车 ' + relics.length + ' 台没动：导航终点旁直接捡到的 ' + relics.filter((s) => { const h = nav.snapRoad(roads, ...s.start); return Math.hypot(h.x - s.start[0], h.y - s.start[1]) < 30; }).length + ' 台');
+console.log('遗车 ' + relics.length + ' 处中，距最近道路不足 30 米的有 ' + relics.filter((s) => nav.snapRoad(roads, ...s.start).d < 30).length + ' 处');
 console.log('现场给 60 处找路要 ' + cost.toFixed(0) + ' 毫秒');
 console.log('景点检查全部通过');
 process.exit(0);

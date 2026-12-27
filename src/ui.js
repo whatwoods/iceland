@@ -7,6 +7,7 @@ import { decodeLine } from './world/line-codec.js';
 import { snapRoad } from './world/navigation.js';
 import { townSigns } from './world/towns.js';
 import { region } from './world/itineraries.js';
+import { createAtlas } from './ui/atlas.js';
 import { createMinimap } from './ui/minimap.js';
 import { theme } from './ui/theme.js';
 const $ = (s) => document.querySelector(s);
@@ -34,6 +35,37 @@ const icons = {
 function icon(k) {
   return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="' + icons[k] + '"/></svg>';
 }
+// 踏板、按键和驾驶读数。车内切换成一行，给仪表台及中控导航留出空间。
+export function driveDial() {
+  for (const [sel, key] of [
+    ['#pause-button', 'pause'],
+    ['#camera-button', 'camera'],
+    ['#rewind-button', 'rewind'],
+  ])
+    $(sel).innerHTML = icon(key) + '<span>' + { pause: '暂停', camera: '镜头', rewind: '倒带' }[key] + '</span><kbd>' + { pause: 'Esc', camera: 'C', rewind: 'R' }[key] + '</kbd>';
+  // 踏板：油门一个大箭头，刹车反过来，手刹用仪表盘的 (P)。
+  $('.gas').innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 26 20 14l12 12"/></svg>';
+  $('[data-key=brake]').innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 14 20 26l12-12"/></svg>';
+  $('.hb').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M10 16V8h3a2.2 2.2 0 0 1 0 4.500h-3"/></svg>';
+  const el = $('.dial'), speed = $('#speed'), gear = $('.gear'), rev = $('.rev');
+  let lastSpeed, lastGear, lastHot, lastRev, cabin;
+  return function update(c, settings) {
+    if (cabin !== !!c.inside) el.classList.toggle('cabin', cabin = !!c.inside);
+    const { tel: t, spec: { engine } } = c.core;
+    const v = Math.round(Math.abs(c.speed) * speedUnit(settings)[0]);
+    const g = c.speed < -.5 ? 'R' : engine.electric ? 'D' : Math.max(1, t.gear);
+    const u = Math.min(1, Math.max(0, engine.electric ? t.throttle || 0 : (t.rpm / engine.redline - .12) / .88));
+    const fill = Math.round(100*u), hot = !engine.electric && u > .9;
+    if (v !== lastSpeed) speed.textContent = lastSpeed = v;
+    if (g !== lastGear) gear.textContent = lastGear = g;
+    if (fill !== lastRev) {
+      lastRev = fill;
+      rev.style.transform = 'scaleX(' + fill / 100 + ')';
+    }
+    if (hot !== lastHot) el.classList.toggle('hot', lastHot = hot);
+  };
+}
+
 export function loadingScreen(manifest) {
   const points = decodeLine(manifest.outline),
     d = points.map(([x, y], i) => (i ? 'L' : 'M') + x + ' ' + y).join('') + 'Z';
@@ -46,7 +78,10 @@ export function loadingScreen(manifest) {
   const length = outline.getTotalLength(),
     pen = $('#loading circle');
   progress.style.strokeDasharray = length;
+  let last;
   const draw = (p) => {
+    if (p === last) return;
+    last = p;
     progress.style.strokeDashoffset = length * (1 - p);
     const pt = outline.getPointAtLength(p * length);
     pen.setAttribute('cx', pt.x);
@@ -94,35 +129,45 @@ export function drivingUI({
     toastKey = '',
     toastTimer = 0,
     lastHud = -1000,
-    shown = {},
     signRequest = 0;
   const car = () => getCar(),
     chart = $('#chart'),
-    path = new Path2D(),
     times = new Map();
   const signDistances = townSigns(roads),
     bits = () => visited();
   const selected = (e) => Boolean(bits()[e.id >> 3] & (1 << e.id % 8));
-  function edge(ctx, e, spacing) {
-    const first = e.segs[0];
-    if (!first) return;
-    ctx.moveTo(first.x, -first.y);
-    let last = -Infinity;
-    for (const s of e.segs)
-      if (s.along - last >= spacing || s.i === e.segs.length - 1) {
-        ctx.lineTo(s.x + s.dx, -s.y - s.dy);
-        last = s.along;
+  const atlas = createAtlas({
+    parent: $('#map'), jobs, roads, journey, selected,
+    refresh: () => { refresh = true; },
+    move(id) {
+      if (id === 'fit') allRoads();
+      else if (id === 'locate') {
+        const {x,y} = car();
+        zoom = Math.max(25, Math.min(150, zoom));
+        cx = x - mapShift() / (zoom * baseScale);
+        cy = y;
+      } else {
+        const center = cx + mapShift() / (zoom * baseScale);
+        zoom = Math.max(.8, Math.min(900, zoom * (id === 'in' ? 2 : .5)));
+        cx = center - mapShift() / (zoom * baseScale);
       }
+      card(null);
+      shell?.map.card(null);
+      refresh = true;
+    },
+  });
+  function mapShift() {
+    return device.pc ? 215 * device.unit : 0;
   }
-  function* mapPaths() {
-    let i = 0;
-    for (const e of roads.edges) {
-      if (e.attr[0]) edge(path, e, 140);
-      if (++i % 35 === 0) yield;
-    }
-    refresh = true;
+  function islandScale() {
+    return .95*Math.min((innerWidth-mapShift()*2)/(geo.w*200),innerHeight/(geo.h*200));
   }
-  jobs.add(mapPaths(), -2, 'map');
+  function allRoads() {
+    baseScale = islandScale();
+    zoom = 1;
+    cx = geo.x + geo.w*100 - mapShift()/baseScale;
+    cy = geo.y + geo.h*100;
+  }
   // 底图第一次打开地图时画。
   let bg = null;
   function drawRelief() {
@@ -161,7 +206,12 @@ export function drivingUI({
       ctx.moveTo(p.s.x + p.s.dx * p.a, -p.s.y - p.s.dy * p.a);
       ctx.lineTo(p.s.x + p.s.dx * p.b, -p.s.y - p.s.dy * p.b);
     }
-    ctx.strokeStyle = theme.y;
+    const width=ctx.lineWidth;
+    ctx.lineWidth=width*1.7;
+    ctx.strokeStyle=theme.k;
+    ctx.stroke();
+    ctx.lineWidth=width;
+    ctx.strokeStyle=theme.y;
     ctx.stroke();
   }
   /** 地图移到这里，放大到能看清一个区。 */
@@ -178,9 +228,9 @@ export function drivingUI({
       ctx = chart.getContext('2d'),
       k = zoom * baseScale,
       o = car();
-    chart.width = Math.round(w * dense);
-    chart.height = Math.round(h * dense);
-    ctx.scale(dense, dense);
+    if (chart.width !== Math.round(w*dense)) chart.width = Math.round(w*dense);
+    if (chart.height !== Math.round(h*dense)) chart.height = Math.round(h*dense);
+    ctx.setTransform(dense, 0, 0, dense, 0, 0);
     ctx.fillStyle = '#0b1217';
     ctx.fillRect(0, 0, w, h);
     ctx.save();
@@ -188,15 +238,9 @@ export function drivingUI({
     ctx.scale(k, k);
     ctx.translate(-cx, cy);
     if (bg) ctx.drawImage(bg, geo.x, -geo.y - geo.h * 200, geo.w * 200, geo.h * 200);
-    ctx.strokeStyle = zoom < 3 ? '#4b595a' : '#697679';
-    ctx.lineWidth = (zoom < 3 ? 0.65 : 1.3) / k;
-    ctx.stroke(path);
-    ctx.beginPath();
-    for (const e of roads.edges) if (selected(e)) journey().paintRoad(ctx,e);
-    ctx.strokeStyle = '#eef3f5';
-    ctx.lineWidth = 2 / k;
-    ctx.stroke();
-    ctx.lineWidth = 3 / k;
+    atlas.draw(ctx,k,zoom,cx,cy,w,h);
+    atlas.scale(k,zoom,settings().unit === 'mile');
+    ctx.lineWidth = 4 / k;
     routeLine(ctx);
     if (shell) shell.map.draw(ctx, k, zoom);
     else journey()?.markers(ctx, k, cx, cy, Infinity);
@@ -208,9 +252,11 @@ export function drivingUI({
       ctx.stroke();
     }
     ctx.restore();
+    atlas.labels(ctx,k,zoom,cx,cy,w,h,route());
     arrow(ctx, w / 2 + (o.x - cx) * k, h / 2 - (o.y - cy) * k, o.heading);
   }
-  const minimap = createMinimap({ canvas: $('#mini'), geo, roads, jobs, car, route, journey, selected, settings });
+  const mapCanvas = $('#mini');
+  const minimap = createMinimap({ canvas: mapCanvas, geo, roads, jobs, car, route, journey, selected, settings });
   function fillSign(el, c) {
     const hit = roads.nearest(c.x, c.y, 14);
     el.querySelector('.shield').textContent = hit?.s.edge.attr[0] || '';
@@ -222,7 +268,7 @@ export function drivingUI({
   const arrows = ['M32 54V26a9 9 0 0 1 18 0V42M41 33L50 42L59 33', 'M22 54V29H47M36 18L47 29L36 40', 'M22 54V37Q22 26 45 23M35 12L47 22L36 34', 'M24 54V40Q24 28 42 18M28 14L44 16L41 32', 'M27 54V40Q27 28 39 16M25 18L40 14L44 29'];
   function bend(c) {
     const nav = route(), run = journey()?.race, el = $('#bend');
-    const n = settings().showBend && nav && Math.abs(c.speed) > 8 && (!run || (run.phase === 'running' && !run.missed)) ? nextBend(nav, nav.progress || 0, Math.abs(c.speed)) : null;
+    const n = settings().showBend && nav && Math.abs(c.speed) > 8 && (!run || (run.phase === 'running' && !run.missed)) ? nextBend(nav, nav.progress || 0, Math.abs(c.speed), c) : null;
     el.hidden = !n;
     document.body.classList.toggle('bending', !!n);
     if (!n) return;
@@ -231,7 +277,7 @@ export function drivingUI({
     path.setAttribute('transform', n.dir < 0 ? 'translate(64 0) scale(-1 1)' : '');
     el.children[1].textContent = Math.round((n.speed * speedUnit(settings())[0]) / 5) * 5;
     el.children[2].textContent = Math.ceil(n.at / 10) * 10 + ' 米';
-    el.classList.toggle('late', Math.abs(c.speed) ** 2 > n.speed ** 2 + 2 * 6 * n.at);
+    el.classList.toggle('late', Math.abs(c.speed) ** 2 > n.speed ** 2 + 2 * (n.brake ?? 6) * n.at);
   }
   function clearSign() {
     signRequest++;
@@ -277,6 +323,7 @@ export function drivingUI({
       sheet.querySelector('.shield').textContent = hit.s.edge.attr[0];
       sheet.querySelector('h3').textContent = hit.s.edge.attr[1] || region(hit.x, hit.y);
     }
+    $('#navigate').disabled=!hit || !!journey()?.race;
     $('#travel').disabled=!hit || !journey()?.availableRoad(hit);
     refresh = true;
   }
@@ -292,14 +339,11 @@ export function drivingUI({
     for (const key of ['drive', 'map', 'pause', 'settings'])
       $(key === 'drive' ? '#hud' : '#' + key).hidden = key !== name;
     if (name === 'map') {
+      fingers.clear();
+      tap = false;
       drawRelief();
-      cx = geo.x + geo.w * 100;
-      cy = geo.y + geo.h * 100;
-      zoom = 1;
-      // 电脑左边有一栏，岛往右让。
-      const pane = device.pc ? 430 * device.unit : 0;
-      baseScale = Math.min((innerWidth - pane) / (geo.w * 200), innerHeight / (geo.h * 200)) * 0.95;
-      cx -= pane / 2 / baseScale;
+      allRoads();
+      atlas.open();
       card(null);
       shell?.map.card(null);
       shell?.map.chrome(() => (refresh = true), look);
@@ -315,16 +359,7 @@ export function drivingUI({
     changeScreen(name);
     return name;
   }
-  for (const [sel, key] of [
-    ['#pause-button', 'pause'],
-    ['#camera-button', 'camera'],
-    ['#rewind-button', 'rewind'],
-  ])
-    $(sel).innerHTML = icon(key) + '<span>' + { pause: '暂停', camera: '镜头', rewind: '倒带' }[key] + '</span><kbd>' + { pause: 'Esc', camera: 'C', rewind: 'R' }[key] + '</kbd>';
-  // 踏板：油门一个大箭头，刹车反过来，手刹用仪表盘的 (P)。
-  $('.gas').innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 26 20 14l12 12"/></svg>';
-  $('[data-key=brake]').innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 14 20 26l12-12"/></svg>';
-  $('.hb').innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M10 16V8h3a2.2 2.2 0 0 1 0 4.500h-3"/></svg>';
+  const updateDial = driveDial();
   for (const b of document.querySelectorAll('.back')) {
     b.innerHTML = icon('back');
     b.onclick = () => show(screen === 'map' ? mapParent : 'pause');
@@ -351,7 +386,7 @@ export function drivingUI({
     journey,
     getCar: car,
     roads,
-    selectNav: (hit) => selectNav(hit),
+    selectNav,
     startEvent,
     startFinale,
     startTrip,
@@ -374,12 +409,15 @@ export function drivingUI({
     startEvent,
     takeCar,
     startTrip,
+    inRun: () => !!runActions().restart,
     navTo: (xy) => {
       try {
         selectNav(snapRoad(roads, ...xy));
         show('drive');
+        return true;
       } catch (err) {
-        console.error(err);
+        console.warn(err.message);
+        return false;
       }
     },
   });
@@ -449,6 +487,10 @@ export function drivingUI({
   };
   addEventListener('resize', () => {
     refresh = true;
+    if (screen === 'map') {
+      if (zoom === 1) allRoads();
+      else baseScale = islandScale();
+    }
     if (innerHeight > innerWidth && screen === 'drive') show('pause');
   });
   document.body.classList.add('landscape');
@@ -457,7 +499,7 @@ export function drivingUI({
   function back() {
     if (screen === 'home') homeUI.back();
     else if (screen === 'settings') show(settingsParent);
-    else if (screen === 'shell') show(shellParent);
+    else if (screen === 'shell') { if (!shell.back?.()) show(shellParent); }
     else if (screen === 'map') show(mapParent);
     else show(screen === 'drive' ? 'pause' : 'drive');
   }
@@ -467,12 +509,12 @@ export function drivingUI({
   });
   return {
     show,
-    page: (dir) => screen === 'settings' && options.page(dir),
+    page: (dir) => screen === 'settings' ? options.page(dir) : screen === 'shell' && shell.page?.(dir),
     sync,
     back,
     clearSign,
     openPhoto: () => shell.open('photo'),
-    openShell: (name, from) => shell.open(name, from),
+    openShell: (name, from, tab) => shell.open(name, from, tab),
     get screen() {
       return screen;
     },
@@ -484,21 +526,11 @@ export function drivingUI({
       if (screen !== 'drive') return;
       $('#hud').hidden = !visible;
       if (!visible) return;
-      const c = car(), t = c.core.tel, engine = c.core.spec.engine;
+      const c = car();
       if (++ticks % 6 === 0) bend(c);
-      const put = (key, el, value) => {
-        if (shown[key] === value) return;
-        shown[key] = value;
-        if (key === 'rev') el.style.transform = 'scaleX(' + value / 100 + ')';
-        else if (key === 'hot') el.classList.toggle('hot', value);
-        else el.textContent = value;
-      };
-      const u = engine.electric ? Math.max(0, t.throttle || 0) : Math.max(0, Math.min(1, (t.rpm / engine.redline - .12) / .88));
-      put('speed', $('#speed'), Math.round(Math.abs(c.speed) * speedUnit(settings())[0]));
-      put('rev', $('.rev'), Math.round(100 * u));
-      put('hot', $('.dial'), !engine.electric && u > .9);
-      put('gear', $('.gear'), c.speed < -.5 ? 'R' : engine.electric ? 'D' : Math.max(1, t.gear));
+      updateDial(c, settings());
       minimap(others());
+      if (c.inside) c.cockpit?.navigate?.(mapCanvas, c, now, settings().showMap, settings().unit === 'mile');
       if (now - lastHud < 95) return;
       lastHud = now;
       if (!journey()?.race) toast(c, now);

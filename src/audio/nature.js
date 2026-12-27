@@ -4,7 +4,7 @@ import { unit, voices } from './voices.js';
 import { wildlife } from './wildlife.js';
 
 const rand = Math.random;
-export function createNature(ctx, room, drive) {
+export function createNature(ctx, room, drive, recorded) {
   const { band, hit } = voices(ctx), birds = wildlife(ctx, room);
   let gust = .45, aim = .45, next = 0, phase = rand(), period = 6, swell = 1;
   let floe = 0, drip = 0, bubble = 0, plane = null;
@@ -17,27 +17,27 @@ export function createNature(ctx, room, drive) {
     const wind = (f.wind || 0) * air * (f.open ?? 1), w = wind * (.55 + gust);
     const sand = outside * (f.sand || 0), snowdrift = outside * (f.flakes || 0) * (.3 + .7 * gust);
     const rush = driving ? unit(speed / 60) : 0;
-    band('wind', room, 'body', 240 + 320 * w, 0, MIX.weather * w, .74 + .48 * gust, .21);
+    band('wind', room, 'body', 240 + 320 * w, 0, MIX.weather * w * (recorded.has('wind') ? .7 : 1), .74 + .48 * gust, .21);
     band('gust', room, 'air', 570 + 550 * gust + 320 * rush, .62, .077 * w * (.82 + .18 * wind + rush * .42), .93 + .11 * gust);
     band('sand', room, 'grain', 2450 + 1700 * gust, .66, MIX.sand * sand * (.45 + gust), .88 + .32 * gust);
     band('drift', room, 'body', 430 + 630 * gust, 1.2, MIX.snow * snowdrift, .8 + .52 * gust);
     const rain = (f.rain || 0) * outside;
     band('rain', room, 'air', 3700, .6, MIX.rainHi * rain * (.78 + .38 * gust), .98 + .05 * gust);
-    band('roof', room, 'roof', f.cabin ? 670 : 1520, .83, MIX.rainLo * rain * (f.cabin ? 2 : .74), .84 + .27 * rain);
+    band('roof', room, 'roof', f.cabin ? 670 : 1520, .83, MIX.rainLo * (recorded.has('roof') ? .65 : 1) * rain * (f.cabin ? 2 : .74), .84 + .27 * rain);
     // 涌浪、破碎、后撤分三段。浪头间隔与强度每次重抽，退浪带走黑沙和卵石。
     if ((phase += dt / period) >= 1) { phase %= 1; period = 4.4 + 3.7 * rand(); swell = .75 + .5 * rand(); }
     const crest = unit(phase / .17) * unit((.79 - phase) / .57);
     const foam = unit((phase - .13) / .08) * unit((.88 - phase) / .59);
     const back = unit((phase - .42) / .24) * unit((1 - phase) / .29);
     const surf = (f.surf || 0) * air, black = (f.black || 0) * surf, sea = surf + .6 * black;
-    band('surf', room, 'body', 270 + crest * 320, 0, MIX.surf * sea * (.42 - .2 * (f.black || 0) + crest * swell), .77 + .22 * crest);
+    band('surf', room, 'body', 270 + crest * 320, 0, MIX.surf * (recorded.has('coast') ? .73 : 1) * sea * (.42 - .2 * (f.black || 0) + crest * swell), .77 + .22 * crest);
     band('foam', room, 'air', 1300 + 640 * foam, .52, MIX.foam * sea * (.28 - .16 * (f.black || 0) + foam * swell), .94 + .12 * foam);
     band('back', room, 'grain', 2450, .76, .32 * black * back, 1.08 - .33 * phase);
     const stream = (f.stream || 0) * air, fall = (f.fall || 0) * air;
     band('river', room, 'air', 980 + 230 * gust, .78, MIX.stream * stream, .85 + .3 * gust);
     band('eddies', room, 'grain', 720, 1.6, .45 * stream, .72 + .45 * gust);
     band('mist', room, 'air', 4200 - 2300 * fall, .57, .091 * fall, .92 + .1 * gust);
-    band('fall', room, 'body', 266, 0, MIX.fall * fall ** 2.45, 1 + .08 * gust);
+    band('fall', room, 'body', 266, 0, MIX.fall * (recorded.has('falls') ? .61 : 1) * fall ** 2.45, 1 + .08 * gust);
     const ice = (f.ice || 0) * air;
     if (ice > .04 && (floe -= dt) <= 0) {
       floe = 1.6 + rand() * 4.7;
@@ -70,7 +70,7 @@ export function createNature(ctx, room, drive) {
     if (driving) for (const o of f.near) {
       const dx = o.body.x - me.x, dz = o.body.z - me.z, d = Math.hypot(dx, dz);
       const vx = o.body.vx - me.vx, vz = o.body.vz - me.vz;
-      const k = unit(Math.hypot(vx, vz) / 38) ** 2 / (1 + (d / 8) ** 2) * (o.heavy ? 1.4 : 1);
+      const k = (o.cover ?? 1) * unit(Math.hypot(vx, vz) / 38) ** 2 / (1 + (d / 8) ** 2) * (o.heavy ? 1.4 : 1);
       if (k <= best) continue;
       best = k; side = (dz * Math.sin(h) - dx * Math.cos(h)) / (d + .1);
       pitch = 1 / (1 + Math.max(-.24, Math.min(.24, (vx * dx + vz * dz) / (343 * (d + .1)))));

@@ -3,9 +3,30 @@ const inEllipse = (x, y, cx, cy, rx, ry) => Math.hypot((x - cx) / rx, (y - cy) /
 const fade = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const { west, fields, towns } = lavaZones;
 export function mossyLavaAt(x, y) {
-  const coast = (1 - fade(...west.x, x)) * (1 - fade(...west.y, y));
-  const town = Math.max(...towns.map(([cx, cy, rx, ry]) => 1 - fade(.85, 1.15, inEllipse(x, y, cx, cy, rx, ry))));
-  return Math.max(coast * (1 - town), ...fields.map(([cx, cy, rx, ry, from, to]) => 1 - fade(from, to, inEllipse(x, y, cx, cy, rx, ry))));
+  let amount = (1 - fade(west.x[0], west.x[1], x)) * (1 - fade(west.y[0], west.y[1], y));
+  if (amount > 0) {
+    let town = 0;
+    for (let i = 0; i < towns.length; i++) {
+      const [cx,cy,rx,ry] = towns[i];
+      if (Math.abs(x-cx) < rx*1.15 && Math.abs(y-cy) < ry*1.15)
+        town = Math.max(town, 1 - fade(.85,1.15,inEllipse(x,y,cx,cy,rx,ry)));
+    }
+    amount *= 1 - town;
+  }
+  for (let i = 0; i < fields.length && amount < 1; i++) {
+    const [cx,cy,rx,ry,from,to] = fields[i];
+    if (Math.abs(x-cx) < rx*to && Math.abs(y-cy) < ry*to)
+      amount = Math.max(amount, 1 - fade(from,to,inEllipse(x,y,cx,cy,rx,ry)));
+  }
+  return amount;
+}
+// 一圈的外接方形。只在整个窗口都超出范围或落在无苔区时才停掉这一层。
+export function nearLava(x, y, pad) {
+  if (x-pad < west.x[1] && y-pad < west.y[1] &&
+      !towns.some(([a,b,u,v]) => Math.hypot((Math.abs(x-a)+pad)/u,(Math.abs(y-b)+pad)/v) < .85))
+    return true;
+  return fields.some(([a,b,u,v,,end]) =>
+    Math.hypot(Math.max(0,Math.abs(x-a)-pad)/u, Math.max(0,Math.abs(y-b)-pad)/v) < end);
 }
 // 同一份范围写进着色器。
 const num = (v) => Number.isInteger(v) ? v + '.' : String(v);
@@ -28,7 +49,8 @@ ${mossyGLSL}
 float thawed(vec2 p,float wobble){
   float spring=min(length(p-vec2(437072.,424038.)),length(p-vec2(437133.,424148.))*.8);
   float warm=1.-smoothstep(24.,46.,spring+wobble*22.);
-  return max(warm,1.-smoothstep(190.,330.,length(p-vec2(330619.,379716.))+wobble*110.));
+  warm=max(warm,1.-smoothstep(190.,330.,length(p-vec2(330619.,379716.))+wobble*110.));
+  return max(warm,hverirMelt(p,wobble));
 }
 // 蓝湖背后的山是黑褐色的火山岩和枯草，不是牧场绿。
 void lagoonHills(inout vec3 color,vec2 point,float bare,float speck){
@@ -96,9 +118,14 @@ void volcanicSurface(inout vec3 color,inout vec4 response,inout float relief,vec
   }
   if(cover.z>.002){
     // 高程和倾斜的地层面相交，形成沿坡展布的蚀变带。层厚和颜色在横向连续变化。
-    vec2 local=point-vec2(497063.,387405.);
-    vec2 section=vec2(dot(local,vec2(.00037,.00019)),height*.00154+dot(local,vec2(-.000089,.000063)));
-    vec4 bed=texture(field,section+(broad.ra-.5)*.23);
+    vec2 rhyolite=(origin-vec2(497063.,387405.))+vec2(local.x,-local.z);
+    vec2 section=vec2(dot(rhyolite,vec2(.00037,.00019)),height*.00154+dot(rhyolite,vec2(-.000089,.000063)));
+    vec2 fracture=broad.ra;
+#if LOW_TERRAIN != 1
+    // 沿山坡的红褐色铁锈带被浅沟分段。谷底仍沿用河滩的细砾色。
+    fracture=texture(field,mat2(.86,.51,-.51,.86)*rhyolite*.0021+height*vec2(-.0011,.0012)).ra;
+#endif
+    vec4 bed=texture(field,section+(broad.ra-.5)*.12+(fracture-.5)*.088);
     // 蚀变带之间是混着滚下来的碎屑，不是一条清楚的线
     float mingle=.34*(blocks.r-.5)+.26*(fines.r-.5)+.22*(blocks.a-.5);
     float iron=smoothstep(.30,.74,bed.r+mingle);
@@ -118,21 +145,35 @@ void volcanicSurface(inout vec3 color,inout vec4 response,inout float relief,vec
     float vent=ventRange(point);
     float halo=1.-smoothstep(.9,3.6,vent);
     float apron=1.-smoothstep(5.,30.,vent);
-    float flats=smoothstep(.47,.66,.75*broad.a+.35*broad.r+.06*(blocks.a-.5));
-    vec3 earth=mix(vec3(.600,.420,.275),vec3(.690,.535,.370),smoothstep(.3,.75,broad.r+.2*(blocks.r-.5)));
-    earth=mix(earth,vec3(.450,.250,.165),smoothstep(.66,.86,broad.g+.2*(blocks.a-.5))*.7);
-    vec3 pale=mix(vec3(.690,.625,.520),vec3(.500,.520,.515),smoothstep(.60,.82,broad.r+.2*(blocks.r-.5)));
-    vec3 mineral=mix(earth,pale,max(flats*.9,apron*smoothstep(.30,.75,broad.g+.3*(blocks.r-.5))));
+    // 纳马山的蚀变灰泥沿沟汇集。用地层剖面扰动湿斑，打断宏观湿度场沿整片山坡的平直色带。
+    vec2 slopeUV=mat2(.46,.888,-.888,.46)*((origin-vec2(600813.,573100.))+vec2(local.x,-local.z));
+    vec2 seam=slopeUV*vec2(.0031,.0023)+(height-360.)*vec2(-.0022,.0011);
+    vec4 soil=broad;
+#if LOW_TERRAIN != 1
+    soil=texture(field,mat2(.8,.6,-.6,.8)*slopeUV*.0011);
+#endif
+    vec4 vein=texture(field,seam+.09*(soil.ra-.5));
+    float pocket=.035*soil.a+.19*soil.r+.31*vein.r+.23*vein.a+.25*vein.g+.12*(blocks.r-.5);
+    float flats=smoothstep(.39,.76,pocket);
+    float iron=.39*vein.g+.35*vein.r+.26*vein.a+.17*(blocks.a-.5);
+    vec3 earth=mix(vec3(.597,.395,.252),vec3(.690,.535,.370),smoothstep(.22,.76,soil.r+.23*(vein.a-.5)+.18*(blocks.r-.5)));
+    earth=mix(earth,vec3(.440,.258,.168),smoothstep(.50,.79,iron)*.68);
+    vec3 pale=mix(vec3(.695,.625,.511),vec3(.502,.514,.511),smoothstep(.42,.82,soil.r+.34*(vein.r-.5)+.28*(blocks.r-.5)));
+    vec3 mineral=mix(earth,pale,max(flats*.88,apron*smoothstep(.32,.73,iron+.23*(blocks.r-.5))));
     float sulfur=halo*smoothstep(.45,.75,blocks.r+.35*(fines.a-.5));
     mineral=mix(mineral,vec3(.660,.580,.280),sulfur*.75);
-    float slag=smoothstep(.66,.86,.6*blocks.b+.5*fines.r+.3*(broad.g-.5))*(1.-flats);
-    mineral=mix(mineral,vec3(.300,.205,.150),slag*.55);
-    float grains=.86+.28*mix(.5,.5*fines.a+.5*blocks.a,detail);
+    float slag=smoothstep(.64,.84,.44*blocks.g+.56*fines.r+.24*(vein.g-.5))*(1.-flats);
+    mineral=mix(mineral,vec3(.300,.205,.150),slag*.45);
+    float grains=1.+(.37*(fines.r-.5)+.20*(blocks.a-.5))*detail+.18*(vein.a-.5);
     color=mix(color,mineral*grains,cover.w*.96);
     response.rg=mix(response.rg,vec2(.5),cover.w*.8);
     response.b=mix(response.b,.85,cover.w);
     response.a=mix(response.a,.93,cover.w*.7);
-    relief+=detail*cover.w*(1.-flats*.8)*(.012*fines.a+.02*blocks.a+.03*slag);
+    vec2 ripple=vec2(fines.r,blocks.a);
+#if LOW_TERRAIN != 1
+    if(detail>.01)ripple=texture(field,slopeUV*vec2(.024,.018)+.043*vein.ar).ra;
+#endif
+    relief+=detail*cover.w*(1.-flats*.8)*(.005*ripple.r+.009*ripple.g+.005*slag);
   }
 }
 void volcanicLow(inout vec3 color,vec2 point,float height,vec3 normal,float dist,int id,float bare,vec4 broad){

@@ -1,6 +1,8 @@
-import { inFallsDry, inFallsRiver } from './falls-ground.js';
+import { apronEdge } from './airport-apron.js';
+import { inFallsDry, inFallsRiver, skogaField } from './falls-ground.js';
 import { onHarpaQuay } from './harpa-quay.js';
-import { townDry } from './harbours.js';
+import { townDry, basinWater, portGrid } from './harbours.js';
+import { inStapiInlet } from './stapi-inlet.js';
 import { braidDepth } from './braids.js';
 import { inParking } from './reynis-parking.js';
 import { DataTexture, RedFormat, RedIntegerFormat, FloatType, UnsignedShortType, NearestFilter } from 'three';
@@ -115,9 +117,7 @@ export class Geography {
     if (!f.name.startsWith('detail')) {
       const s = this.shared.get(f.name);
       if (!s) return loadImage(f);
-      const image = s.image || (s.image = loadSheet(f));
-      if (--s.uses <= 0) this.shared.delete(f.name);
-      return image;
+      return s.image || (s.image = loadSheet(f));
     }
     const hit = this.images.get(f.name);
     if (hit) {
@@ -132,7 +132,7 @@ export class Geography {
   }
   async pixels(file, consume, scratch) {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const image = await this.image(file);
+      const image = await (attempt && this.shared.has(file.name) ? loadImage(file) : this.image(file));
       // 先裁出 128 像素的道路瓦片，防止每次建立 VideoFrame 都同步复制整张图集。
       const tile = file.sx !== undefined && typeof createImageBitmap === 'function'
         ? await this.jobs.add(cropTile(file, image), 3, 'pixels')
@@ -239,31 +239,48 @@ export class Geography {
         focus[1] < y - 85000 || focus[1] > y + h + 85000);
       (outside ? far : near).push(f);
     }
+    if (packed) {
+      // 同一张图集的高程和海岸相邻读取。按图层遍历会把所有已解码的高程图留到最后。
+      const bySheet = (a, b) => a.name === b.name ? 0 : a.name < b.name ? -1 : 1;
+      near.sort(bySheet);
+      far.sort(bySheet);
+    }
     const count = base.length + near.length;
     // 每条读取队列只占一份 RGBA 工作区，在上一张图完成校验后交给下一张图。
     const largest = Math.max(...this.files.map(f => f.w * f.h * 4));
-    const buffers = Array.from({ length: 6 }, () =>
+    const allocate = () => Array.from({ length: 6 }, () =>
       typeof VideoFrame === 'function' ? new Uint8Array(largest) : null);
-    const load = async (files, visible) => {
+    const load = async (files, visible, buffers) => {
       let i = 0;
       await Promise.all(
         buffers.map(async (scratch) => {
           while (i < files.length) {
-            await this.loadCore(files[i++], scratch);
+            const file = files[i++], shared = this.shared.get(file.name);
+            try {
+              await this.loadCore(file, scratch);
+            } finally {
+              // 另一条队列可能还在裁剪图集。等两块都读完再释放位图。
+              if (shared && --shared.uses === 0) {
+                this.shared.delete(file.name);
+                shared.image?.then((image) => image.close?.(), () => {});
+              }
+            }
             if (visible) progress(++done / count);
           }
         }),
       );
     };
-    await load(base, true);
-    await load(near, true);
+    // 流畅档要到离开出生点或打开地图才补远区。避免 distant 持有开局的 4.5 MiB。
+    const scratch = allocate();
+    await load(base, true, scratch);
+    await load(near, true, scratch);
     if (!far.length) {
       this.base800 = null;
       return;
     }
     this.startFocus = focus;
     this.distant = async () => {
-      await load(far, false);
+      await load(far, false, allocate());
       this.base800 = null;
       this.heightTex.needsUpdate = true;
       // 这一次要整张上传：下一帧画出来之前，远山地块不能把它改回只传一层，否则后读的地区没有湖、地面全黑。
@@ -291,6 +308,7 @@ export class Geography {
     this.focusY = y;
     // 62 km 的视锥外再留 23 km。离开出生点 10 km 时，提前分帧补全其余地区。
     if (this.distant && Math.hypot(x - this.startFocus[0], y - this.startFocus[1]) > 10000) this.complete();
+    this.port = portGrid(x,y);
     this.relief.stream(x, y);
     this.fine.stream(x, y);
     const tx = Math.floor(x / span),
@@ -395,14 +413,19 @@ export class Geography {
     return this.relief.sample(x,y,h);
   }
   waterDepth(x, y) {
-    if (onHarpaQuay(x, y) || townDry(x, y)) return 0;
+    if (onHarpaQuay(x, y) || townDry(x, y) || skogaField(x, y)) return 0;
+    // 海拱下潮沟窄于百米水域格，直接取和破浪同一份十米岸距。超过退潮线后逐渐加深。
+    if (this.relief.active?.name==='gatklettur' && inStapiInlet(x,y)) {
+      const d=this.relief.sample(x,y,260,1);
+      if(d<120 && this.base(x,y)<1.2) return Math.min(1.65,Math.max(0,-.083*(d+.65)));
+    }
     const u = (x - this.x) / 100,
       v = (y - this.y) / 100,
       i = Math.floor(u),
       j = Math.floor(v),
       a = u - i,
       b = v - j;
-    const wet = (ix, iy) => (this.type(this.x + ix * 100, this.y + iy * 100) < 2 ? 1 : 0);
+    const wet = (ix, iy) => (this.cellType(this.x + ix * 100, this.y + iy * 100) < 2 ? 1 : 0);
     const cover =
       ((1 - a) * wet(i, j) + a * wet(i + 1, j)) * (1 - b) +
       ((1 - a) * wet(i, j + 1) + a * wet(i + 1, j + 1)) * b;
@@ -425,12 +448,18 @@ export class Geography {
     return (((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b) - 127) * 3;
   }
   type(x, y) {
+    const cell = this.cellType(x, y);
+    // 水域插值保留原百米格，只在草甸本身给车轮覆草。
+    return cell === 1 && skogaField(x, y) ? 6 : cell;
+  }
+  cellType(x, y) {
     if (inParking(x, y) || onHarpaQuay(x, y)) return 8;
     if (this.relief.coastal.value) {
       let coast = this.relief.sample(x, y, 260, 1);
       // 补丁边上六格和外面的岸距衔接。拿 260 去接，海里会凭空多出一圈沙滩，上面还撒着石头。
       if (coast < 260) coast = this.relief.sample(x, y, this.coastDistance(x, y), 1);
-      if (coast < -1) return 0;
+      // 十米岸距可能在窄浮桥处穿过泊位。和地形、港池的水面着色使用同一条界线。
+      if (coast < -1 || (coast<46 && basinWater(x,y)>.5)) return 0;
       const beach = x > 497280 && x < 498160 && y < 322090 && y < 322088 - .33 * (x - 497730);
       if ((coast < 46 || beach) && this.base(x, y) < 14) return 4;
     }
@@ -438,7 +467,8 @@ export class Geography {
       j = Math.round((y - this.y) / 100);
     if (i < 0 || j < 0 || i >= this.w * 2 || j >= this.h * 2) return 0;
     const pair = this.classes[j * this.w + (i >> 1)];
-    return i % 2 ? pair & 15 : pair >> 4;
+    const type = i % 2 ? pair & 15 : pair >> 4;
+    return type === 6 && apronEdge(x, y) <= 0 ? 8 : type;
   }
 }
 

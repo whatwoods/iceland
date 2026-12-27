@@ -1,7 +1,8 @@
 // 一条路线的建议车速和下一个弯。每 10 m 一格，按 2 km 一段用到才算。
 import { coursePoint } from '../game/course.js';
+import { driverGuide, slowdown, turnSpeed, weatherScale } from '../drive/guide.js';
 const STEP = 10, BLOCK = 200, AHEAD = 60;
-// 横向和刹车各留两成余量（新手档台架：柏油 9 上下，砂石 6 上下）。
+// 对手、目标配速和连段一直走这张固定表。玩家路牌和引导带另按驾驶辅助、轮胎和制动计算。
 const side = (loose) => (loose ? 4.6 : 7.2), stop = (loose) => (loose ? 4.4 : 6.6);
 const cache = new WeakMap();
 const q = {};
@@ -15,11 +16,12 @@ function curve(route, m) {
   return b - a < 4 ? 0 : wrap(heading(route, b) - heading(route, a)) / (b - a);
 }
 const loose = (route, m) => route.parts[coursePoint(route, m, q).index].s.edge.attr[2] !== 0;
-function sheet(route) {
-  let s = cache.get(route);
+function sheet(route, guide) {
+  const sheets = guide?.cache || cache;
+  let s = sheets.get(route);
   if (!s) {
     const n = Math.ceil(route.length / STEP) + 1;
-    cache.set(route, (s = { n, k: new Float32Array(n), v: new Float32Array(n), done: new Uint8Array(Math.ceil(n / BLOCK)) }));
+    sheets.set(route, (s = { n, guide, k: new Float32Array(n), v: new Float32Array(n), done: new Uint8Array(Math.ceil(n / BLOCK)) }));
   }
   return s;
 }
@@ -27,43 +29,58 @@ function fill(route, s, block) {
   if (s.done[block]) return;
   s.done[block] = 1;
   const from = block * BLOCK, to = Math.min(s.n, from + BLOCK), last = Math.min(s.n, to + AHEAD);
-  const v = new Float32Array(last - from);
+  const v = new Float32Array(last - from), { guide } = s;
   for (let i = from; i < last; i++) {
     const m = i * STEP, k = curve(route, m);
     if (i < to) s.k[i] = k;
-    v[i - from] = Math.min(75, Math.sqrt(side(loose(route, m)) / Math.max(1e-4, Math.abs(k))));
+    const rough = loose(route, m), magnitude = Math.max(1e-4, Math.abs(k));
+    v[i - from] = Math.min(75, guide ? turnSpeed(guide, rough, magnitude) : Math.sqrt(side(rough) / magnitude));
   }
   // 从后往前：到弯前要刹得下来。
-  for (let i = last - from - 2; i >= 0; i--)
-    v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * stop(loose(route, (i + from) * STEP)) * STEP));
+  for (let i = last - from - 2; i >= 0; i--) {
+    const rough = loose(route, (i + from) * STEP);
+    const brake = guide ? slowdown(guide, rough, v[i + 1]) : stop(rough);
+    v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * brake * STEP));
+  }
   s.v.set(v.subarray(0, to - from), from);
 }
-function cell(route, i) {
-  const s = sheet(route), j = Math.max(0, Math.min(s.n - 1, i));
+function cell(route, i, guide) {
+  const s = sheet(route, guide), j = Math.max(0, Math.min(s.n - 1, i));
   fill(route, s, Math.floor(j / BLOCK));
   return [s, j];
 }
 /** 路线里程 m 处的建议车速，米每秒。 */
-export function advice(route, m) {
-  const [s, i] = cell(route, Math.round(m / STEP));
+export function advice(route, m, guide) {
+  const [s, i] = cell(route, Math.round(m / STEP), guide);
   return s.v[i];
 }
 /** 前方第一个要减速的弯：{ at 距离, dir 1 右 −1 左, radius, speed }，没有回 null。 */
-export function nextBend(route, from, speed) {
-  const reach = 45 + 3.6 * speed;
+export function nextBend(route, from, speed, car) {
+  const guide = driverGuide(car), scale = weatherScale(car, guide);
+  let reach = 45 + 3.6 * speed;
+  // 结冰时给足减速距离。最远看 600 m，与每段限速表向前看的长度相同。
+  if (guide) {
+    const brake = scale ** 2 * slowdown(guide, loose(route, from), speed * .75);
+    reach = Math.max(reach, Math.min(STEP * AHEAD, speed + speed ** 2 / (2 * brake)));
+  }
   for (let i = Math.floor(from / STEP) + 1; i * STEP < Math.min(route.length, from + reach); i++) {
-    let [s, j] = cell(route, i);
+    let [s, j] = cell(route, i, guide);
     const dir = Math.sign(s.k[j]);
     if (Math.abs(s.k[j]) < 1 / 160) continue;
     let turn = 0, most = 0, end = i;
     for (; end * STEP < route.length && end < i + 60; end++) {
-      [s, j] = cell(route, end);
+      [s, j] = cell(route, end, guide);
       if (Math.sign(s.k[j]) !== dir || Math.abs(s.k[j]) < 1 / 200) break;
       turn += Math.abs(s.k[j]) * STEP;
       most = Math.max(most, Math.abs(s.k[j]));
     }
-    const v = Math.sqrt(side(loose(route, i * STEP)) * (1 / most));
-    if (turn > 0.35 && v < speed * 0.85) return { at: Math.max(0, i * STEP - from), dir, radius: 1 / most, speed: v };
+    const rough = loose(route, i * STEP);
+    const v = guide ? scale * turnSpeed(guide, rough, most) : Math.sqrt(side(rough) * (1 / most));
+    if (turn > 0.35 && v < speed * 0.85) {
+      const n = { at: Math.max(0, i * STEP - from), dir, radius: 1 / most, speed: v };
+      if (guide) n.brake = scale ** 2 * slowdown(guide, loose(route, from), (speed + v) * .5);
+      return n;
+    }
     i = end;
   }
   return null;

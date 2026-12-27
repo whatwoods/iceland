@@ -13,6 +13,7 @@ import { follow as track } from '../world/navigation.js';
 import { spaced } from './prizes.js';
 import { bump, sizeOf, wayAhead } from './roam-road.js';
 import { scenes } from './roam-scenes.js';
+import { trailGuide } from './trails.js';
 import { firstTime } from './guide.js';
 import { fill, hosts, kinds, lines, people } from './roam-text.js';
 
@@ -20,17 +21,21 @@ import { fill, hosts, kinds, lines, people } from './roam-text.js';
 /** 秒：开营后头一回、两次之间最短最长、比赛传送之后先清静多久。 */
 export const EVERY = { first: 150, min: 330, max: 570, rest: 60, after: 25 };
 /** 进区路十来分钟没有别的事，来得勤：上路多久来第一件、一件收场后隔多久、离营地多近就不来了（米）、奖金打几折（一条路三四件，全额会盖过比赛）。 */
-export const TOUR = { first: 20, gap: 20, clear: 1500, pay: 0.4 };
+export const TOUR = {
+  first: 20, gap: 20, clear: 1500, pay: 0.4,
+  // 路测只在快到营地、开了一分多钟没遇上事时来。高速驶过不打扰。
+  radioAt: 2400, radioWait: 65, radioSpeed: 80 / 3.6,
+};
 /** 约二十次一回罕见的；连着三十次没有就一定给。 */
 export const RARE = { p: 1 / 20, sure: 30, pay: 2 };
 /** 奖励按“份”算（一份是一场 D 级金牌，约三分钟）。车级高的多给，比赛事涨得慢。 */
-export const PAY = { dash: 0.5, help: 0.5, herd: 0.55, follow: 0.42, light: 0.42, front: 0.45 };
+export const PAY = { dash: 0.5, help: 0.5, herd: 0.55, follow: 0.42, light: 0.42, front: 0.45, radio: 0.15 };
 export const payOf = (kind, k, grade, rare) => {
   const units = PAY[kind] * k * classPay[grade] ** 0.5 * (rare ? RARE.pay : 1), [money, xp] = share();
   return [Math.round((money * units) / 100) * 100, Math.round(xp * units)];
 };
 // 一分钟只有两条提示：来了和结果一定要说，托你带什么次之，路上的闲话有空才说。
-const weight = { hail: 3, rare: 3, seen: 3, sun: 3, bow: 3, aurora: 3, red: 3, sand: 3, snow: 3, tall: 3, lose: 3, cake: 2, eggs: 2, soup: 2, word: 2 };
+const weight = { sample: 3, hail: 3, rare: 3, seen: 3, sun: 3, bow: 3, aurora: 3, red: 3, sand: 3, snow: 3, tall: 3, lose: 3, cake: 2, eggs: 2, soup: 2, word: 2 };
 const said = (key) => ({ rank: weight[key] || 1, life: weight[key] === 3 ? 12 : weight[key] ? 6 : 3, key: 'roam', scene: true });
 const how = '跟上、停下就算答应，不理就过去了';
 const ease = { easy: 0.9, normal: 0.98, hard: 1.05 };
@@ -61,8 +66,11 @@ export function openRoam(p) {
 /** 护照“旅途”里的一行：[名字, 做成几次, 罕见]。一次都没碰上过返回空。 */
 export function roamLog(p) {
   const r = p.roam?.kinds;
-  if (!r || !Object.values(r).some((k) => k.met)) return null;
-  return Object.entries(kinds).map(([id, k]) => ({ id, name: r[id]?.met ? k.name : '？', done: r[id]?.done || 0, verb: k.done, rare: r[id]?.rare || 0 }));
+  if (!r) return null;
+  // 开营后不能重跑进区路。路测做成才列为额外记录，错过邀请和老档都不会留下无法补齐的空格。
+  const list = Object.entries(kinds).filter(([id]) => id !== 'radio' || r[id]?.done);
+  if (!list.some(([id]) => r[id]?.met)) return null;
+  return list.map(([id, k]) => ({ id, name: r[id]?.met ? k.name : '？', done: r[id]?.done || 0, verb: k.done, rare: r[id]?.rare || 0 }));
 }
 
 /**
@@ -72,7 +80,9 @@ export function roamLog(p) {
 export function roam(api) {
   const { roads, ground, env } = api, rnd = api.rnd || Math.random, chip = api.chip;
   let scene = null, rest = EVERY.rest, retry = 0, last = null, carId = '', mine = null, tape = [], clock = 0, tapeAt = 0, crowded = false, skip = [], book = null, touring = false, soon = 0, over = false;
-  const touch = { nearest: {} };
+  // 只记本次游戏里真正摆出的角色。没找到路肩的尝试不算见过，换档时清空。
+  let quiet = 0, heard = false, recent = {};
+  const trail = trailGuide(api), touch = { nearest: {} };
   const land = {
     roads,
     height: (x, y) => ground.contact(x, y, Infinity, touch).h,
@@ -100,11 +110,13 @@ export function roam(api) {
     return [fill(list[i % list.length], data), !!own];
   }
   function stage(kind) {
-    const c = api.car(), area = region(c.x, c.y), p = api.progress(), host = hosts[area]?.[kind] && rnd() < 0.42 ? area : null;
-    const who = people[Math.floor(rnd() * people.length)], other = people[(people.indexOf(who) + 1 + Math.floor(rnd() * (people.length - 1))) % people.length];
+    const c = api.car(), area = region(c.x, c.y), p = api.progress(), last = recent[kind];
+    const host = hosts[area]?.[kind] && rnd() < 0.42 && last?.host !== area ? area : null;
+    const pool = last ? people.filter((name) => name !== last.who) : people;
+    const who = pool[Math.floor(rnd() * pool.length)], other = people[(people.indexOf(who) + 1 + Math.floor(rnd() * (people.length - 1))) % people.length];
     const power = rivalStrength(c.id, p.setup[c.id]);
     const w = {
-      roads, land, env, rnd, region: area, host, sky: sky(), sites: api.sites,
+      roads, land, env, rnd, region: area, host, last, sky: sky(), sites: api.sites, seen: (id) => p.discoveries.includes(id),
       who: host && (kind === 'dash' || kind === 'follow') ? byId[area].host : who, other,
       tow: area === 'capital' && kind === 'help' && rnd() < 0.7 ? byId.capital.host : null,
       power,
@@ -120,7 +132,7 @@ export function roam(api) {
       },
       note(title, k, key, seconds = 4.5) {
         const [text, own] = line(w, k, key);
-        const first = weight[key] === 3 && firstTime(api.progress(), 'roam');
+        const first = k !== 'radio' && weight[key] === 3 && firstTime(api.progress(), 'roam');
         api.say(first ? title + '：' + text : title, first ? how : own ? byId[area].host + '：' + text : text, seconds + (first ? 2 : 0), null, said(key));
       },
       /** 玩家没在导航才借用路面的引导带。 */
@@ -137,6 +149,7 @@ export function roam(api) {
     mine = null;
   };
   function clear() {
+    trail.clear();
     if (scene) dropGuide();
     scene = null;
     over = false;
@@ -146,7 +159,7 @@ export function roam(api) {
   /** 摆一件出来。kind 空就按时候和地方挑；摆不下返回 false。 */
   function raise(kind = null, rare = null) {
     const c = api.car(), p = api.progress(), r = openRoam(p), hit = c.hit || roads.nearest(c.x, c.y, 30);
-    if (!hit) return false;
+    if (!hit || (kind === 'radio' && (!touring || heard || Math.abs(c.speed) > TOUR.radioSpeed))) return false;
     if (!kind) {
       let list = fitting(sky()).filter(([k]) => k !== r.last && !skip.includes(k));
       // 头一回给最好懂的。
@@ -160,7 +173,7 @@ export function roam(api) {
       }
     }
     if (rare === null) rare = !!r.last && (r.dry >= RARE.sure || rnd() < RARE.p);
-    if (kind === 'help') rare = false;
+    if (kind === 'help' || kind === 'radio') rare = false;
     const s = hit.s, dir = Math.sin(c.heading) * s.dx + Math.cos(c.heading) * s.dy >= 0 ? 1 : -1;
     const way = wayAhead(roads, hit, dir, 6400, api.route(), touring), w = stage(kind), made = way.length > 1500 && scenes[kind](w, way, rare);
     if (!made) {
@@ -175,7 +188,12 @@ export function roam(api) {
     clear();
     skip = [];
     scene = Object.assign(made, { w, rare, id: (r.n || 0) + '-' + kind });
+    if (kind === 'dash' || kind === 'follow' || kind === 'help') {
+      recent[kind] = { who: w.who, host: w.host, model: made.actors[0].model, cargo: made.cargo };
+    }
     r.last = kind;
+    quiet = 0;
+    if (kind === 'radio') heard = true;
     r.wait = EVERY.min + rnd() * (EVERY.max - EVERY.min);
     const k = r.kinds[kind] || (r.kinds[kind] = { met: 0, done: 0, best: 0 });
     k.met++;
@@ -199,7 +217,7 @@ export function roam(api) {
     if (out.success) k.done++;
     if (best) k.best = out.score;
     if (xp) reward(p, money, xp);
-    const [text, own] = line(w, kind, out.key, out.fill), alone = kind === 'light' || kind === 'front';
+    const [text, own] = line(w, kind, out.key, out.fill), alone = kind === 'light' || kind === 'front' || kind === 'radio';
     const who = out.who || (alone ? (own ? byId[w.host].host : '') : w.who);
     api.say(out.title + (money ? '　+' + spaced(money) + ' 克朗' : ''), (who ? who + '：' : '') + text, 4.5, null, { rank: 3, life: 30, key: 'roam', scene: true });
     if (out.success) api.chime('medal', rare ? 3 : 2);
@@ -231,6 +249,8 @@ export function roam(api) {
   // 换了一份存档：从头来。
   function init(p) {
     book = p;
+    recent = {};
+    touring = false;
     clear();
     openRoam(p);
     rest = 20;
@@ -252,7 +272,9 @@ export function roam(api) {
     crowded = busy;
     if (p !== book) init(p);
     if (away || api.staged()) {
+      if (!api.tour?.()) touring = false;
       if (scene) clear();
+      else trail.clear();
       rest = EVERY.rest;
       last = null;
       return;
@@ -269,8 +291,13 @@ export function roam(api) {
     if (tour && !touring) {
       rest = 0;
       soon = TOUR.first;
+      quiet = 0;
+      heard = false;
     }
     touring = tour;
+    if (tour || scene) trail.clear();
+    else trail.step(dt, busy);
+    if (scene?.kind === 'radio' && (!tour || !api.route())) clear();
     if (scene) {
       clock += dt;
       locate(c);
@@ -297,7 +324,8 @@ export function roam(api) {
     const r = openRoam(p), v = Math.abs(c.speed);
     // 主线刚说完话、刚过完挑战：先让开一会儿。
     rest = busy ? Math.max(rest, tour ? 5 : EVERY.after) : Math.max(0, rest - dt);
-    if (v < 3) return;
+    if (v < 3 || trail.active) return;
+    if (tour && (!scene || over)) quiet += dt;
     r.wait = Math.max(0, r.wait - dt);
     if (!scene || over) soon = Math.max(0, soon - dt);
     // 进区路上不等上一件的车开没影：看不清了就换下一件；动了天色的要等它自己退干净。
@@ -305,10 +333,13 @@ export function roam(api) {
     if ((tour ? soon : r.wait) || rest || (retry -= dt) > 0) return;
     retry = 1.6;
     const s = c.hit?.s, nav = api.route();
-    if (!s || v < 7 || s.edge.street || s.edge.attr[5] || busy) return;
+    if (!s || v < 7 || s.edge.attr[5] || busy || (tour && heard)) return;
     // 快到导航的地方不来；掉头开、不在路线上也不来。
     if (nav && (nav.length - nav.progress < (tour ? TOUR.clear : 3600) || !nav.segments.has(s))) return;
-    raise();
+    // 街道和窄弯不摆车。只在进区路临近营地、长时间没遇上事时发一次路测邀请。
+    if (tour && nav && quiet >= TOUR.radioWait && nav.length - nav.progress < TOUR.radioAt && v <= TOUR.radioSpeed)
+      return void raise('radio', false);
+    if (!s.edge.street) raise();
   }
   // 羊圈是木栏杆，车开不进去。
   function wall(c, pen) {
@@ -347,12 +378,14 @@ export function roam(api) {
           tape.length = i + 1;
         }
       }
-      if (done) last = null;
+      if (done) { last = null; trail.clear(); }
     },
     draw() {
       // 回首页、放镜头：路上的事当场收掉。
-      if (scene && api.staged()) clear();
-      chip(scene ? scene.chip() : null);
+      if ((scene || trail.active) && api.staged()) clear();
+      // 主路牌和导航优先，路遇本身的提示顺序不变。
+      const hint = trail.chip && !api.route() && !api.sign?.() ? trail.chip : null;
+      chip(scene ? scene.chip() : hint);
     },
   };
 }

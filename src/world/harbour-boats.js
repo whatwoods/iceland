@@ -1,7 +1,7 @@
 // 港里的小渔船：几种船形各做细模和远模，按实例摆在浮码头两侧。
 import * as T from 'three';
 import { SiteMesh, finish as f } from './site-mesh.js';
-import { harbours } from './harbours.js';
+import { harbours, waterline } from './harbours.js';
 
 // 顶点色写成品红的面吃实例色（腰线或整个彩色船身），见 landmarks.js 的顶点着色器。
 const paint = 0xff00ff;
@@ -16,12 +16,53 @@ const styles = [
   { hull: hullWhite, band: paint, house: [-.4, 1.0, 1.0, .7], mast: 0 },
 ];
 
+// 船身和主桅保留同一套顶点，只有护舷、栏杆等小件按自己的中心逐渐收起。
+// 收至一点后才从实例队列退出，背景和倒影共用同一进度。
+class Hull extends SiteMesh {
+  fittings=[];
+  part(fn,args,x,y,z) {
+    const start=this.positions.length/3;
+    super[fn](...args);
+    for(let i=start;i<this.positions.length/3;i++)this.fittings[i]=[x,y,z,1];
+  }
+  box(...args) {
+    const [x,y,z,,height]=args;
+    if(this.fine)this.part('box',args,x,y+.5*height,z);
+    else super.box(...args);
+  }
+  rings(...args) {
+    const [x,y,z]=args;
+    this.part('rings',args,x,y+.32,z);
+  }
+  line(...args) { this.part('grid',args,...args[2](.5,.5)); }
+  geometry() {
+    const g=super.geometry(), anchor=new T.BufferAttribute(new Float32Array(g.attributes.position.count*4),4);
+    this.fittings.forEach((q,i)=>anchor.setXYZW(i,...q));
+    g.setAttribute('boatFit',anchor);
+    return g;
+  }
+}
+
+export const fittingsEnd=170;
+export const boatDetailGLSL=`
+#ifdef USE_INSTANCING_COLOR
+ attribute vec4 boatFit;
+ uniform vec2 fleetFocus;
+#endif`;
+export const boatFoldGLSL=`
+ if(boatFit.w>.5){
+   float dist=length(instanceMatrix[3].xz-fleetFocus);
+   float w=smoothstep(96.,${fittingsEnd}.,dist);
+   q=mix(q,boatFit.xyz,w);
+   if(w>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
+ }`;
+
 function boatGeometry(style, fine) {
-  const m = new SiteMesh(), { hull, band, house: [hx, long, wide, tall], mast } = style;
+  const m = new Hull(), { hull, band, house: [hx, long, wide, tall], mast } = style;
   const L = 9, B = 3;
   const beam = (t) => (B / 2) * (t > .5 ? Math.max(.02, 1 - ((t - .5) / .5) ** 2) : 1 - .12 * ((.5 - t) / .5) ** 2);
   const sheer = (t) => .5 * t * t * t;
-  const n = fine ? 12 : 5;
+  const n = 8;
   const strake = (y0, y1, in0, in1, color) => {
     for (const side of [-1, 1])
       m.grid(n, 1, (t, v) => [(t - .5) * L, y0 + v * (y1 - y0) + sheer(t) * (v ? 1 : .6), side * beam(t) * (in0 + v * (in1 - in0))], color);
@@ -38,6 +79,7 @@ function boatGeometry(style, fine) {
   m.box(hx, top + tall * .85, 0, long, tall * .15, wide, hullWhite);
   m.box(hx + .12, top + tall, 0, long + .45, .09, wide + .2, band === paint ? paint : hull);
   if (fine) {
+    m.fine=true;
     for (const dx of [-.48, 0, .48]) for (const side of [-1, 1])
       m.box(hx + dx * long, top + tall * .45, side * wide * .49, .09, tall * .4, .06, hullWhite);
     for (const side of [-1, 1]) m.box(hx + long * .49, top + tall * .45, side * wide * .17, .06, tall * .4, .09, hullWhite);
@@ -49,7 +91,7 @@ function boatGeometry(style, fine) {
     // 船首栏杆。
     for (const side of [-1, 1]) {
       for (const t of [.68, .8, .91]) m.box((t - .5) * L, .8 + sheer(t), side * beam(t) * .92, .04, .55, .04, steel, f.metal);
-      m.grid(3, 1, (u, v) => {
+      m.line(3, 1, (u, v) => {
         const t = .68 + u * .3;
         return [(t - .5) * L, 1.33 + sheer(t) + v * .05, side * beam(t) * .92];
       }, steel, f.metal);
@@ -61,16 +103,18 @@ function boatGeometry(style, fine) {
     m.box(hx - long * .52, top + tall * .3, wide * .28, .09, .42, .42, orange);
   }
   if (mast) {
+    m.fine=false;
     const foot = top + tall;
     m.box(hx - .2, foot, 0, .09, mast, .09, steel, f.metal);
     m.box(hx - .2, foot + mast * .62, 0, .06, .06, 1.3, steel, f.metal);
     if (fine) {
+      m.fine=true;
       m.box(hx + .2, foot + .09, 0, .5, .16, .5, hullWhite);
       for (const side of [-1, 1]) m.box(hx - long * .3, foot, side * wide * .36, .025, 1.7 + side * .35, .025, 0xd9dcda);
       m.box(hx - .2, foot + mast, 0, .14, .12, .14, orange);
       // 尾部的吊杆和缆绳。
       m.box(-3.9, .8, 0, .08, 1.9, .08, steel, f.metal);
-      m.grid(1, 1, (u, v) => [-3.9 + u * (hx - .2 + 3.9), 2.7 + u * (foot + mast * .9 - 2.7) + v * .025, 0], rubber);
+      m.line(1, 1, (u, v) => [-3.9 + u * (hx - .2 + 3.9), 2.7 + u * (foot + mast * .9 - 2.7) + v * .025, 0], rubber);
     }
   }
   return m.geometry();
@@ -118,14 +162,25 @@ export function fleetAt(id, material) {
     group.add(mesh);
     return mesh;
   }));
+  let lastX=Infinity,lastY=Infinity;
   return {
     group,
     update(x, y) {
+      // 同港所有船只用一个观察点算插值。换批留 18 米余量（10 米批次步长加一帧高速位移），跨格不用搬动整支船队。
+      material.uniforms?.fleetFocus?.value.set(x,-y);
+      if ((x-lastX)**2+(y-lastY)**2<10*10)return;
+      lastX=x;lastY=y;
+      let changed=false;
+      for (const b of boats) {
+        const lod=(h.x+b.e-x)**2+(h.y+b.n-y)**2 < (fittingsEnd+18)**2 ? 0 : 1;
+        if(b.lod!==lod){b.lod=lod;changed=true;}
+      }
+      if(!changed)return;
       for (const pair of meshes) for (const mesh of pair) mesh.count = 0;
       for (const b of boats) {
         const px = h.x + b.e, py = h.y + b.n;
-        const mesh = meshes[b.style][Math.hypot(px - x, py - y) < 150 ? 0 : 1];
-        dummy.position.set(px, .3, -py);
+        const mesh = meshes[b.style][b.lod];
+        dummy.position.set(px, waterline, -py);
         dummy.rotation.set(0, b.yaw, 0);
         dummy.scale.setScalar(b.scale);
         dummy.updateMatrix();

@@ -1,4 +1,6 @@
 import patches from '../generated/relief.json';
+import { stapiInlet } from './stapi-inlet.js';
+import { shapeFallsFloor } from './falls-floor.js';
 import { loadImage, loadSheet, copyPixels, pixelRows } from './png.js';
 import { DataTexture, RGFormat, FloatType, NearestFilter, Vector4 } from 'three';
 
@@ -11,7 +13,16 @@ for (const p of patches) {
   stacked += p.size;
 }
 
-export const reliefSegments = size => size > 145 ? 208 : size > 65 ? 144 : 64;
+// 阿尔曼纳峡入口横跨两道陡坎。每个十米测量格分成 2×2，保留原始角点；
+// 跨格重采会把步道左坡抬高近三米，没过路边的玄武岩。
+export const reliefSegments = (size, name) =>
+  name === 'almannagja' && size === 113 ? 224 : size > 145 ? 208 : size > 65 ? 144 : 64;
+
+// 哈帕和雷市港共用同一片岸线。退出泊位网格后保留主地形环，
+// 不再把港边的 640 米城区突然换成另一张 10 米网。岸距和高程仍读取实测数据。
+export function useReliefGrid(patch) {
+  return patch && patch.name !== 'harpa' && !patch.name?.endsWith('-harbour');
+}
 
 export class LocalRelief {
   constructor(geo) {
@@ -95,6 +106,8 @@ export class LocalRelief {
       yield;
     }
     if (this.wanted !== p) return;
+    shapeFallsFloor(p, data);
+    stapiInlet(p, data);
     this.active = p;
     this.coastal.value = p.coastal;
     this.data = data;

@@ -1,7 +1,8 @@
-// 六种路遇各自怎么开始、怎么玩、怎么结束。只算数，不碰画面；画面在 roam-world.js。
+// 路遇各自怎么开始、怎么玩、怎么结束。只算数，不碰画面；画面在 roam-world.js。
 // make(w, way, rare) 摆不下就返回空。w 是 roam.js 给的：路、地面、玩家、说话。
 // 一件路遇：{ kind, way, s（能存能倒带的状态）, actors 车, sheep 羊, step(dt, me), sky(u, mix), chip() }。
 // s.engaged 玩家搭理了；s.result 有结果（{ success, line, who, title, score, data, pay }）；s.gone 可以收走。
+import { arrived } from './arrive.js';
 import { coursePoint } from './course.js';
 import { cut, drive, giveWay, hold, landmarkOn, others, parking, plain, pose, shoulder, sizeOf, vehicle } from './roam-road.js';
 import { driveOf } from './locals.js';
@@ -9,6 +10,7 @@ import { entrants } from './race.js';
 
 // ===== 手感和快慢都在这里 =====
 export const T = {
+  radio: { limit: 50, run: 500, accept: 260, hold: 1.5, spare: 2, wait: 150 },
   dash: { from: 640, run: [1500, 2300], cruise: 11, hail: 150, near: 38, pair: 1.2, of: 0.72, most: 52, pull: 5.4 },
   help: { at: [700, 1500], leg: [1600, 2800], stop: 17, pace: 14, spare: 35, wait: 150 },
   // of：对手直路上跑到你这台车极速的几成，most 是封顶（米每秒），pull 是起步的劲。
@@ -24,6 +26,7 @@ const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const paints = [0xb85738, 0x9bb9c7, 0xe4c178, 0x39736e, 0xe6dacf, 0x7c1a1c, 0x23405f, 0x3d4a42];
 const pick = (w, list) => list[Math.floor(w.rnd() * list.length)];
+const another = (w, list) => pick(w, list.length > 1 ? list.filter((id) => id !== w.last?.model) : list);
 const away = (w, x, y) => Math.hypot(w.car().x - x, w.car().y - y);
 /** 附近没有别的车再放，免得叠在一起。 */
 function clearSpot(w, way, m, reach = 45) {
@@ -50,7 +53,7 @@ export function dash(w, way, rare) {
   const m = clearSpot(w, way, t.from + w.rnd() * 160);
   if (m === null) return null;
   const grade = w.car().spec.grade, pool = (rare ? ['super', 'classic', 'gt'] : entrants[grade]).filter((id) => id !== w.car().id);
-  const model = w.host && !rare ? driveOf(w.host, 'DC'.includes(grade) ? grade : 'B') : pick(w, pool);
+  const model = w.host && !rare ? driveOf(w.host, 'DC'.includes(grade) ? grade : 'B') : another(w, pool);
   const a = vehicle(model, rare ? pick(w, [0xffb400, 0xf3f1ea, 0x155c4a]) : pick(w, paints), way, m, 1.5, t.cruise);
   a.side = null;
   const s = { phase: 'cruise', t: 0, near: 0, end: 0, place: '', lost: 0, gap: 0 };
@@ -130,10 +133,13 @@ export function dash(w, way, rare) {
 
 // ===== 搭把手 =====
 export function help(w, way) {
-  const t = T.help, model = pick(w, ['yaris', 'mini', 'camry', 'civic', 'box', 'camper']);
+  const t = T.help, model = another(w, ['yaris', 'mini', 'camry', 'civic', 'box', 'camper']);
   const spot = parking(way, ...t.at, 1, sizeOf(model), w.land);
   if (!spot) return null;
-  const cargo = w.rnd() < 0.42 ? 'word' : pick(w, ['cake', 'cake', 'eggs', 'soup']), back = cargo === 'word' ? -1 : 1;
+  // 同一趟旅程连续搭把手，换件事做。保留带话与易碎货原有的相对权重。
+  const goods = ['cake', 'cake', 'eggs', 'soup'].filter((id) => id !== w.last?.cargo);
+  const words = w.last?.cargo === 'word' ? 0 : 0.42;
+  const cargo = w.rnd() * (words + 0.58 * goods.length / 4) < words ? 'word' : pick(w, goods), back = cargo === 'word' ? -1 : 1;
   const other = pick(w, cargo === 'word' ? ['pickup', 'box', 'cruiser'] : ['camper', 'D', 'yaris', 'civic'].filter((id) => id !== model));
   const goal = parking(way, spot.m + t.leg[0], spot.m + t.leg[1], back, sizeOf(other), w.land);
   if (!goal || !plain(way, spot.m, goal.m)) return null;
@@ -439,42 +445,51 @@ function fold(w, way, m, side, R) {
 }
 
 // ===== 跟车看热闹 =====
+// 路过附近不等于发现。领路车要能停靠，玩家跟在后面约两三辆车的位置也要在实际发现圈里。
+function outing(w, way, first, size) {
+  const lead = coursePoint(way, first), choices = [];
+  const lo = first + 1100, hi = Math.min(way.length - 90, first + 3100);
+  for (const site of w.sites) {
+    if (site.kind === 'relic' || site.far || !site.rings || !site.name_zh || site.name_zh.length > 11) continue;
+    const rings = site.rings.filter(([x, y]) => Math.hypot(x - lead.x, y - lead.y) < 3400);
+    if (!rings.length) continue;
+    const seen = w.seen?.(site.id) ? 1000 : 0;
+    for (let m = lo; m <= hi; m += 12) {
+      const q = coursePoint(way, m - 14);
+      let d = Infinity;
+      for (const [x, y] of rings) d = Math.min(d, Math.hypot(q.x - x, q.y - y));
+      if (d < site.reach - 18) choices.push({ site, m, score: seen + d });
+    }
+  }
+  choices.sort((a, b) => a.score - b.score);
+  for (const { site, m } of choices) {
+    const spot = shoulder(way, m, 1, size, w.land);
+    if (spot && plain(way, first, m)) return { site, spot };
+  }
+}
 export function follow(w, way, rare) {
   const t = T.follow, first = clearSpot(w, way, t.from + w.rnd() * 120, rare ? 70 : 45);
   if (first === null || !plain(way, 300, first + t.run[0], rough)) return null;
-  const old = ['coupe', 'awd', 'camper', 'open', 'D', 'mini'], model = w.host ? driveOf(w.host, 'C') : pick(w, old), size = sizeOf(model);
-  // 先看前面有没有景点，没有就去路边的老车聚会。
-  const lead0 = coursePoint(way, first);
-  let site = null, spot = null;
-  if (!rare) for (const o of w.sites) {
-    if (!o.name_zh || o.name_zh.length > 11 || o.kind === 'relic') continue;
-    if (Math.hypot(o.start[0] - lead0.x, o.start[1] - lead0.y) > 4500) continue;
-    let best = null;
-    for (let m = first + 1100; m < Math.min(way.length - 60, first + 3100); m += 60) {
-      const q = coursePoint(way, m), d = Math.hypot(q.x - o.start[0], q.y - o.start[1]);
-      if (d < (o.kind === 'sight' ? 800 : 350) && (!best || d < best.d)) best = { d, m };
-    }
-    if (best && (spot = parking(way, Math.max(first + 1100, best.m - 260), best.m + 40, 1, size, w.land))) {
-      site = o;
-      break;
-    }
-  }
-  const gap = 8.6;
-  if (!site) for (let m = first + t.run[0]; m < Math.min(way.length - 160, first + t.run[1]) && !spot; m += 30) {
-    const row = [0, 1, 2].map((i) => shoulder(way, m + i * gap, 1, sizeOf('camper'), w.land));
-    if (row.every(Boolean)) spot = row[0];
-  }
-  if (!spot || !plain(way, first, spot.m)) return null;
+  const old = ['coupe', 'awd', 'camper', 'open', 'giulia', 'stratos', 'delta', 's14', 'rx7', 'p959', 'testa'];
+  const model = w.host ? driveOf(w.host, 'C') : another(w, old), size = sizeOf(model);
+  const trip = !rare && outing(w, way, first, size), site = trip?.site || null;
+  let spot = trip?.spot || null, spaces = null;
   const actors = [], tints = [0xa8260c, 0x2f6496, 0xe4c178, 0x39736e, 0xe6dacf];
-  const lead = vehicle(model, pick(w, tints), way, first, 1.4, t.cruise);
-  lead.side = null;
-  actors.push(lead);
+  const paint = pick(w, tints), spacing = 8.6;
   const rest = old.filter((id) => id !== model);
   const crew = [pick(w, rest)];
   crew.push(pick(w, rest.filter((id) => id !== crew[0])));
+  if (!site) for (let m = first + t.run[0]; m < Math.min(way.length - 160, first + t.run[1]) && !spot; m += 30) {
+    const row = [model, ...crew].map((id, i) => shoulder(way, m + i * spacing, 1, sizeOf(id), w.land));
+    if (row.every(Boolean)) { spaces = row; spot = row[0]; }
+  }
+  if (!spot || !plain(way, first, spot.m)) return null;
+  const lead = vehicle(model, paint, way, first, 1.4, t.cruise);
+  lead.side = null;
+  actors.push(lead);
   if (!site) crew.forEach((id, i) => {
-    const b = vehicle(id, tints[(tints.indexOf(lead.tint) + 1 + i) % 5], way, rare ? first + (i + 1) * 24 : spot.m + (i + 1) * gap, rare ? 1.4 : spot.off, rare ? t.cruise : 0);
-    b.side = rare ? null : spot.off;
+    const b = vehicle(id, tints[(tints.indexOf(lead.tint) + 1 + i) % 5], way, rare ? first + (i + 1) * 24 : spaces[i + 1].m, rare ? 1.4 : spaces[i + 1].off, rare ? t.cruise : 0);
+    b.side = rare ? null : spaces[i + 1].off;
     b.parked = !rare;
     actors.push(b);
   });
@@ -487,8 +502,14 @@ export function follow(w, way, rare) {
     return true;
   };
   const scene = {
-    kind: 'follow', way, s, actors, who: w.who, site,
-    chip: () => (s.phase === 'go' ? s.stopped ? { name: '到了', value: '停过来', k: 1 } : { name: '跟着' + scene.who, value: Math.max(0, Math.round(s.gap)), unit: '米', k: clamp(1 - s.gap / t.lost, 0, 1), bad: s.gap > t.lost * 0.72 } : null),
+    kind: 'follow', way, s, actors, who: w.who, site, spot,
+    chip() {
+      if (s.phase !== 'go') return null;
+      if (s.stopped) return { name: site?.kind === 'hotspring' ? '野温泉' : site ? '观景点' : '老车聚会',
+        value: site && !arrived(site, w.car().x, w.car().y) ? '再靠近些' : site?.kind === 'hotspring' && !w.seen?.(site.id) ? '停稳两秒' : '停过来', k: 1 };
+      if (s.remaining < 160) return { name: '前方停车', value: s.remaining, unit: '米', k: clamp(1 - s.remaining / 160, 0, 1) };
+      return { name: '跟着' + scene.who, value: Math.max(0, Math.round(s.gap)), unit: '米', k: clamp(1 - s.gap / t.lost, 0, 1), bad: s.gap > t.lost * 0.72 };
+    },
     step(dt, me) {
       s.t += dt;
       s.quiet = Math.max(0, s.quiet - dt);
@@ -496,6 +517,7 @@ export function follow(w, way, rare) {
       // 三台一起走的时候，跟在最后一台后面就行。
       const tail = actors.reduce((a, b) => (!b.parked && b.meters < a.meters ? b : a), lead), gap = tail.meters - me.m;
       s.gap = gap;
+      s.remaining = Math.max(0, spot.m - me.m);
       let want = t.cruise;
       if (s.phase === 'cruise' || s.phase === 'hail') {
         if (s.phase === 'cruise' && gap < 135 && me.off < 25) {
@@ -546,8 +568,10 @@ export function follow(w, way, rare) {
           }
           s.wait += dt;
           lead.hazard = s.wait < 14 ? 1 : 0;
-          s.still = away(w, lead.x, lead.y) < 48 && v < 2 ? (s.still || 0) + dt : 0;
-          if (s.still > 0.7) {
+          // 新温泉的跟车奖励和发现条件一致，避免玩家领钱开走却没有打卡。
+          const soak = site?.kind === 'hotspring' && !w.seen?.(site.id);
+          s.still = away(w, lead.x, lead.y) < 48 && v < (soak ? 0.12 : 2) && (!site || arrived(site, w.car().x, w.car().y)) ? (s.still || 0) + dt : 0;
+          if (s.still > (soak ? 2.12 : 0.7)) {
             const mean = s.sum / Math.max(1, s.n);
             s.result = { success: true, key: site ? 'site' : 'meet', fill: { name: site?.name_zh }, title: site ? '带到地方了' : rare ? '车队到齐了' : '老车聚会', score: +clamp(1 - mean / 160, 0.05, 1).toFixed(2), data: { site: site?.id || null, gap: Math.round(mean) }, pay: 1 };
           }
@@ -566,12 +590,12 @@ export function follow(w, way, rare) {
       if (s.phase === 'hail' || s.phase === 'go') giveWay(around, me.m, tail.meters - 6);
       for (const [i, a] of actors.entries()) {
         if (a.parked) continue;
-        const seat = spot.m + (rare ? i * gap : 0), left = seat - a.meters, on = s.phase !== 'ignored';
+        const seat = spaces?.[i] || spot, left = seat.m - a.meters, on = s.phase !== 'ignored';
         a.pull = 2.6;
         a.want = want;
         if (rare && i) a.want = Math.min(want + 1, want + (actors[0].meters + i * 24 - a.meters) * 0.3);
         if (on && left < 260) a.want = Math.min(a.want, Math.sqrt(Math.max(0, 2 * 1.7 * (left - 0.4))));
-        a.side = on && left < 52 ? spot.off : null;
+        a.side = on && left < 52 ? seat.off : null;
         if (on && left < 0.9) {
           a.want = a.speed = 0;
           a.parked = i > 0;
@@ -733,4 +757,42 @@ export function front(w, way, rare) {
   };
   return scene;
 }
-export const scenes = { dash, help, herd, follow, light, front };
+// 进区路快到镇上，窄路不方便停靠。听见电台后减速就接下路测，开过去不追问。
+export function radio(w, way) {
+  const t = T.radio, s = { phase: 'wait', t: 0, slow: 0, over: 0, left: t.run };
+  return {
+    kind: 'radio', way, s, actors: [],
+    chip: () => s.phase === 'go' ? { name: '路测', value: '≤' + t.limit, unit: 'km/h', side: s.left, k: 1 - s.left / t.run, bad: s.over > 0 } : null,
+    step(dt, me) {
+      s.t += dt;
+      const car = w.car(), slow = Math.round(me.v * 3.6) <= t.limit, on = car.hit && me.off < 8;
+      if (s.phase === 'wait') {
+        if (!s.seen) {
+          s.seen = true;
+          w.note('营地电台', 'radio', 'sample', 5);
+        }
+        s.slow = on && slow && me.v > 2 ? s.slow + dt : 0;
+        if (s.slow >= t.hold && me.m >= 30) {
+          s.phase = 'go';
+          s.engaged = true;
+          s.t = 0;
+          s.farthest = me.m;
+          w.chime('gate');
+        } else if (me.m > t.accept || me.off > 40 || s.t > 25) s.phase = 'ignored';
+      } else if (s.phase === 'go') {
+        // 只采刚开过的新路，掉头反复走、冲出路边和超速都不算。
+        s.over = slow && on ? 0 : s.over + dt;
+        if (!s.over) s.left = Math.max(0, s.left - Math.max(0, me.m - s.farthest));
+        s.farthest = Math.max(me.m, s.farthest);
+        const failed = s.over >= t.spare || s.t > t.wait || me.off > 40 || s.farthest - me.m > 60 || car.impact > 0.25;
+        if (failed || !s.left) {
+          s.phase = 'after';
+          s.result = { success: !failed, key: failed ? 'miss' : 'done', title: failed ? '路测中断' : '路况已上传',
+            data: { meters: Math.round(t.run - s.left), seconds: +s.t.toFixed(1) }, score: failed ? 0 : 1, pay: failed ? 0 : 1 };
+        }
+      } else s.gone = true;
+    },
+  };
+}
+
+export const scenes = { dash, help, herd, follow, light, front, radio };

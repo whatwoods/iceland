@@ -1,3 +1,4 @@
+import { saveWarning } from '../store.js';
 import { keyOf, speedUnit } from '../settings.js';
 import { keyText } from './settings.js';
 import manifest from '../generated/manifest.js';
@@ -34,8 +35,16 @@ export function driveMenus({ $, icon, settings, show, shell, journey }) {
       return b;
     }));
   };
+  // 存档失败只在暂停页提示，行驶中不覆盖前方视野。
+  const warning = document.createElement('span');
+  warning.className = 'save-warning';
+  warning.setAttribute('role','status');
+  const updateSave = () => { warning.textContent = saveWarning(); };
+  window.addEventListener('storage-status',updateSave);
+  $('.pause .slab').append(warning);
   // 左边的色块：平时写在哪儿，比赛里写第几名。
   sync.pause = (car, fillSign) => {
+    updateSave();
     const slab = $('.slab'), [isle, ref, name, note] = slab.children, [shore, dot] = isle.children, race = journey()?.race;
     if (race) {
       ref.textContent = race.event.class + ' 级';

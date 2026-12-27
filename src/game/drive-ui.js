@@ -4,13 +4,22 @@ import { cars } from '../drivetrain.js';
 import { drawRidge } from '../ui/ridge.js';
 import { screen as device } from '../ui/screen.js';
 import { h, num, svg } from '../shell/kit.js';
-import { levelOf, levelXP } from './progress.js';
+import { levelOf, levelXP, PHYS } from './progress.js';
 import { byId, finale } from './career.js';
 import { stampArt } from '../ui/stamps.js';
 import { alive, isElite, last as lastOne } from './elite.js';
 import { barText, fillFinish, fillGrid, lineMarks, resultExtra, verdict } from './elite-ui.js';
 import { glowBar, goldOf } from './aurora-ui.js';
 import './locals.css';
+// 遮罩淡出时触屏和手柄可能重复确认，交车与开走各执行一次。
+function once(done) {
+  let used = false;
+  return (drive) => {
+    if (used) return;
+    used = true;
+    done(drive);
+  };
+}
 const $ = (id) => document.getElementById(id);
 export const clock = (s) =>
   Math.floor(s / 60) +
@@ -18,7 +27,10 @@ export const clock = (s) =>
   String(Math.floor(s % 60)).padStart(2, '0') +
   '.' +
   String(Math.floor(s * 10) % 10);
-const short = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+const short = (time) => {
+  const s = Math.round(time);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+};
 const entrants = (e) => e.elite ? e.rivals.length + 1 : ({ road: 7, circuit: 6, cross: 4, duel: 2 })[e.type] || (['plane', 'horses'].includes(e.special) ? 2 : 1);
 const medalName = ['', '铜牌', '银牌', '金牌'];
 const typeName = { road: '公路赛', circuit: '环道赛', rally: '拉力', cross: '越野赛', expedition: '远征', duel: '对决', showcase: '奇景' };
@@ -75,7 +87,7 @@ export function gameUI(actions) {
     const go = h('button.go', { disabled: !!locked || undefined, onclick: () => actions.start(e, false, false, true) }, locked || '进场');
     entry.replaceChildren(
       h('h2', null, e.name),
-      h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(entrants(e), '辆车'), fact(goldOf(e) || short(e.medals[2]), '金牌'), best ? fact(short(best.seconds), best.phys ? '最佳' : '上次') : null),
+      h('div.facts', null, fact((e.length / 1000).toFixed(1), '公里'), fact(entrants(e), '辆车'), fact(goldOf(e) || short(e.medals[2]), '金牌'), Number.isFinite(best?.seconds) && best.seconds > 0 ? fact(short(best.seconds), best.phys === PHYS ? '最佳' : '上次') : null),
       go,
     );
   }
@@ -116,7 +128,7 @@ export function gameUI(actions) {
       ),
       r.recall ? h('p.line.recall', null, byId[e.region].host + '：' + r.recall)
         : h('p.line', null, r.ai.length ? '第' + place[r.rank] + '位发车，' + (front ? front + '在前' : local ? local + '排第' + place[order.findIndex((d) => d.name) + 1] : '追！') : typeName[e.type] + '，和时间赛跑'),
-      r.ai.length ? h('ol.rivals', null, order.map((d, i) => h('li' + (d === r.auto ? '.me' : ''), null, h('i.num', null, String(i + 1)), d === r.auto ? '你　' + cars[actions.car().id].name : d.name ? d.name + '　' + cars[d.model].name : cars[d.model].name))) : '',
+      r.ai.length ? h('ol.rivals', null, order.map((d, i) => h('li' + (d === r.auto ? '.me' : ''), null, h('i.num', null, String(i + 1)), d === r.auto ? '你　' + cars[actions.car().id].short : d.name ? d.name + '　' + cars[d.model].short : cars[d.model].short))) : '',
     );
     gridLine = canvas;
   }
@@ -162,7 +174,7 @@ export function gameUI(actions) {
     const now = performance.now();
     if (now < boardAt) return;
     boardAt = now + 250;
-    const list = [...r.ai.map((d) => [d.out ? -1 : d.finish ? Infinity : d.meters, d.name || cars[d.model].name]), [r.course.progress, cars[actions.car().id].name, 1]].sort((a, b) => b[0] - a[0]);
+    const list = [...r.ai.map((d) => [d.out ? -1 : d.finish ? Infinity : d.meters, d.name || cars[d.model].short]), [r.course.progress, cars[actions.car().id].short, 1]].sort((a, b) => b[0] - a[0]);
     const mine = r.course.progress, v = Math.max(8, Math.abs(actions.car().speed));
     while (board.children.length < list.length) board.append(h('li', null, h('i.num'), h('span'), h('b.num')));
     while (board.children.length > list.length) board.lastChild.remove();
@@ -323,6 +335,7 @@ export function gameUI(actions) {
       const [small, big] = aim.lastChild.children;
       if (small.textContent === g.text && big.textContent === g.name) return;
       small.textContent = g.text;
+      if (big.textContent === g.name) return;
       big.textContent = g.name;
       aim.classList.remove('fresh');
       void aim.offsetWidth;
@@ -330,9 +343,10 @@ export function gameUI(actions) {
     },
     /** 盖章：章砸下来，再报名字和奖励。 */
     stamp(s, done) {
-      if (s.elite) return fillFinish(seal, s.elite, actions, done);
-      const r = byId[s.id], last = s.id === 'finale', gift = s.car ? cars[s.car].name + (s.money ? '　折 ' + num(s.money) + ' 克朗' : '') : num(s.money) + ' 克朗';
-      const drive = s.car && !s.money;
+      const finish = once(done);
+      if (s.elite) return fillFinish(seal, s.elite, actions, finish);
+      const r = byId[s.id], last = s.id === 'finale', gift = s.car ? cars[s.car].name + (s.money ? (s.silver ? '　+' : '　折 ') + num(s.money) + ' 克朗' : '') : num(s.money) + ' 克朗';
+      const drive = s.car && (s.silver || !s.money);
       seal.className = 'modal' + (s.silver ? ' silver' : '');
       seal.replaceChildren(
         h('div.splash'),
@@ -342,28 +356,29 @@ export function gameUI(actions) {
           h('h2', null, last ? finale.name : r.name),
           h('p', null, last ? '一圈跑完，护照合上。' : s.silver ? r.host + '：冬天也拦不住你。' : r.host + '：' + r.done),
           h('p.award', null, gift)),
-        h('footer', null, h('button.go', { onclick: () => { seal.hidden = true; done(drive); } }, drive ? '领车' : '接着开')),
+        h('footer', null, h('button.go', { onclick: () => { seal.hidden = true; finish(drive); } }, drive ? '领车' : '接着开')),
       );
       seal.hidden = false;
     },
     /** 新车：名字由车后大字给，这里只放档次和「开走」。 */
     prize(car, done) {
+      const finish = once(done);
       prize.replaceChildren(
         h('p.got', null, '归你了'),
-        h('footer', null, h('span.cls.' + car.grade.toLowerCase(), null, car.grade), h('button.go', { onclick: () => { prize.hidden = true; done(); } }, '开走')),
+        h('footer', null, h('span.cls.' + car.grade.toLowerCase(), null, car.grade), h('button.go', { onclick: () => { prize.hidden = true; finish(); } }, '开走')),
       );
       prize.hidden = false;
     },
     freeze(image, name) {
-      freeze.firstChild.src = image;
-      freeze.lastChild.textContent = name;
-      freeze.hidden = false;
-      return new Promise((resolve) =>
-        setTimeout(() => {
-          freeze.hidden = true;
-          resolve();
-        }, 1100),
-      );
+      const preview=freeze.firstChild;
+      queue.say(name,'',3,(on)=>{
+        freeze.hidden=!on;
+        if(!on)return;
+        preview.hidden=false;
+        preview.onerror=()=>{preview.hidden=true;};
+        preview.src=image;
+        freeze.lastChild.replaceChildren(h('small',null,'明信片已收录'),h('b',null,name));
+      },{rank:3,life:18,key:'postcard'});
     },
   };
 }

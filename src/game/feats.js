@@ -5,11 +5,13 @@
 // 每秒结一次账，只在自由驾驶时；每步只记车上的几个数，不碰存档里的表。
 import locations from '../../docs/data/landmarks.json' with { type: 'json' };
 import content from '../generated/events.js';
-import { cars } from '../drivetrain.js';
+import { cars, isTwoWheel } from '../drivetrain.js';
 import { entryGrade, PARTS } from '../drive/parts.js';
 import { project } from '../world/projection.js';
 import { on, tell } from './bus.js';
+import { arrived } from './arrive.js';
 import { regions, second, stampCount, won } from './career.js';
+import { rows as eliteRows, taken } from './elite.js';
 import { lead } from './locals.js';
 import { addLivery } from './prizes.js';
 import { reward } from './progress.js';
@@ -30,10 +32,11 @@ const shotSpots = sights.map((s) => ({ id: s.id, at: project(s.lat, s.lon), from
 const falls = ['seljalandsfoss', 'skogafoss', 'gullfoss', 'svartifoss', 'hengifoss', 'dettifoss', 'godafoss', 'kirkjufellsfoss'];
 const relics = locations.filter((s) => s.kind === 'relic').map((s) => s.id);
 const shows = content.events.filter((e) => e.special && 'DCB'.includes(e.class)).map((e) => e.id);
-const elite = content.events.filter((e) => 'AS'.includes(e.class)).map((e) => e.id);
-/** 车库两枚的三档：三台、过半、全部，跟着车单走。拿到过的档记在存档里，车多了也不收回。 */
-const fleet = Object.keys(cars).length, garage = [3, Math.round((fleet * 4) / 7), fleet];
-const twoWheel = ['C', 'open', 'camper', 'coupe', 'gt'];
+const elite = eliteRows(content.events);
+/** 拥有半数、全部；赢过八分之三、四分之三。扩充车单后，老档已拿到的档次照旧。 */
+const fleet = Object.keys(cars).length;
+const garage = [5, Math.ceil(fleet / 2), fleet];
+const winners = [3, Math.ceil(fleet * 3 / 8), Math.ceil(fleet * 3 / 4)];
 
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const seen = (ids) => (p) => ids.filter((id) => p.discoveries.includes(id)).length;
@@ -74,7 +77,7 @@ export const feats = [
   row('race', 'run', '连胜', '连着赢 {n} 场', '见好就收？没听说过。', [3, 6, 12], count('streak'), { unit: '场' }),
   row('race', 'hard', '不用让', '困难难度下赢 {n} 场有对手的赛事', '他们没让，你也没客气。', [1, 10, 30], count('hard'), { unit: '场', title: '不用让' }),
   row('race', 'show', '奇景', '跑完 {n} 场奇景赛', '飞机、熔岩、落日、马、沙尘、极光。', [1, 3, 6], (p) => shows.filter((id) => p.finishes[id]).length, { unit: '场' }),
-  row('race', 'elite', '快车道', 'A、S 级赛事赢下 {n} 场', '贵有贵的道理。', [1, Math.max(2, Math.ceil(elite.length / 2)), Math.max(3, elite.length)], (p) => elite.filter((id) => p.finishes[id]?.place === 1).length, { unit: '场', when: () => elite.length > 2, title: '快车道' }),
+  row('race', 'elite', '快车道', '拿下 {n} 场名路赛事', '贵有贵的道理。', [1, Math.max(2, Math.ceil(elite.length / 2)), Math.max(3, elite.length)], (p) => elite.filter((e) => taken(p, e)).length, { unit: '场', when: () => elite.length > 2, title: '快车道' }),
   row('race', 'clean', '一漆不掉', '困难难度下全程什么都没碰，拿第一', '还车的时候，押金全退。', [1], flag('clean'), { hard: true, title: '一漆不掉', coat: 'f-lava' }),
   row('race', 'small', '小个子', '开 Jimny 赢一场 B 级以上的赛事', '它自己也没想到。', [1], flag('small'), { hard: true, title: '小个子' }),
   row('race', 'van', '货到付款', '开 Hiace 赢一场 C 级以上的赛事', '后面还装着货。', [1], flag('van'), { hard: true, title: '送货的' }),
@@ -105,9 +108,9 @@ export const feats = [
   row('view', 'sand', '眯着眼', '沙尘里开 3 公里', '车洗了，又没完全洗。', [3], count('sand'), { unit: '公里' }),
 
   row('car', 'own', '钥匙', '车库里有 {n} 台车', '哪把开哪台来着。', garage, (p) => p.owned.length, { unit: '台', title: '全套钥匙' }),
-  row('car', 'relic', '荒原遗车', '找到 {n} 台遗车', '锈是真的，还能开也是真的。', [1, 6, 12], seen(relics), { unit: '台' }),
+  row('car', 'relic', '荒原遗车', '找到 {n} 处遗车', '有的还能开，有的只剩车漆。', [1, Math.ceil(relics.length / 2), relics.length], seen(relics), { unit: '处' }),
   row('car', 'old', '老伙计', '一台车陪你开 {n} 公里', '座椅已经是你的形状了。', [100, 400, 1200], oldest, { unit: '公里', title: '念旧的' }),
-  row('car', 'all', '谁都能赢', '用 {n} 台不同的车赢过比赛', '不是车的问题。也不是你的问题。', garage, size('winners'), { unit: '台' }),
+  row('car', 'all', '谁都能赢', '用 {n} 台不同的车赢过比赛', '不是车的问题。也不是你的问题。', winners, size('winners'), { unit: '台' }),
   row('car', 'lit', '熟能生巧', '点亮 {n} 格天赋', '它现在知道你要干什么。', [1, 12, 40], lit, { unit: '格' }),
   row('car', 'coat', '衣柜', '攒 {n} 套独有涂装', '车比人会穿。', [2, 8, 20], (p) => p.prizes?.liveries?.length || 0, { unit: '套' }),
   row('car', 'rich', '克朗', '一共挣到 {n} 克朗', '够买不少热狗。', [100000, 1000000, 4000000], (p) => p.earned, { unit: '克朗' }),
@@ -266,11 +269,17 @@ export const looked = (p) => (p.feats.fresh = []);
 /**
  * world 是记录器看外面的窗口，测试里换成假的：
  *   car()、season()、weather()、hour()、sun() 太阳高度、curtain() 极光、rain()、sand()、wind()、flakes()、
- *   view() 镜头、forest(x, y)。
+ *   view() 镜头、forest(x, y)、sites 旅程使用的景点和温泉停车圈。
  */
 export function recorder(world) {
   let p = null, last = null, clock = 0, race = null, touches = [], half = 0, saved = 0, day = null, skies = [], purse = null, still = 0;
   const peak = { slip: 0, air: false, hit: false, back: 0 };
+  // 地理坐标与原摄影机位仍然有效，导航带去的路肩、干岸也与发现判定一致。
+  const parking = new Map(world.sites?.filter((s) => s.rings).map((s) => [s.id, s]));
+  const atStop = (id, x, y) => {
+    const s = parking.get(id);
+    return !!s && arrived(s, x, y);
+  };
   let was = null;
   const best = (key, v) => { const n = p.feats.n; if (v > (n[key] || 0)) n[key] = v; };
   const mark = (key) => { p.feats.n[key] = 1; };
@@ -286,7 +295,7 @@ export function recorder(world) {
     if (r !== race) { race = r; touches = []; half = saved = 0; was = null; }
     if (r?.phase === 'running') racing(car, r, hit);
     // 倒车：一停、一往前就从头算。
-    if (car.speed < -0.5) { peak.back -= car.speed * dt; if (peak.back > (p.feats.n.back || 0)) p.feats.n.back = Math.min(500, peak.back); } else if (car.speed > 0.5) peak.back = 0;
+    if (car.speed < -0.5) { peak.back -= car.speed * dt; if (peak.back > (p.feats.n.back || 0)) p.feats.n.back = Math.min(500, peak.back); } else peak.back = 0;
     if ((clock += dt) < 1) return false;
     second(car, clock);
     clock = 0;
@@ -305,10 +314,18 @@ export function recorder(world) {
     was ||= {};
     was.t = r.elapsed; was.hit = hit; was.righted = car.righted || 0; was.x = car.x; was.y = car.y;
   }
+  // 传送不继承上一段倒车里程、停车时长或瞬时车速。不清比赛中已记录的碰撞。
+  function resetPosition() {
+    wipe();
+    clock = still = peak.back = 0;
+    last = null;
+  }
   function enter(progress) {
     p = progress;
     open(p);
-    last = null; day = null; skies = []; still = 0;
+    resetPosition();
+    race = was = day = null;
+    touches = []; skies = []; half = saved = 0;
     purse = { cars: p.owned.length, money: p.money };
   }
   const zero = (key) => { const f = featOf[key], n = p.feats.n, name = key.split('-')[1]; if (!done(p, f)) n[name] = 0; };
@@ -323,7 +340,7 @@ export function recorder(world) {
       // 两秒都这么快才算，落地弹一下的不算。
       if (same) best('top', Math.floor(Math.min(v, last.v)));
       if (edge?.highland) { add('high'); if (season === 'winter') add('snow'); }
-      if (/^F/.test(attr?.[0] || '') && twoWheel.includes(car.id)) mark('rent');
+      if (/^F/.test(attr?.[0] || '') && isTwoWheel(car.id)) mark('rent');
       if (world.sand() > 0.5) add('sand');
       if (world.view() === 'cockpit' && (world.wind() > 0.8 || world.sand() > 0.5 || world.flakes() > 0.5 || world.rain() > 0.6)) add('pane');
       // 守法：有编号的柏油路，超过就从头来；停车、等羊都不算违章。
@@ -341,10 +358,10 @@ export function recorder(world) {
       }
     }
     // 停着的时候。
-    still = v < 1 ? still + dt : 0;
+    still = !race && v < 1 ? still + dt : 0;
     if (!race && still >= 3 && still < 3 + dt * 1.5) {
       const near = ([x, y], r) => Math.hypot(car.x - x, car.y - y) < r;
-      if (season === 'winter' && springs.some((s) => near(s.at, 60))) mark('bath');
+      if (season === 'winter' && springs.some((s) => near(s.at, 60) || atStop(s.id, car.x, car.y))) mark('bath');
       if (near(HOTDOG, 90)) mark('dog');
       if (world.forest(car.x, car.y)) mark('forest');
     }
@@ -414,7 +431,11 @@ export function recorder(world) {
     on('photo', ({ p: q, x, y }) => {
       if (q !== p) enter(q);
       const n = p.feats.n;
-      for (const s of shotSpots) if ([s.at, s.from].some(([a, b]) => Math.hypot(a - x, b - y) < s.reach) && !(n.shots ||= []).includes(s.id)) n.shots.push(s.id);
+      for (const s of shotSpots) {
+        if (n.shots?.includes(s.id)) continue;
+        const near = [s.at, s.from].some(([a, b]) => Math.hypot(a - x, b - y) < s.reach);
+        if (near || atStop(s.id, x, y)) (n.shots ||= []).push(s.id);
+      }
     }),
     on('roam', ({ p: q, kind, success }) => {
       if (q !== p) enter(q);
@@ -424,5 +445,5 @@ export function recorder(world) {
       if (kind && !(n.kinds ||= []).includes(kind)) n.kinds.push(kind);
     }),
   ];
-  return { step, enter, stop: () => offs.forEach((off) => off()) };
+  return { step, enter, resetPosition, stop: () => offs.forEach((off) => off()) };
 }

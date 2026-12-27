@@ -4,6 +4,14 @@ export const profiles = {
   high: { scale: 1, detail: 2 },
 };
 
+// 自动换档会瞬间调整分辨率。路旁的可见距离用同一条连续曲线，在一秒内走完一档。
+export function sceneryStep(level, target, dt) {
+  return level + Math.min(Math.max(target-level, -dt), dt);
+}
+export function atDetail(level, low, mid, high) {
+  return level <= 1 ? low + (mid-low)*level : mid + (high-mid)*(level-1);
+}
+
 const forcedTiers = new Map([['流畅', 'low'], ['均衡', 'mid'], ['精致', 'high']]);
 export const forcedTier = (value) => Object.prototype.hasOwnProperty.call(profiles,value) ? value : forcedTiers.get(value);
 

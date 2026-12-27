@@ -6,7 +6,7 @@
 //   follow 自由驾驶跟不跟本周季节；own 自己选的季节；snow 章数不够也要下雪的那一周；log 旧周 { 周号: [done, gifts, paid] }；days 每日领过的位。
 import content from '../generated/events.js';
 import locations from '../../docs/data/landmarks.json' with { type: 'json' };
-import { cars } from '../drivetrain.js';
+import { cars, isTwoWheel } from '../drivetrain.js';
 import { project } from '../world/projection.js';
 import { trips } from './trips.js';
 import { on, tell } from './bus.js';
@@ -54,23 +54,32 @@ const skies = {
   winter: [['下雪', 'snow', 12.5], ['极光夜', 'clear', 21.5], ['晴雪', 'clear', 13], ['寒风', 'wind', 14]],
   spring: [['雨后', 'cloudy', 10.5], ['早雾', 'fog', 8.5], ['长傍晚', 'clear', 18.5], ['春雨', 'rain', 13]],
 };
-const wild = ['D', 'box', 'pickup', 'B', 'buggy'], two = ['C', 'open', 'camper', 'coupe', 'gt'];
+const wild = id => cars[id]?.discipline === 'offroad';
 const upTo = (g) => (id) => 'DCBAS'.indexOf(cars[id].grade) <= 'DCBAS'.indexOf(g);
 // 每个主题至少容得下开局的 Jimny 或首赛赢的 GTI，新手也进得去。
 export const rules = [
   { name: '小车杯', limit: 'C 级以下', fits: upTo('C'), types: ['road', 'circuit'], classes: 'DC' },
-  { name: '越野杯', limit: '只收越野车', fits: (id) => wild.includes(id), types: ['cross'], classes: 'DCB' },
+  { name: '越野杯', limit: '只收越野车', fits: wild, types: ['cross'], classes: 'DCB' },
   { name: '街道杯', limit: '什么车都行', fits: () => true, types: ['circuit'], classes: 'DCB' },
-  { name: '两驱杯', limit: '只收两驱车', fits: (id) => two.includes(id), types: ['road', 'circuit'], classes: 'DC' },
+  { name: '两驱杯', limit: '只收两驱车', fits: isTwoWheel, types: ['road', 'circuit'], classes: 'DC' },
   { name: '泥地杯', limit: 'C 级以下', fits: upTo('C'), types: ['cross'], classes: 'DC' },
   { name: '长路杯', limit: 'B 级以下', fits: upTo('B'), types: ['road'], classes: 'CB' },
 ];
 const drivers = ['比亚尼', '希尔达', '斯诺里', '卡特拉', '托尔', '弗蕾娅', '阿斯塔', '马格努斯', '莉娅', '埃利', '索尔维', '古纳尔'];
 // 单子第二件：这台车拿手的事。kind 是连段里的名字（activities.js 的 tricks）。
 const feats = { 漂移: 12, 飞跃: 4, 越野: 20, 好弯: 5, 全速: 4, 擦身: 4 };
-const strong = {
+// 第一版的发车顺序用于保持赛历随机数序列和已经发出的单子。新车单独洗牌。
+const launch = {
   D: ['越野', '飞跃'], C: ['好弯', '漂移'], box: ['越野', '飞跃'], open: ['好弯', '漂移'], pickup: ['飞跃', '越野'], camper: ['擦身', '好弯'], awd: ['漂移', '越野'],
   B: ['越野', '飞跃'], coupe: ['漂移', '好弯'], gt: ['全速', '好弯'], buggy: ['飞跃', '越野'], ev: ['全速', '擦身'], classic: ['漂移', '越野'], super: ['全速', '漂移'],
+};
+const launchIds = Object.keys(launch), fleet = Object.keys(cars);
+const traits = {
+  road: ['好弯', '擦身'], gravel: ['漂移', '好弯'], offroad: ['越野', '飞跃'],
+};
+const strong = {
+  ...launch, rx7: ['漂移', '好弯'], s14: ['漂移', '擦身'], m3: ['全速', '漂移'], f150: ['飞跃', '越野'],
+  p959: ['好弯', '全速'], r8: ['全速', '好弯'], baja: ['飞跃', '越野'], turbo: ['好弯', '全速'],
 };
 const site = (id) => locations.find((s) => s.id === id);
 const ordinary = content.events.filter((e) => !e.special && !e.intro && !e.elite);
@@ -88,7 +97,10 @@ export function weekOf(i) {
   const spots = [near(['speed', 'zone']), near(['drift']), near(['jump'])].map((c) => ({ item: c, need: ['speed', 'zone'].includes(c.type) ? 2 : 1 }));
   // 拍照的地方：公路之旅的终点，终点没有名字就用起点。
   const named = trip.stops.filter((s) => typeof s === 'string'), sight = site(typeof trip.stops[trip.stops.length - 1] === 'string' ? named[named.length - 1] : named[0]);
-  const order = shuffle(Object.keys(cars), roll), star = Object.keys(cars)[deal(i, Object.keys(cars).length, 'star')];
+  // 已经排好的赛程、对手和打卡点不能因为扩车库一起换掉。
+  const oldOrder = shuffle(launchIds, roll);
+  const order = i < 2 ? oldOrder : shuffle(fleet, dice('garage' + i));
+  const star = i < 2 ? launchIds[deal(i, launchIds.length, 'star')] : fleet[deal(i - 2, fleet.length, 'loan')];
   const race = Object.fromEntries(['wild', 'road'].map((kind) => {
     const list = ordinary.filter((e) => !races.includes(e) && (kind === 'wild' ? ['cross', 'rally'] : ['road', 'circuit']).includes(e.type));
     const here = list.filter((e) => e.region === trip.region);
@@ -106,9 +118,12 @@ export function weekOf(i) {
   kept.set(i, w);
   return w;
 }
-/** 四件单子，贴着玩家有的那台车。 */
+/** 单子跟着本周的车，借车也能做。 */
 export function listOf(week, id) {
-  const kind = strong[id][week.feat], race = week.race[wild.includes(id) || id === 'classic' ? 'wild' : 'road'];
+  const kind = (strong[id] || traits[cars[id].discipline])[week.feat];
+  // 保留已发布车单的抽签顺序。新砂石车可以跑拉力，遇到需要长行程悬挂的越野赛就用同周的公路赛。
+  const rough = wild(id) || id === 'classic' || (!launch[id] && cars[id].discipline === 'gravel' && week.race.wild.type === 'rally');
+  const race = week.race[rough ? 'wild' : 'road'];
   return [
     { kind: 'sit', name: '开上' + cars[id].name, km: 1 },
     { kind: 'feat', feat: kind, need: feats[kind], name: kind + ' ' + feats[kind] + ' 次' },
@@ -141,7 +156,7 @@ export function thisWeek(p, now = clock.now()) {
   // 拨钟回到做过的周：做完的、领过的都还在，不会再给一次。
   const [done, gifts, paid] = w.log[i] || [0, 0, 0], week = weekOf(i);
   delete w.log[i];
-  Object.assign(w, { i, done, gifts, paid, main: [null, null, null], count: 0, from: null, car: week.order.find((id) => p.owned.includes(id)) || 'D' });
+  Object.assign(w, { i, done, gifts, paid, main: [null, null, null], count: 0, from: null, car: week.order[0] });
   return w;
 }
 function finish(p, w, kind, n, name, units = 0) {

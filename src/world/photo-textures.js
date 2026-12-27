@@ -169,7 +169,7 @@ async function picture(name, flipY, wrap, size) {
   }
   const t = new T.Texture(source);
   t.flipY = flipY;
-  // 云图只有灰度，单通道省显存。天空只按原尺寸取样，多级纹理留给水面：浪越乱，映的云越糊。
+  // 云图只有灰度，单通道省显存。天空按像素张角取 mip，水面反射按浪坡大小取 mip。
   if (cloud) t.format = T.RedFormat;
   if (wrap) t.wrapS = T.RepeatWrapping;
   if (name.startsWith('lichen')) t.wrapT = T.RepeatWrapping;
@@ -211,12 +211,12 @@ export async function photoTextures() {
   photos.forEach(([key], i) => {
     u[key] = { value: previews[i] };
   });
-  let sequence = 0,
-    requested;
+  let sequence = 0, requested, loaded;
   async function change(profile) {
     if (requested === profile) return;
     requested = profile;
     const id = ++sequence;
+    loaded = null;
     const size = { high: 512, mid: 256, low: 128 }[profile];
     const [maps, images] = await Promise.all([
       groundMaps(size, false),
@@ -236,7 +236,15 @@ export async function photoTextures() {
       if (id === sequence) uniform.value = texture;
     }
     // 路面近景图放在最后，没到之前用共用图集。
+    if (id !== sequence) return;
     await detail(profile, id);
+    if (id === sequence) loaded = profile;
   }
-  return { u, change };
+  return { u, get loaded() { return loaded; }, change: async profile => {
+    try { await change(profile); }
+    catch (err) {
+      if (requested === profile) requested = undefined;
+      throw err;
+    }
+  } };
 }

@@ -49,23 +49,39 @@ export function snapRoad(roads, x, y) {
       }
   return best;
 }
+// 一个落点有时需要试几个来车方向。每次寻路同步完成，同一路网可共用搜索表。
+// 只重置距离，父节点和道路仅在本次距离已写入时访问。返回的路线持有自己的分段。
+const searches = new WeakMap();
+function workspace(roads) {
+  const n = roads.links.length;
+  let w = searches.get(roads);
+  if (!w || w.cost.length !== n) {
+    w = { cost: new Float64Array(n), parents: new Int32Array(n), arcs: new Array(n), dirs: new Int8Array(n) };
+    searches.set(roads, w);
+  }
+  w.cost.fill(Infinity);
+  return w;
+}
 const position = (h) => h.s.along + h.t * h.s.len;
 export function shortest(roads, start, finish) {
   const a = start.s.edge,
     b = finish.s.edge,
     u = position(start),
     v = position(finish);
-  const prev = new Array(roads.links.length),
-    cost = new Float64Array(prev.length).fill(Infinity),
-    heap = new Heap();
   const startDir = roadDirection(a.id),
     endDir = roadDirection(b.id);
   let best = a === b && (!startDir || (v - u) * startDir >= 0) ? Math.abs(u - v) : Infinity,
     end = -1;
+  const enterA = endDir === -1 && v > 0 ? Infinity : v;
+  const enterB = endDir === 1 && v < b.length ? Infinity : b.length - v;
+  const { parents, arcs, dirs, cost } = workspace(roads),
+    heap = new Heap();
   function insert(node, distance, from, edge, dir) {
     if (distance >= cost[node]) return;
     cost[node] = distance;
-    prev[node] = [from, edge, dir];
+    parents[node] = from;
+    arcs[node] = edge;
+    dirs[node] = dir;
     heap.push(node, distance);
   }
   if (startDir !== 1 || u === 0) insert(a.a, u, -1, a, -1);
@@ -74,14 +90,8 @@ export function shortest(roads, start, finish) {
     const [n, d] = heap.pop();
     if (d > best) break;
     if (d !== cost[n]) continue;
-    for (const [target, extra] of [
-      [b.a, endDir === -1 && v > 0 ? Infinity : v],
-      [b.b, endDir === 1 && v < b.length ? Infinity : b.length - v],
-    ])
-      if (n === target && d + extra < best) {
-        best = d + extra;
-        end = n;
-      }
+    if (n === b.a && d + enterA < best) { best = d + enterA; end = n; }
+    if (n === b.b && d + enterB < best) { best = d + enterB; end = n; }
     for (const [e, dir] of roads.links[n]) {
       if (roadDirection(e.id) === -dir) continue;
       insert(dir > 0 ? e.b : e.a, d + e.length, n, e, dir);
@@ -93,7 +103,7 @@ export function shortest(roads, start, finish) {
   else {
     edges.push([b, end === b.a ? 0 : b.length, v]);
     for (let n = end; n !== -1; ) {
-      const [from, e, dir] = prev[n];
+      const from = parents[n], e = arcs[n], dir = dirs[n];
       edges.push([e, from === -1 ? u : dir > 0 ? 0 : e.length, dir > 0 ? e.length : 0]);
       n = from;
     }

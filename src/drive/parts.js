@@ -50,7 +50,13 @@ export const SETS = {
 };
 
 /** 原厂性能分。车级就是分段：D 300 以下，C 450，B 600，A 800，再往上 S。 */
-export const SCORE = { camper: 148, D: 236, box: 326, pickup: 352, C: 392, open: 404, B: 476, coupe: 522, awd: 562, buggy: 664, gt: 708, ev: 724, classic: 846, super: 902 };
+export const SCORE = {
+  camper: 148, D: 236, giulia: 256, mini: 282, delta: 295,
+  box: 326, pickup: 352, duster: 370, C: 392, open: 404, s14: 410, rx7: 425, stratos: 445,
+  B: 476, wrangler: 484, f150: 501, coupe: 522, civic: 544, awd: 562, a45: 570, m3: 594,
+  buggy: 664, baja: 672, testa: 690, gt: 708, ev: 724, r8: 774, p959: 780,
+  raid: 825, classic: 846, super: 902, turbo: 918,
+};
 export const GRADES = 'DCBAS';
 const BANDS = [300, 450, 600, 800, 1000];
 export const gradeAt = (score) => GRADES[BANDS.findIndex((v) => score < v)] || 'S';

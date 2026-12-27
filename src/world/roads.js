@@ -89,6 +89,7 @@ export class Roads {
       if (nodes.length % 64 === 0) yield;
     }
     const joins = yield* roadJoins(graph, nodes);
+    let ringStart = 0; // 仅累计 1 号路的首发桩号，车道修形不改变在途存档的里程格。
     for (let e = 0; e < graph.edges.length; e++) {
       const [a, b, k, line] = graph.edges[e];
       let attr = graph.attrs[k];
@@ -124,6 +125,10 @@ export class Roads {
       const [originX, originY] = points[0];
       const coords = new Float32Array(points.length * 4);
       const edge = { id: e, a, b, attr, highland, street, village, access, half, originX, originY, referenceLength, coords, segs: new Array(points.length - 1) };
+      if (attr[0] === '1') {
+        edge.ringStart = ringStart;
+        ringStart += referenceLength;
+      }
       this.edges[e] = edge;
       let distance = 0,
         count = 0;
@@ -196,12 +201,12 @@ export class Roads {
       }
     return set;
   }
-  nearest(x, y, r = 18, result = {}) {
+  nearest(x, y, r = 18, result = {}, segments) {
     let best = null;
-    const candidates =
+    const candidates = segments ?? (
       r <= cellMargin
         ? this.grid.get(Math.floor(y / cell) * 8192 + Math.floor(x / cell)) || empty
-        : this.nearby(x, y, r);
+        : this.nearby(x, y, r));
     let distance = r * r,
       along = 0;
     const list = Array.isArray(candidates) ? candidates : Array.from(candidates);

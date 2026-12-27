@@ -946,6 +946,45 @@ body.phone #entry .facts > :nth-child(n + 2) {
   background: rgba(255, 255, 255, 0.14);
   color: var(--soft);
 }
+/* 道路提示和赛事入口只使用踏板、车速之外的空间。 */
+body.phone #journey {
+  --notice-room: calc(100% - var(--L) - var(--R) - 19.15rem - 16.4rem * var(--pedal, 1));
+}
+body.phone #activity, body.phone #entry {
+  max-width: max(9.9rem, var(--notice-room));
+  clip-path: polygon(1.2rem 0, 100% 0, calc(100% - 1.2rem) 100%, 0 100%);
+}
+body.phone #activity {
+  padding: .7rem 1.65rem .9rem;
+  line-height: 1.2;
+}
+body.phone #entry h2, body.phone #entry .go, body.phone #activity b { text-wrap: balance; }
+body.phone #activity b { font-size: 1.85rem; }
+body.phone #activity span { font-size: 1.45rem; }
+body.phone.lefty #entry { left: auto; right: var(--R); }
+body.phone #entry {
+  width: max-content;
+  white-space: normal;
+  height: auto;
+  min-height: 6.6rem;
+  padding: 0 0 0 1.8rem;
+  gap: 1rem;
+}
+body.phone #entry h2 { font-size: 2rem; line-height: 1.1; overflow-wrap: anywhere; }
+body.phone #entry .go { padding: .7rem 2.1rem; font-size: 2.1rem; flex-shrink: 0; }
+body.phone #entry .go:disabled { max-width: 55%; font-size: 1.6rem; }
+@media (max-width: 760px) {
+  body.phone #entry .facts { display:none; }
+}
+@media (max-width: 650px) {
+  body.phone #activity { padding-inline: 1.45rem; line-height: 1.16; }
+  body.phone #activity b { font-size: 1.6rem; }
+  body.phone #activity span { font-size: 1.25rem; }
+  body.phone #entry { padding: .7rem 0 0; flex-direction:column; gap:.65rem; }
+  body.phone #entry h2 { font-size: 1.7rem; text-align:center; padding: 0 1.6rem; }
+  body.phone #entry .go, body.phone #entry .go:disabled { min-height:4.6rem; max-width:100%; clip-path:none; padding:.8rem 1.6rem; }
+}
+body.phone.lefty #hud.pad :is(#entry, #activity) { left: var(--L); right:auto; }
 
 /* ===== 赛前 ===== */
 #hud .modal {
@@ -1195,6 +1234,12 @@ body.phone #race-result .gains {
 .opening .minimap {
   visibility: hidden;
 }
+#hud.pad #skip::before,
+#hud.pad #entry .go:enabled::before {
+  content: '十字键 ↑';
+  margin-right: .8rem;
+  font-size: .76em;
+}
 .landed #skip {
   display: none;
 }
@@ -1251,22 +1296,37 @@ body.phone #race-result .gains {
 .film #board {
   visibility: hidden;
 }
+/* 景点收集与其它路遇共用提示队列，不盖住驾驶视野。 */
 #freeze {
-  inset: 0;
-  z-index: 9;
+  left: var(--L);
+  bottom: var(--B);
   margin: 0;
-  display: grid;
-  place-content: center;
-  background: var(--k);
+  padding: .5rem 2.3rem .5rem .6rem;
+  background: var(--ink);
+  clip-path: var(--cut);
+  display: flex;
+  gap: .85rem;
+  align-items: center;
+  animation: rise .25s both;
 }
 #freeze img {
-  height: 78vh;
-  border: 0.6rem solid #fff;
+  height: 5.2rem;
+  width: 9.2rem;
+  object-fit: cover;
+  clip-path: var(--cut-s);
 }
-#freeze figcaption {
-  font-size: 2.6rem;
-  text-align: right;
+#freeze small { display: block; font-size:1.27rem; color:var(--y); }
+#freeze b {
+  display:block;
+  font-size:1.8rem;
+  max-width:17rem;
+  line-height:1.2;
 }
+body.pc #freeze {bottom:calc(var(--B) + 24rem); padding:.8rem 3.4rem .8rem 1rem; gap:1.6rem;}
+body.pc #freeze img {width:15.6rem;height:8.8rem;}
+body.pc #freeze b {max-width:25rem;font-size:2.65rem;}
+body.pc #freeze small {font-size:1.9rem;}
+body.phone.lefty #freeze {left:auto;right:var(--R);}
 body.postcard > :not(#world) {
   visibility: hidden;
 }
@@ -1337,6 +1397,16 @@ body.postcard > :not(#world) {
 body.pc .slab svg {
   width: 52rem;
 }
+.slab .save-warning {
+  margin-top: 1rem;
+  font-size: 1.6rem;
+  background: var(--k);
+  color: white;
+  padding: .4rem .8rem;
+  align-self: flex-start;
+}
+.slab .save-warning:empty { display: none; }
+body.pc .slab .save-warning { font-size: 2.3rem; }
 .slab .ref {
   font-size: 5.6rem;
   line-height: 1;
@@ -1997,3 +2067,83 @@ output {
   right: 0;
   z-index: 1;
 }
+
+/* 舱内的转速和挡位随车保留。缩短表盘，避免横在方向盘和导航屏上面。 */
+#hud .dial.cabin {
+  --meter: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(.7rem * var(--meter));
+  width: calc(13rem * var(--meter));
+  height: calc(4.9rem * var(--meter));
+  padding: 0 calc(1.25rem * var(--meter)) calc(.5rem * var(--meter)) 0;
+  background: linear-gradient(105deg, rgba(12,14,17,.36), rgba(12,14,17,.84));
+  clip-path: var(--cut-s);
+  transform: none;
+}
+body.pc #hud .dial.cabin { --meter: 1.55; }
+#hud .dial.cabin .v {
+  font-size: calc(3.42rem * var(--meter));
+  letter-spacing: -.035em;
+}
+#hud .dial.cabin .side {
+  display: grid;
+  gap: .12rem;
+  line-height: 1;
+  justify-items: center;
+}
+#hud .dial.cabin .gear { font-size: calc(1.9rem * var(--meter)); }
+#hud .dial.cabin .u { font-size: calc(1.02rem * var(--meter)); }
+#hud .dial.cabin .revs {
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(.4rem * var(--meter));
+}
+#hud .dial.cabin.hot .rev { background: #ff563c; }
+
+/* 全岛和街道共用的地图工具 */
+.chart-switch {
+  position:absolute;
+  display:flex;
+  gap:.24rem;
+  top:var(--T);
+  right:var(--R);
+}
+.chart-switch button {
+  width:4.8rem;
+  height:4.8rem;
+  display:grid;
+  place-items:center;
+  background:#101617ec;
+  color:#f2f6f6;
+}
+.chart-switch button:first-child { clip-path:polygon(.85rem 0,100% 0,100% 100%,0 100%); }
+.chart-switch button:last-child { clip-path:polygon(0 0,100% 0,calc(100% - .85rem) 100%,0 100%); }
+.chart-switch svg { width:2.4rem; height:2.4rem; fill:none; stroke:currentColor; stroke-linecap:round; stroke-linejoin:round; stroke-width:2; }
+.chart-switch .chart-locate { margin-right:.6rem; color:var(--y); }
+.chart-switch button:active,body.pc .chart-switch button:hover { background:var(--y); color:var(--k); }
+.chart-switch button:disabled { opacity:.4; }
+.chart-legend {
+  position:absolute;
+  bottom:var(--B);
+  left:var(--L);
+  display:grid;
+  gap:.24rem;
+  padding:.4rem 1.1rem .7rem;
+  color:#f0f4f4;
+  background:#0b1217be;
+  font-size:1.45rem;
+  text-align:center;
+  pointer-events:none;
+}
+.chart-legend i {
+  height:.6rem;
+  min-width:.8rem;
+  border:solid currentColor;
+  border-width:0 .18rem .18rem;
+  justify-self:center;
+}
+body.pc .chart-legend { left:calc(var(--L) + 39rem); font-size:1.85rem; }
+body.pc .chart-switch button { width:5.8rem; height:5.8rem; }
+body.pc .chart-switch svg { width:2.8rem; height:2.8rem; }

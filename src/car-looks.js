@@ -1,10 +1,12 @@
+import { fitParkedWipers } from './parked-wipers.js';
 import * as T from 'three';
+import { cars } from './drivetrain.js';
 
 // 车身部位：paint 车漆，detail 其余不透明件（粗糙度、金属度、灯写在顶点上），cabin 从车外看的内衬和座椅，glass 车窗，lens 灯罩，brake 刹车灯。
 const finishVertex = (shader) => {
-  shader.vertexShader = 'attribute vec4 finish;varying vec3 vFinish;\n' +
-    shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFinish=finish.xyz;');
-  shader.fragmentShader = 'varying vec3 vFinish;\n' + shader.fragmentShader
+  shader.vertexShader = 'attribute vec4 finish;varying vec4 vFinish;\n' +
+    shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFinish=finish;');
+  shader.fragmentShader = 'varying vec4 vFinish;\n' + shader.fragmentShader
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vFinish.x;')
     .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vFinish.y;');
 };
@@ -22,7 +24,7 @@ export function carMaterial(part, { color = 0xffffff, finish = 0, opacity = .5, 
     m.onBeforeCompile = (shader) => {
       shader.uniforms.lampNight = night; shader.uniforms.brakeLamp = brake;
       shader.fragmentShader = 'uniform float lampNight,brakeLamp;\n' + shader.fragmentShader.replace('#include <opaque_fragment>',
-        'outgoingLight*=.5*lampNight+3.*brakeLamp;\n#include <opaque_fragment>');
+        'outgoingLight*=.235*lampNight+2.6*brakeLamp;\n#include <opaque_fragment>');
     };
     m.customProgramCacheKey = () => 'car-brake';
     return m;
@@ -31,12 +33,15 @@ export function carMaterial(part, { color = 0xffffff, finish = 0, opacity = .5, 
   const m = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, transparent: lens, depthWrite: !lens });
   m.onBeforeCompile = (shader) => {
     finishVertex(shader);
+    // 挡住远侧透窗的内衬只朝内，外侧仍能看见门板、方向盘和座席。
+    if (part === 'cabin') shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>',
+      '#include <clipping_planes_fragment>\n if(vFinish.w>.5&&!gl_FrontFacing)discard;');
     shader.uniforms.lampNight = night || { value: 0 };
     // 灯腔夜里自己发亮；常亮件（日行灯）白天也亮
     shader.fragmentShader = 'uniform float lampNight;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\n totalEmissiveRadiance+=vColor.rgb*(smoothstep(.25,.5,vFinish.z)*lampNight*1.6+smoothstep(.75,1.,vFinish.z)*.9);');
   };
-  m.customProgramCacheKey = () => lens ? 'car-lens' : 'car-detail';
+  m.customProgramCacheKey = () => lens ? 'car-lens' : part === 'cabin' ? 'car-cabin' : 'car-detail';
   return m;
 }
 // 花纹坐标固定在旋转的轮胎上。角度导数在纹路小于一个像素时衰减，避免远处闪烁。
@@ -58,11 +63,12 @@ export function tyreMaterial(radius, offroad) {
   m.customProgramCacheKey = () => 'car-tyre' + (offroad ? '-allterrain' : '');
   return m;
 }
-export const offroad = (id) => ['D', 'box', 'B', 'buggy', 'pickup'].includes(id);
+export const offroad = (id) => cars[id]?.discipline === 'offroad';
 
 /** 展示用整车（车库、阵容图）：靠场景环境图和灯照亮。 */
 export function showCar(id, model, { color, finish = 0 }) {
   const group = new T.Group(), body = new T.Group(), night = { value: .12 }, brake = { value: .05 };
+  group.userData.lamps={night,brake};
   body.position.y = model.lift;
   group.add(body);
   const add = (parent, g, m) => { const mesh = new T.Mesh(g, m); parent.add(mesh); return mesh; };
@@ -76,4 +82,36 @@ export function showCar(id, model, { color, finish = 0 }) {
     if (w.cal) add(at, w.cal, rim);
   }
   return group;
+}
+
+// 车库和上路共用内外饰的显隐、顶棚和近景裁面。
+export function seatView(car, cabin) {
+  if (cabin && !car.cockpit) {
+    car.cockpit = cabin;
+    cabin.group.position.y = car.eyeLift;
+    car.body.add(cabin.group);
+    fitParkedWipers(car);
+  }
+  const inside = !!cabin && cabin === car.cockpit;
+  car.inside = inside;
+  if (car.cockpit) car.cockpit.group.visible = inside;
+  car.finish.inside.value = +inside;
+  // 有的车顶棚没铺满，车漆又只有朝外一面，从里面会漏天：给外壳垫一层深色里子
+  if (inside && !car.lining) {
+    const g = new T.BufferGeometry(), paint = car.panels.paint;
+    g.index = paint.geometry.index;
+    g.setAttribute('position', paint.geometry.attributes.position);
+    car.lining = new T.Mesh(g, new T.MeshBasicMaterial({ color: 0x0b0c0d, side: T.BackSide }));
+    car.lining.position.copy(paint.position);
+    car.body.add(car.lining);
+  }
+  if (car.lining) car.lining.visible = inside;
+  // 车内只画驾驶位看得到的车身，影子仍按整车投
+  for (const [part, mesh] of Object.entries(car.panels)) {
+    const g = mesh.geometry, count = inside ? g.userData.inside : Infinity;
+    mesh.visible = !(inside && (part === 'cabin' || part === 'glass'));
+    g.setDrawRange(0, count);
+    mesh.onBeforeShadow = inside ? () => g.setDrawRange(0, Infinity) : () => {};
+    mesh.onAfterShadow = inside ? () => g.setDrawRange(0, count) : () => {};
+  }
 }

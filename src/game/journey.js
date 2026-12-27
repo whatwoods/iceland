@@ -1,52 +1,54 @@
-import { relicModels } from './discovery-models.js';
+import { claimRelic, landmarkPosition, vintagePaint } from './discovery-models.js';
 import content from '../generated/events.js';
 import locations from '../../docs/data/landmarks.json' with { type: 'json' };
 import { project } from '../world/projection.js';
-import { snapRoad, trip } from '../world/navigation.js';
+import { snapRoad } from '../world/navigation.js';
 import { nearBuildings, buildingHit } from '../world/objects.js';
 import { cars } from '../drivetrain.js';
 import { buildCourse, coursePoint } from './course.js';
 import { Race } from './race.js';
-import { FARE, dropAt } from './drop.js';
+import { FARE, campApproach, dropAt } from './drop.js';
 import { Challenges, Combo, challengeNames } from './activities.js';
 import { nextBend, target } from '../world/advice.js';
 import { SPECS } from '../drive/specs.js';
 import { entryGrade, PARTS, rivalStrength } from '../drive/parts.js';
 import { fitPart, resetTune, slide, useSet } from './workshop.js';
 import { light, listen, readyNodes, perks, raceBonus } from './mastery.js';
-import { award, dailyBook, retire, settleRace, dateKey, PHYS } from './progress.js';
+import { addCar, award, dailyBook, equipPrice, retire, settleRace, dateKey, PHYS } from './progress.js';
 import { on, tell } from './bus.js';
 import { byId, capitalOf, chart, lockOf, marks, nextGoal, pace, seasonOpen, silver, stamp, stamped, won } from './career.js';
 import { spaced } from './prizes.js';
 import { arrivalOf } from './trips.js';
-import { guide, opened } from './guide.js';
-import { aimAt, aimOf, aimRegion, pickAfter, pickMark, ran, suits } from './next.js';
+import { entryRadius, entrySpeed, firstRaceHint, guide, opened } from './guide.js';
+import { afterRace, aimAt, aimFromMap, aimOf, aimRegion, markGarage, pickAfter, pickMark, postGarage, ran, suits, winterGoal } from './next.js';
 import { arrived, place } from './arrive.js';
-import { roamSeason, score, thisWeek, weekOf, weekTick } from './week.js';
+import { has as weekHas, roamSeason, score, thisWeek, weekOf, weekTick } from './week.js';
 import { RoadSurvey } from './road-survey.js';
 import { gameUI } from './drive-ui.js';
-import { storePostcard } from './album.js';
+import { postcardURL } from './album.js';
 import { theme } from '../ui/theme.js';
 import { ringStep } from './ring.js';
+import { planRing, sectionLabel, renewRing, amount, station } from './ring-road.js';
 import { certificateCanvas, sendImage } from '../share.js';
 import { num } from '../shell/kit.js';
 import { bondTag } from '../shell/bond.js';
 import { passing, recall, seat } from './locals.js';
-import { count as eliteCount, isElite, passed, rows as eliteRows, settle as eliteSettle, taken } from './elite.js';
+import { COUNT, count as eliteCount, isElite, passed, rows as eliteRows, settle as eliteSettle, taken } from './elite.js';
 import { check as checkFeats, featOf, grand, recorder } from './feats.js';
 import { featTag } from '../shell/feats.js';
 import { habitatCorners } from '../world/woodland.js';
 
 const sites = locations.map((s) => ({
   ...s,
-  start: project(s.lat, s.lon),
+  start: landmarkPosition(s),
   view: project(s.camera.lat, s.camera.lon),
 }));
 const surveyed = content.surveys.length;
-const relics = sites.filter((s) => s.kind === 'relic');
+// 和地图共用 180 米偏移。小地图裁剪也只看搜索圈，不能在接近真实车位时突然出现。
+const searches = sites.filter((s) => s.kind === 'relic').map((s, i) => ({
+  id: s.id, x: s.start[0] + 180 * Math.sin(i * 2.1), y: s.start[1] + 180 * Math.cos(i * 2.1),
+}));
 const distance = (p, c) => Math.hypot(c.x - p.start[0], c.y - p.start[1]);
-/** 米：结算页的下一场比这远，就直接到起跑线。 */
-const FAR = 6000;
 export function journey(api) {
   const { roads, ground, env } = api;
   for (const s of sites) place(roads, s);
@@ -58,6 +60,7 @@ export function journey(api) {
     race = null,
     nearCamp = null,
     busy = false,
+    claiming = false,
     entry = null,
     beacon = null,
     restoreWeather;
@@ -79,6 +82,8 @@ export function journey(api) {
     cell = '',
     firstNav = false,
     nextAward = 0,
+    nextMeter = 0,
+    timing = false,
     surfaceCache = new Map();
   const all = [...content.events, ...content.challenges, ...content.camps, ...sites, ...content.surveys];
   // 外壳页面（车库、手记、地图卡片）与驾驶界面共用同一组操作
@@ -96,13 +101,26 @@ export function journey(api) {
       api.driveUI();
     },
     go,
-    goNext,
-    prize: (id) => api.prize(id),
+    // 手柄和触屏可能连发两次确认；前一次已开始的下一场或交车不能被打断。
+    goNext: () => { if (race?.phase === 'result' && race.success) return goNext(); },
+    async prize(id = 'C') {
+      // 遮罩过渡期间按钮仍可能收到第二次确认。车已在结算时入库，只播一次交车。
+      if (claiming || !p.owned.includes(id)) return;
+      claiming = true;
+      try {
+        await api.prize(id);
+      } finally {
+        claiming = false;
+      }
+    },
     chime: (...args) => api.chime(...args),
+    audition: (stand) => api.audition?.(stand),
     goal,
     hop,
-    passport: () => api.passport(),
-    ceremony: () => api.ceremony(race.stamp),
+    passport: () => api.passport(!!actions.ringActive()),
+    ceremony() {
+      if (race?.phase === 'result' && race.stamp) api.ceremony(race.stamp);
+    },
     racing: () => !!race,
     eligible,
     equip,
@@ -137,14 +155,22 @@ export function journey(api) {
     chime: api.chime,
     /** 喷一套独有涂装，不用回营地；不说哪台就是正在开的车。 */
     wear({ color, finish, stripe }, id = api.car().id) {
+      if (!p.owned.includes(id)) return false;
       const setup = Object.assign(p.setup[id] || (p.setup[id] = {}), { color, finish, stripe, vintage: 0 });
       if (api.car().id === id) api.car().customize(setup);
       api.save();
+      return true;
     },
     /** 把车放到挑战或景点前面一小段路上，车头朝着它。 */
     approach(o) {
+      if (o.kind === 'relic') return false;
       if (race) leave();
       const q = dropAt(roads, o);
+      // 有的漂移段，助跑先从终点经过。沿「直接去」的导航只开正向入口。
+      if (o.stars) {
+        q.way.challenge = o.id;
+        q.way.challengeAt = q.run;
+      }
       p.ring = null;
       api.setNav(null);
       api.place([q.x, q.y], q.angle);
@@ -154,7 +180,7 @@ export function journey(api) {
     },
     /** 能不能直接去，要多少钱：开了营地的区才行，下一步免费，自己另选的收车费。去不了返回 null。 */
     fare(o) {
-      if (race || p.intro < 5 || !p.camps.includes(o.region)) return null;
+      if (race || p.intro < 5 || !p.camps.includes(o.region) || o.kind === 'relic') return null;
       return goal().target?.id === o.id || perks(p, api.car().id).travel ? 0 : FARE;
     },
     dropIn(o) {
@@ -174,6 +200,21 @@ export function journey(api) {
       api.setNav(null);
       api.driveUI();
       api.save();
+    },
+    ringActive: () => api.route()?.ringTarget != null ? api.route() : null,
+    ringOpen: () => !race && !busy && !p.certificate && !!api.freeRoad?.(),
+    ringRoute(direction) {
+      if (!actions.ringOpen()) return;
+      let leg = null;
+      if (direction) {
+        try {
+          leg = planRing(roads, p.ring, api.car(), direction);
+        } catch {
+          return '请先驶回一号公路';
+        }
+      }
+      api.setNav(leg);
+      api.driveUI();
     },
     certificate() {
       const cert = p.certificate;
@@ -195,7 +236,10 @@ export function journey(api) {
     ran(p, d.race.event);
     check(d.race.event.region);
   });
-  on('camp', (d) => aimAt(p, d.id));
+  on('camp', (d) => {
+    aimAt(p, d.id);
+    check(d.id); // 有人先去探索，开首营前已经攒过半程或攒满。
+  });
   on('challenge', (d) => {
     if (aimOf(p)?.id === d.item.id) aimAt(p, d.item.region);
     check(d.item.region);
@@ -205,17 +249,25 @@ export function journey(api) {
   // 成就：每步记车上的几个数，每秒在自由驾驶时结一次账。
   const woods = new Float32Array(16);
   const feats = recorder({
-    car: api.car, season: env.season, hour: env.hour, weather: () => env.read().weather,
+    sites, car: api.car, season: env.season, hour: env.hour, weather: () => env.read().weather,
     sun: () => env.u.sun.value.y, curtain: () => env.u.curtain.value, rain: () => env.u.rain.value, sand: () => env.u.sand.value, wind: () => env.u.wind.value, flakes: () => env.u.flakes.value,
     view: () => api.settings().camera,
     forest: (x, y) => (habitatCorners(x, y, woods), woods[1] + woods[2] + woods[3] > 0.6),
   });
   const honour = featTag({ progress: () => p, chime: (...args) => api.chime(...args), say: (...args) => screen.notify(...args) });
-  const learn = { touring: () => api.touring?.(), talent: () => readyNodes(p, api.car().id).length > 0, score: () => score(thisWeek(p)), next: () => goal().region || 'golden' };
+  const learn = {
+    save: api.save, touring: () => api.touring?.(), talent: () => readyNodes(p, api.car().id).length > 0,
+    score: () => score(thisWeek(p)), next: () => goal().region || 'golden',
+    extraTicket: () => p.prizes?.liveries?.includes(weekOf(thisWeek(p).i).livery.id),
+    triedElite: (grade) => content.events.some((e) => e.elite && e.class === grade && p.finishes[e.id]),
+  };
   function saySteps() {
     if (race || api.quiet() || !steps.length) return;
     const s = steps.shift(), r = byId[s.region || s.id];
-    screen.notify(s.step === 2 ? '压轴开了　' + eventOf(r.cap).name : r.name + '　印记过半', (s.step === 2 ? r.host + '：' + r.open : '还差 ' + (s.marks.need - s.marks.have) + ' 个') + '　+' + s.money.toLocaleString() + ' 克朗', s.step === 2 ? 5 : 3, null, { rank: s.step === 2 ? 3 : 2 });
+    const ready = s.step === 2, open = ready && p.camps.includes(r.id);
+    const title = open ? '压轴开了　' + eventOf(r.cap).name : r.name + (s.marks.full ? '　印记够了' : '　印记过半');
+    const note = open ? r.host + '：' + r.open : ready ? '开营地后就能跑压轴' : s.marks.full ? '本区还需完赛一次' : '还差 ' + (s.marks.need - s.marks.have) + ' 个';
+    screen.notify(title, note + '　+' + s.money.toLocaleString() + ' 克朗', ready ? 5 : 3, null, { rank: ready ? 3 : 2 });
   }
   /** 比完当场得的，写进结算页，不留到路上再弹：小成就、印记过半和压轴开了。给称号、涂装的成就照旧隆重说。 */
   function settled(r, area) {
@@ -226,6 +278,23 @@ export function journey(api) {
     if (at >= 0 && r.marks) r.marks.step = steps.splice(at, 1)[0];
   }
   function init(progress) {
+    // 读档可以直接从赛前、冲线和成绩页进入，不能让上一局的镜头或提示留在新档。
+    if (race) {
+      const old = race;
+      race = null;
+      api.raceLeft?.(old);
+    }
+    steps.length = 0;
+    entry = beacon = ahead = lastRoute = null;
+    raceTime = lastCount = roadTimer = looks = parked = 0;
+    seconds = photoLock = warmTime = nextAward = nextMeter = 0;
+    timing = false;
+    lastScan = -10;
+    warmId = '';
+    wet = false;
+    surfaceCache.clear();
+    screen.clearNotice(true);
+    screen.showEntry(null);
     p = progress;
     retire(p, content.events);
     survey = new RoadSurvey(roads, content.collections, p);
@@ -239,16 +308,29 @@ export function journey(api) {
     combo.overtook = (i) => race && !race.ai[i]?.name && screen.overtake(race);
     // 只有一次机会的才说一声，撞什么都不断的车不用每下都报。
     combo.kept = (n) => n >= combo.perks.guard && screen.notify('扛住了', '连段还在', 1.4, null, { rank: 1, life: 3 });
-    challenges = new Challenges(p, screen.notify);
+    challenges = new Challenges(p, (...args) => {
+      // 不占用两处位置。环岛、路遇和关闭「下一步」时，结果跟其他提示一起排队。
+      if (!showMeter()) {
+        challenges.cool = 0;
+        screen.notify(...args);
+      }
+    }, roads);
+    challenges.weekTarget = (c) => {
+      if (!opened(p, 'week') || p.week?.i == null) return 0;
+      const spots = weekOf(p.week.i).spots;
+      const i = spots.findIndex((s) => s.item.id === c.id);
+      return i >= 0 && !weekHas(p.week, 'spot', i) ? spots[i].need : 0;
+    };
+    combo.challenges = challenges;
     dailyBook(p);
     feats.enter(p);
     previousKm = api.car().km;
-    race = null;
     api.raceMix(false);
     nearCamp = null;
     firstNav = false;
     cell = '';
-    combo.reset();
+    combo.clear();
+    combo.best = 0;
     if (restoreWeather) {
       restoreWeather();
       restoreWeather = null;
@@ -285,17 +367,24 @@ export function journey(api) {
     if (restoreWeather) restoreWeather();
     restoreWeather = env.checkpoint();
     raceTime = lastCount = 0;
-    const course = buildCourse(roads, e);
-    race = new Race(e, course, api.car().spec.grade, api.settings().difficulty, p.finishes[e.id]?.phys === PHYS ? p.ghosts[e.id] : null, api.car().id);
+    challenges.cancel();
+    const course = buildCourse(roads, e), best = p.finishes[e.id];
+    // 老物理与倒带成绩保留奖牌，不作为现版本的目标用时或幽灵。
+    const timed = best?.phys === PHYS && Number.isFinite(best.seconds) && best.seconds > 0;
+    race = new Race(e, course, api.car().spec.grade, api.settings().difficulty, timed ? p.ghosts[e.id] : null, api.car().id);
     if (!e.special) race.strength = rivalStrength(api.car().id, p.setup[api.car().id]);
-    if (e.special !== 'aurora' && !e.leg) race.target = target(course, e.medals, p.finishes[e.id], race.ghost);
+    if (e.special !== 'aurora' && !e.leg) race.target = target(course, e.medals, timed ? best : { medal: best?.medal }, race.ghost);
     if (e.rule === 'catch') race.stage();
     race.plan = plan;
     if (plan?.tag) race.only(weekOf(plan.tag.week).rule.fits);
     seat(race, p, plan);
     race.recall = recall(p, e);
     if (sky) race.calm = sky.pace;
-    if (again) race.count = 1.5;
+    if (again && !show) {
+      race.count = 1.5;
+      // 重试跳过一段倒数，先摆好已经出发的追逐对手，避免第一帧横跨几条车道。
+      if (e.rule === 'catch') race.head(-race.count);
+    }
     if (show) race.phase = 'grid';
     api.raceStarted(race);
     api.raceMix(true);
@@ -322,17 +411,15 @@ export function journey(api) {
   function go() {
     if (race?.phase !== 'grid') return;
     race.phase = 'countdown';
-    race.count = 3.4;
+    race.count = COUNT;
     api.raceGo();
   }
-  // 比完去哪：开场这一段先去第一个营地，之后是最近一场没拿金牌、现在就能跑的赛事。
+  // 开场这一段先去第一个营地，之后跟护照的下一步走。
   function nextStop() {
     if (p.intro < 4) return null;
     const c = api.car();
     if (p.intro === 4) return { name: content.camps[0].name, start: content.camps[0].start };
-    const g = goal();
-    // 比完一场不逼人开几十公里：远的赛事直接到起跑线，近的照旧开过去。
-    return g.start && distance(g, c) > 300 ? { ...g, far: !!g.event && distance(g, c) > FAR } : null;
+    return afterRace(goal(), c);
   }
   const eventOf = (id) => content.events.find((e) => e.id === id);
   /** 最近的营地在哪个区，就算在哪个区。 */
@@ -354,49 +441,64 @@ export function journey(api) {
   /** 玩家自己选了去处（地图、赛事页的导航）：是没做过的事就改成它。停在别的区不走了，也跟过去。 */
   function follow(dt, car) {
     const way = api.route();
+    if (way?.ringTarget != null) { parked = 0; return; }
     if (way !== lastRoute) {
       lastRoute = way;
       const q = way?.parts.length && coursePoint(way, way.length), at = ([x, y]) => Math.hypot(x - q.x, y - q.y) < 3;
       const open = (o) => p.camps.includes(o.region) && !stamped(p, o.region);
       const to = q && ([...content.events, ...content.challenges].find((o) => !o.elite && open(o) && distance(o, q) < 600 && at(roadOf(o))) || sites.find((s) => s.kind !== 'relic' && open(s) && s.rings.slice(s.kind === 'sight' ? 2 : 1).some(at)));
-      if (to) aimAt(p, to.region, to.id);
+      if (to) aimFromMap(p, to);
     }
     parked = way || Math.abs(car.speed) > 0.5 ? 0 : parked + dt;
     if (parked < 4) return;
     parked = 0;
-    const id = here();
-    if (aimOf(p)?.region && id !== aimOf(p).region && p.camps.includes(id) && !stamped(p, id)) aimAt(p, id);
+    const id = here(), current = aimOf(p)?.region;
+    if (!current || id === current || !p.camps.includes(id) || stamped(p, id)) return;
+    // 活动按地理分区，最近的营地却可能在隔壁区。停下来准备起跑、看风景或刚过终点时保留原区。
+    // 真正到达另一处营地仍然换区。隐车不参与判定，不能从目标变化猜出它的位置。
+    if (!nearCamp && local.some((o) => {
+      if (o.region !== current || o.kind === 'relic') return false;
+      if (o.medals) return distance(o, car) < 180;
+      if (o.stars) return distance(o, car) < 80 || Math.hypot(car.x - o.end[0], car.y - o.end[1]) < 80;
+      return o.rings && arrived(o, car.x, car.y);
+    })) return;
+    aimAt(p, id);
   }
   const roadOf = (o) => { const r = snapRoad(roads, ...o.start); return [r.x, r.y]; };
   /** 唯一的下一步：name、start 给导航，text 给画面，event 能直接开跑。 */
   function goal() {
-    if (p.intro < 4) return { kind: 'intro', region: 'capital', name: content.events[0].name, text: '先跑第一场', start: content.events[0].start, event: content.events[0] };
+    if (p.intro < 4) {
+      const event = content.events[0], c = api.car();
+      const text = firstRaceHint(distance(event, c), c.speed, firstNav && !api.route(), api.settings().unit);
+      return { kind: 'intro', region: 'capital', name: event.name, text, start: event.start, event };
+    }
     if (p.intro === 4) return { kind: 'camp', region: 'capital', name: content.camps[0].name, text: '去开第一个营地', start: content.camps[0].start };
     const g = nextGoal(p, aimRegion(p, here()), pick);
     if (g.kind === 'cap' && aimOf(p)?.region !== g.region) aimAt(p, g.region);
     if (g.kind === 'camp') return { ...g, name: content.camps.find((c) => c.id === g.region).name, text: '下一区', arrival: arrivalOf(g.region), start: content.camps.find((c) => c.id === g.region).start };
     if (g.kind === 'cap') { const e = eventOf(g.event), shut = eligible(e), camp = content.camps.find((c) => c.id === g.region); if (shut) return { ...g, event: null, name: camp.name, text: '压轴要' + shut + '的车', start: camp.start }; return { ...g, event: e, name: e.name, text: '压轴开了', start: e.start }; }
     if (g.kind === 'marks') {
+      const garage = markGarage(p, g, api.car().id, content.camps);
+      if (garage) return garage;
       const t = g.target, left = g.marks.need - g.marks.have;
-      return { ...g, event: t?.medals ? t : null, name: t ? t.name_zh || t.name || challengeNames[t.type] : byId[g.region].name, start: t?.stop || t?.start,
+      // 护照“直接去”始终免费。地图上自选的收费点只在这里给导航，点地图卡片能看价再出发。
+      const routeOnly = !t?.medals && aimOf(p)?.suggested !== undefined && !perks(p, api.car().id).travel;
+      return { ...g, target: routeOnly ? null : t, event: t?.medals ? t : null, name: t ? t.name_zh || t.name || challengeNames[t.type] : byId[g.region].name, start: t?.stop || t?.start,
         text: t?.kind === 'hotspring' && arrived(t, api.car().x, api.car().y) ? '停下来，坐一会儿' : left > 0 ? byId[g.region].name + '还差 ' + left + ' 个印记' : '还差一场赛事' };
     }
     if (g.kind === 'finale') return { ...g, text: '八枚章齐了' };
     // 终章之后：先是没跑过的赛事，再是没拿下的名路，都得是这台车能跑的。
-    const e = pickAfter(p, around());
+    const w = around(), e = pickAfter(p, w);
     if (e && !e.elite) return { kind: 'more', event: e, name: e.name, text: '还没跑过', start: e.start };
     if (e) return { kind: 'elite', event: e, name: e.name, text: '名路 ' + eliteCount(p, content.events) + '/10', start: e.start };
-    return { kind: 'free', name: '', text: '' };
+    return winterGoal(p, w, content.camps) || postGarage(p, w, content.camps) || { kind: 'free', name: '', text: '' };
   }
   /** 赶时间去没到过的下一区：放到离营地三公里的路上。想看风景走进区路。 */
   function hop(id, away = 3000) {
     const camp = content.camps.find((c) => c.id === id);
     if (!camp || race || p.intro < (id === 'capital' ? 4 : 5)) return false;
     if (p.camps.includes(id)) return actions.travel(id);
-    const c = api.car(), way = trip(roads, [snapRoad(roads, c.x, c.y), snapRoad(roads, ...camp.start)]);
-    // 路会绕回来，光按路程退可能还在营地门口：再往回退到直线也够远。
-    let back = Math.max(0, way.length - away), q = coursePoint(way, back);
-    while (back > 0 && Math.hypot(q.x - camp.start[0], q.y - camp.start[1]) < away * 0.75) q = coursePoint(way, (back = Math.max(0, back - 200)));
+    const q = campApproach(roads, api.car(), camp, away);
     p.ring = null;
     api.setNav(null);
     api.place([q.x, q.y], Math.atan2(q.ux, q.uy));
@@ -415,6 +517,7 @@ export function journey(api) {
     leave();
     if (stop?.arrival) return api.startTrip(stop.arrival);
     if (stop?.event && stop.far) return start(stop.event, true, false, true);
+    if (stop?.target && stop.far && actions.fare(stop.target) === 0) return actions.dropIn(stop.target);
     if (stop) api.navigate(snapRoad(roads, ...stop.start));
     api.driveUI();
   }
@@ -425,6 +528,8 @@ export function journey(api) {
     const r = race,
       finish = r.phase === 'result' && r.success;
     race = null;
+    // 回到路上时一起撤掉未播完的发车、冲线镜头，让倒带和路遇恢复。
+    api.raceLeft?.(r);
     // 半路不跑了也算一趟，下一步换别的。
     if (r.phase === 'running' && !r.event.leg) ran(p, r.event);
     api.raceMix(false);
@@ -442,15 +547,14 @@ export function journey(api) {
   }
   async function equip(id) {
     if (busy || !nearCamp || !cars[id]) throw Error('请到营地换车');
-    const price = p.owned.includes(id) ? 0 : cars[id].price;
-    if (price && ['box', 'camper', 'coupe', 'classic', 'C'].includes(id))
-      throw Error(id === 'C' ? '首赛夺冠后解锁' : '荒原遗车');
+    const owner = p, price = equipPrice(p, id);
     if (p.money < price) throw Error('还差 ' + num(price - p.money) + ' 克朗');
     busy = true;
     try {
       await api.switchCar(id);
-      p.money -= price;
-      if (!p.owned.includes(id)) p.owned.push(id);
+      // 读档、跳转都可能在车型加载期间取消本次换车。
+      if (owner !== p || api.car().id !== id) throw Error('换车已取消');
+      if (addCar(p, id)) p.money -= price;
       api.car().customize(p.setup[id]);
       api.save();
     } finally {
@@ -459,6 +563,7 @@ export function journey(api) {
   }
   // 改完存下；改的是正开着的这台就马上装上去。
   function rework(id, change) {
+    if (busy) throw Error('请等换车完成');
     if (!nearCamp) throw Error('请到营地');
     const out = change();
     if (api.car().id === id) api.car().customize(p.setup[id]);
@@ -471,14 +576,9 @@ export function journey(api) {
     const setup = p.setup[id] || (p.setup[id] = {}),
       current = api.car().id === id;
     if (key === 'vintage') {
-      if (!p.liveries.includes(id)) return;
-      const i = relics.findIndex(s => relicModels.get(s.id) === id);
-      Object.assign(
-        setup,
-        value
-          ? { finish: 2, stripe: 1 + (i % 6), color: 4 + (i % 6) }
-          : { finish: 0, stripe: 0, color: null },
-      );
+      const paint = vintagePaint(id);
+      if (!p.liveries.includes(id) || !paint) return;
+      Object.assign(setup, value ? paint : { finish: 0, stripe: 0, color: null });
       setup.vintage = value;
       if (current) api.car().customize(setup);
       api.save();
@@ -501,14 +601,10 @@ export function journey(api) {
     if (p.discoveries.includes(s.id)) return;
     p.discoveries.push(s.id);
     if (s.kind === 'relic') {
-      const i = relics.indexOf(s),
-        id = relicModels.get(s.id);
-      if (!p.owned.includes(id)) p.owned.push(id);
-      if (i >= 4) {
-        p.liveries.push(id);
-        p.setup[id] = { ...p.setup[id], finish: 2, stripe: 1 + (i % 6), color: 4 + (i % 6), vintage: 1 };
-      }
-      screen.notify('遗车发现', cars[id].name + (i >= 4 ? ' · 旧款涂装' : ''), 2, null, { rank: 3 });
+      const { car, livery } = claimRelic(p, s.id);
+      const title = car ? '找到 ' + cars[car].name : '旧款涂装';
+      const detail = livery ? cars[livery].name + (car ? ' · 旧款涂装' : '') : '已送入车库';
+      screen.notify(title, detail, 2, null, { rank: 3 });
     } else if (s.kind === 'hotspring') screen.notify('野温泉', s.name_zh);
     // 路书：环岛路上一百来处，收一处记一处；只写路名。
     else if (s.kind !== 'sight') screen.notify('路书 ' + p.discoveries.filter((id) => id.startsWith('survey-')).length + '/' + surveyed, s.name.split(' · ')[0], 2, null, { rank: 1, key: 'survey' });
@@ -517,18 +613,17 @@ export function journey(api) {
     api.save();
   }
   async function discover(s) {
-    busy = true;
     photoLock = seconds + 3;
+    // 经过景点时不借用驾驶相机、不传送。照片与提示分离，存储不可用也能收集。
+    if (s.kind === 'sight') {
+      collect(s);
+      screen.freeze(postcardURL(s.id,true), s.name_zh);
+      return;
+    }
+    busy = true;
     try {
-      if (s.kind === 'sight') {
-        const img = await api.postcard(s.id);
-        await storePostcard(s.id, img);
-        collect(s);
-        await screen.freeze(img, s.name_zh);
-      } else {
-        await api.look(s);
-        collect(s);
-      }
+      await api.look(s);
+      collect(s);
     } catch {
       screen.notify('发现未记录', '请重新靠近');
       photoLock = seconds + 20;
@@ -575,7 +670,7 @@ export function journey(api) {
       }
     }
     beacon = nearest;
-    entry = best < 28 && Math.abs(car.speed) < 30 / 3.6 ? nearest : null;
+    entry = best < entryRadius && Math.abs(car.speed) < entrySpeed ? nearest : null;
     screen.showEntry(entry, entry && eligible(entry), entry && p.finishes[entry.id]);
   }
   function terrain(x, y, q) {
@@ -593,10 +688,16 @@ export function journey(api) {
     surfaceCache.set(key, ok);
     return ok;
   }
+  function showMeter() {
+    return p.intro >= 5 && !busy && !entry && !actions.ringActive() && !api.touring?.() && !api.onRoad() &&
+      api.settings().showGoal !== false && !document.body.classList.contains('touring');
+  }
   function step(dt, auto) {
     const car = api.car();
     seconds += dt;
-    screen.notices.step(dt, api.quiet() || (race && race.phase !== 'running') || document.body.classList.contains('film'), !!race, api.onRoad());
+    // 手机上进场卡与讲解共用一角。停在起点时先等着，避免在卡片背后把提示算作已读。
+    const entryOpen = !race && entry && document.body.classList.contains('phone');
+    screen.notices.step(dt, api.quiet() || entryOpen || (race && race.phase !== 'running') || document.body.classList.contains('film'), !!race, api.onRoad());
     const km = Math.max(0, car.km - previousKm);
     previousKm = car.km;
     p.km += km;
@@ -611,7 +712,30 @@ export function journey(api) {
       survey.visit(car.hit, speed, roadTimer);
       roadTimer = 0;
     }
-    if (km > 0) ringStep(p, car, km, dt, Date.now());
+    if (km > 0 && !p.certificate) {
+      const before = p.ring?.mask || 0;
+      ringStep(p, car, km, dt, Date.now());
+      const way = api.route();
+      const active = way?.ringTarget != null && !race;
+      if (p.certificate) {
+        if (active) api.setNav(null);
+        screen.notify('绕岛一圈', '已获证书　去护照的旅途页保存', 5, null, { rank: 3 });
+        api.save();
+      } else if (active) {
+        if (p.ring && p.ring.mask !== before) {
+          screen.notify('经过' + station(p.ring.last), '一号公路　' + amount(p.ring) + '/13 站', 3, null, { rank: 2 });
+          api.save();
+        }
+        if (renewRing(p.ring, car, way)) {
+          try {
+            api.setNav(planRing(roads, p.ring, car, way.ringDirection));
+          } catch {
+            api.setNav(null);
+            screen.notify('绕岛导航已暂停', '回到一号公路后可继续', 3);
+          }
+        }
+      }
+    }
     if (!race) findLocal(car);
     let near = null;
     if (!race && speed > 16) near = api.near(car);
@@ -628,7 +752,8 @@ export function journey(api) {
       raceTime += dt;
       if (raceTime + 1e-8 < 1 / 30) return;
       const next = r.next, phase = r.phase, progress = r.course.progress;
-      const count = Math.ceil(r.count);
+      // 赛前倒数从 3.4 秒起步，和画面同步只报 3、2、1。
+      const count = Math.min(3, Math.ceil(r.count));
       if (phase === 'countdown' && lastCount !== count) {
         api.chime('count');
         lastCount = count;
@@ -682,20 +807,21 @@ export function journey(api) {
         else if (r.event.winter && won(r)) r.stamp = silver(p, area);
         if (r.event.elite) {
           const done = eliteSettle(p, content.events);
-          if (done) r.stamp = { elite: done };
+          if (done) r.stamp = { elite: done, car: done.car };
         }
         r.marks = r.event.elite || stamped(p, area) || !r.success || !p.camps.includes(area) ? null : { gain: marks(p, area).have - was, ...marks(p, area), name: byId[area].name };
         tell('race', { p, race: r, reward: r.reward, car: car.id, first });
         settled(r, area);
         r.stop = r.follow || nextStop();
-        // 没拿下的名路，下一站还是它自己：给“再来”。
-        if (r.stop?.event === r.event) r.stop = null;
+        // 同一场只给“再来”。冬季赛临时生成，按编号认。
+        if (r.stop?.event?.id === r.event.id) r.stop = null;
         api.raceDone(r);
         if (r.event.type === 'rally' && r.reward.pb) p.ghosts[r.event.id] = r.trace;
         // 今日赛事：只记当天成绩
         const d = p.dailyRace;
         if (r.success && !r.rewound && d && d.id === r.event.id && d.date === dateKey() && (d.best == null || r.elapsed < d.best)) d.best = r.elapsed;
         api.save();
+        api.flushSave?.();
       }
       return;
     }
@@ -708,12 +834,15 @@ export function journey(api) {
       }
     }
     if (p.intro >= 5) follow(dt, car);
-    challenges.step(dt, car, localChallenges);
+    const route = api.route();
+    challenges.mile = api.settings().unit === 'mile';
+    challenges.step(dt, car, localChallenges, route?.challenge);
     if (seconds - lastScan >= 0.12) {
       scan(car, seconds - lastScan < 1 ? seconds - lastScan : 0);
       lastScan = seconds;
     }
-    if (seconds >= nextAward) {
+    const due = seconds >= nextAward;
+    if (due) {
       nextAward = seconds + 1;
       dailyBook(p);
       weekTick(p, car);
@@ -721,7 +850,21 @@ export function journey(api) {
       honour.tell();
       saySteps();
       if (!race && !api.quiet() && !screen.notices.waiting) guide(p, learn, screen.tip);
-      screen.goal(goal());
+    }
+    // 进度读数每秒五次，主线照旧每秒一次。挑战退场立即恢复上一个目的地。
+    if (due || seconds >= nextMeter) {
+      nextMeter = seconds + .2;
+      const board = showMeter() && challenges.meter(car, localChallenges, route);
+      const was = timing;
+      timing = !!board;
+      if (board) return screen.goal(board);
+      if (!was && !due) return;
+      const way = actions.ringActive();
+      if (way) {
+        const mile = api.settings().unit === 'mile';
+        const left = Math.max(0, way.length - way.progress) / (mile ? 1609.344 : 1000);
+        screen.goal({ text: '绕岛 ' + amount(p.ring) + '/13　' + left.toFixed(1) + (mile ? ' 英里' : ' 公里'), name: sectionLabel(way) });
+      } else screen.goal(goal());
     }
   }
   chart(content.events, content.challenges, sites);
@@ -791,7 +934,7 @@ export function journey(api) {
           ctx.beginPath();
           ctx.arc(ax, -ay, 3.3 / k, 0, 2 * Math.PI);
           ctx.fillStyle = ctx.strokeStyle = o.elite ? theme.y : '#eef3f5';
-          if (p.finishes[o.id]) ctx.stroke();
+          if (o.elite ? taken(p, o) : p.finishes[o.id]) ctx.stroke();
           else ctx.fill();
         } else if (content.camps.includes(o)) {
           const s = 5 / k;
@@ -802,14 +945,15 @@ export function journey(api) {
           ctx.lineTo(ax, -ay + s);
           ctx.lineTo(ax - s, -ay);
           ctx.fill();
-        } else if (o.kind === 'relic' && !p.discoveries.includes(o.id)) {
-          const i = relics.indexOf(o),
-            a = i * 2.1;
-          ctx.fillStyle = 'rgba(242,193,78,.23)';
-          ctx.beginPath();
-          ctx.arc(ax + Math.sin(a) * 180, -ay + Math.cos(a) * 180, Math.max(3 / k, 275), 0, Math.PI * 2);
-          ctx.fill();
         }
+      }
+      const radius = Math.max(3 / k, 275), reach = r * Math.SQRT1_2 + radius;
+      for (const s of searches) {
+        if (Math.abs(s.x - x) > reach || Math.abs(s.y - y) > reach || p.discoveries.includes(s.id)) continue;
+        ctx.fillStyle = 'rgba(242,193,78,.23)';
+        ctx.beginPath();
+        ctx.arc(s.x, -s.y, radius, 0, Math.PI * 2);
+        ctx.fill();
       }
     },
     roadProgress(id) {
@@ -826,12 +970,14 @@ export function journey(api) {
       screen.tick(race, combo);
     },
     resetPosition() {
+      feats.resetPosition();
       survey.previous = null;
       previousKm = api.car().km;
       cell = '';
       warmId = '';
       warmTime = 0;
-      challenges.active = null;
+      challenges.cancel();
+      nextMeter = 0;
     },
   };
 }

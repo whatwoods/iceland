@@ -55,7 +55,8 @@ for (const e of events.events) {
   }
   (out[id] ||= []).push(e.class + ' ' + cars[d.model].name);
   const field = entrants[e.class].map((m) => rank(cars[m].grade));
-  ok('开自己的车 ' + e.id, d.model === driveOf(id, e.class));
+  if (e.type === 'duel') ok('单挑标定车型与当地人一致 ' + e.id, plain.ai[0].model === d.model);
+  ok('开自己的车 ' + e.id, d.model === driveOf(id, e.class, e.type === 'cross' ? r.auto.model : null));
   ok('车级合赛事 ' + e.id, rank(cars[d.model].grade) >= Math.min(...field) && rank(cars[d.model].grade) <= Math.max(...field), cars[d.model].grade + ' 进 ' + e.class);
   ok('碰撞盒跟着车换 ' + e.id, r.ai.every((o) => o.pose.bounds === bounds[o.model]));
   ok('同场没有第二台 ' + e.id, r.ai.filter((o) => o.model === d.model).length === 1);

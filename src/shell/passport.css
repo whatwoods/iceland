@@ -653,47 +653,8 @@ body.pc #race-result .marks > i {
   height: 1.2rem;
 }
 /* 首页：章数和下一步 */
-.home-goal {
-  display: flex;
-  align-items: center;
-  height: 4.4rem;
-  margin-left: 1.6rem;
-  font-size: 1.6rem;
-  background: var(--ink);
-  clip-path: var(--cut-s);
-  white-space: nowrap;
-}
-.home-goal b {
-  align-self: stretch;
-  display: grid;
-  place-content: center;
-  padding: 0 1.4rem 0 1.8rem;
-  background: var(--y);
-  color: var(--k);
-  font-size: 1.9rem;
-}
-.home-goal span {
-  padding: 0 2rem 0 1rem;
-}
-body.pc .home-goal {
-  height: 5.2rem;
-  font-size: 2rem;
-}
 #stamp.silver {
   --y: #cfe3f2;
-}
-.home-goal em {
-  margin-right: 0.8rem;
-  font-style: normal;
-  color: var(--soft);
-}
-.home-goal em:last-child {
-  color: inherit;
-}
-body.phone .home-goal span {
-  max-width: 24rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 body.phone #goal {
   top: calc(var(--T) + 13rem);
@@ -708,15 +669,6 @@ body.phone #goal {
 }
 .pp-cell.cold {
   --y: #cfe3f2;
-}
-.home-goal i {
-  font-style: normal;
-}
-body.phone .home-goal i {
-  display: none;
-}
-body.phone .home-goal em {
-  color: inherit;
 }
 body.phone #race-result .marks {
   top: calc(var(--T) + 8.6rem);
@@ -768,3 +720,29 @@ body.pc #activity span {
 body.phone #race-result .marks {
   margin-top: 1rem;
 }
+
+/* 旅途与一号公路 */
+.pp-ring {
+  background: linear-gradient(108deg, #bcd6ee0b, #bcd6ee03);
+  padding: 1.2rem;
+  gap: 1.3rem;
+  clip-path: var(--cut);
+}
+.pp-ring svg { width: 35%; }
+.pp-ring .target, .pp-ring .origin { fill:none; stroke:var(--y); stroke-width:4; }
+.pp-ring .origin { stroke:#fff; }
+.pp-ring .ring-info { flex:1; min-width:0; }
+.pp-ring .ring-meter { color:#fff; margin-bottom:.7rem; }
+.ring-track { height:.35rem; background:#ffffff25; }
+.ring-track > i { display:block; height:100%; background:var(--y); }
+.pp-ring .ring-note { font-size:1.4rem; line-height:1.45; }
+.ring-buttons { display:flex; flex-wrap:wrap; gap:.7rem; }
+.ring-buttons button { padding:0 1.3rem; font-size:1.55rem; }
+.ring-buttons .lead { background:var(--y); color:var(--k); }
+.ring-buttons button:active { filter:brightness(.8); }
+body.pc .pp-ring { padding:2.6rem; gap:3.5rem; }
+body.pc .pp-ring svg { width:39%; }
+body.pc .pp-ring .ring-note { font-size:2rem; }
+body.pc .pp-ring .ring-meter { margin-bottom:1.2rem; }
+body.pc .ring-buttons button { padding:0 2.2rem; font-size:2.2rem; }
+body.pc .ring-track { height:.55rem; }

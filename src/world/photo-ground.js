@@ -34,8 +34,30 @@ vec3 surveyColor(vec3 ground,vec3 aerial,float strength){
  return mix(ground,tone*(.77+.81*grain),strength*smoothstep(.016,.07,luma));
 }
 `;
+// 在相机附近对局部米数求导。全岛坐标在车前会被舍入到同一个格点，
+// 退化的取样椭圆在部分各向异性过滤器上会返回无效颜色。
+export const footprintGLSL = `
+struct Footprint {vec2 uv;vec2 dx;vec2 dy;};
+Footprint footprint(vec2 uv){return Footprint(uv,dFdx(uv),dFdy(uv));}
+void tileFootprints(vec2 meters,vec2 tileOrigin,mat2 rot,vec4 macro,vec4 basin,float dist,
+                    out Footprint broadUV,out Footprint toneUV){
+ vec2 startUV=rot*tileOrigin*.011;
+ vec2 macroUV=rot*meters*.011+(macro.ar-.5)*.9+(basin.ra-.5)*2.;
+ vec2 wanderUV=macroUV*.041+fract(startUV*.041);
+ vec2 wanderDx=dFdx(wanderUV),wanderDy=dFdy(wanderUV);
+ vec2 wander=vec2(0.);
+ if(dist<155. && detailLevel>=.5)
+   wander=textureGrad(field,wanderUV,wanderDx,wanderDy).ra*(1.-smoothstep(80.,155.,dist));
+ broadUV=footprint(macroUV+wander*2.8+fract(startUV));
+ toneUV=footprint(macroUV*.126+wander+fract(startUV*.126));
+}
+vec3 macroLayer(Footprint f,int layer){
+ return textureGrad(photoGround,vec3(f.uv,float(layer)),f.dx,f.dy).rgb;
+}
+`;
 export const photoGLSL = `
 uniform highp sampler2DArray photoResponse;
+${footprintGLSL}
 ${islandGLSL}
 ${surveyGLSL}float lakeBoundary(vec2 point,vec2 base,ivec4 ids,float water,vec2 surveyUV,vec3 color,float distanceToEye){
  if(surveyUV.x<0.||distanceToEye<420.||water<=.005||water>=.995)return water;
@@ -60,11 +82,6 @@ vec2 jitter(vec2 p){
  q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);
 }
 struct Sample {vec3 color;vec4 response;float height;};
-struct Footprint {vec2 uv;vec2 dx;vec2 dy;};
-Footprint footprint(vec2 uv){return Footprint(uv,dFdx(uv),dFdy(uv));}
-vec3 macroLayer(Footprint f,int layer){
- return textureGrad(photoGround,vec3(f.uv,float(layer)),f.dx,f.dy).rgb;
-}
 // 三个角点各平移一次。按权重和高度取胜，不做平均，石子和草茎不会糊；权重小的角点不取图。
 Sample scan(int layer,vec2 uv,vec2 gradientsX,vec2 gradientsY,Footprint broadUV,Footprint toneUV,float dist){
  Sample s=Sample(vec3(0.),vec4(.50,.50,.76,.92),0.);

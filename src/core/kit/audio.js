@@ -525,7 +525,7 @@ function surfaceProps(s) {
 /** @param {{ volume?: number, surfaces?: object[], context?: AudioContext, output?: AudioNode }} [options] */
 export function createAudio(options = {}) {
   const o = Object.assign({ volume: 0.8, surfaces: SURFACE_SOUND }, options);
-  let ctx = null, master, bufs;
+  let ctx = null, world, master, bufs, squash;
   let squeal, scrub, roadLow, roadHigh, grit, wind, scrape;
   let material, rubMaterial;
   let worldKnock = 0, carKnock = 0, landKnock = 0, propKnock = 0, rub = 0;
@@ -558,9 +558,10 @@ export function createAudio(options = {}) {
     const AC = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
     if (!o.context && !AC) return;
     ctx = o.context || new AC();
-    const squash = ctx.createDynamicsCompressor();
+    squash = ctx.createDynamicsCompressor();
     squash.connect(o.output || ctx.destination);
     master = gain(0, squash);
+    world = gain(1, master);
     bufs = {};
   }
 
@@ -577,34 +578,34 @@ export function createAudio(options = {}) {
   function layers() {
     // Offset the axles in the loop so a four-wheel slide does not double the same waveform.
     squeal = [0, 1].map(axle => {
-      const out = gain(0, master);
+      const out = gain(0, world);
       const band = filter('bandpass', 1100, 0.88, out);
       const src = loopSrc(bufs.squeal, band, axle * 1.17);
       return { src, band, out, energy: 0, slide: 0 };
     });
 
-    roadHigh = { out: gain(0, master) };
+    roadHigh = { out: gain(0, world) };
     roadHigh.filter = filter('bandpass', 1100, 0.75, roadHigh.out);
     roadHigh.src = loopSrc(bufs.spray, roadHigh.filter);
 
-    scrub = { out: gain(0, master) };
+    scrub = { out: gain(0, world) };
     scrub.filter = filter('bandpass', 2200, 1.15, scrub.out);
     scrub.src = loopSrc(bufs.grit, scrub.filter);
 
     // 3. Road low (chassis structure-borne rumble + tire cavity resonance) — 3 nodes
-    roadLow = { out: gain(0, master) };
+    roadLow = { out: gain(0, world) };
     roadLow.filter = filter('lowpass', 220, 1.2, roadLow.out);
     roadLow.src = loopSrc(bufs.pink, roadLow.filter);
 
     // 4. Particulate grit (gravel pebbles, dirt clods, snow crunch, wet wheel-well droplets) — 3 nodes
-    grit = { out: gain(0, master) };
+    grit = { out: gain(0, world) };
     grit.filter = filter('bandpass', 1600, 0.9, grit.out);
     grit.src = loopSrc(bufs.grit, grit.filter);
 
     // 5. Aerodynamic wind (A-pillar low-mid buffeting + high glass boundary-layer rush) — 5 nodes
     wind = {
-      lowG: gain(0, master),
-      hiG: gain(0, master),
+      lowG: gain(0, world),
+      hiG: gain(0, world),
     };
     wind.lowF = filter('bandpass', 180, 0.65, wind.lowG);
     wind.hiF = filter('bandpass', 1100, 0.55, wind.hiG);
@@ -613,8 +614,8 @@ export function createAudio(options = {}) {
 
     // 6. Metallic scrape (sheet-metal tearing + coarse concrete/body structural grind) — 5 nodes
     scrape = {
-      hiG: gain(0, master),
-      loG: gain(0, master),
+      hiG: gain(0, world),
+      loG: gain(0, world),
     };
     scrape.hiF = filter('bandpass', 1550, 0.7, scrape.hiG);
     scrape.loF = filter('bandpass', 360, 0.75, scrape.loG);
@@ -651,7 +652,7 @@ export function createAudio(options = {}) {
     src.buffer = buffer;
     src.playbackRate.value = rate;
     const flt = filter('lowpass', cut, 0.5, null);
-    const out = gain(level, master);
+    const out = gain(level, world);
     out.gain.setTargetAtTime(0, t + 0.06 + power * 0.62, 0.058 + power * 0.14);
     src.connect(flt);
     flt.connect(out);
@@ -682,7 +683,15 @@ export function createAudio(options = {}) {
     /** The AudioContext, once the sound has started (null before). */
     get context() { return ctx; },
     /** Where the car's sounds go: plays through the same compressor and volume. */
-    get output() { return master || null; },
+    get output() { return world || null; },
+    /** Intercom input after vehicle effects, still subject to volume, mute and compression. */
+    get directOutput() { return master || null; },
+    /** Route the compressed mix into a post effect. Omit the node to restore the original output. */
+    setOutput(node) {
+      if (!squash) return;
+      squash.disconnect();
+      squash.connect(node || o.output || ctx.destination);
+    },
     /** Every physics step of the car being driven. */
     step(car) {
       const tel = car.tel;

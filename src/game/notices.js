@@ -14,6 +14,7 @@ export function notices(show, hide) {
     shown = 0;
     // 被页面打断过、接着说的不另算一条。
     if (!n.again) said.push(clock);
+    if (!n.again && n.present) [n.title, n.detail] = n.present();
     n.again = true;
     if (n.look) n.look(true);
     else show(n.title, n.detail);
@@ -44,8 +45,11 @@ export function notices(show, hide) {
       const least = Math.min(...line.filter((o) => !o.look).map((o) => o.rank));
       line.splice(line.findIndex((o) => !o.look && o.rank === least), 1);
     },
-    /** still 返回假就不用再讲了。 */
-    tip: (title, detail, seconds = 6, still = null) => tips.push({ title, detail, seconds, tip: true, wait: 0, still }),
+    /** 排队成功返回 true。still 仍成立才会显示，present 在首次显示时取最新文案、记已读。 */
+    tip(title, detail, seconds = 6, still = null, { present, priority } = {}) {
+      tips.push({ title, detail, seconds, tip: true, wait: 0, still, present, priority });
+      return true;
+    },
     /** 有页面盖着、在演出、在比赛结算：quiet，都先等着。racing 时只说普通的。 */
     step(dt, quiet, racing, held = false) {
       clock += dt;
@@ -71,12 +75,19 @@ export function notices(show, hide) {
       }
       if (at >= 0) return open(line.splice(at, 1)[0]);
       calm += dt;
-      if (tips.length && !racing && !held && calm > CALM && !rest && (tips[0].again || room(tips[0].wait > PATIENT ? 2 : 1))) {
+      if (tips.length && !racing && !held && calm > CALM && !rest && (tips[0].again || room(tips[0].priority || tips[0].wait > PATIENT ? 2 : 1))) {
         rest = TIP_GAP;
         open(tips.shift());
       }
     },
-    clear() {
+    clear(load = false) {
+      // 读档清空旧档的讲解和成就；比赛进场只清普通通知。
+      if (load) {
+        if (now) close();
+        line.length = tips.length = said.length = 0;
+        calm = rest = 0;
+        return;
+      }
       for (let i = line.length; i--; ) if (!line[i].look) line.splice(i, 1);
       if (now && !now.tip) {
         if (now.look) line.unshift(now);

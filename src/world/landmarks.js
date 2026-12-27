@@ -1,6 +1,6 @@
 import { snowLightGLSL } from './frozen-ground.js';
 import { outputGLSL } from '../render/scene-color.js';
-import { relicModels } from '../game/discovery-models.js';
+import { landmarkPosition, relicModels } from '../game/discovery-models.js';
 import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
 import { basaltGLSL } from './basalt.js';
 import * as T from 'three';
@@ -9,12 +9,16 @@ import { project, convergence } from './projection.js';
 import { farGeometry, loadCar } from '../fleet.js';
 import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
+import { pavingContact, pavingLayers, pavingSurfaces } from './plaza-contact.js';
+import { flowerAtlas } from './meadow-flowers.js';
 import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss, gullfoss } from './falls.js';
 import { gorge } from './site-nature.js';
+import { craterLake, poolWaterGLSL } from './landmark-pools.js';
 import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
-import { fleetAt } from './harbour-boats.js';
+import { quayBase } from './harbours.js';
+import { fleetAt, boatDetailGLSL, boatFoldGLSL } from './harbour-boats.js';
 import { heroSurface } from './hero-material.js';
 import { airGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -42,9 +46,12 @@ export const sites = records
     })),
   )
   .map((s) => {
-    const [x, y] = project(s.lat, s.lon);
+    const [x, y] = landmarkPosition(s);
     const angle = Math.PI - ((s.facing_deg - convergence(s.lon)) * Math.PI) / 180;
-    return { ...s, x, y, angle, cs: Math.cos(angle), sn: Math.sin(angle) };
+    // 两座教堂按当地小巷的边线退让。模型和碰撞都取这个位置，册页和地图保留实地坐标。
+    const cs = Math.cos(angle), sn = Math.sin(angle);
+    const [u, v] = s.id === 'akureyrarkirkja' ? [-.5, 9.75] : s.id === 'hallgrimskirkja' ? [3.9, 6.75] : [0, 0];
+    return { ...s, x: x + cs * u + sn * v, y: y + sn * u - cs * v, angle, cs, sn };
   });
 const buildings = sites.filter(
   (s) => ['church', 'lighthouse', 'building'].includes(s.type) && !s.id.endsWith('harbour'),
@@ -76,8 +83,8 @@ function rockArray(data, size) {
   map.needsUpdate = true;
   return map;
 }
-// 崖壁的扫描岩纹，走近瀑布才下载。
-function loadRock(uniforms) {
+// 崖壁的扫描岩纹，走近瀑布或峡谷才下载，解码后逐渐接替地表贴图。
+function loadRock(uniforms, ready) {
   const img = new Image();
   img.onload = () => img.decode().catch(() => {}).then(() => {
     const canvas = document.createElement('canvas');
@@ -87,7 +94,7 @@ function loadRock(uniforms) {
     ctx.drawImage(img, 0, 0);
     uniforms.fallRock.value.dispose();
     uniforms.fallRock.value = rockArray(canvas, img.width);
-    uniforms.fallReady.value = 1;
+    ready(performance.now());
   });
   img.src = './tex/fall-rock.webp';
 }
@@ -100,18 +107,23 @@ function siteMaterial(env) {
       atlas: { value: atlas },
       heroAtlas: { value: loader.load('./tex/hero-surfaces.webp') },
       siteOrigin: { value: new T.Vector2() },
+      fleetFocus: { value: new T.Vector2() },
       waterAtlas: { value: loader.load('./tex/hero-water-metal.webp') },
       bakedFace: { value: atlas },
+      flowerMap: { value: atlas },
       fallRock: { value: rockArray(new Uint8Array(16), 1) },
       fallReady: { value: 0 },
     },
     vertexColors: true,
     side: T.DoubleSide,
-    vertexShader: `attribute vec3 surface; varying vec3 st,p,local,n,objectNormal,axisX,c;uniform float seconds;
+    vertexShader: `${boatDetailGLSL}
+    attribute vec3 surface; varying vec3 st,p,local,n,objectNormal,axisX,c;uniform float seconds,winter;
     void main(){st=surface;c=color;vec3 q=position;
+      if(surface.z==75.&&winter>.5){gl_Position=vec4(2.,2.,2.,1.);return;}
       vec3 shadingNormal=normal;
       // 港里的船按实例摆（harbour-boats.js）：品红顶点色换成实例色。
       #ifdef USE_INSTANCING_COLOR
+      ${boatFoldGLSL}
       if(color.r>.99&&color.g<.01&&color.b>.99)c=instanceColor;
       #endif
       #ifdef USE_INSTANCING
@@ -125,18 +137,51 @@ function siteMaterial(env) {
       airGLSL + localSunlightGLSL +
       `
     uniform float cameraRange,ditherPhase;uniform sampler2D atlas,heroAtlas,waterAtlas,bakedFace;uniform highp sampler2DArray photoGround;uniform vec2 siteOrigin;varying vec3 st,p,local,n,objectNormal,axisX,c;
+    uniform sampler2D flowerMap;
     vec3 tile(vec2 cell,vec2 uv){return texture2D(atlas,(cell+.018+.964*fract(uv))*.5).rgb;}
     ${basaltGLSL}
     ${snowLightGLSL}
     ${heroSurface}
     ${architectureSurface}
     ${fallsGLSL}
+    ${poolWaterGLSL}
     ${coastGLSL}
     void main(){
       ${cameraDiscard}
       vec3 norm=normalize(n);norm=faceforward(norm,normalize(p-cameraPosition),norm);
       vec3 view=normalize(cameraPosition-p);vec3 color=c;
+      if(abs(st.z-78.)<.25){
+        vec3 lamp=c*(.93+.07*daylight);
+        gl_FragColor=vec4(emitColor(haze(lamp,-view,length(p-cameraPosition),p.y)),1.);
+        return;
+      }
       float sunshine=localSunlight(p);
+      if(st.z>74.5&&st.z<77.5){
+        // 黑瀑布的落叶与挂苔沿着枝头打散，溪岸的细枝保留到冬季。
+        if(st.z<76.5){
+          vec2 v=st.xy-.5;
+          float tuft=min(dot(v+vec2(.16,-.055),v+vec2(.16,-.055)),dot(v-vec2(.14,.10),v-vec2(.14,.10)));
+          tuft=min(tuft,dot(v-vec2(.035,-.16),v-vec2(.035,-.16)));
+          if(tuft>.086)discard;
+          color*=.76+.31*st.y;
+          color=mix(color,color*vec3(1.45,1.,.55),.85*autumn);
+          norm=normalize(norm*.47+vec3(0.,.72,0.));
+        }
+        color=mix(color,vec3(.24,.20,.16),winter*.67);
+        vec3 lit=illuminate(color,.27+.69*max(0.,dot(norm,sun)),sunshine);
+        if(winter>.5){
+          float frost=smoothstep(.37,.78,texture2D(field,local.xz*.27).r+.46*(st.y-.5));
+          lit=mix(lit,snowLight(vec3(.75,.81,.84),lit,norm,sunshine,.86),frost*(st.z>76.5?.39:.67));
+        }
+        gl_FragColor=vec4(emitColor(haze(lit,-view,length(p-cameraPosition),p.y)),1.);
+        return;
+      }
+      if(abs(st.z-5.)<.3){
+        float d=length(p-cameraPosition);
+        vec3 water=poolWater(local.xz,view,sunshine,d,c,false);
+        gl_FragColor=vec4(emitColor(haze(water,-view,d,p.y)),1.);
+        return;
+      }
       if(st.z>78.5||abs(st.z-47.)<.3){
         vec3 world=p+vec3(siteOrigin.x,0.,-siteOrigin.y);
         float range=length(p-cameraPosition),level=floor(st.z+.5);
@@ -156,11 +201,27 @@ function siteMaterial(env) {
           }else if(level>88.5){color=shingle(world,norm,range);
           }else if(level>87.5)color=fallCliff(world,norm,c,range,-1.);
           else if(abs(level-87.)<.5)color=fallCliff(world,norm,c,range,3.)*vec3(.84,.81,.74);
-          else if(level>84.5)color=columnFace(world,norm,c,range);
+          else if(level>84.5)color=columnFace(local,norm,c,range);
           else color=abs(level-84.)<.5?desertGravel(vec3(.4,.37,.3),vec2(world.x,-world.z),vec2(local.x,-local.z),range,0.,world.y):level>83.5?barrenCap(world,range):level==81.?rockyTurf(world,norm,c.g,range):fallCliff(world,norm,c,range,level-80.);
-          float drift=texture2D(field,world.xz*.017).r+.35*(texture2D(field,world.xz*.11).a-.5);
+          // 柱状玄武岩上的风雪沿断面破碎，松脱的小块和山体使用不同的积雪尺度。
+          bool basalt=level==85.;
+          vec2 driftUV=basalt?local.xz+vec2(.15,-.21)*local.y:world.xz;
+          vec2 pitch=basalt?vec2(.13,.57):vec2(.017,.11);
+          float drift=texture2D(field,driftUV*pitch.x).r+.35*(texture2D(field,driftUV*pitch.y).a-.5);
           // 平处盖实，越陡越靠风吹出来的斑块；雪和周围地面用同一套雪光，崖顶才不会发黄。
           float cover=winter*smoothstep(.30,.72,plain.y)*mix(smoothstep(.22,.50,drift),1.,max(smoothstep(60.,320.,world.y),smoothstep(.74,.92,plain.y)));
+          if(abs(st.z-79.25)<.10){
+            float spray=smoothstep(1.6,5.5,world.y+2.*(drift-.5));
+            cover=winter*spray*rockSnow(plain.y,drift);
+          }
+          if(basalt){
+            // 断面以实际倾角承雪。风化噪声控制薄雪边缘，朝天面保留完整粉雪。
+            vec3 face=normalize(cross(dFdx(p),dFdy(p)));
+            if(dot(face,plain)<0.)face=-face;
+            plain=normalize(mix(plain,face,.72));
+            float speck=drift+.13*(norm.y-plain.y);
+            cover=winter*smoothstep(.29,.83,plain.y+.51*(speck-.5))*smoothstep(.13,.61,speck+.19*plain.y);
+          }
           // 崖面凹凸多，背光面也有天光和对岸反上来的光。
           // 冬天的苔和草发暗发褐，只留一点绿。
           color=mix(color,dot(color,vec3(.3,.56,.14))*vec3(1.12,1.0,.70),winter*.55*smoothstep(.0,.05,color.g-color.b));
@@ -176,28 +237,19 @@ function siteMaterial(env) {
           seen=vec4(illuminate(vec3(.945,.925,.885)*(.82+.2*lace),.6,sunshine),
             smoothstep(st.y*st.y*1.05,st.y*st.y*1.05+.45,.30+.45*lace+.45*churn));
         }else if(level>95.5){
-          seen=rapidsWater(st.xy,c,norm,view,sunshine);
+          seen=rapidsWater(c,norm,view,sunshine);
         }else if(level>94.5){
-          vec2 away=local.xz-vec2(0.,-14.);
-          seen.rgb=creekWater(world,view,normalize(away),2.6,.5*exp(-length(away)*.085),0.,sunshine,range);
-          // 冰川融水混着腐殖质，灰绿里带土黄；靠岸的浅滩看得见褐色的底。
-          float shore=smoothstep(.05,.95,c.b+.5*(texture2D(field,local.xz*.08).r-.5));
-          vec3 silt=mix(vec3(.50,.42,.27),vec3(.60,.58,.43),shore);
-          // 两层错开走的细波给浑水一点明暗。
-          vec2 q=local.xz;
-          float ripple=texture2D(field,q*vec2(.13,.09)-vec2(.01,.11)*seconds*.6).r-texture2D(field,q*vec2(.21,.16)+vec2(.37,-seconds*.09)).r;
-          seen.rgb=mix(seen.rgb,illuminate(silt*(.96+.2*ripple),.66,sunshine),.78);
-          // 白水只在水帘脚下翻，向外碎成斑点淡掉。
-          vec2 warp=texture2D(field,q*.047-vec2(0.,seconds*.04)).ra-.5;
-          float lace=.55*texture2D(field,q*.11+warp*.45-vec2(0.,seconds*.085)).r+.45*texture2D(field,q*.33+warp.yx*.8-vec2(seconds*.03,seconds*.21)).a;
-          float churn=c.g;
-          float foam=clamp(smoothstep(.78,1.06,lace*.85+churn*.95),0.,1.)*smoothstep(.04,.22,churn)+smoothstep(.55,.95,churn);
-          seen.rgb=mix(seen.rgb,illuminate(vec3(.90,.885,.83)*(.9+.2*lace),.62,sunshine),min(1.,foam)*.92);
+          seen.rgb=poolWater(local.xz,view,sunshine,range,c,true);
           seen.a=1.-smoothstep(.82,1.,st.y);
         }else{
           vec2 away=local.xz-vec2(0.,5.);float far=length(away);
           seen.rgb=creekWater(world,view,away/max(.1,far),1.5*(1.-st.y),.72*exp(-far*.055),0.,sunshine,range);
           seen.a=1.-smoothstep(.90,1.,st.y);
+        }
+        // 让白水在日光下仍然分得出亮沫和背光的水帘。
+        if(level>=90.){
+          vec3 bright=max(vec3(0.),seen.rgb-.78);
+          seen.rgb-=bright*bright/(.20+bright);
         }
         gl_FragColor=vec4(emitColor(haze(seen.rgb,-view,range,p.y)),seen.a);
         return;
@@ -232,7 +284,6 @@ function siteMaterial(env) {
         color=mix(c*(.66+.44*metal.g),vec3(.32,.164,.09)*(.33+1.48*metal.r),smoothstep(.49,.64,spots));
       }
       float fres=pow(1.-max(0.,dot(norm,view)),3.);
-      if(kind>4.5&&kind<5.5)color=mix(color*(.87+.20*grain),horizonColor(view),.18+fres*.55);
       if(kind>5.5&&kind<6.5){
         float fissure=abs(sin(dot(local,vec3(2.1,1.4,-1.7))+grain*3.));
         vec3 refl=reflect(-view,norm);
@@ -260,12 +311,59 @@ function siteMaterial(env) {
         alpha=smoothstep(.33,.84,jet+.16*torn)*smoothstep(0.,.26,st.y)*(1.-smoothstep(.89,1.,st.y))*(.18+.48*st.y);
         color=mix(vec3(.72,.71,.66),vec3(.96,.95,.91),jet);
       }
-      if(kind>=53. && kind<=55.)color=forecourt(kind,c,local.xz,grain);
+      if(kind>=53. && kind<=55.)color=forecourt(kind,c,kind==54.?face:local.xz,grain);
+      if(kind==56.){
+        // 外沿下接实地时常有两米高差。压顶石之下用错缝的玄武岩挡土，苔沿石缝攀上来。
+        bool outer=st.x>.8, inner=st.x<.2, cap=st.x>=.6&&!outer;
+        if(outer||inner||cap){
+          vec2 uv=vec2(local.z+.3*abs(local.x),local.y);
+          vec4 detail=texture2D(field,uv*.61);
+          float course=cap?1.5:local.y*3.46+.14*(detail.r-.5);
+          float shift=fract(floor(course)*.71);
+          vec2 brick=vec2(uv.x*(1.14+.37*shift)+shift+.06*(detail.a-.5),course);
+          vec2 joint=abs(fract(brick)-.5);
+          vec2 filterSize=min(vec2(.48),fwidth(uv)*vec2(.89,1.73));
+          vec2 edge=smoothstep(vec2(.46,.44)-filterSize,vec2(.493,.49)+filterSize,joint);
+          float seam=max(edge.x,edge.y);
+          float block=fract(37.31*fract(dot(floor(brick),vec2(.1387,.2391))));
+          color=mix(vec3(.265,.274,.264),vec3(.405,.383,.337),block);
+          color*=(.63+.37*detail.b+.35*detail.g)*(cap?1.18:.96);
+          color=mix(color,vec3(.137,.133,.115),seam*.73);
+          float moss=smoothstep(.52,.86,grain*.75+.33*detail.a+.16*seam);
+          color=mix(color,vec3(.245,.276,.139)*(1.-.24*autumn),moss*(1.-.82*winter));
+          if(!cap){
+            vec3 rock=cross(dFdx(p),dFdy(p));
+            if(dot(rock,rock)>1e-13)norm=normalize(rock);
+          }
+        }else{
+          float leaves=texture2D(field,local.xz*.56).b;
+          color*=.68+.64*leaves;
+          color=mix(color,color*vec3(1.34,.90,.64),autumn);
+        }
+      }
+      if(kind==61.){
+        color*=.72+.34*grain+.27*texture2D(field,face*.69).g;
+        if(st.z<61.2&&local.z>69.57&&norm.y>.3){
+          vec2 slab=local.xz*vec2(1.12,1.94);
+          slab.x+=.5*mod(floor(slab.y),2.);
+          float seam=max(architectureJoint(slab.x,.014),architectureJoint(slab.y,.023));
+          color*=.70+.49*texture(photoGround,vec3(local.xz*.39,11.)).r-.36*seam;
+        }
+      }
+      if(kind>=57.&&kind<=60.){
+        if(winter>.5)discard;
+        vec2 tileUV=vec2(mod(kind-57.,2.),floor((kind-57.)*.5));
+        vec4 flower=texture2D(flowerMap,(tileUV+vec2(.017+.966*st.x,.985-.97*st.y))*.5);
+        if(flower.a<.39)discard;
+        color=c*flower.rgb/flower.a*(.64+.46*st.y);
+        color=mix(color,color*vec3(1.26,.79,.60),autumn*.74);
+        norm=normalize(norm*.36+vec3(0.,.66,0.));
+      }
       if(kind>=20. && kind!=46. && (kind<50. || kind>=62.)){
         if(kind==43. || kind==45.){
           vec3 outward=normalize(n);
           if(kind==45. && outward.y<0.)outward=-outward;
-          color=basaltFace(p+vec3(siteOrigin.x,0.,-siteOrigin.y),outward);
+          color=basaltFace(p,outward,siteOrigin);
           // 峡谷陡壁是灰褐的柱状岩，苔只留在平处。
           color=mix(color,vec3(dot(color,vec3(.3,.56,.14)))*vec3(2.20,1.78,1.30),1.-smoothstep(.40,.78,abs(outward.y)));
         }else if(kind>=62.)color=churchFinish(kind,face,norm,view,grain);
@@ -280,6 +378,7 @@ function siteMaterial(env) {
       }
       bool glass=(kind>=50. && kind<=52.) || kind==69.;
       vec3 lit=glass ? buildingGlass(kind,face,norm,view,sunshine) : illuminate(color,max(0.,dot(norm,sun)),sunshine);
+      if(kind==55.)lit=plazaLight(local.xz,lit,color,view);
       if(daylight<.53 && (glass || kind==62.))
         lit+=buildingLight(kind,face)*(1.-smoothstep(.05,.53,daylight));
       if(kind==48.){
@@ -297,9 +396,22 @@ function siteMaterial(env) {
         alpha=smoothstep(1.,.90,rim+.07*uneven);
       }
       if(kind==49.)lit=mix(vec3(.19,.14,.10),vec3(.55,.46,.34),texture(photoGround,vec3(local.xz*1.1,2.)).g)*(.8+.4*grain)*(.43+.57*daylight);
-      if(kind>4.5&&kind<6.5)lit+=color*.13*(1.-daylight);
+      if(kind==6.)lit+=color*.13*(1.-daylight);
       // 白教堂墙背光时也该是白的：补一层天光和雪地、路面的反光。
       if(kind==28. || kind==72. || (kind>=63. && kind<67.))lit+=color*.24*daylight;
+      if(winter>0.&&(kind==56.||kind==61.)&&norm.y>.12){
+        float drift=texture2D(field,local.xz*.24).r;
+        float walked=(1.-smoothstep(2.4,3.3,abs(local.x)))*smoothstep(.3,.72,drift);
+        if(kind==61.&&(st.z>61.2||local.z>69.57))walked+=.91*(1.-smoothstep(1.37,2.35,abs(local.x)));
+        float coat=smoothstep(.13,.69,norm.y+drift*.20)*(.92-.40*walked);
+        lit=mix(lit,snowLight(vec3(.77,.81,.84),lit,norm,sunshine,1.),winter*coat);
+      }
+      if(kind==61.&&st.z<61.2&&daylight<.58){
+        float lamp=clamp(floor((local.z-14.975)/13.65+.5),0.,4.);
+        float offset=lamp>2.&&local.x<0.?3.555:4.975;
+        vec2 d=vec2(abs(local.x)-offset,local.z-14.975-13.65*lamp);
+        lit+=vec3(.30,.19,.10)*(1.-smoothstep(.06,.58,daylight))/(1.+.21*dot(d,d));
+      }
       if(winter>0.&&kind>=63.&&kind<75.&&abs(objectNormal.y)>.19)
         lit=mix(lit,snowLight(vec3(.80,.84,.87),lit,norm,sunshine,1.),winter*smoothstep(.23,.70,norm.y)*.9);
       gl_FragColor=vec4(emitColor(haze(lit,-view,length(p-cameraPosition),p.y)),alpha);
@@ -351,7 +463,7 @@ function* relic(m, { geometry, ends }) {
   geometry.dispose();
 }
 const isWater = (kind) => (kind >= 14 && kind <= 16) || kind === 46 || kind === 47 || kind >= 90;
-function* makeSite(s, level, geo, model) {
+export function* makeSite(s, level, geo, model) {
   const m = new LandmarkMesh(),
     fine = level === 2;
   const elev = (u, v) => geo.base(s.x + s.cs * u + s.sn * v, s.y + s.sn * u - s.cs * v);
@@ -363,22 +475,8 @@ function* makeSite(s, level, geo, model) {
     grownFalls[s.id]?.(m, s, fine, (u, v) => elev(u, v) - base);
   } else if (['church', 'building', 'lighthouse'].includes(s.type)) {
     if (s.type === 'church') base = Math.min(base, elev(0, w * 0.34));
-    if (s.id.endsWith('harbour')) base = 0.35;
+    if (s.id.endsWith('harbour')) base = quayBase;
     if (s.id === 'harpa') yield* plaza(m, elev, base);
-    if (s.id === 'hallgrimskirkja' || s.id === 'keflavik-airport') {
-      const airport = s.id === 'keflavik-airport';
-      m.grid(
-        airport ? 40 : 18,
-        airport ? 24 : 14,
-        (u, v) => {
-          const x = (u - 0.5) * (airport ? 380 : 84),
-            z = airport ? v * 175 - 25 : v * 115 - 49;
-          return [x, elev(x, z) - base + (airport ? 0.32 : 0.21), z];
-        },
-        airport ? 0x6e6c68 : 0x928e84,
-        airport ? 54 : 53,
-      );
-    }
     yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base, geo);
   } else if (s.type === 'arch') {
     base = 0;
@@ -398,6 +496,9 @@ function* makeSite(s, level, geo, model) {
     });
   } else if (s.type === 'columns') {
     basaltCliff(m, fine, (u, v) => elev(u, v) - base);
+  } else if (s.id === 'solheimasandur-dc3') {
+    // 残骸底板的最低点原先仍离沙面约 9 厘米。把机腹埋入黑沙，舷窗与破口保持在地表以上。
+    base -= .30;
   } else if (s.type === 'relic') {
     yield* relic(m, yield* farGeometry(model));
   } else if (s.kind === 'hotspring') {
@@ -406,7 +507,7 @@ function* makeSite(s, level, geo, model) {
   else if (s.type === 'geyser') { /* 间歇泉在 geothermal.js */ }
   else if (s.type === 'rift') { /* 裂谷岩墙在 rift.js */ }
   else if (s.type === 'canyon') gorge(m, s, (u, v) => elev(u, v) - base, fine);
-  else if (s.id === 'kerid') m.ellipsoid(-12, 3.3, -20, 62, 0.09, 62, 0x335e61, f.pool, fine ? 40 : 16); // 岸线由坑底地形切出来
+  else if (s.id === 'kerid') craterLake(m, (u, v) => elev(u, v) - base, fine);
   else if (s.id === 'skutustadagigar') { /* 假火山口在 craters.js */ }
   yield;
   const g = yield* m.build();
@@ -438,12 +539,15 @@ function* makeSite(s, level, geo, model) {
         surface[i * 3 + 1] = (model.position[i * 3 + 1] - y) / h;
       }
     }
-    // 阿库雷里教堂模型里的两座方塔剔掉，换成程序生成的扶壁塔。
-    if (s.id === 'akureyrarkirkja') {
+    // 阿库雷里的扶壁塔与蓝教堂的彩虹步道均有贴地模型，删除原有重复的平面。
+    if (s.id === 'akureyrarkirkja' || s.id === 'seydisfjardarkirkja') {
+      const blue = s.id === 'seydisfjardarkirkja';
       const p = model.position, index = [];
       for (let i = 0; i < model.index.length; i += 3) {
         const face = [model.index[i], model.index[i + 1], model.index[i + 2]];
-        if (!(face.every((v) => Math.abs(p[v*3]) > 4.35 && p[v*3+2] > 6.9) && face.some((v) => p[v*3+2] > 10.3))) index.push(...face);
+        const replaced = blue ? face.every(v => p[v * 3 + 2] > 9 && p[v * 3 + 1] < .2)
+          : face.every(v => Math.abs(p[v * 3]) > 4.35 && p[v * 3 + 2] > 6.9) && face.some(v => p[v * 3 + 2] > 10.3);
+        if (!replaced) index.push(...face);
         if (i % 1536 === 0) yield;
       }
       model = { ...model, index: new model.index.constructor(index) };
@@ -549,7 +653,8 @@ function* makeSite(s, level, geo, model) {
     g.addGroup(0, indexCount, 0);
     if (waterCount) g.addGroup(indexCount, waterCount, 1);
   }
-  return { geometry: g, base };
+  const paving = pavingSurfaces[s.id] ? yield* pavingContact(s, g, base) : null;
+  return { geometry: g, base, paving };
 }
 // 各瀑布水雾：落点处的宽、向下游的长、离落点前移多少、雾头高度、浓度（米）。
 const sprays = {
@@ -609,9 +714,10 @@ export function landmarks(scene, geo, env, jobs) {
   scene.add(root, mist.mesh, plume.mesh);
   let pending = 0;
   const pool = new Map();
+  const paving = pavingLayers();
   let last = '',
     version = 0,
-    rock = false;
+    rock = false, rockAt = Infinity;
   const warm = new T.Mesh(new SiteMesh().geometry(), material);
   const warmWater = new T.Mesh(warm.geometry, water);
   warm.layers.enable(3);
@@ -626,10 +732,14 @@ export function landmarks(scene, geo, env, jobs) {
     },
     update(x, y, ox, oy, tier, active) {
       material.uniforms.siteOrigin.value.set(ox, oy);
+      if (rockAt < Infinity && material.uniforms.fallReady.value < 1)
+        material.uniforms.fallReady.value = T.MathUtils.smoothstep(performance.now(), rockAt, rockAt + 360);
       root.visible = mist.mesh.visible = plume.mesh.visible = active;
+      geo.cityPaving = active ? paving.contact : null;
       root.position.set(-ox, 0, oy);
       mist.mesh.position.copy(root.position);
       plume.mesh.position.copy(root.position);
+      for (const slot of pool.values()) slot.fleet?.update(x,y);
       const key = [Math.floor(x / 150), Math.floor(y / 150), tier, geo.version].join(',');
       if (key === last) {
         let changed = false;
@@ -642,16 +752,15 @@ export function landmarks(scene, geo, env, jobs) {
         if (!changed) return;
       }
       last = key;
-      for (const slot of pool.values()) slot.fleet?.update(x, y);
       const wanted = new Set();
       for (const s of decorated) {
         const dist = Math.hypot(s.x - x, s.y - y),
           limit = s.type === 'relic' || s.kind === 'hotspring' ? 650 : 4700;
         if (dist > limit) continue;
         wanted.add(s);
-        if (!rock && s.type === 'waterfall' && dist < 2600) {
+        if (!rock && (s.type === 'waterfall' || s.type === 'canyon') && dist < 2600) {
           rock = true;
-          loadRock(material.uniforms);
+          loadRock(material.uniforms, at => { rockAt = at; });
         }
         let slot = pool.get(s);
         const level = s.type === 'relic' ? relicLevel(dist, slot?.level) : tier > 0 && dist < 1450 ? 2 : 1;
@@ -685,6 +794,7 @@ export function landmarks(scene, geo, env, jobs) {
                     side: T.DoubleSide,
                     vertexColors: true,
                   });
+                  if (s.id === 'akureyrarkirkja') slot.paint.uniforms.flowerMap = { value: flowerAtlas() };
                 }
               })
               .catch((error) => console.error(error))
@@ -740,6 +850,10 @@ export function landmarks(scene, geo, env, jobs) {
               }
               slot.mesh.rotation.y = s.angle;
               slot.mesh.position.set(s.x, asset.base, -s.y);
+              if (asset.paving) {
+                paving.set(s, asset.paving);
+                if (root.visible) geo.cityPaving = paving.contact;
+              }
               yield;
             }
           })(),
@@ -750,6 +864,10 @@ export function landmarks(scene, geo, env, jobs) {
       for (const [s, slot] of pool)
         if (!wanted.has(s)) {
           slot.token = 0;
+          if (pavingSurfaces[s.id]) {
+            paving.set(s, null);
+            if (root.visible) geo.cityPaving = paving.contact;
+          }
           if (slot.mesh) {
             root.remove(slot.mesh);
             slot.mesh.geometry.dispose();
@@ -761,6 +879,7 @@ export function landmarks(scene, geo, env, jobs) {
           if (slot.model && !slot.loading && s.type !== 'relic') releaseHero(s.kind === 'hotspring' ? 'spring-basin' : s.id);
           if (slot.paint) {
             slot.paint.uniforms.bakedFace.value.dispose();
+            if (s.id === 'akureyrarkirkja') slot.paint.uniforms.flowerMap.value.dispose();
             slot.paint.dispose();
           }
           pool.delete(s);

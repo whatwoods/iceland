@@ -1,7 +1,8 @@
 // 环岛护照：八个区的印记、压轴、区章和终章。规则见 docs/career.md。
 // 印记全部由存档里已有的成绩算出，存档只记盖过的章和发过的小奖。
 import { cars } from '../drivetrain.js';
-import { levelOf, reward } from './progress.js';
+import { addCar, eliteCar, levelOf, reward, winterCar } from './progress.js';
+import { claimRelic } from './discovery-models.js';
 import { tell } from './bus.js';
 import { arrivalOf, trips } from './trips.js';
 
@@ -63,7 +64,7 @@ export const stamped = (p, id) => p.stamps.includes(id);
 export const stampCount = (p) => regions.filter((r) => p.stamps.includes(r.id)).length;
 /** 第二圈：八场压轴换成冬天、A 级以上，各盖一枚银章。 */
 export const secondOpen = (p) => stamped(p, 'finale');
-export const second = (p) => p.career.second || [];
+export const second = (p) => Array.isArray(p.career.second) ? p.career.second : [];
 export const winterCap = (event) => ({ ...event, id: event.id + '-winter', class: 'A', winter: true, medals: event.medals.map((s) => Math.round(s * 0.92)) });
 /** 没有对手的计时类压轴：铜牌就行（第七期重算过牌线，现在的铜牌和原来的银牌差不多快）；极光跑完就行。 */
 const PASS = 1;
@@ -74,6 +75,7 @@ export const won = (race) => race.success && (race.fieldSize > 1 || race.ai?.len
 export const classNeeds = { D: 0, C: 1, B: 3, A: 5, S: 8 };
 export const seasonNeeds = { summer: 0, autumn: 2, winter: 4 };
 export function lockOf(p, event) {
+  if (event.winter && !secondOpen(p)) return '先跑完环岛终章';
   const cap = capOf.get(event.id);
   if (cap && !stamped(p, cap.id)) {
     const m = marks(p, cap.id);
@@ -101,13 +103,30 @@ export function give(p, prize) {
   p.owned.push(prize);
   return { car: prize };
 }
+const allSilver = (p) => regions.every((r) => second(p).includes(r.id));
 export function silver(p, id) {
   const got = second(p);
-  if (got.includes(id)) return null;
+  if (!secondOpen(p) || !regions.some((r) => r.id === id) || got.includes(id)) return null;
   p.career.second = [...got, id];
-  const money = p.career.second.length === 8 ? 300000 : 60000;
+  const full = allSilver(p), money = full ? 300000 : 60000;
   reward(p, money, 400);
-  return { id, silver: true, money, count: p.career.second.length };
+  const prize = { id, silver: true, money, count: p.career.second.length };
+  if (full && addCar(p, winterCar)) prize.car = winterCar;
+  return prize;
+}
+/** 老档已探索过的遗车、已拿下的银章和名路补发新车，既不收回旧车也不重发奖金。 */
+export function restoreGarage(p) {
+  p.owned = [...new Set(p.owned)];
+  addCar(p, 'D');
+  if (p.career.second) {
+    const valid = [...new Set(second(p))].filter((id) => regions.some((r) => r.id === id));
+    p.career = { ...p.career, second: valid };
+  }
+  p.liveries = [...new Set(p.liveries)];
+  p.setup = { ...p.setup };
+  for (const site of p.discoveries) claimRelic(p, site);
+  if (allSilver(p)) addCar(p, winterCar);
+  if (p.career.elite === 2) addCar(p, eliteCar);
 }
 /** 盖章。已经盖过返回 null。 */
 export function stamp(p, id) {
@@ -130,8 +149,9 @@ export function pace(p, id) {
   if (now <= done) return null;
   p.career[id] = now;
   if (stamped(p, id)) return null;
-  const money = now === 2 ? 12000 : 6000;
-  reward(p, money, 120);
+  // 一趟公路之旅可同时过半和开压轴。合在同一张结算卡里，两份奖励都要发。
+  const money = (done < 1 ? 6000 : 0) + (now === 2 ? 12000 : 0);
+  reward(p, money, 120 * (now - done));
   return { id, step: now, money, marks: m };
 }
 /** 现在在忙哪个区：正在跑的区没盖章就是它，否则沿环线找下一个。 */

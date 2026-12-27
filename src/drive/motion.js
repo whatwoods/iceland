@@ -1,11 +1,11 @@
 import { createVehicle } from '../core/vehicle.js';
 import { createDriver, applyLevel } from '../core/driver.js';
 import { applyFeel, FEELS } from '../core/feel.js';
-import { roadJoinNormal } from '../world/road-section.js';
 import { snapRoad } from '../world/navigation.js';
-import { fordDistance, nearBuildings, rail } from '../world/objects.js';
+import { fordDistance, nearBuildings, railSpan } from '../world/objects.js';
 import { landSurface, tune } from '../drivetrain.js';
 import { makeSpec } from './specs.js';
+import { PARTS, SLIDES } from './parts.js';
 import { writeSurfaces } from './surfaces.js';
 import { buildSolids } from './solids.js';
 import { solidRocks } from '../world/rocks.js';
@@ -15,6 +15,11 @@ export const STEP = 1 / 60;
 const none = [], clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const view = ['x', 'y', 'h', 'pitch', 'roll', 'steer', 'speed'];
+const parts = Object.keys(PARTS), slides = Object.keys(SLIDES);
+const wheelGrip = (surfaces, w) => {
+  const grip = surfaces[w.surface].grip;
+  return w.mix ? grip + w.mix * (surfaces[w.other].grip - grip) : grip;
+};
 
 // 驾驶内核和游戏之间的一层。x 东、y 北、h 高、heading 罗盘角；别处直接改这些字段，下一步开头推回刚体。
 export class Motion {
@@ -29,10 +34,16 @@ export class Motion {
     this.last = {};
     this.travel = [0, 0, 0, 0];
     this.own = true;
+    this.fitted = null;
     this.build();
   }
   build(setup = {}) {
     this.setup = setup;
+    // 车库会在原对象上逐项改色、换件和调校。保留上次装车时的实际档位，
+    // 避免只换涂装也重建物理、重置挡位并抹掉漂移姿态。
+    const fit = parts.map(k => setup[k] || 0).concat(slides.map(k => setup.tune?.[k] || 0));
+    if (this.fitted && fit.every((v, i) => this.fitted[i] === v)) return this.weather();
+    this.fitted = fit;
     this.spec = tune(this.id, setup);
     const spec = applyFeel(makeSpec(this.id, this.hubs, setup), 'sim'), self = this;
     this.lift = this.spec.clearance - tune(this.id).clearance;
@@ -105,12 +116,18 @@ export class Motion {
     b.x += x; b.z -= y; b.y += h; b.vx += vx; b.vz -= vy; b.vy += vz;
     this.core.sync();
   }
-  // 脱困助力：松软地面上低速给油时沿车头推一把，到 7 m/s 退完。旧车没有坡道阻力，不补这一项两驱车会困在 15% 的草坡上
+  // 松软地面低速脱困，到 7 m/s 退完。两驱车要能爬 15% 的草坡。
+  // 柏油和冰是硬地，斑驳积雪按实际覆盖比例助推，避免在冰上绕过轮胎抓地极限。
   crawl() {
     const c = this.core, b = c.body, k = 3.6, v = Math.abs(c.tel.speed);
-    let loose = 0; for (const w of c.wheels) if (w.contact && w.surface !== 0) loose++;
     const gas = c.controls.throttle, dir = c.controls.reverse ? -1 : 1;
-    if (!loose || gas < .15 || v > 7 || c.tel.grounded < 2) return;
+    if (gas < .15 || v > 7 || c.tel.grounded < 2) return;
+    let loose = 0;
+    for (const w of c.wheels) if (w.contact && w.load > 0) {
+      if (w.surface > 0 && w.surface < 6) loose += 1 - w.mix;
+      if (w.other > 0 && w.other < 6) loose += w.mix;
+    }
+    if (!loose) return;
     const Zx = 2 * (b.qx * b.qz + b.qw * b.qy), Zy = 2 * (b.qy * b.qz - b.qw * b.qx), Zz = 1 - 2 * (b.qx * b.qx + b.qy * b.qy);
     if (Math.abs(Zy) > .5) return;
     const f = c.spec.mass * k * gas * (loose / 4) * (1 - v / 7) * dir;
@@ -127,8 +144,8 @@ export class Motion {
   }
   solids() {
     const { set, ground } = this;
-    if (!ground.roads || (set && Math.hypot(this.x - set.cx, this.y - set.cy) < 32 && set.version === ground.geo.version)) return;
-    this.set = buildSolids(ground, { nearBuildings, rail, rocks: solidRocks }, roadJoinNormal, this.x, this.y);
+    if (!ground.roads || (set && Math.hypot(this.x - set.cx, this.y - set.cy) < 32 && set.version === ground.geo.version && set.parked === ground.parked)) return;
+    this.set = buildSolids(ground, { nearBuildings, railSpan, rocks: solidRocks }, this.x, this.y);
   }
   // 渡口按到中心的距离给水深，野外按水面网格。冬天的湖冻住了，车走在冰上。
   wade(dt) {
@@ -138,7 +155,8 @@ export class Motion {
     this.water = 0;
     const ford = fordDistance(this.x, this.y);
     if (ford < 15 && !(road && road.s.edge.attr[4])) this.water = .14 * Math.max(0, 1 - (ford / 15) ** 2);
-    else if (!road && !this.terrain.frozen(this.x, this.y)) this.water = ground.geo.waterDepth(this.x, this.y);
+    // 百米水域格会盖住沿岸人行道。它不算行车道，但车在路缘上不该熄火。
+    else if (!road && !center.sidewalk && !this.terrain.frozen(this.x, this.y)) this.water = ground.geo.waterDepth(this.x, this.y);
     this.terrain.water = this.water;
     if (this.water > .025 && !before) this.splashes++;
     this.depthMax = Math.max(this.depthMax, this.water);
@@ -159,11 +177,38 @@ export class Motion {
   // 弯前替玩家先踩一脚。
   brakeHelp() {
     const center = this.hit, v = this.speed;
-    if (!this.settings.brakeAssist || !center || v < 12) return 0;
+    if (!this.settings.brakeAssist || !center || v < 12 || !this.ground.roads) return 0;
+    let grip = 0, n = 0;
+    for (const w of this.core.wheels) if (w.contact && w.load > 0) {
+      grip += wheelGrip(this.surfaces, w);
+      n++;
+    }
+    if (!n) return 0;
+    // 转弯速度随抓地力的平方根变化。低附着时按同一比例延长预判距离。
+    const scale = Math.sqrt(clamp(grip / n, .2, 1));
     const sn = Math.sin(this.heading), cs = Math.cos(this.heading), s = center.s;
-    const [, , ux, uy] = this.ground.roads.ahead(center, sn * s.dx + cs * s.dy > 0 ? 1 : -1, v * 1.3);
-    const bend = Math.acos(clamp(ux * sn + uy * cs, -1, 1));
-    return clamp((v - Math.sqrt((6.4 * v) / Math.max(.03, bend))) / 8, 0, .85);
+    const dir = sn * s.dx + cs * s.dy > 0 ? 1 : -1;
+    const [, , ux, uy] = this.ground.roads.ahead(center, dir, v * 1.3 / scale);
+    // 车头只决定行驶方向。用路段切线求转角，避免直道反打或并线时误刹。
+    const bend = Math.acos(clamp((ux * s.dx + uy * s.dy) * dir / s.len, -1, 1));
+    return clamp((v - Math.sqrt((6.4 * v * scale) / Math.max(.03, bend))) / 8, 0, .85);
+  }
+  // 单侧压冰，ABS 能保住轮速，却不能抵消另一侧更强的制动力矩。
+  // 只有直线重刹已经侧滑、且还在往高抓地一侧偏转时才回收部分压力。
+  // 松刹或反打立即交还控制，不改方向盘、不直接改车身角速度。
+  splitBrake() {
+    const { tel, controls, wheels } = this.core;
+    if (tel.speed <= 3 || tel.grounded < 4 || Math.abs(tel.yawRate) <= .05) return;
+    // 靠近刹停时内核的反打逐渐退出，侧滑阈值也从约 10° 降到 8°。
+    const limit = .14 + .03 * clamp((tel.speed - 9) / 6, 0, 1);
+    const slide = clamp((Math.abs(tel.beta) - limit) * 15, 0, 1);
+    if (!slide) return;
+    let difference = 0;
+    for (let i = 0; i < 4; i++) difference += wheelGrip(this.surfaces, wheels[i]) * (i % 2 ? -.5 : .5);
+    if (difference * tel.yawRate <= 0) return;
+    const split = clamp((Math.abs(difference) - .06) / .22, 0, 1);
+    const release = Math.min(.82, 4 * (Math.abs(tel.yawRate) - .05));
+    controls.brake = Math.min(controls.brake, 1 - split * release * slide);
   }
   step(dt, input) {
     this.pushIn();
@@ -180,9 +225,14 @@ export class Motion {
     driver.options.gears = input.pilot ? 'auto' : this.settings.gears || 'auto';
     driver.update(dt, input.pilot
       ? { steerAngle: -input.steer * .53, throttle: gas, brake, handbrake: 0, reverse: false }
-      : { steer: input.steer, throttle: gas, brake, handbrake: Number(input.hand) || 0, analogSteer: !!input.analog, analogPedals: !!input.analogPedals, shift: input.shift || 0 });
-    this.crawl();
-    this.upright();
+      : { steer: input.steer, throttle: gas, brake, handbrake: Number(input.hand) || 0, analogSteer: !!input.analog, analogPedals: !!input.analogPedals,
+        analogThrottle: input.analogThrottle, analogBrake: input.analogBrake, shift: input.shift || 0 });
+    // 进阶和全关不额外施加脱困推力或防翻力矩。翻停后的复位仍是独立的救援。
+    if (this.level === 'easy' || this.level === 'normal') {
+      if (!input.pilot && !input.hand && !input.steer && input.brake > .25) this.splitBrake();
+      this.crawl();
+      this.upright();
+    }
     core.step(dt);
     const { tel, controls } = core;
     if (!Number.isFinite(core.body.x + core.body.y + core.body.qw)) return this.reset(...this.bank);

@@ -3,8 +3,10 @@ import { SiteMesh } from '../world/site-mesh.js';
 import { fadeScenery } from '../world/camera-fade.js';
 import { sunlitMaterial } from '../world/sunlit-material.js';
 import { farGeometry, loadCar } from '../fleet.js';
+import { finishBatch, dropBatch } from '../render/instance-batch.js';
+import { raceGates } from './race-gates.js';
 import { coursePoint } from './course.js';
-import { rivalMaterial } from './rival-material.js';
+import { rivalMaterial, signalGeometry, signals } from './rival-material.js';
 import { aircraft, pony, horseLeg, lavaFlow, magmaMaterial } from './showcase-mesh.js';
 
 const paints = [0xb85738, 0x9bb9c7, 0xe4c178, 0x39736e, 0xe6dacf, 0x835665];
@@ -17,27 +19,13 @@ export function raceWorld(scene, ground, jobs, env) {
     mesh.setColorAt(0, new T.Color(0xffffff));
     mesh.count = 0;
     mesh.frustumCulled = false;
+    mesh.layers.enable(6); // 后视镜
     scene.add(mesh);
     all.push(mesh);
     return mesh;
   }
-  const gateShape = new SiteMesh();
-  for (const side of [-1, 1]) {
-    gateShape.box(side * 6.4, -0.4, 0, 0.25, 7.6, 0.25, 0xe8ede1);
-    gateShape.box(side * 6.4, 1, 0, 0.38, 2.2, 0.32, 0xf68130);
-  }
-  gateShape.grid(
-    16,
-    2,
-    (u, v) => [(u - 0.5) * 12.8, 5.6 + 1.46 * v - 0.44 * Math.sin(Math.PI * u), 0.12 * Math.sin(u * 9)],
-    0x274a48,
-  );
-  for (let i = 0; i < 16; i++) {
-    const u = (i + 0.5) / 16,
-      y = 5.7 - 0.44 * Math.sin(Math.PI * u);
-    gateShape.box((u - 0.5) * 12.8, y + (i % 2) * 0.56, 0, 0.8, 0.55, 0.33, 0xf5e6bc);
-  }
-  const gate = batch(gateShape.geometry(), 1);
+  const gateMaterial = sunlitMaterial(fadeScenery(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })), env, true, '1.3');
+  const gates = raceGates(ground, batch, stamp, gateMaterial);
   const fleet = new Map(),
     paint = sunlitMaterial(rivalMaterial(env), env);
   function vehicle(id) {
@@ -46,10 +34,10 @@ export function raceWorld(scene, ground, jobs, env) {
       mesh.castShadow = true;
       fleet.set(id, mesh);
       // 赛车涂装只盖车漆（bodyPaint），保留灯色、玻璃和轮胎。
-      loadCar(id, '-far').then((file) => jobs.add(farGeometry(file), 2, 'raceFleet')).then(({ geometry }) => {
+      loadCar(id, '-far').then((file) => jobs.add(farGeometry(file), 2, 'raceFleet').then(({ geometry }) => {
         mesh.geometry.dispose();
-        mesh.geometry = geometry;
-      }).catch((error) => { fleet.delete(id); console.error(error); });
+        mesh.geometry = signalGeometry(geometry, file, mesh.instanceMatrix.count);
+      })).catch((error) => { fleet.delete(id); dropBatch(mesh, all); console.error(error); });
     }
     return fleet.get(id);
   }
@@ -153,10 +141,8 @@ export function raceWorld(scene, ground, jobs, env) {
     } else {
       const { course, event, elapsed: t } = race,
         progress = course.progress;
-      if (race.checks[race.next] - progress < 1500) {
-        pose(race.gate);
-        stamp(gate, root.matrix);
-      }
+      gateMaterial.color.setScalar(1 + 1.8 * (1 - env.u.daylight.value) ** 3);
+      gates(race, car, ox, oy);
       if (event.points)
         for (let i = 0; i < 5; i++) {
           const at = (Math.ceil(progress / 21) + i) * 21;
@@ -172,19 +158,25 @@ export function raceWorld(scene, ground, jobs, env) {
       for (const d of race.ai) {
         const id = d.model;
         const mesh = vehicle(id);
-        if (d.finish || !mesh.geometry.attributes.position || Math.abs(d.meters - progress) > 1200) continue;
-        pose(d.pose);
-        if (root.position.distanceToSquared(camera.position) < 12) continue;
-        const { x, y, ux, uy } = d.pose;
+        if (!mesh.geometry.attributes.position) continue;
+        const showing = race.rivalView(d, ground.roads);
+        if (!showing) continue;
+        const { x, y, ux, uy } = showing;
+        // 套圈、发卡弯和交叉口，里程隔得远的对手也可能正从身边经过。
+        const distance = Math.hypot(x - car.x, y - car.y);
+        if (distance >= 1200) continue;
+        pose(showing);
         const nose = ground.contact(x + ux * 1.7, y + uy * 1.7).h;
         const tail = ground.contact(x - ux * 1.7, y - uy * 1.7).h;
         root.rotateX(-Math.atan2(nose - tail, 3.4));
         root.updateMatrix();
+        signals(mesh, d.brake, showing.fade * Math.min(1, (1200 - distance) / 200));
         stamp(mesh, root.matrix, paints[d.index]);
       }
       const shadow = race.ghostPoint();
       if (shadow && vehicle('C').geometry.attributes.position) {
         pose(shadow, 0, 0.06);
+        signals(vehicle('C'));
         stamp(vehicle('C'), root.matrix, 0x83aece);
       }
       if (event.special === 'plane') {
@@ -255,10 +247,6 @@ export function raceWorld(scene, ground, jobs, env) {
           }
         }
     }
-    for (const mesh of all)
-      if (mesh.count) {
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.instanceColor.needsUpdate = true;
-      }
+    for (const mesh of all) finishBatch(mesh, mesh.material === paint);
   };
 }

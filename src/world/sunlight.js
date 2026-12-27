@@ -6,17 +6,28 @@ import { cloudOcclusionGLSL } from './climate.js';
 const size = 160, spacing = 40, span = size * spacing;
 
 export const localSunlightGLSL = `
-uniform sampler2D sunVisibilityMap;
+uniform highp sampler2D sunVisibilityMap;
 uniform vec4 sunVisibilityGrid;
 vec2 sunlightUV(vec3 world){
- return (vec2(world.x,-world.z)-sunVisibilityGrid.xy)*sunVisibilityGrid.z+.5;
+ return (vec2(world.x,-world.z)-sunVisibilityGrid.xy)*abs(sunVisibilityGrid.z)+.5;
 }
 float sunlightCoverage(vec2 uv){
  vec2 r=abs(uv-.5);
  return 1.-smoothstep(.415,.495,max(r.x,r.y));
 }
+// 遮挡高度横跨 RG 两字节。部分设备的 RGBA8 硬件插值会先把每个通道
+// 舍入为整字节，高字节一跳就是 256 / 24 米。半浮点不可用时用四个原样本插值。
+vec4 sunlightSample(vec2 uv){
+ if(sunVisibilityGrid.z>=0.)return texture(sunVisibilityMap,uv);
+ ivec2 last=textureSize(sunVisibilityMap,0)-1;
+ vec2 p=clamp(uv*vec2(last+1)-.5,vec2(0.),vec2(last)),f=fract(p);
+ ivec2 a=ivec2(p),b=min(a+1,last);
+ vec4 lo=mix(texelFetch(sunVisibilityMap,a,0),texelFetch(sunVisibilityMap,ivec2(b.x,a.y),0),f.x);
+ vec4 hi=mix(texelFetch(sunVisibilityMap,ivec2(a.x,b.y),0),texelFetch(sunVisibilityMap,b,0),f.x);
+ return mix(lo,hi,f.y);
+}
 float mappedSunlight(vec2 uv,float height){
- vec4 sampleLight=texture(sunVisibilityMap,uv);
+ vec4 sampleLight=sunlightSample(uv);
  float distanceM=24000.*sampleLight.b*sampleLight.b;
  float ceiling=dot(sampleLight.rg,vec2(65280.,255.))/24.-96.-sunVisibilityGrid.w*distanceM;
  float penumbra=min(120.,2.5+.008*distanceM);
@@ -29,10 +40,14 @@ float localSunlight(vec3 world){
 
 export function createSunlight(renderer, geo, climate) {
   const u = climate.u;
+  const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+  // z 的绝对值仍是网格缩放。负号通知所有共用材质走 RGBA8 的手动插值。
+  const scale = (half ? 1 : -1) / span;
   const target = new T.WebGLRenderTarget(size, size, {
+    type: half ? T.HalfFloatType : T.UnsignedByteType,
     minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false,
   });
-  const grid = new T.Vector4(0, 0, 1 / span, 0);
+  const grid = new T.Vector4(0, 0, scale, 0);
   u.sunVisibilityMap = { value: null };
   u.sunVisibilityGrid = { value: grid };
   const uniforms = {
@@ -115,7 +130,7 @@ export function createSunlight(renderer, geo, climate) {
       const centerX = Math.round(x / 320) * 320, centerY = Math.round(y / 320) * 320;
       const sun = u.keyDir.value, tangent = sun.y / Math.max(.01, Math.hypot(sun.x, sun.z));
       const moving = u.movingClouds.value, wind = u.windTravel.value, cloud = u.cloud.value;
-      grid.set(centerX - ox, centerY - oy, 1 / span, tangent - lastTangent);
+      grid.set(centerX - ox, centerY - oy, scale, tangent - lastTangent);
       if (cx === centerX && cy === centerY && version === geo.version && moving === lastMoving &&
           lastSun.distanceToSquared(sun) < .000005 &&
           (!moving || (Math.abs(cloud-lastCloud) < .008 && Math.abs(wind-lastWind) < 3))) return;

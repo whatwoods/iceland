@@ -18,6 +18,15 @@ vec3 finishColor(vec3 d,vec3 extra){
 }
 `;
 
+// 湿路和水面把倒影目标清成透明黑。线性过滤或生成较小的纹理层后，采到的颜色已乘过覆盖率。
+// 先还原原色，过显示曲线后乘回覆盖率，避免半透明的暗岸比天空还亮。
+export const reflectionEdgeGLSL = `
+vec3 reflectedColor(vec4 sampleColor){
+ if(linearOutput<.5)return sampleColor.rgb;
+ return toDisplay(sampleColor.rgb/max(sampleColor.a,.00001))*sampleColor.a;
+}
+`;
+
 const unit = (x) => Math.min(1, Math.max(0, x));
 export const eotf = (d) => d <= .04045 ? d / 12.92 : ((d + .055) / 1.055) ** 2.4;
 export const oetf = (x) => x <= .0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - .055;

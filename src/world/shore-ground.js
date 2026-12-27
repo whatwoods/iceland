@@ -37,7 +37,7 @@ Surf surfAt(vec2 xy,float coast,float fetch,float t){
 // 一道浪在横截面上的样子：前坡陡、后坡缓；破了以后是矮一截、拖着长尾巴的水墙。x 是离浪峰的米数，朝岸为负。
 float surfCrest(float x,float height,float broken,float s,float grain){
  float H=min(height,.72*(.058*s)+.22)*(1.-.30*broken);
- float w=x<0.?mix(6.5,1.7,smoothstep(120.,20.,s)):mix(13.,9.,broken);
+ float w=x<0.?mix(1.7,6.5,smoothstep(20.,120.,s)):mix(13.,9.,broken);
  H*=w/max(w,grain);x/=max(w,grain);return H*exp(-x*x);
 }
 float surfLift(Surf w,float grain){
@@ -51,11 +51,11 @@ float surfBubbles(Surf w){
 }
 float surfFoam(Surf w){
  float c=sqrt(.6*w.offshore+1.);
- float front=w.brokenNext*exp(-pow(w.ahead*c/1.5,2.));
- float trail=w.broken*(.62*exp(-w.age/1.5)+.56*exp(-w.age/5.5))+w.brokenLast*.56*exp(-(w.age+swellT)/5.5);
- // 半米以下的小浪只拍岸，不翻白。
- float big=smoothstep(.12,.70,w.brokenNext>w.broken?w.next:w.height);
- return min(1.,max(front,trail))*big*smoothstep(0.,1.5,w.offshore)*(1.-smoothstep(120.,190.,w.offshore));
+ // 三列浪各自按浪高碎成白沫。相邻浪头的破碎程度交叉时也不截断整段浪脊。
+ vec3 spill=vec3(w.brokenNext,w.broken,w.brokenLast)*smoothstep(vec3(.12),vec3(.70),vec3(w.next,w.height,w.last));
+ float front=spill.x*exp(-pow(w.ahead*c/1.5,2.));
+ float trail=spill.y*(.62*exp(-w.age/1.5)+.56*exp(-w.age/5.5))+spill.z*.56*exp(-(w.age+swellT)/5.5);
+ return min(1.,max(front,trail))*smoothstep(0.,1.5,w.offshore)*(1.-smoothstep(120.,190.,w.offshore));
 }
 // 外海涌浪：两列斜交的长浪，返回 (高度, 坡度)。
 vec3 openSwell(vec2 xy,float t){

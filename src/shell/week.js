@@ -34,13 +34,13 @@ export function weekPage({ geo, journey, roads, getCar, show, startEvent, startT
   // ===== 动作 =====
   /** 先换到要的车，再做事。 */
   async function driveIn(id, next) {
-    if (id && getCar().id !== id) await takeCar(id);
+    if (id && getCar().id !== id && (await takeCar(id)) === false) return render();
     next();
   }
   /** 主赛：现在的车合适就用，不合适换自己车库里最好的那台。 */
   function rightCar(rule) {
     const now = getCar().id;
-    if (rule.fits(now)) return now;
+    if (rule.fits(now) && (p().owned.includes(now) || thisWeek(p()).car === now)) return now;
     return p().owned.filter(rule.fits).sort((a, b) => cars[b].price - cars[a].price)[0] || null;
   }
   function raceStage(week, n) {
@@ -69,13 +69,14 @@ export function weekPage({ geo, journey, roads, getCar, show, startEvent, startT
       ];
     },
     list(w, week) {
+      const loan = !p().owned.includes(w.car);
       const list = listOf(week, w.car), at = list.findIndex((_, n) => !has(w, 'list', n)), it = list[at], away = getCar().id !== w.car;
       const act = !it ? null
         : it.kind === 'photo' ? button('导航', () => driveIn(w.car, () => navTo(week.sight.spots[1])))
           : it.kind === 'race' ? button('去跑', () => driveIn(w.car, () => startEvent(it.race, true)))
-            : button(away ? '换上它' : '上路', () => driveIn(w.car, () => show('drive')));
+            : button(away ? loan ? '免费借用' : '换上它' : '上路', () => driveIn(w.car, () => show('drive')));
       return [
-        h('div.top', null, h('h3', null, cars[w.car].name), h('p', null, '四件，挨着做')),
+        h('div.top', null, h('h3', null, cars[w.car].name), h('p', null, loan ? '本周借用 · 不计入收藏' : '四件，挨着做')),
         h('ol.steps', null, list.map((v, n) => h('li' + (n === at ? '.now' : has(w, 'list', n) ? '.done' : ''), null, mark(has(w, 'list', n)),
           h('span', null, v.name), v.kind === 'feat' && n === at ? h('b.num', null, Math.min(w.count, v.need) + '/' + v.need) : null))),
         h('div.act', null, h('p', null, it ? '每件 ' : '四件都做完了', it ? cost(pays.list) : null), act),
@@ -151,12 +152,12 @@ export function weekPage({ geo, journey, roads, getCar, show, startEvent, startT
     g().actions.save();
     g().actions.chime('medal', 3);
     render();
-    const l = got.livery, box = h('div.wk-got' + (l ? '.wide' : ''), { onclick: (e) => e.target === box && box.remove() },
+    const l = got.livery, canWear = l && p().owned.includes(getCar().id), box = h('div.wk-got' + (l ? '.wide' : ''), { onclick: (e) => e.target === box && box.remove() },
       h('div.card', null,
         h('h2', null, l ? l.name : '第一份'),
         l ? h('p', null, '涂装归你了') : null,
         h('div.facts', null, h('div', null, h('b.num', null, '+' + num(got.money)), h('span', null, '克朗')), h('div', null, h('b.num', null, '+' + got.tickets), h('span', null, '张券'))),
-        h('div.btns', null, button('收下', () => box.remove(), l ? '' : '.primary'), l ? button('喷到这台车', () => { g().actions.wear(l); box.remove(); render(); }) : null)));
+        h('div.btns', null, button('收下', () => box.remove(), canWear ? '' : '.primary'), canWear ? button('喷到这台车', () => { g().actions.wear(l); box.remove(); render(); }) : null)));
     root.append(box);
     box.querySelector('.btn.primary').focus({ preventScroll: true });
   }

@@ -8,6 +8,8 @@ import locations from '../docs/data/landmarks.json' with { type: 'json' };
 import { cars } from '../src/drivetrain.js';
 import { entryGrade } from '../src/drive/parts.js';
 import { project } from '../src/world/projection.js';
+import { place, arrived } from '../src/game/arrive.js';
+import { trails } from '../src/world/wild-trails.js';
 import { tell } from '../src/game/bus.js';
 import { chart, regions } from '../src/game/career.js';
 import { liveries, liveryOf } from '../src/game/liveries.js';
@@ -28,7 +30,9 @@ const D = Object.fromEntries(F.feats.map((f) => [f.id, f]));
 const sky = { season: 'summer', hour: 12, weather: 'clear', sun: 0.5, curtain: 0, rain: 0, sand: 0, wind: 0.2, flakes: 0, view: 'chase', forest: false };
 const road = (ref, unpaved = 0, highland = false) => ({ s: { edge: { highland, attr: [ref, '', unpaved, 2, 0, 0, 'primary'] } } });
 const car = { id: 'D', x: 0, y: 0, km: 0, speed: 0, impact: 0, slip: 0, air: 0, surface: 0, righted: 0, hit: road('1') };
-const rec = F.recorder({ car: () => car, season: () => sky.season, hour: () => sky.hour, weather: () => sky.weather, sun: () => sky.sun, curtain: () => sky.curtain, rain: () => sky.rain, sand: () => sky.sand, wind: () => sky.wind, flakes: () => sky.flakes, view: () => sky.view, forest: () => sky.forest });
+const parking = locations.filter((s) => s.kind !== 'relic').map((s) =>
+  place(null, { ...s, start: project(s.lat, s.lon), view: project(s.camera.lat, s.camera.lon) }));
+const rec = F.recorder({ sites: parking, car: () => car, season: () => sky.season, hour: () => sky.hour, weather: () => sky.weather, sun: () => sky.sun, curtain: () => sky.curtain, rain: () => sky.rain, sand: () => sky.sand, wind: () => sky.wind, flakes: () => sky.flakes, view: () => sky.view, forest: () => sky.forest });
 let p;
 function begin(more = {}) {
   Object.assign(sky, { season: 'summer', hour: 12, weather: 'clear', sun: 0.5, curtain: 0, rain: 0, sand: 0, wind: 0.2, flakes: 0, view: 'chase', forest: false });
@@ -91,6 +95,45 @@ const site = (kind) => locations.filter((s) => s.kind === kind).map((s) => s.id)
 const at = (s) => project(s.lat, s.lon);
 const first = (k, list) => list.slice(0, k);
 
+// 官方停车点合影和泡汤。实岛停车圈与旅程共用，偏远温泉的公路尽头不算。
+{
+  let photos = 0, baths = 0;
+  for (const s of parking) {
+    begin();
+    const [x, y] = s.far ? trails[s.id].at(-1) : s.stop;
+    ok(arrived(s, x, y), '引导终点在发现范围外 ' + s.id);
+    if (s.kind === 'hotspring') {
+      baths++;
+      sky.season = 'winter';
+      if (s.far) {
+        stop(...s.stop);
+        same(got('view-bath'), 0, '偏远温泉仍要离开公路 ' + s.id);
+      } else stop(0, 0, 10);
+      rec.resetPosition();
+      stop(x, y, 2);
+      same(got('view-bath'), 0, '传送前的停车时间不计 ' + s.id);
+      stop(x, y, 1);
+      same(got('view-bath'), 1, '在实际干岸等够三秒 ' + s.id);
+    } else {
+      photos++;
+      tell('photo', { p, car: 'D', x, y });
+      tell('photo', { p, car: 'D', x, y });
+      same(p.feats.n.shots?.filter((id) => id === s.id).length, 1, '停车点合影不能少算或重复算 ' + s.id);
+    }
+  }
+  console.log(photos + ' 处发现停车位合影与 ' + baths + ' 处冬季温泉停车通过');
+}
+// 连续倒车不能拼接读档、停车或传送之前的里程，历史最好距离保留。
+for (const reset of [begin, () => stop(), rec.resetPosition]) {
+  begin();
+  drive(.31, -40);
+  reset();
+  drive(.22, -40);
+  same(got('road-back'), 0, '跨中断拼接倒车里程');
+  drive(.30, -40);
+  same(got('road-back'), 1);
+}
+
 // ===== 一枚一枚拿 =====
 const tests = {
   'road-km': () => ladder('road-km', (v) => (p.km = v)),
@@ -140,7 +183,13 @@ const tests = {
   'car-own': () => ladder('car-own', (v) => (p.owned = first(v, Object.keys(cars)))),
   'car-relic': () => ladder('car-relic', (v) => (p.discoveries = first(v, site('relic')))),
   'car-old'() { begin(); drive(99, 160); same(got('car-old'), 0); drive(1.2, 160); same(got('car-old'), 1); p.feats.n.cars.D = 399.95; drive(0.2); same(got('car-old'), 2); p.feats.n.cars.D = 1199.95; drive(0.2); same(got('car-old'), 3); },
-  'car-all'() { begin(); Object.keys(cars).forEach((id, i) => { race({ id }); race({ id }); same(got('car-all'), i < 2 ? 0 : i < 7 ? 1 : i < 13 ? 2 : 3); }); },
+  'car-all'() {
+    begin();
+    Object.keys(cars).forEach((id, i) => {
+      race({ id }); race({ id });
+      same(got('car-all'), [3, 12, 24].filter((n) => i + 1 >= n).length);
+    });
+  },
   'car-lit': () => ladder('car-lit', (v) => { p.mastery = {}; for (let i = 0; v > 0; i++, v -= 6) p.mastery[i] = { got: Array(Math.min(6, v)).fill('n') }; }),
   'car-coat': () => ladder('car-coat', (v) => (p.prizes = { ...p.prizes, liveries: first(v, liveries.map((l) => l.id)) })),
   'car-rich': () => ladder('car-rich', (v) => (p.earned = v)),
@@ -162,7 +211,15 @@ const tests = {
   'lore-elf'() { begin(); car.hit = null; car.surface = 4; drive(1.5, 50); car.impact = 0.5; drive(0.05, 50); car.impact = 0; drive(1.5, 50); same(got('lore-elf'), 0); drive(0.6, 50); same(got('lore-elf'), 1); },
   'lore-pane'() { begin(); sky.view = 'cockpit'; drive(4); same(got('lore-pane'), 0); sky.rain = 0.8; drive(3.2); same(got('lore-pane'), 1); },
   'lore-five'() { begin(); for (const w of ['clear', 'rain', 'clear', 'fog']) { sky.weather = w; drive(1); } same(got('lore-five'), 0); sky.weather = 'storm'; drive(1); same(got('lore-five'), 1); begin(); for (const w of ['clear', 'rain', 'fog', 'storm']) { sky.weather = w; drive(7, 80); } same(got('lore-five'), 0, '拖太久也给'); },
-  'lore-rent'() { begin(); car.hit = road('F35', 1, true); drive(0.2); same(got('lore-rent'), 0); car.id = 'camper'; drive(0.2); same(got('lore-rent'), 1); },
+  'lore-rent'() {
+    for (const [id, want] of [['B', 0], ['camper', 1], ['wrangler', 0], ['civic', 1]]) {
+      begin();
+      car.id = id;
+      car.hit = road('F35', 1, true);
+      drive(0.2);
+      same(got('lore-rent'), want, id);
+    }
+  },
   'lore-fine'() { begin(); race({ during: (r, i) => i === 90 && car.righted++, rank: 2 }); race(); same(got('lore-fine'), 0); race({ during: (r, i) => i === 90 && car.righted++ }); same(got('lore-fine'), 1); begin(); race({ during: (r, i) => i === 90 && (car.x -= 60) }); same(got('lore-fine'), 1, '被拖回路上'); begin(); race({ during: (r, i) => { if (i === 90) { car.x -= 60; r.elapsed -= 3; } } }); same(got('lore-fine'), 0, '倒带不算拖车'); },
   'lore-dog'() { begin(); stop(); same(got('lore-dog'), 0); drive(0.05); stop(...project(64.1484, -21.9385)); same(got('lore-dog'), 1); },
   'lore-tolt'() { begin(); car.hit = road('35', 1); drive(2.5, 60); car.slip = 0.5; drive(0.05, 60); car.slip = 0; drive(2.5, 60); same(got('lore-tolt'), 0); drive(0.6, 60); same(got('lore-tolt'), 1); },
@@ -204,7 +261,9 @@ for (const f of F.feats) {
   ok(f.say && [...f.say].length <= 30, f.id + ' 那句话太长');
   if (f.steps.length === 1) single++;
 }
-const garage = Object.values(cars).reduce((a, c) => a + (c.price || 0), 0);
+same(D['car-own'].steps, [5, 16, Object.keys(cars).length]);
+same(D['car-all'].steps, [3, 12, 24]);
+const garage = Object.values(cars).filter((c) => c.source === 'shop').reduce((a, c) => a + (c.price || 0), 0);
 ok(cash < garage * 0.5, '全拿满够买半个车库了：' + cash + ' / ' + garage);
 ok(single * 3 >= F.feats.length, '做一件特别的事的不到三分之一：' + single);
 ok(F.feats.filter((f) => f.hint).length >= 8 && F.feats.filter((f) => f.hint).length <= 10);

@@ -1,9 +1,11 @@
 import extra from '../generated/settlements.js';
+import additions from '../generated/settlement-houses.js';
 import places from '../generated/places.js';
 import { towns } from './itineraries.js';
 import { project } from './projection.js';
 import { heroFootprint } from './landmarks.js';
 import { onHarpaQuay } from './harpa-quay.js';
+import { townDry } from './harbours.js';
 import { walkHouses, onWalk } from './streets.js';
 
 const cells = new Map(),
@@ -20,8 +22,11 @@ function add(x, y, w, d, angle, use, paint) {
   if ((x - 330619) ** 2 + (y - 379716) ** 2 < 550 ** 2) return;
   const row = [x, y, w, d, angle, w * d, x + y, use, 0, 0];
   if (paint) row[15] = paint;
-  if (network && !offRoad(row, [...network.segments(x, y, Math.max(w, d) + 8)])) return;
-  if (wet(row[0], row[1], row[2], row[3], row[4])) return;
+  if (network && !offRoad(row, streetSegments(x, y, Math.max(w, d) + 8))) return;
+  if (wet(row[0], row[1], row[2], row[3], row[4], true)) return;
+  record(row);
+}
+function record(row) {
   const k = key(row[0], row[1]);
   if (!cells.has(k)) cells.set(k, []);
   cells.get(k).push(row);
@@ -39,17 +44,21 @@ function* rings(x, y, r) {
 let terrain = null;
 function waterAt(x, y) {
   const g = terrain, u = (x - g.x) / 100, v = (y - g.y) / 100, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
-  const lake = (i, j) => {
+  // 河口常是一半海水格、一半湖水格。车轮判水用两者之和，拆开判会遗漏岸边的房子。
+  const cell = (i, j) => {
     const pair = g.classes[j * g.w + (i >> 1)];
-    return +((i % 2 ? pair & 15 : pair >> 4) === 1);
+    return i % 2 ? pair & 15 : pair >> 4;
   };
-  if ((lake(i, j) * (1 - a) + lake(i + 1, j) * a) * (1 - b) + (lake(i, j + 1) * (1 - a) + lake(i + 1, j + 1) * a) * b > 0.47) return 2;
+  const A = cell(i, j), B = cell(i + 1, j), C = cell(i, j + 1), D = cell(i + 1, j + 1);
+  const cover = ((A < 2) * (1 - a) + (B < 2) * a) * (1 - b) + ((C < 2) * (1 - a) + (D < 2) * a) * b;
+  if (cover > .47 && !onHarpaQuay(x, y) && !townDry(x, y))
+    return A === 0 || B === 0 || C === 0 || D === 0 ? 1 : 2;
   const p = Math.floor(u / 2), q = Math.floor(v / 2), s = u / 2 - p, t = v / 2 - q, at = q * g.w + p;
   const c = (g.coast[at] * (1 - s) + g.coast[at + 1] * s) * (1 - t) + (g.coast[at + g.w] * (1 - s) + g.coast[at + g.w + 1] * s) * t;
   // 0 是还没读进来的格子。
-  return c > 0 && (c - 127) * 3 < 1 && g.coarseHeight(x, y) < 5 && !onHarpaQuay(x, y) ? 1 : 0;
+  return c > 0 && (c - 127) * 3 < 1 && g.coarseHeight(x, y) < 5 && !onHarpaQuay(x, y) && !townDry(x, y) ? 1 : 0;
 }
-function wet(x, y, w, d, angle) {
+function wet(x, y, w, d, angle, any = false) {
   if (!terrain) return 0;
   const c = Math.cos(angle), n = Math.sin(angle);
   let worst = 0;
@@ -57,24 +66,25 @@ function wet(x, y, w, d, angle) {
     for (let j = -2; j <= 2; j++) {
       const u = i * w * 0.23, v = j * d * 0.23;
       worst = Math.max(worst, waterAt(x + u * c + v * n, y + u * n - v * c));
+      if (worst === 2 || (any && worst)) return worst;
     }
   return worst;
 }
 /** 泡在水里的房子就近挪上岸：[dx, dy]。挪不上去的，港区浅水里留着（画面给它垫码头），其余返回 null。 */
-function ashore(x, y, w, d, angle, others, segs) {
+function ashore(x, y, w, d, angle, others, segs, self) {
   const kind = wet(x, y, w, d, angle);
   if (!kind) return [0, 0];
   const size = Math.hypot(w, d) * 0.46;
   for (let r = 6; r <= 66; r += 6)
     for (let k = 0; k < 16; k++) {
       const a = (k * Math.PI) / 8, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
-      if (wet(px, py, w + 3, d + 3, angle)) continue;
+      if (wet(px, py, w + 3, d + 3, angle, true)) continue;
       const row = [px, py, w, d, angle];
       if (!offRoad(row, segs) || row[2] !== w || row[3] !== d) continue;
-      if (others.some((o) => Math.hypot(o[0] - px, o[1] - py) < (size + Math.hypot(o[2], o[3]) * 0.46) * 0.8)) continue;
+      if (others.some((o) => o !== self && Math.hypot(o[0] - px, o[1] - py) < (size + Math.hypot(o[2], o[3]) * 0.46) * 0.8)) continue;
       return [px - x, py - y];
     }
-  return kind === 1 && terrain.coarseHeight(x, y) < 4 && !wet(x, y, w + 130, d + 130, angle) ? [0, 0] : quayside(x, y) ? [0, 0] : null;
+  return kind === 1 && quayside(x, y) ? [0, 0] : null;
 }
 // 离岸不过一个多街区的海上房子多半本来就在码头填海地上。
 function quayside(x, y) {
@@ -87,11 +97,28 @@ export const seaUnder = (x, y, w, d, angle) => wet(x, y, w, d, angle) === 1;
 
 // 房屋资料是外接方盒，拐角楼的方盒会压住路。压到路面的一侧收进来，收不出一间房就不建。
 let network = null;
-function offRoad(row, segs) {
-  for (const s of segs) {
+// 一格房屋会轮流检查相同的道路，提前取出端点及退让宽度。退让按房屋两轴分算，
+// 在世界坐标里最多伸出对角线长度。房屋只会向内缩小，首轮包围盒始终覆盖后续轮廓。
+function streetSegments(x, y, radius) {
+  const result = [];
+  for (const s of network.segments(x, y, radius)) {
     if (s.edge.attr[5]) continue;
-    const c = Math.cos(row[4]), n = Math.sin(row[4]), dx = s.x - row[0], dy = s.y - row[1];
-    const from = [dx * c + dy * n, -dx * n + dy * c], along = [s.dx * c + s.dy * n, -s.dx * n + s.dy * c], gap = s.half + 0.6;
+    const { x, y, dx, dy } = s, gap = s.half + .6, margin = gap * Math.SQRT2;
+    result.push({ x, y, dx, dy, gap,
+      left: x + Math.min(0, dx) - margin, right: x + Math.max(0, dx) + margin,
+      bottom: y + Math.min(0, dy) - margin, top: y + Math.max(0, dy) + margin });
+  }
+  return result;
+}
+function offRoad(row, segs) {
+  const c = Math.cos(row[4]), n = Math.sin(row[4]);
+  const w = .46 * (row[2] * Math.abs(c) + row[3] * Math.abs(n));
+  const h = .46 * (row[2] * Math.abs(n) + row[3] * Math.abs(c));
+  const left = row[0] - w, right = row[0] + w, bottom = row[1] - h, top = row[1] + h;
+  for (const s of segs) {
+    if (s.right < left || s.left > right || s.top < bottom || s.bottom > top) continue;
+    const dx = s.x - row[0], dy = s.y - row[1];
+    const from = [dx * c + dy * n, -dx * n + dy * c], along = [s.dx * c + s.dy * n, -s.dx * n + s.dy * c], gap = s.gap;
     let lo = 0, hi = 1;
     for (const k of [0, 1]) {
       const e = row[2 + k] * 0.46 + gap;
@@ -151,7 +178,7 @@ function footprints(i, j) {
   const taken = [];
   for (const row of rows)
     for (let n = 0; n < row.length; n += 5) taken.push([i * 256 + row[n], j * 256 + row[n + 1], row[n + 2], row[n + 3]]);
-  const segs = network ? [...network.segments((i + .5) * 256, (j + .5) * 256, 290)] : [];
+  const segs = network ? streetSegments((i + .5) * 256, (j + .5) * 256, 290) : [];
   let index = -1;
   for (const row of rows)
     for (let n = 0; n < row.length; n += 5) {
@@ -177,7 +204,7 @@ function footprints(i, j) {
         d = row[n + 3],
         angle = (row[n + 4] * Math.PI) / 128;
       const self = taken[index];
-      const shift = ashore(x, y, w, d, angle, taken.filter((o) => o !== self), segs);
+      const shift = ashore(x, y, w, d, angle, taken, segs, self);
       if (!shift) continue;
       x += shift[0];
       y += shift[1];
@@ -213,7 +240,15 @@ function footprints(i, j) {
         buildings.push([x, y, w, d, angle, w * d, x + y, use, levels, roof]);
       else scatter(buildings, x, y, w, d, angle, use, levels, roof);
     }
-  if (network) buildings = buildings.filter((b) => offRoad(b, segs));
+  // 长屋拆分、厢房偏移和临街退让都会改变实际角点。只有近岸的码头可以架在浅海上。
+  if (network) buildings = buildings.filter((b) => {
+    if (!offRoad(b, segs)) return false;
+    const kind = wet(b[0], b[1], b[2], b[3], b[4]);
+    if (!kind) return true;
+    if (kind !== 1 || !quayside(b[0], b[1])) return false;
+    b.quay = true;
+    return true;
+  });
   // 蓝湖的地图轮廓同样不建。
   buildings = buildings.filter((b) => (b[0] - 330619) ** 2 + (b[1] - 379716) ** 2 > 600 ** 2);
   if (mapped.size >= 512) mapped.delete(mapped.keys().next().value);
@@ -234,7 +269,17 @@ function scatter(out, x, y, w, d, angle, use, levels, roof) {
     out.push([x + u * c + v * s, y + u * s - v * c, a, b, angle + turn, a * b, id, use, levels, roof]);
   }
 }
+// 流畅档可能在补齐地类前先查询传送目的地，补齐后需重新计算普通楼房的岸线退让。
+let partial = false;
+function refresh() {
+  if (partial && terrain.whole && !terrain.pending.has('distant')) {
+    partial = false;
+    mapped.clear();
+    town.clear();
+  }
+}
 export function* houses(x, y, r) {
+  if (partial) refresh();
   for (const [i, j] of rings(x, y, r))
     for (const rows of [footprints(i, j), cells.get(i + j * 8192) || []])
       for (const row of rows) {
@@ -247,6 +292,7 @@ const mown = [[...project(65.61147, -19.5047), 85]];
 /** 建成区（64 米一格）：周围 75 米内有三栋以上房子。草在这里剪短，不长鲁冰花。 */
 export function builtUp(x, y) {
   if (!network) return false;
+  if (partial) refresh();
   if (mown.some(([a, b, r]) => Math.hypot(x - a, y - b) < r)) return true;
   const i = Math.floor(x / 64), j = Math.floor(y / 64), k = i + j * 16384;
   let built = town.get(k);
@@ -267,11 +313,33 @@ export function* nearbyFarms(x, y, r) {
   for (const [i, j] of rings(x, y, r))
     for (const p of farms.get(i + j * 8192) || []) if (Math.hypot(p[0] - x, p[1] - y) < r) yield p;
 }
-export function* prepareSettlements(ground) {
+function reset(ground) {
   network = ground.roads;
   terrain = ground.geo;
+  partial = !!(terrain.distant || terrain.pending?.has('distant'));
   mapped.clear();
+  cells.clear();
   town.clear();
+}
+
+// 只有少数建筑曾为道路退让而收窄。其外观仍用退让前的面积、配色种子和独立颜色。
+export function settlementRow([x, y, w, d, angle, use, area, seed, paint]) {
+  const row = [x, y, w, d, angle, area ?? w * d, seed ?? x + y, use, 0, 0];
+  if (paint) row[15] = paint;
+  return row;
+}
+export function* prepareSettlements(ground) {
+  reset(ground);
+  for (let i = 0; i < additions.length; i++) {
+    record(settlementRow(additions[i]));
+    if (i % 48 === 47) yield;
+  }
+}
+
+// 由 tools/drive/settlement-bake.mjs 在全岛地类、高程及海岸线读齐后运行。
+// 开机只读取附近地形时，远区的零值不能当成水面再过滤一次房屋。
+export function* surveySettlements(ground) {
+  reset(ground);
   function place(x, y, w, d, angle, use = 1) {
     const hit = ground.roads.nearest(x, y, Math.max(w, d) * 0.7 + 8);
     if (hit && hit.d < hit.s.half + Math.max(w, d) * 0.52) return;
@@ -347,4 +415,5 @@ export function* prepareSettlements(ground) {
     place(x + 26 * Math.cos(a), y + 26 * Math.sin(a), 18, 9, a, 6);
     yard(x, y);
   }
+  return Array.from(cells.values()).flat();
 }

@@ -1,4 +1,6 @@
+import { foreground } from './world/jobs.js';
 import * as T from 'three';
+import { instruments } from './instruments.js';
 import { decodeVertex, decodeIndex } from './car-mesh.js';
 import { inflateSteps, loadCar } from './fleet.js';
 import { sunlitMaterial } from './world/sunlit-material.js';
@@ -59,9 +61,11 @@ function* decode(file) {
 }
 
 export async function loadCockpit(id, jobs, climate) {
-  const image = new T.TextureLoader().loadAsync('./cars/' + id + '-cabin.jpg');
-  const file = await loadCar(id, '-cabin');
-  const { groups, screen } = await jobs.add(decode(file), 1, 'cockpit'), atlas = await image;
+  const source = loadCar(id, '-cabin');
+  const [file, { groups, screen }, atlas] = await Promise.all([
+    source, source.then(file => jobs.add(decode(file), foreground, 'cockpit')),
+    new T.TextureLoader().loadAsync('./cars/' + id + '-cabin.jpg'),
+  ]);
   atlas.colorSpace = T.SRGBColorSpace;
   atlas.anisotropy = 4;
   const group = new T.Group(), wheel = new T.Group(), mats = {};
@@ -75,9 +79,17 @@ export async function loadCockpit(id, jobs, climate) {
       m.onBeforeCompile = (shader) => {
         shader.uniforms.leatherGrain = { value: file.grainRects[0] };
         shader.uniforms.clothGrain = { value: file.grainRects[1] };
-        shader.vertexShader = 'attribute vec2 finish;varying vec2 vFinish,vGrain;\n' + shader.vertexShader
+        // 仪表漫反射落在方向盘和附近的饰板上。光源挂在座舱，打方向和转头都不会挪。
+        shader.uniforms.daylight = climate.u.daylight;
+        shader.uniforms.cabinWorld = { value: group.matrixWorld };
+        shader.uniforms.dialCenter = { value: new T.Vector3(pos[0], pos[1] + .03, pos[2] + .23) };
+        const glow = 'varying vec4 vDial;\n';
+        shader.vertexShader = glow + 'uniform vec3 dialCenter;uniform mat4 cabinWorld;attribute vec2 finish;varying vec2 vFinish,vGrain;\n' + shader.vertexShader
+          .replace('#include <project_vertex>', `#include <project_vertex>
+            vDial.xyz=(viewMatrix*(cabinWorld*vec4(dialCenter,1.))).xyz-mvPosition.xyz;
+            vDial.w=dot(vDial.xyz,mat3(viewMatrix)*cabinWorld[1].xyz);`)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\n vFinish=finish;vGrain=46.*vec2(position.x+.72*position.z,position.y-.65*position.z);');
-        shader.fragmentShader = 'varying vec2 vFinish,vGrain;uniform vec4 leatherGrain,clothGrain;\n' + shader.fragmentShader
+        shader.fragmentShader = glow + 'uniform float daylight;varying vec2 vFinish,vGrain;uniform vec4 leatherGrain,clothGrain;\n' + shader.fragmentShader
           .replace('#include <map_fragment>', `#include <map_fragment>
             if(vFinish.x>.5&&vFinish.y<.1){
               vec4 tile=vFinish.x>.8?clothGrain:leatherGrain;
@@ -85,7 +97,18 @@ export async function loadCockpit(id, jobs, climate) {
             }`)
           .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor*=mix(.4,1.,metalnessFactor);')
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=max(.2,vFinish.x);')
-          .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vFinish.y*.6;');
+          .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vFinish.y*.6;')
+          .replace('#include <opaque_fragment>', `
+            if(daylight<.999){
+              float d2=dot(vDial.xyz,vDial.xyz);
+              float facing=max(0.,dot(normal,vDial.xyz)*inversesqrt(.001+d2));
+              float rim=1.-abs(dot(normal,normalize(vViewPosition)));
+              // 仪表罩截住朝顶棚的光。
+              float spill=smoothstep(-.34,-.08,vDial.w)*.14/(.14+d2);
+              vec3 bounce=diffuseColor.rgb*(.57+.54*facing)+vec3(.016+.035*rim*rim);
+              outgoingLight+=vec3(.095,.119,.138)*bounce*((1.-daylight)*spill);
+            }
+            #include <opaque_fragment>`);
       };
       m.customProgramCacheKey = () => 'cockpit';
     }
@@ -101,10 +124,14 @@ export async function loadCockpit(id, jobs, climate) {
     mesh.receiveShadow = true;
     (g.part === 'steer' ? wheel : group).add(mesh);
   }
+  const gauges = instruments(id, pos, group, climate.u.daylight, file.meters);
   return {
-    group,
+    group, mirror: gauges?.mirror, mirrors: gauges?.mirrors || [], navigate: gauges?.navigate,
     /** 前轮转角 → 方向盘转角。 */
-    turn(angle) { wheel.rotation.z = angle * 7; },
-    dispose() { for (const g of groups) g.geometry.dispose(); for (const m of Object.values(mats)) m.dispose(); atlas.dispose(); screen?.dispose(); },
+    turn(angle, core, speed) {
+      wheel.rotation.z = angle * 7;
+      if (core) gauges?.update(core, speed);
+    },
+    dispose() { for (const g of groups) g.geometry.dispose(); for (const m of Object.values(mats)) m.dispose(); atlas.dispose(); screen?.dispose(); gauges?.dispose(); },
   };
 }
