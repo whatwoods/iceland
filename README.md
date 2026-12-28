@@ -21,7 +21,7 @@ pnpm dev
 
 打开 <http://localhost:5351>。用方向键或 WASD 驾驶，空格是手刹，C 换视角，B 后视，R 倒带，T 回到路上，M 地图，F 拍照，Esc 或 P 暂停。支持手柄。手机上左半屏按住拖动转向，右下是踏板，右半屏空白处拖动转头。
 
-游戏共有 32 台可驾驶车辆、64 场赛事和 150 个路边挑战。车型和获取方式见[车库](docs/garage.md)。设置的声音页可以切换「海岸」与「环线」配乐。
+游戏共有 32 台可驾驶车辆、64 场赛事和 150 个路边挑战。车型和获取方式见[车库](docs/garage.md)。默认配乐为「海岸」。在「设置 → 声音 → 配乐」选择「环线」，可按探索或比赛轮播，也可点「下一首」切歌。
 
 ## 构建
 
@@ -39,6 +39,11 @@ node tools/garage-check.mjs                     # 车库筛选、选车与横屏
 node tools/cockpit-check.mjs                    # 座舱仪表和后视镜
 node tools/vehicle-check.mjs                    # 车身、昼夜、晴雨和画质切换
 node tools/drive/check.mjs                      # 物理、声音、地形的断言
+node tools/drive/fixture-solids.mjs --all       # 全车库高速撞柱、护栏、标牌和高度差
+node tools/drive/tree-solids.mjs                # 树干与各档模型、擦边测试
+node tools/drive/street-solids.mjs              # 街灯、院墙、牧场和站台
+node tools/drive/site-solids.mjs                # 地标、赛事和路遇
+node tools/sound-check.mjs                     # 音效解码、材质撞击和配乐切换
 node tools/drive/bench.mjs [车…] --sheet         # 台架：百公里、极速、抓地
 node tools/drive/route.mjs airport-vik D 12 0    # 自动驾驶跑一段真实路线
 node tools/drive/race.mjs .8 0/4                 # 自动驾驶跑赛事，看奖牌

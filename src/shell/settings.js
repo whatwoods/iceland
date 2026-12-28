@@ -82,6 +82,7 @@ const tabs = [
     slide('volume', '总音量', pct, '不管音乐'),
     slide('music', '音乐'),
     seg('musicMode', '配乐', [['coast', '海岸'], ['ring', '环线']], '环线会随探索、比赛和冲线切换曲目'),
+    { name: '曲目', track: true, act: () => '下一首', run: x => x.skipTrack(), when: s => s.musicMode === 'ring' },
     flip('recordings', '增强音效', '根据车轮接地、涡轮增压与沿途天气加入细节'),
     slide('engine', '引擎', pct, '对手和路上的车也算'),
     slide('tyres', '轮胎和路面', pct, '打滑、碎石、碰撞'),
@@ -96,13 +97,13 @@ const tabs = [
   ] },
 ];
 
-export function settingsPage({ root, settings, change, reset, wipe, replay, racing, back }) {
+export function settingsPage({ root, settings, change, reset, wipe, replay, trackTitle, skipTrack, racing, back }) {
   let tab = 'picture', listening = null, stopListen = () => {};
   const bar = h('nav.st-tabs', { role: 'tablist' }), body = h('div.st-body'), aside = h('p.st-tip'), title = h('h2', null, '设置');
   const exit = h('button.icon-btn.st-back', { 'aria-label': '返回', onclick: () => back(), html: svg('back') });
   root.replaceChildren(h('div.st', null, h('header', null, exit, title), bar, body, aside));
   const ctx = {
-    replay, racing, render,
+    replay, skipTrack, racing, render,
     reset() { reset(); render(); },
     wipe,
   };
@@ -160,11 +161,18 @@ export function settingsPage({ root, settings, change, reset, wipe, replay, raci
     };
     return b;
   }
+  const track = h('span');
+  function updateTrack() {
+    if (tab !== 'sound' || settings().musicMode !== 'ring') return;
+    const name = trackTitle();
+    if (track.textContent !== name) track.textContent = name;
+  }
   function row(r) {
+    if (r.track) updateTrack();
     if (r.credits) return credits();
     if (r.head) return h('div.st-head', null, h('h3', null, r.head), r.note ? h('p', null, r.note) : '');
     const tip = tipOf(r), show = () => aside.replaceChildren(...(tip ? [h('b', null, r.name), tip] : []));
-    return h('div.st-row' + (tip ? '.tipped' : ''), { 'data-key': r.key || r.bind || r.name, onpointerenter: show, onfocusin: show }, h('span', null, r.name), control(r), tip ? h('small', null, tip) : '');
+    return h('div.st-row' + (tip ? '.tipped' : ''), { 'data-key': r.key || r.bind || r.name, onpointerenter: show, onfocusin: show }, r.track ? track : h('span', null, r.name), control(r), tip ? h('small', null, tip) : '');
   }
   function render() {
     // 重画时留住焦点，手柄和键盘接着往下走。
@@ -222,7 +230,7 @@ export function settingsPage({ root, settings, change, reset, wipe, replay, raci
   addEventListener('gamepaddisconnected', () => root.hidden || render());
   onScreen(() => root.hidden || render());
   return {
-    render,
+    render, updateTrack,
     close: () => stopListen(),
     /** 手柄 LB RB、键盘 Q E 换标签。 */
     page(dir) {

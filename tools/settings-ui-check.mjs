@@ -23,6 +23,7 @@ server.middlewares.use('/check', (req, res) => {
     window.prefs = fresh();
     const noop = () => {};
     const page = settingsPage({ root: document.querySelector('#settings'), settings: () => prefs, change: (k,v) => prefs[k] = v,
+      trackTitle: () => window.skipped ? '午夜冰湖' : '海岬公路', skipTrack: () => { window.skipped = true; page.updateTrack(); },
       reset: noop, racing: () => false, wipe: noop, replay: noop, back: noop });
     page.render();
     </script>`);
@@ -45,7 +46,11 @@ try {
     }
     await activate(by('tab','声音'));
     await page.evaluate(() => document.fonts.ready);
+    assert.equal(await by('button','下一首').count(), 0);
     await activate(by('radio','环线'));
+    await page.getByText('海岬公路', {exact:true}).waitFor();
+    await activate(by('button','下一首'));
+    await page.getByText('午夜冰湖', {exact:true}).waitFor();
     assert.equal(await page.evaluate(() => prefs.musicMode), 'ring');
     const recordings = await page.evaluate(() => prefs.recordings);
     await activate(by('switch','增强音效'));

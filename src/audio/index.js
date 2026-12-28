@@ -41,7 +41,8 @@ export function createAudio(target) {
   unlockOn(target);
   return {
     mix: MIX, engines, audition: studio.set,
-    step(car) { if (chassis) chassis.step(car); engines.step(car); },
+    bump({ car, closing, left }) { recorded?.bump(car.core, closing, left); },
+    step(car) { chassis?.step(car); recorded?.step(car); engines.step(car); },
     /** f：{ mode, car, x, y, race, traffic, splashes, cover, stalled, cabin, wind, rain, sand, surf, stream, fall, planeGap } */
     frame(dt, f) {
       const on = f.mode === 'drive', electric = !!f.car.spec.engine.electric;
@@ -50,6 +51,7 @@ export function createAudio(target) {
       engines.update(dt, f.car, on && !!volume && !!level.engine, f.near);
       if (!ctx || ctx.state !== 'running') return;
       const listening = studio.frame(ctx, n.master, f.mode === 'menu' && volume, dt, level.engine);
+      music.update();
       music.duck(listening);
       chassis.update(dt, f, on && !!volume && !!level.tyres);
       if ((acc += dt) < 1 / 30) return;
@@ -70,6 +72,10 @@ export function createAudio(target) {
     },
     chime(kind, stars = 1, delay = 0) {
       if (!n || ctx.state !== 'running') return;
+      if (kind === 'shutter') {
+        if (!volume || !level.effects || recorded.shutter()) return;
+        kind = 'click';
+      }
       if (kind === 'finish') music.finish();
       (NOTES[kind] || [659, 831, 988].slice(0, stars)).forEach((hz, i) => {
         const t = ctx.currentTime + delay + i * 0.11, length = kind === 'click' ? 0.055 : kind === 'start' ? 0.36 : 0.18;
@@ -91,7 +97,7 @@ export function createAudio(target) {
       if (key === 'nature') for (const g of [n.wild, n.wildDrive]) g.gain.setTargetAtTime(v, ctx.currentTime, 0.05);
     },
     setRecordings(v) { rich = !!v; recorded?.enable(rich); },
-    setMusicMode: music.setMode,
+    setMusicMode: music.setMode, skipTrack: music.skip, trackTitle: music.title,
     race: music.race, setMusicVolume: music.setVolume, suspend,
     setVolume(v) { volume = v; if (n) n.master.gain.setTargetAtTime(MIX.master * v, ctx.currentTime, 0.05); },
   };

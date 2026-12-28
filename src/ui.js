@@ -110,6 +110,7 @@ export function drivingUI({
   startTrip,
   startFinale,
   replayOpening,
+  trackTitle, skipTrack,
   resetSettings,
   wipeSave,
   navTo,
@@ -424,7 +425,7 @@ export function drivingUI({
   const sync = shellUI.driveMenus({ $, icon, settings, show, journey, shell });
   const options = settingsPage({
     root: $('#settings'), settings, change: changeSetting, reset: resetSettings, wipe: wipeSave, replay: replayOpening,
-    racing: () => !!journey()?.race, back: () => show(settingsParent),
+    trackTitle, skipTrack, racing: () => !!journey()?.race, back: () => show(settingsParent),
   });
   const fingers = new Map();
   let tap = false;
@@ -519,6 +520,7 @@ export function drivingUI({
       return screen;
     },
     tick(now, visible = true) {
+      if (screen === 'settings') options.updateTrack();
       if (screen === 'map') {
         if (refresh) map();
         return;

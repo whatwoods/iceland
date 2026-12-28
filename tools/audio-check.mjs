@@ -1,6 +1,7 @@
 // node tools/audio-check.mjs  单个 Chromium，音频图和总线走正式入口。
 // AUDIO_DIR 指向含 ref/ 的外部目录时另出实录对照。无实录也能跑离线断言。
 import fs from 'node:fs';
+import { tracks } from '../src/audio/music.js';
 import { build } from 'vite';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -25,7 +26,7 @@ const cases = {
   mud: { ...rolling, surface: 3, wet: 1 }, snow: { ...rolling, surface: 5, snow: 1 },
   ice: { ...rolling, surface: 6 }, skid: { ...rolling, slip: 1.7 }, ford: { speed: 13, depth: .22 },
   shoulder: { ...rolling, shoulder: 1 }, bridge: { ...rolling, bridge: 1 },
-  edgeDrive: rolling, joints: rolling,
+  edgeDrive: rolling, joints: rolling, contacts: rolling,
   motor: { speed: 26, ev: true }, motorDrag: { speed: 26, ev: true }, engine: { speed: 0, engine: true }, idle: { engine: true, rpm: 830 },
   outside: { ...rolling, engine: true }, inside: { ...rolling, engine: true, cabin: true },
   tunnel: { ...rolling, cover: 1 }, canyon: { ...rolling, canyon: 1 }, rail: { ...rolling, rail: 1, side: -1 },
@@ -42,7 +43,7 @@ const cases = {
 async function render({ name, options: o, sr, rich }) {
   let clock = 0, seed = 5483;
   Math.random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
-  const seconds = o.sweep || o.ramp ? 10 : ['levels', 'modes', 'sea', 'beach', 'mixed', 'passing', 'geyser', 'trafficFade', 'trafficIdle'].includes(name) ? 7 : 5;
+  const seconds = o.sweep || o.ramp ? 10 : ['contacts', 'levels', 'modes', 'sea', 'beach', 'mixed', 'passing', 'geyser', 'trafficFade', 'trafficIdle'].includes(name) ? 7 : 5;
   const ctx = new OfflineAudioContext(2, sr * seconds, sr), nodes = [], sources = [], loops = new Map();
   const make = ['Gain', 'Oscillator', 'BufferSource', 'StereoPanner', 'BiquadFilter', 'DynamicsCompressor', 'Delay', 'Convolver', 'WaveShaper'];
   for (const type of make) {
@@ -128,6 +129,12 @@ async function render({ name, options: o, sr, rich }) {
     car.tel.speed = speed;
     for (const w of car.wheels) {
       w.vLong = speed; w.omega = speed / .32; w.slip = o.slip || 0; w.vLat = 6 * w.slip;
+    }
+    if (name === 'contacts') {
+      const material = { 15:'plastic', 48:'post', 81:'rail', 120:'concrete', 157:'car' }[i];
+      car.tel.contacts = material ? [{ material, first:true, closing:17, left:i%2 ? -.83 : .83, prop:i===15, impulse:98 }]
+        : i > 81 && i < 104 ? [{ material:'rail', first:false, slip:17, frictionWork:1400 }] : [];
+      car.tel.impact = i === 188 ? 9 : 0;
     }
     if (name === 'levels') {
       if (i === 30) for (const k of ['engine', 'nature', 'tyres', 'effects']) a.setLevel(k, 0);
@@ -246,7 +253,7 @@ try {
   async function run() {
     const page = await browser.newPage();
     if (rich) {
-      const files = Object.fromEntries(fs.readdirSync('public/audio').filter(f=>!['horizon.bin','race.bin','finish.bin'].includes(f))
+      const files = Object.fromEntries(fs.readdirSync('public/audio').filter(f=>!Object.hasOwn(tracks, path.parse(f).name))
         .map(f=>['audio/'+f, fs.readFileSync('public/audio/'+f).toString('base64')]));
       await page.evaluate(files => {
         const decoding = new Set(), missing = [];
@@ -259,7 +266,8 @@ try {
         };
         window.fetch = async name => {
           if (!(name in files)) missing.push(name);
-          return new Response(Uint8Array.from(atob(files[name]), x=>x.charCodeAt(0)));
+          // 预载的包内字节直接交给解码器。Response 的流读取可能落在第一批离线帧之后。
+          return { ok: name in files, arrayBuffer: async () => Uint8Array.from(atob(files[name]), x=>x.charCodeAt(0)).buffer };
         };
         window.pendingSound = async () => {
           await new Promise(r=>setTimeout(r, 0));
@@ -297,6 +305,9 @@ function adjacent(values, start, end, test, name) {
     assert(test(diff), name + ' 第 ' + i + ' 窗变化 ' + diff.toFixed(2) + ' dB');
   }
 }
+if (rich && rows.contacts && rows.asphalt)
+  for (const i of [2, 6, 11, 16, 21, 25])
+    assert(rows.contacts.windows[i] > rows.asphalt.windows[Math.min(i, 18)] + 2, '碰撞第 ' + i + ' 窗听不到冲击');
 if (rows.joints && rows.asphalt)
   assert.equal(rows.joints.sources - rows.asphalt.sources, 4, '进出桥两次，每次各响前后轴');
 if (rows.motorDrag) {

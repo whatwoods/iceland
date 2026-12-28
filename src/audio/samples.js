@@ -1,6 +1,6 @@
 import { loops } from '../generated/audio.js';
 
-// 音乐只保留正在播放的曲目，环境与机械音按需解码。用原始采样率省内存，
+// 音乐在转场前预读下一首，环境与机械音按需解码。用原始采样率省内存，
 // Web Audio 在播放端重采样。老浏览器不能建离线上下文时用游戏自己的解码器。
 export function sampleReader(ctx, hz) {
   let decoder;

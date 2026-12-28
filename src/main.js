@@ -4,6 +4,7 @@ import './compat.js';
 import { cameraRange } from './world/camera-fade.js';
 import { lineup } from './game/showroom.js';
 import * as shellUI from './shell/index.js';
+import { on } from './game/bus.js';
 import { journey } from './game/journey.js';
 import { coursePoint } from './game/course.js';
 import { raceWorld } from './game/race-world.js';
@@ -737,6 +738,7 @@ async function startGame() {
     },
     // 出图另开大画布，和屏幕大小、画质档无关。
     capture() {
+      audio?.chime('shutter');
       const dpr = renderer.getPixelRatio(), aspect = camera.aspect, wide = Math.min(renderer.capabilities.maxTextureSize, profile === 'low' ? 1600 : 1920);
       try {
         renderer.setPixelRatio(1);
@@ -1192,6 +1194,8 @@ async function startGame() {
     startTrip,
     startFinale: finaleShow,
     replayOpening: openingShow,
+    trackTitle: () => audio?.trackTitle(),
+    skipTrack: () => audio?.skipTrack(),
     resetSettings,
     wipeSave: async () => { const kept = settings; await load({ ...fresh(edgeCount), settings: kept }); flushSave(); openingShow(); },
     runActions,
@@ -2068,8 +2072,9 @@ async function startGame() {
   }
   tiltControl();
   audio = createAudio(window);
+  on('bump', audio.bump);
   document.addEventListener('click', event => {
-    if (event.target.closest?.('button:not([data-key])')) audio?.chime('click');
+    if (event.target.closest?.('button:not([data-key]):not(.shutter)')) audio?.chime('click');
   });
   audio?.race(!!game.race);
   audio?.setVolume(settings.volume);

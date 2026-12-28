@@ -47,7 +47,7 @@ export function createNature(ctx, room, drive, recorded) {
     }
     if (ice > .04 && (drip -= dt) <= 0) {
       drip = .37 + rand() * 2.3;
-      hit(room, 'drip', ice * .28, .82 + rand() * .63, rand() - .5);
+      hit(room, 'drip', ice * (recorded.has('glacier') ? .13 : .28), .82 + rand() * .63, rand() - .5);
     }
     // 与 geyser.js 同步，喷柱先响，回落的水稍晚。
     const sec = ((f.seconds || 0) + 3) % 26;
@@ -60,7 +60,7 @@ export function createNature(ctx, room, drive, recorded) {
     const pot = (f.pot || 0) * air;
     if (pot > .02 && (bubble -= dt) <= 0) {
       bubble = .12 + rand() ** 2 * 1.25;
-      hit(room, 'bubble', pot * (.12 + rand() * .32), .62 + rand() * 1.16, rand() - .5);
+      hit(room, 'bubble', pot * (recorded.has('steamfield') ? .56 : 1) * (.12 + rand() * .32), .62 + rand() * 1.16, rand() - .5);
     }
     birds(f, dt, air * (1 - .72 * unit(speed / 24)) * (1 - .66 * rain));
 

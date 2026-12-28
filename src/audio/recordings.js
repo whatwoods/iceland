@@ -4,6 +4,8 @@ import { loops } from '../generated/audio.js';
 import { sampleReader, source } from './samples.js';
 import { unit } from './voices.js';
 
+const impacts = { rail: 'steel', metal: 'steel', car: 'panels', wood: 'timber', post: 'timber', plastic: 'marker', concrete: 'masonry' };
+
 // 接在现有总线的音量、车内隔音、洞穴混响之前。下载和解码不能直接发声，
 // 每一帧按当下的接触、天气与操作重新判断，避免把上个路口的声音带过来。
 export function recordings(ctx, n) {
@@ -11,6 +13,36 @@ export function recordings(ctx, n) {
   const release = blowOff(), share = new Float32Array(7);
   let lastCar, splashes = 0, alternative = 0, lastSplash = -10;
   let enabled = true, lastWiper, stroke=0;
+  let driving, hand, contact, force = 0, grind = 0, landing = 0, shift = 0;
+  let lastBump = -1, lastHit = -1, lastLanding = -1, lastShift = -1, lastGrind = -1, grinding = 0;
+  const second = new Set();
+  const variant = name => {
+    if (second.delete(name)) return name + '2';
+    second.add(name);
+    return name;
+  };
+  function clearEvents() {
+    contact = null;
+    force = grind = landing = shift = 0;
+  }
+  // 接触只存活一个物理步。两次混音之间同一次冲击可能碰到多根杆，取其中最重的一下。
+  function step(car) {
+    if (car !== driving) return;
+    const tel = car.tel;
+    if (tel.shift) shift = tel.shift;
+    if (tel.impact > landing) landing = tel.impact;
+    if (!tel.contacts?.length) return;
+    for (const e of tel.contacts) {
+      const kind = impacts[e.material];
+      if (!kind) continue;
+      if (e.first && e.closing > .82) {
+        const power = e.prop ? Math.min(e.closing, Math.sqrt(e.impulse)) * .58 : e.closing;
+        if (power > force) { contact = e; force = power; }
+      }
+      if (e.material === 'rail' && e.frictionWork > 0)
+        grind = Math.max(grind, Math.min(Math.abs(e.slip), Math.sqrt(e.frictionWork) * .45));
+    }
+  }
   function get(name) {
     if (!buffers.has(name)) {
       buffers.set(name, null);
@@ -56,9 +88,19 @@ export function recordings(ctx, n) {
       v.src.stop(ctx.currentTime + .25);
     }
     shots.clear();
-    lastCar = lastWiper = null;
+    lastCar = lastWiper = driving = null;
+    clearEvents();
+    grinding = 0;
   }
   return {
+    step,
+    bump(car, closing, left) {
+      if (driving && driving === car && closing > force && ctx.currentTime - lastBump > .32) {
+        contact = { material: 'car', left };
+        force = closing;
+      }
+    },
+    shutter() { return enabled && hit(n.ui, 'shutter', .37, 1); },
     enable(on) { enabled = on; if (!on) stop(); },
     has: name => active.has(name),
     strike(name, gain, rate, pan) {
@@ -71,6 +113,7 @@ export function recordings(ctx, n) {
       }
       const car = f.car, tel = car.tel, t = ctx.currentTime;
       const drive = f.mode === 'drive', road = drive && level.tyres;
+      if (f.mode === 'menu' && level.effects) get('shutter');
       const outside = level.nature ? 1 - unit(f.cover || 0) : 0;
       const air = outside * (1 - .48 * unit(f.snow || 0));
       const speed = Math.abs(tel.speed), v = unit(speed / 22), roll = road ? v ** .64 : 0;
@@ -78,6 +121,9 @@ export function recordings(ctx, n) {
       play(n.wild, 'wind', .135 * wind, .83 + .26 * wind, .32);
       play(n.wild, 'coast', .21 * air * (f.surf || 0) * (1 + .42 * (f.black || 0)), .98, .28);
       play(n.wild, 'falls', .255 * air * (f.fall || 0) ** 1.8, 1, .18);
+      const close = air * (1 - .72 * v);
+      play(n.wild, 'glacier', .16 * close * (f.ice || 0), .94, .26);
+      play(n.wild, 'steamfield', .19 * close * Math.max(f.pot || 0, .36 * (f.steam || 0)), 1, .25);
       play(n.wild, 'roof', (f.cabin ? .43 : .09) * outside * (f.rain || 0), .9 + .23 * (f.rain || 0), .24);
 
       // 胶条往返两个行程分别响一次。切车、重入和恢复时不补播先前的扫动。
@@ -95,11 +141,52 @@ export function recordings(ctx, n) {
       const [tar, gravel, sand, grass, lava, snow, ice] = surfaceShares(car.wheels, share);
       const water = unit((tel.wade || 0) * 4), rate = .72 + .61 * unit(speed / 45);
       const wet = unit((f.wet || 0) * (1 - (f.cover || 0)) + water);
+      play(n.chassis, 'tread', .112 * roll * tar * (1 - .85 * wet), rate, .069);
+      play(n.chassis, 'turf', .21 * roll * grass * (1 - .55 * wet), rate, .061);
       play(n.chassis, 'stone', .26 * roll * (gravel + .35 * sand + .91 * lava) * (1 - .68 * wet), rate, .053);
       play(n.chassis, 'drift', .27 * roll * snow, rate, .046);
       play(n.chassis, 'ice', .17 * roll * ice, rate, .057);
       play(n.chassis, 'wet', .215 * roll * (wet * (tar + .45 * grass) + water), rate, .057);
+      const petrol = drive && level.engine && !f.stalled && !car.spec.engine.electric;
+      if (drive && car === driving) {
+        if (road && contact && t - lastHit > .105) {
+          const kind = impacts[contact.material], strength = Math.sqrt(unit(force / 17));
+          const pan = Math.max(-.8, Math.min(.8, -contact.left * .76));
+          hit(n.chassis, variant(kind), .52 * strength, 1.08 - .24 * strength + .07 * Math.random(), pan);
+          lastHit = t;
+          if (kind === 'panels') lastBump = t;
+        }
+        if (road && landing > 2.6 && t - lastLanding > .22) {
+          hit(n.chassis, variant('landing'), .44 * unit((landing - 2) / 5), 1.13 - .27 * unit(landing / 9));
+          lastLanding = t;
+        }
+        if (petrol && shift && t - lastShift > .12) {
+          hit(n.engine, shift > 0 ? 'shift' : 'downshift', f.cabin ? .29 : .15, shift > 0 ? 1.08 : .96);
+          lastShift = t;
+        }
+        if (!road) grinding = 0;
+        else if (grind > 1.1) {
+          grinding = unit(grind / 18);
+          lastGrind = t;
+        }
+      } else {
+        lastBump = lastHit = lastLanding = lastShift = -1;
+        grinding = 0;
+      }
+      const held = car.controls?.handbrake > .5;
+      if (road && car === driving && held !== hand)
+        hit(n.chassis, held ? 'lever' : 'unlatch', f.cabin ? .32 : .14, 1);
+      hand = held;
+      driving = drive ? car : null;
+      clearEvents();
+      play(n.chassis, 'grind', road && t - lastGrind < .085 ? .22 * grinding : 0, .84 + .54 * v, .038);
+      if (petrol && speed > 2) { get('shift'); get('downshift'); }
+      if (road && !buffers.has('lever')) {
+        get('lever'); get('unlatch');
+        for (const name of ['steel', 'timber', 'marker', 'masonry', 'landing', 'panels']) { get(name); get(name + '2'); }
+      }
       if (road && speed > 2) {
+        get('grind');
         get('flood1'); get('flood2');
         get('joint'); get('joint2');
         if (gravel + sand + lava > 0 || f.shoulder) { get('chip'); get('chip2'); }
@@ -111,7 +198,7 @@ export function recordings(ctx, n) {
       splashes = f.splashes || 0;
 
       const e = car.spec.engine;
-      const turbo = drive && level.engine && !f.stalled && !e.electric && e.turbo;
+      const turbo = petrol && e.turbo;
       const boost = turbo ? unit(car.powertrain?.st.boost || 0) : 0;
       if (boost > .1) get('valve');
       play(n.engine, 'spool', .12 * boost * (.35 + .65 * tel.throttle), .29 + .41 * Math.sqrt(boost), .05);
