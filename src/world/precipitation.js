@@ -52,13 +52,20 @@ export function precipitation(scene, climate) {
         bool inner=!dust&&gl_InstanceID%3==0;
         vec3 extent=inner?vec3(21.,11.,21.):vec3(42.,dust?4.:19.,42.);
         vec2 wind=dust?gust.xz*2.95:gust.xz;
-        vec3 velocity=vec3(wind.x,dust?.12:snow?-1.4:-12.-5.*drop.z,wind.y);
+        vec3 velocity=vec3(wind.x,dust?.12:snow?-.84-1.12*drop.x:-12.-5.*drop.z,wind.y);
         vec2 shift=dust?sandOffset:windOffset;
         vec3 drift=vec3(shift.x,velocity.y*seconds,shift.y);
         if(snow){
-          vec2 flutter=vec2(seconds*.81+drop.z*50.,seconds*.63+drop.x*31.);
-          drift.xz+=vec2(sin(flutter.x),cos(flutter.y))*.58;
-          velocity.xz+=vec2(.81*cos(flutter.x),-.63*sin(flutter.y))*.58;
+          // 大雪片下落更快，细雪更容易侧飘。雨雪拖尾沿各自位移的导数伸展。
+          float sway=.80-.44*drop.x;
+          vec2 rate=vec2(.57+.49*drop.y,.43+.46*drop.z);
+          vec2 flutter=seconds*rate+drop.zx*vec2(50.,31.);
+          drift.xz+=vec2(sin(flutter.x),cos(flutter.y))*sway;
+          velocity.xz+=vec2(cos(flutter.x),-sin(flutter.y))*sway*rate;
+        }else if(!dust){
+          float gustPhase=seconds*2.1+drop.x*37.+drop.z*5.;
+          drift.xz+=vec2(-.07,.15)*sin(gustPhase);
+          velocity.xz+=vec2(-.07,.15)*2.1*cos(gustPhase);
         }
         vec3 eye=anchor; eye.y=dust?groundH+1.6:eye.y+(inner?1.5:3.);
         vec3 q=eye+(fract(drop+(drift-eye-mod(worldOrigin,extent))/extent+.5)-.5)*extent;
@@ -90,8 +97,8 @@ export function precipitation(scene, climate) {
         float radial=dot(uvDrop,uvDrop);
         float mask=kind>1.5?exp(-2.7*radial)*(1.-smoothstep(.7,1.,radial)):
           kind>.5?1.-smoothstep(.18,1.,radial):
-          (1.-smoothstep(.08,1.,abs(uvDrop.x)))*(1.-smoothstep(.53,1.,abs(uvDrop.y)));
-        gl_FragColor=vec4(finishColor((kind>1.5?vec3(.61,.53,.40):vec3(.81,.86,.90))*(.30+.70*daylight),glint),pow(mask*opacity,mix(1.,1.35,linearOutput)));
+          (1.-smoothstep(.08,.88+.12*uvDrop.y,abs(uvDrop.x)))*(1.-smoothstep(.53,1.,abs(uvDrop.y)))*(1.+.30*uvDrop.y);
+        gl_FragColor=vec4(finishColor((kind>1.5?vec3(.61,.53,.40):vec3(.81,.86,.90))*(.30+.70*daylight),glint),pow(min(1.,mask*opacity),mix(1.,1.35,linearOutput)));
       }`,
   }));
   mesh.onBeforeRender = (renderer) => {

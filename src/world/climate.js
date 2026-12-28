@@ -311,6 +311,9 @@ vec4 cloudVeil(vec3 v,float drift,float mu,float push){
  float span=max(.15915*extent.x/max(.16,length(v.xz)),extent.y*.0897*(1.-at.y)/max(.006,angle));
  float level=cloudBlend.y;
  float focus=cloudBlend.x;
+ // 日光投到云层切平面的方向。只在中近景用云顶与背光面的明暗差强调厚度。
+ float relief=min(1.,level)*smoothstep(.035,.24,h);
+ vec2 towardSun=vec2(.004*(v.x*sun.z-v.z*sun.x),-.013*(.42+sun.y-h*mu));
  // 经纬云图在天顶会收成放射线。仰角超过 40° 后，逐渐转到云底的水平投影。
  if(h>.65){
   float t=smoothstep(.65,.915,h);
@@ -338,13 +341,14 @@ vec4 cloudVeil(vec3 v,float drift,float mu,float push){
   a=cloudRow(at,0.,640.);s=cloudRow(at,640.,640.);
 #ifdef SKY_DOME
   if(level>1.){
-   float fringe=cloudRow(at+vec2(.0012,-.007),0.,640.);
-   s+=(level-1.)*(.096*(a-fringe)+.118*folds.x+.059*folds.y);
+   float fringe=cloudRow(at+towardSun,0.,640.);
+   s+=(level-1.)*((.09+.21*relief)*(a-fringe)+.118*folds.x+.059*folds.y);
    a=mix(a,fringe,.24*(level-1.));
   }
   // 薄云边缘保留半透明，避免二次截断后还原成锯齿。
   a=clamp(a+(cloud-.33)*.5+.72*push,0.,1.);
   a=mix(a,smoothstep(.06,.96,a),.59);
+  s=clamp(s+relief*(.22*(s-.5)+.14*(.59-a)),.0,1.);
 #else
   a=smoothstep(.16-push,.86-push*.5,a+(cloud-.33)*.5);
 #endif
@@ -352,6 +356,11 @@ vec4 cloudVeil(vec3 v,float drift,float mu,float push){
  if(broken>0.&&heavy<1.){
   vec2 b=vec2(at.x+.31,at.y);
   float a2=smoothstep(.06-push,.70-push,cloudRow(b,1280.,512.)+max(0.,cloud-.62)*1.5),s2=cloudRow(b,1792.,512.);
+#ifdef SKY_DOME
+  // 保留高积云亮部的层次。主云层的透光区和云底共用风程，避免高光游离。
+  if(level>1.)s2+=relief*(level-1.)*.37*(s2-cloudRow(b+towardSun,1792.,512.));
+  s2+=relief*(.091*folds.x+.057*folds.y+.092*(s2-.57)-.11*max(0.,s2-.72));
+#endif
   a=mix(a,a2,broken);s=mix(s,clamp(.5+(s2-.5)*1.4,0.,1.),broken);
  }
  float glow=1./(1.+16.*max(0.,1.-mu));
@@ -360,6 +369,9 @@ vec4 cloudVeil(vec3 v,float drift,float mu,float push){
  vec3 lit=mix(skyK[7],vec3(.30,.315,.335)*min(1.,skyK[6].g*2.),broken*.7)*(.42+.95*s)+skyK[6]*((.10+1.05*s*s)*face*(1.-.60*broken)+glow*glow*(1.-.75*a)*2.2);
  if(heavy>0.){
   float d=cloudRow(at,2304.,512.);
+#ifdef SKY_DOME
+  if(level>1.)d+=relief*(level-1.)*.44*(d-cloudRow(at+towardSun,2304.,512.));
+#endif
   float grey=(.25+.62*d)*(.76+.49*h);
   vec3 deck=vec3(.93,.985,1.05)*grey*(.72+.28*min(1.,skyK[6].g*2.))+skyK[6]*glow*glow*.22*d;
   lit=mix(lit,deck,heavy);a=mix(a,1.,heavy);
@@ -447,8 +459,9 @@ vec3 auroraSky(vec3 v,float phase){
  // 光柱按略倾斜的磁力线定向，沿同一束光采样时共享细纹，镜头转动也不会出现屏幕斜纹。
  vec2 heading=v.xz+vec2(.07,-.15)*v.y;
  heading*=inversesqrt(.12+dot(heading,heading));
- float ray=textureLod(field,heading*1.14+vec2(seconds*.0021,0.),1.).a;
- ray=.47+.86*ray*ray+.40*textureLod(field,heading*3.90,1.).a*ray;
+ vec2 fold=textureLod(field,heading*1.14+vec2(seconds*.0021,0.),1.).ra;
+ float fine=textureLod(field,heading*3.90+vec2(-.005,.002)*seconds,1.).a;
+ float ray=.39+.86*fold.y*fold.y+.56*fine*fold.y;
  vec3 sum=vec3(0.);
  float n=float(steps),previous=0.;
  for(int i=0;i<10;i++){
@@ -469,7 +482,12 @@ vec3 auroraSky(vec3 v,float phase){
   tint=mix(vec3(.80,.55,.60),tint,smoothstep(.02,.10,k));
   sum+=sheet*gate*ray*up*tint;
  }
- return sum*(4.4/n)/(v.y+.40)*smoothstep(.015,.085,v.y);
+ // 北天光幕的下缘沿地磁方向起伏。向上由绿转紫，细光柱随同一阵扰动掠过。
+ float north=smoothstep(.04,.82,dot(heading,vec2(.24,-.97)));
+ float height=v.y-(.13+.12*north+.20*(fold.x-.5)+.026*(fold.y-.5));
+ float arc=smoothstep(-.019,.025,height)*exp(-max(0.,height)*11.);
+ vec3 ribbon=mix(vec3(.10,.89,.47),vec3(.48,.24,.74),smoothstep(.04,.19,height));
+ return (sum*(4.4/n)/(v.y+.40)+.23*north*arc*ray*ribbon)*smoothstep(.015,.085,v.y);
 }
 vec3 skyColor(vec3 v,float sunDiscVisibility){
  float h=max(.001,v.y),mu=clamp(dot(v,sun),-1.,1.),cover=smoothstep(.41,.93,cloud),push=0.;

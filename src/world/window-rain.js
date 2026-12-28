@@ -102,7 +102,10 @@ export function windowRain(scene, rain) {
         // 把世界坐标中的合力投到每块玻璃的切平面，侧窗向后流，坡道上重力仍竖直向下。
         vec3 drive=dropForce*mat3(modelMatrix);
         vec2 flow=clamp(vec2(dot(drive,right),dot(drive,up)),vec2(-1.4),vec2(1.4))*slide*.014;
-        vec2 blade=position.xy*radius*vec2(1.,1.12+.74*slide)+flow;
+        // 沿玻璃上的实际流向拉长水珠，静止的小滴仍保持圆润。
+        vec2 streak=flow*inversesqrt(.000025+dot(flow,flow));
+        vec2 blade=position.xy*vec2(1.,1.12)+.83*slide*streak*dot(position.xy,streak);
+        blade=blade*radius+flow;
         vec3 p=point.xyz+right*blade.x+up*blade.y;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
         // 车外网格的前挡有时穿过另建的镜架。保持真实窗面的投影，只把深度退到镜片后，

@@ -210,6 +210,7 @@ if (process.argv.includes('--cars')) {
     let step;
     do step = steps.next(); while (!step.done);
     const { eye, lift, geo, wheelGeo } = step.value;
+    actor.id = id;
     actor.eye = eye;
     // 在实车玻璃上交替插入、移走一块测试镜片，确保换车后不会遗留上一车的遮挡距离。
     const withMirror = !!(previous & 1);
@@ -219,7 +220,8 @@ if (process.argv.includes('--cars')) {
     actor.panels.glass.position.y = lift;
     const view = (tier, snap = false) => rain(camera, actor, tier, true, 0, 0, 1 / 60, snap);
     view(2, true);
-    assert.equal(shot.children.length, 2);
+    assert.equal(shot.children.length, 3);
+    assert(shot.getObjectByName('wipers').visible, id);
     const drops = shot.children[1], { point, face } = drops.geometry.attributes;
     assert(drops.visible && drops.geometry.instanceCount === 720);
     assert.equal(drops.material.depthTest, true);
@@ -301,8 +303,10 @@ if (process.argv.includes('--cars')) {
   }
   console.log(Object.keys(garage).length, '台车的真实玻璃，前方取样点', least, '至', most);
   console.log('24/60/120 Hz 车窗加速、减速、侧滑及传送复位通过');
-  shot.children[1].geometry.dispose();
-  shot.children[1].material.dispose();
+  for (const mesh of shot.children.slice(1)) {
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+  }
 }
 rainMesh.geometry.dispose();
 rainMesh.material.dispose();
