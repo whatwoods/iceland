@@ -30,9 +30,19 @@ Surf surfAt(vec2 xy,float coast,float fetch,float t){
  float up=(1.2+3.2*H.x)*lobe,upLast=(1.2+3.2*H.y)*lobeLast;
  float v=w.age/(1.35*swellT),vLast=(w.age+swellT)/(1.35*swellT);
  float now=up*4.*v*(1.-v),before=upLast*4.*vLast*max(0.,1.-vLast);
- w.reach=max(now,before)-1.2;w.ebb=now>before?smoothstep(.42,.62,v):1.;
- w.wetEdge=max(v>.5?up:now,upLast*(1.-.10*vLast))-1.2;
+ w.reach=max(now,before)-1.2;
+ // 两道浪在滩上相遇时连续交接。旧水迹退尽的时刻正好是下一次换浪。
+ float takeover=smoothstep(.38,.62,now/max(.001,now+before));
+ w.ebb=mix(1.,smoothstep(.42,.62,v),takeover);
+ w.wetEdge=max(v>.5?up:now,upLast*(1.-smoothstep(0.,1.,f)))-1.2;
  return w;
+}
+// 只在浪头后方的几米内拉长泡沫。把退浪系数乘到全岛坐标上会让网眼每帧跳动。
+vec2 swashUV(mat2 axes,vec2 p,vec2 anchor,float inside,Surf w,out vec2 phase){
+ phase=(axes*anchor)*vec2(.50,1.);
+ vec2 q=(axes*p)*vec2(.50,1.);
+ q.y+=.72*w.ebb*inside-.35*w.reach;
+ return q;
 }
 // 一道浪在横截面上的样子：前坡陡、后坡缓；破了以后是矮一截、拖着长尾巴的水墙。x 是离浪峰的米数，朝岸为负。
 float surfCrest(float x,float height,float broken,float s,float grain){
@@ -109,6 +119,10 @@ float beachMoisture(float coast,float altitude,float runup,float grain){
  float damp=(1.-smoothstep(runup+2.,runup+25.+8.*grain,coast))*.64;
  return max(saturated,damp)*(1.-smoothstep(2.2,8.5,altitude));
 }
+float sandRipple(float phase){
+ float ridge=1.-abs(2.*fract(phase)-1.);
+ return (ridge*ridge*(2.-ridge)-.4167)*(1.-smoothstep(.21,.53,fwidth(phase)));
+}
 float volcanicSand(inout vec3 albedo,inout vec4 response,vec2 metric,vec2 origin,
  float coast,float altitude,float damp,float amount,float dist,vec4 broad,vec4 clods){
  if(amount<.015)return 0.;
@@ -116,15 +130,13 @@ float volcanicSand(inout vec3 albedo,inout vec4 response,vec2 metric,vec2 origin
  float close=1.-smoothstep(32.,145.,dist);
  // 海滩上细沙随水线起伏，内陆沙原改随风向起伏。两组波纹由不同尺度的沉积斑块接续。
  vec2 axis=vec2(.744,.668);
- float wind=dot(metric,axis)*1.86+fract(dot(origin,axis)*1.86);
+ // 两轴每 12500 米各走整数个周期，先折回可保留风纹的小数部分。
+ float wind=dot(metric,axis)*1.86+fract(dot(mod(origin,12500.),axis)*1.86);
  float tide=coast*2.60;
  float beach=(1.-smoothstep(23.,70.,abs(coast)))*(1.-smoothstep(3.,14.,altitude));
  float warp=broad.r*1.15+clods.a*.31;
- float phase=mix(wind,tide,beach)+warp;
- float cycle=fract(phase),ridge=1.-abs(2.*cycle-1.);
- float supported=1.-smoothstep(.21,.53,fwidth(phase));
- float reef=ridge*ridge*(2.-ridge);
- float ripple=(reef-.4167)*supported*close*smoothstep(.18,.74,clods.r)*(1.-.64*damp);
+ // 原点平移会令风纹相位相差整数圈，先分别取周期纹再混合。
+ float ripple=mix(sandRipple(wind+warp),sandRipple(tide+warp),beach)*close*smoothstep(.18,.74,clods.r)*(1.-.64*damp);
  float stoneMix=smoothstep(.54,.81,broad.a*.64+clods.a*.36);
  float value=dot(albedo,vec3(.24,.60,.16));
  vec3 ash=mix(vec3(.133,.138,.148),vec3(.237,.226,.206),.58*broad.r+.42*clods.a);

@@ -127,7 +127,9 @@ vec3 barGravel(float broad,vec4 grit,float stone,float off){
  // 水退下去的边上留一层浅灰的细泥。
  c=mix(c,vec3(.335,.330,.312)*(.7+.6*grit.a),.40*(1.-smoothstep(1.5,9.,off))*smoothstep(.40,.60,grit.a));
  c=mix(c,vec3(.150,.158,.098)*(.7+.6*grit.a),.28*smoothstep(.55,1.,barRise)*smoothstep(.45,.65,broad));
- return c*mix(.84,1.,smoothstep(0.,2.2,off));
+ // 平缓的细泥滩保水更久，高砾滩先变干。
+ float damp=(1.-smoothstep(.0,1.8+1.7*grit.a,off))*(1.-.48*barRise);
+ return c*mix(vec3(1.),vec3(.72,.74,.76),damp);
 }
 // 沿岸的方向，归成十六个：逐点变的方向去转几十万米的坐标，图案会被拧成漩涡。
 vec2 shoreRun(vec2 xy){vec2 d=swellDirection(xy);float a=floor(atan(d.y,d.x)*2.5464791+.5)*.39269908;return vec2(-sin(a),cos(a));}
@@ -287,7 +289,8 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
  float inside=s.reach-coast;
  if(inside<-26.||amount<.01)return sand;
  vec2 p=vec2(local.x,-local.z),anchor=origin-vec2(500000.,400000.),dx=dFdx(p),dy=dFdy(p);
- float film=smoothstep(-.05,.12,inside)*amount;
+ float feather=min(.9,.4*max(length(dx),length(dy)));
+ float film=smoothstep(-.05-feather,.12+feather,inside)*amount;
  float exposed=(1.-smoothstep(s.reach-.5,max(s.reach,s.wetEdge)+1.,coast))*(1.-film)*amount;
  float up=clamp(V.y,0.,1.);
  vec2 rip=textureGrad(field,p*.17+fract(anchor*.17)+vec2(0.,seconds*.03),dx*.17,dy*.17).ra-.5;
@@ -305,8 +308,7 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
    // 沫带平行岸线；退浪把网眼往海里拽长。
    vec2 stretch=vec2(.50,1.-pull);
    mat2 M=mat2(along.x,toShore.x,along.y,toShore.y);
-   vec2 q=(M*p)*stretch,o=(M*anchor)*stretch;
-   q.y-=s.reach*(.35+.4*s.ebb);
+   vec2 o,q=swashUV(M,p,anchor,inside,s,o);
    float rim=exp(-inside*mix(1.6,1.1,s.ebb)),sheet=exp(-inside*mix(.085,.16,s.ebb));
    // 每一次退水留下一道沫线：带子贴着等岸距线走，沿岸断断续续。
    float way=dot(M*(xy-vec2(500000.,400000.)),vec2(1.,0.)),ribbon=0.;
@@ -315,7 +317,9 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
      float off=(inside-1.8-float(i)*4.6-5.*(n.r-.5))/(.8+.55*float(i));
      ribbon=max(ribbon,exp(-off*off)*smoothstep(.34,.56,n.a));
    }
-   float cover=clamp(rim*mix(.95,.42,s.ebb)+sheet*mix(.62,.46,s.ebb)*(.45+.55*s.ebb)*(.22+1.3*ribbon),0.,1.)*film*(.10+.90*smoothstep(.10,.55,max(s.height,s.last))),grain;
+   float wave=mix(s.last,s.height,smoothstep(0.,.4*swellT,s.age));
+   float cover=clamp(rim*mix(.95,.42,s.ebb)+sheet*mix(.62,.46,s.ebb)*(.45+.55*s.ebb)*(.22+1.3*ribbon),0.,1.);
+   float grain;cover*=film*(.10+.90*smoothstep(.10,.55,wave));
    float lace=foamLace(q,o,(M*dx)*stretch,(M*dy)*stretch,cover,grain);
    c=mix(c,foamLight(grain,visibility),lace*smoothstep(0.,.06,cover));
  }

@@ -691,7 +691,7 @@ if (process.argv.includes('--landforms')) {
   }
 }
 
-function linkTerrain({ vertex, fragment, footprint, braid, gridCover, packed, stride, mineral, output, mirrorShader, iceVertex, iceFragment }) {
+function linkTerrain({ vertex, fragment, footprint, surf, sand, braid, gridCover, packed, stride, mineral, output, mirrorShader, iceVertex, iceFragment }) {
   const canvas = document.createElement('canvas');
   const width = canvas.width = 352, height = canvas.height = 176;
   const gl = canvas.getContext('webgl2', { antialias: false });
@@ -786,6 +786,37 @@ void main(){
     if (pixels[i]) invalid++;
     if (pixels[i + 1]) flat++;
     if (pixels[i + 2]) control++;
+  }
+  // 静止的水舌只改变退浪量。原点跨越一个地块时，浪花和干湿过渡带的沙纹都要留在原处。
+  const shore = link(triangle, `
+uniform sampler2D field;
+uniform highp sampler2DArray photoResponse;
+const float wind=.4;
+${surf}
+${sand}
+out vec4 pixel;
+void main(){
+ vec2 p=gl_FragCoord.xy*.025,home=vec2(497664.,321536.),shift=vec2(1024.,-1024.);
+ float coast=25.+gl_FragCoord.y*.21;
+ vec3 a=vec3(.2),b=a;vec4 response=vec4(.5);
+ float first=volcanicSand(a,response,p,home,coast,1.,.2,1.,20.,vec4(.5),vec4(.8));
+ float moved=volcanicSand(b,response,p-shift,home+shift,coast,1.,.2,1.,20.,vec4(.5),vec4(.8));
+ mat2 axes=mat2(-.924,.383,.383,.924);
+ Surf s;s.reach=9.;s.ebb=gl_FragCoord.x/${width}.;
+ vec2 anchor=home-vec2(500000.,400000.),a0,a1,a2;
+ vec2 q=swashUV(axes,p,anchor,p.y,s,a0);
+ vec2 r=swashUV(axes,p-shift,anchor+shift,p.y,s,a1);
+ s.ebb+=.01;
+ vec2 t=swashUV(axes,p,anchor,p.y,s,a2);
+ pixel=vec4(length((r-q)+(a1-a0))*10.,length((t-q)+(a2-a0)),abs(first-moved)*100.,1.);
+}`, 1);
+  gl.useProgram(shore);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  if (gl.getError() !== gl.NO_ERROR) throw Error('海滩纹理测试绘制失败');
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i] > 40 || pixels[i + 2] > 8) throw Error('跨原点时浪花或沙纹跳动');
+    if (pixels[i + 1] > 12) throw Error('退潮时泡沫纹理移动过快');
   }
   // 以水道图原点为中心，跨越原图四个角。让材质图集为空，只靠水边层恢复细流。
   const channel = link(triangle, `
@@ -910,6 +941,7 @@ if (process.argv.includes('--gpu')) {
   const { mineralPools } = await import('../src/world/geothermal.js');
   const { outputGLSL } = await import('../src/render/scene-color.js');
   const { shoreMirrorGLSL } = await import('../src/world/water-shade.js');
+  const { surfGLSL, shoreGroundGLSL } = await import('../src/world/shore-ground.js');
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
     const page = await browser.newPage();
@@ -917,7 +949,7 @@ if (process.argv.includes('--gpu')) {
     packBraidEdge(data.subarray((stride - braidRows) * stride), stride);
     const { rows, iceSlots, invalid, flat, control, count, anisotropy, wet, narrow, grid, width, height, readings, mirrorErrors } = await page.evaluate(linkTerrain,
       { vertex: terrainVertex, fragment: terrainFragment, iceVertex, iceFragment, footprint: footprintGLSL, braid: braidGLSL, gridCover: braidCoverGLSL,
-        packed: data.toString('base64'), stride, mineral: mineralPools, output: outputGLSL, mirrorShader: shoreMirrorGLSL });
+        surf: surfGLSL, sand: shoreGroundGLSL, packed: data.toString('base64'), stride, mineral: mineralPools, output: outputGLSL, mirrorShader: shoreMirrorGLSL });
     assert(iceSlots > 9 && iceSlots <= 16);
     console.log('冰体形变顶点属性', iceSlots, '/ 16');
     console.log('倒影岸线 257 档覆盖率最大颜色误差，显示色与线性色，量程 255',mirrorErrors);
