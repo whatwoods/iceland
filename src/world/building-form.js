@@ -1,6 +1,8 @@
 import { district, finish, roofs } from './building-style.js';
 import { houses, nearbyBuildingCount } from './settlement-data.js';
 import { shopFront, shopDetail } from './streets.js';
+import { junctionClearance } from './road-junction.js';
+import { raced } from './rocks.js';
 
 const pipeColors = [0x707b77, 0x87908d, 0x626c6b];
 const floorHeights = { 3: 3.5, 4: 3.7, 7: 2.56, 8: 4.1, 9: 2.8, 11: 2.81 };
@@ -523,9 +525,11 @@ export function drawBuilding(row, ctx, kindOnly = false) {
   function flagpole() {
     if (where !== 'farm' || !primary || seed % 3 || distance > 300) return;
     const u = width / 2 + 3.6, x = px + u * cos, y = py + u * sin;
-    if (ground.roads.nearest(x, y, 6)) return;
+    if (ground.roads.nearest(x, y, 6) || raced(x, y, .05) ||
+        ctx.parking?.some(v => (v.x - x) ** 2 + (v.y - y) ** 2 < v.radius ** 2)) return;
     const h = ground.height(x, y);
-    add('box', x, y, h + 3.6, 0.09, 7.4, 0.09, a, 0xd9dad4);
+    if (add('box', x, y, h + 3.6, 0.09, 7.4, 0.09, a, 0xd9dad4))
+      ctx.street?.push({ x, y, r: .045, bottom: h - .1, top: h + 7.3, material: 'rail' });
     add('box', x, y, h + 7.36, 0.17, 0.13, 0.17, a, 0xb79a4a);
   }
   if (!street || (!near && (!tier || distance > 220)) || ![1, 2, 3, 4, 5, 6, 11, 12].includes(kind)) return kind;
@@ -536,7 +540,7 @@ export function drawBuilding(row, ctx, kindOnly = false) {
   const tx = lateral ? sin : cos,
     ty = lateral ? -cos : sin;
   function frontage(offset, out, h, w, hgt, d, tint) {
-    add(
+    return add(
       'box',
       px + nx * (halfLength + out) + tx * offset,
       py + ny * (halfLength + out) + ty * offset,
@@ -556,17 +560,22 @@ export function drawBuilding(row, ctx, kindOnly = false) {
     );
   }
   function offRoad(offset, out, width) {
+    // 预留车位从场景构建开始就生效，不等车模下载后再挪院栏。
+    if (ctx.parking?.some(v => {
+      const x = v.x - px, y = v.y - py;
+      const along = Math.max(0, Math.abs(x * tx + y * ty - offset) - width / 2);
+      return along ** 2 + (x * nx + y * ny - halfLength - out) ** 2 < v.radius ** 2;
+    })) return false;
     for (const u of [offset - width * 0.5, offset, offset + width * 0.5]) {
-      const hit = ground.roads.nearest(
-        px + nx * (halfLength + out) + tx * u,
-        py + ny * (halfLength + out) + ty * u,
-        12,
-      );
-      if (hit && !hit.s.edge.attr[4] && hit.d < hit.s.half + 0.28) return false;
+      const x = px + nx * (halfLength + out) + tx * u, y = py + ny * (halfLength + out) + ty * u;
+      if (raced(x, y, .1)) return false;
+      const hit = ground.roadHit(x, y, 12, {});
+      if (hit && !hit.s.edge.attr[4] &&
+          (hit.d < hit.s.half + .28 || junctionClearance(ground.roads, hit.s, x, y) < .1)) return false;
     }
     return true;
   }
-  function grounded(offset, out, top, w, d, tint) {
+  function grounded(offset, out, top, w, d, tint, material) {
     const lowest = Math.min(
       floorAt(offset - w * 0.5, out - d * 0.5),
       floorAt(offset + w * 0.5, out - d * 0.5),
@@ -575,7 +584,10 @@ export function drawBuilding(row, ctx, kindOnly = false) {
     );
     if (top <= lowest + 0.015) return;
     const groundY = lowest - 0.13;
-    frontage(offset, out, (groundY + top) * 0.5, w, top - groundY, d, tint);
+    if (!frontage(offset, out, (groundY + top) * .5, w, top - groundY, d, tint) || !material || top - lowest < .35) return;
+    const x = px + nx * (halfLength + out) + tx * offset, y = py + ny * (halfLength + out) + ty * offset;
+    if (material === 'concrete') ctx.street?.push({ x, y, w: lateral ? d : w, d: lateral ? w : d, a, bottom: groundY, top });
+    else ctx.street?.push({ x, y, r: w / 2, bottom: groundY, top, material });
   }
   // 老城区临街住宅常有深前院。沿门廊法线探到同一条街的人行道，
   // 若前面隔了另一户、陡坡或路口，就不把便道铺过去。
@@ -646,7 +658,7 @@ export function drawBuilding(row, ctx, kindOnly = false) {
         frontage(offset, 0.57, porchZ, porchWidth, 0.19, 1.22, 0x747973);
         if (tier)
           for (const s of [-1, 1])
-            grounded(offset + s * (porchWidth * 0.5 - 0.13), 0.99, porchZ - 0.08, 0.094, 0.1, 0xc0c2b4);
+            grounded(offset + s * (porchWidth * 0.5 - 0.13), 0.99, porchZ - 0.08, 0.094, 0.1, 0xc0c2b4, 'post');
       }
     }
   } else if (kind === 3 || kind === 4 || kind === 12) {
@@ -658,14 +670,14 @@ export function drawBuilding(row, ctx, kindOnly = false) {
     grounded(0, 1.28, z + 0.08, canopy * 0.74, 0.34, 0x9b9f95);
     if (protrude > 1.2)
       for (const s of [-1, 1])
-        grounded(s * (canopy * 0.5 - 0.2), protrude - 0.17, z + 2.98, 0.14, 0.14, 0x808a88);
+        grounded(s * (canopy * 0.5 - 0.2), protrude - 0.17, z + 2.98, 0.14, 0.14, 0x808a88, 'rail');
   } else if (kind === 5 && clearance > 4.2 && frontSpan > 11 && tier) {
     const breadth = frontSpan / units,
       dock = clamp(breadth * 0.65, 2.8, 4.7);
     for (let j = 0; j < units; j++) {
       const u = frontSpan * ((j + 0.5) / units - 0.5);
       if (!offRoad(u, 1.61, dock)) continue;
-      grounded(u, 0.74, z + 0.77, dock, 1.54, 0x858982);
+      grounded(u, 0.74, z + 0.77, dock, 1.54, 0x858982, 'concrete');
       for (const s of [-1, 1])
         frontage(u + s * (dock * 0.5 - 0.24), 1.53, z + 0.63, 0.29, 0.27, 0.1, 0x3f4543);
     }
@@ -701,10 +713,16 @@ export function drawBuilding(row, ctx, kindOnly = false) {
           const top = low + .86 + (high - low) * k / posts, base = floorAt(u, out) - .1;
           if (top > base) frontage(u, out, (top + base) / 2, .094, top - base, .094, 0xa4a698);
         }
-        for (const h of [.31, .61])
-          add('box', px + nx * (halfLength + out) + tx * center, py + ny * (halfLength + out) + ty * center,
+        const x = px + nx * (halfLength + out), y = py + ny * (halfLength + out);
+        for (const h of [.31, .61]) {
+          if (!add('box', x + tx * center, y + ty * center,
             (low + high) / 2 + h, .061, .106, Math.hypot(rail, high - low),
-            -Math.atan2(tx * s, ty * s), 0xa9ad9f, Math.atan2(high - low, rail));
+            -Math.atan2(tx * s, ty * s), 0xa9ad9f, Math.atan2(high - low, rail))) break;
+          if (h === .31) ctx.street?.push({
+            x: x + tx * gate, y: y + ty * gate, bx: x + tx * far, by: y + ty * far,
+            bottom: Math.min(low, high) - .1, top: Math.max(low, high) + .86,
+          });
+        }
         if (walkway && s > 0) {
           const enamel = seed % 2 ? 0x884637 : 0x354e57;
           frontage(gate, out + .12, low + .8, .44, .29, .17, enamel);

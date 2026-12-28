@@ -75,7 +75,7 @@ export function raceGates(ground, batch, stamp, material) {
   const checks = batch(crossbar(false), 2, material);
   const finish = batch(crossbar(true), 1, material);
   const root = new T.Object3D(), sites = new WeakMap();
-  return (race, car, ox, oy) => {
+  return (race, car, ox, oy, fixtures) => {
     // 地形块到达时重新贴地。相同门架不必每帧查询三次接触面。
     let cache = sites.get(race.course);
     if (!cache || cache.version !== ground.geo?.version) {
@@ -86,8 +86,15 @@ export function raceGates(ground, batch, stamp, material) {
       let q = cache.gates.get(at);
       if (!q) {
         q = gatePlacement(ground, race.course, at);
+        const dx = q.halfWidth * q.uy, dy = -q.halfWidth * q.ux, top = q.top + 1.7;
+        q.solids = [
+          { x: q.x - dx, y: q.y - dy, bottom: q.left, top, r: .26, material: 'rail' },
+          { x: q.x + dx, y: q.y + dy, bottom: q.right, top, r: .26, material: 'rail' },
+          { x: q.x - dx, y: q.y - dy, bx: q.x + dx, by: q.y + dy, bottom: q.top - .15, top, r: .2, material: 'rail' },
+        ];
         cache.gates.set(at, q);
       }
+      for (const part of q.solids) fixtures.add(part);
       root.rotation.set(0, Math.PI - Math.atan2(q.ux, q.uy), 0);
       root.position.set(q.x - ox, q.top, oy - q.y);
       root.scale.set(q.halfWidth / 6.4, 1, 1);

@@ -2,10 +2,10 @@
 // 玻璃上层、雨棚和登机廊桥下面需要留给车和镜头通行。
 const hall = [0, -11, 260, 48], lobby = [-23, 14.2, 196, 5.4];
 const doors = [-83, -23, 37].map(x => [x, 18.54, 8.3, 3.4]);
-const piers = Array.from({ length: 16 }, (_, i) => [-23 + (i - 7.5) * 12, 22.1, .66, .66]);
-const bridges = Array.from({ length: 5 }, (_, i) => [i * 45 - 95, -62, 1.25, 2.3]);
-const lamps = Array.from({ length: 9 }, (_, i) => [(i - 4) * 29, 34, .32, .32]);
-const shelters = [-72.5, 48].map(x => [x, 34, 14, .8]);
+const piers = Array.from({ length: 16 }, (_, i) => [-23 + (i - 7.5) * 12, 22.1, .66, .66, 0, true]);
+const bridges = Array.from({ length: 5 }, (_, i) => [i * 45 - 95, -62, 1.25, 2.3, 0, true]);
+const lamps = Array.from({ length: 9 }, (_, i) => [(i - 4) * 29, 34, .32, .32, 0, true]);
+const shelters = [-72.5, 48].map(x => [x, 34, 14, .8, 0, true]);
 const service = [86, 97, 108, 119].map(x => [x, 13.16, 7.72, .55]);
 export const terminalBoxes = [hall, lobby, ...doors, ...piers, ...bridges, ...lamps, ...shelters, ...service];
 
@@ -46,8 +46,13 @@ function front(m, x, y, z, w, h, tint, finish) {
 }
 
 export function* terminal(m, fine, grade) {
-  const base = ([x, z, w, d], top, tint, finish) => {
+  const base = ([x, z, w, d, , fixture], top, tint, finish) => {
     const y = Math.min(-.12, grade(x, z) - .13);
+    if (fixture) {
+      const dx = Math.max(0, w - d) / 2, dz = Math.max(0, d - w) / 2;
+      if (w === d) m.pillar(x, y, z, w / 2, top - y, 'concrete');
+      else m.barrier([x - dx, y, z - dz], [x + dx, y, z + dz], 0, top - y, 'concrete', Math.min(w, d) / 2);
+    }
     m.box(x, y, z, w, top - y, d, tint, finish);
   };
   base(hall, 12.65, 0x925c43, brick);
@@ -124,6 +129,7 @@ export function* terminal(m, fine, grade) {
   yield;
   for (const pole of lamps) {
     const [x, z] = pole, y = grade(x, z);
+    m.pillar(x, y - .18, z, pole[2] / 2, 9.44, 'rail');
     m.box(x, y - .18, z, pole[2], 9.44, pole[3], slate);
     m.box(x + .64, y + 9.1, z, 1.57, .19, .48, metal);
     soffit(m, x + .83, y + 9.09, z, 1.06, .44, white, light);

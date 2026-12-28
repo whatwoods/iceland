@@ -1,5 +1,5 @@
 // 地标建筑的碰撞盒，并进房屋占地：车和镜头都撞得到。
-// 局部坐标同模型：x 沿正面，z 朝向；[x, z, 宽, 进深, 可选转角]。
+// 局部坐标同模型：x 沿正面，z 朝向；[x, z, 宽, 进深, 可选转角, 随模型提交的构件]。
 import { terminalBoxes } from './airport-terminal.js';
 import { harpaWall, harpaLamps } from './harpa-quay.js';
 import { sites } from './landmarks.js';
@@ -20,7 +20,7 @@ const boxes = {
     [0, -6, 19, 28], [0, 7.2, 20.5, .9], [0, 10.2, 18.7, 5.7],
     [0, 32, 9.6, 38], [.52, 60.25, 8.46, 18.5],
     // 阶边花圃的石砌端面，西侧那段在长屋之前收口。
-    [-5.18, 53.92, 1.95, .26], [6.07, 69.67, 1.95, .26],
+    [-5.18, 53.92, 1.95, .26, 0, true], [6.07, 69.67, 1.95, .26, 0, true],
   ],
   budakirkja: [[0, -1.3, 6.2, 12.6]],
   seydisfjardarkirkja: [[0, -2.5, 9.2, 17.6], [0, 7.4, 4, 2.6]],
@@ -30,7 +30,7 @@ const boxes = {
   harpa: [
     [-3, -2, 98, 46], [26, 27.5, 44, 13], [20, -32, 44, 14], [-20, 23.5, 50, 5],
     [-18, 26.65, 26.5, 2.1], ...harpaFaces,
-    ...harpaLamps.flatMap(([x, z, side]) => [[x, z, .26, .21], [x + side * 1.41, z, .83, 3.76]]),
+    ...harpaLamps.flatMap(([x, z, side]) => [[x, z, .26, .21, 0, true], [x + side * 1.41, z, .83, 3.76, 0, true]]),
   ],
   'keflavik-airport': terminalBoxes,
   'eskifjordur-harbour': storeBoxes('eskifjordur-harbour'),
@@ -41,8 +41,8 @@ const boxes = {
 };
 
 export const siteRows = sites.filter((s) => boxes[s.id]).flatMap((s) =>
-  boxes[s.id].map(([u, v, w, d, angle = 0]) => [
-    s.x + s.cs * u + s.sn * v, s.y + s.sn * u - s.cs * v, w / 0.92, d / 0.92, Math.atan2(s.sn, s.cs) + angle, s.id,
+  boxes[s.id].map(([u, v, w, d, angle = 0, fixture]) => [
+    s.x + s.cs * u + s.sn * v, s.y + s.sn * u - s.cs * v, w / 0.92, d / 0.92, Math.atan2(s.sn, s.cs) + angle, s.id, fixture,
   ]));
 
 export const siteBoxes = (x, y, r) => siteRows.filter((b) => Math.abs(b[0] - x) < r && Math.abs(b[1] - y) < r);

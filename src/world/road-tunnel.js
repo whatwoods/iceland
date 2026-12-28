@@ -1,5 +1,7 @@
 // 隧道里的光：顶灯每 12 米一盏，路面和洞壁在材质里按里程直接算；
 // 这里把车旁的四盏灯写进近处灯表，并压低洞里的天光和日光，让车身也落在淡暖白的灯下。
+import { junctionEnd } from './road-junction.js';
+import { roadJoinNormal } from './road-section.js';
 import { MathUtils } from 'three';
 import { lightSlots } from './light-slots.js';
 
@@ -34,6 +36,65 @@ export function tunnelSpan(roads, edge) {
   const span = { portalA, portalB, length: a.length + edge.length + b.length, phase, skipStart };
   spans.set(edge, span);
   return span;
+}
+
+const wings = [[0, .7, 5.55, 1], [2.7, 1.15, 3.72, .65], [5.7, 1.96, 1.80, .33], [9, 3, .12, 0]];
+
+// 洞外有弯道和匝道。翼墙顺着本侧最外一条来路展开，拱口、翼墙和驾驶共用同一截面。
+export function portalProfile(ground, s, exit) {
+  const e = s.edge, out = exit ? 1 : -1, roads = ground.roads;
+  const ux = s.dx/s.len, uy = s.dy/s.len, left = [-uy, ux];
+  const normal = junctionEnd(roads, e, -out)?.cut ? left : roadJoinNormal(roads, s, exit, left);
+  const x = s.x + s.dx * exit, y = s.y + s.dy * exit, z = ground.roadHeight(s, exit);
+  const width = s.half + (e.street || e.access ? 0 : .85);
+  function approach(sign) {
+    let tx = ux, ty = uy, bend = -Infinity;
+    for (const [road, dir] of roads.links[exit ? e.b : e.a]) if (road !== e) {
+      const adj = dir > 0 ? road.segs[0] : road.segs.at(-1);
+      const dx = adj.dx * dir / adj.len, dy = adj.dy * dir / adj.len;
+      const turn = sign * (left[0] * dx + left[1] * dy);
+      if (turn > bend && out * (ux * dx + uy * dy) > .35) {
+        tx = out * dx;
+        ty = out * dy;
+        bend = turn;
+      }
+    }
+    const dx = normal[0] * sign, dy = normal[1] * sign;
+    const points = wings.map(([distance, flare, cap, rise]) => {
+      const px = x + tx * out * distance + dx * (width + flare);
+      const py = y + ty * out * distance + dy * (width + flare);
+      const grade = ground.natural(px, py);
+      return { x:px, y:py, top:(z-grade)*rise + grade + cap, foot:Math.min(z, grade)-1.24,
+        distance, reach:2.5 + 5.8 * rise };
+    });
+    return { tx, ty, dx, dy, points };
+  }
+  return { x, y, z, out, normal, width, negative:approach(-1), positive:approach(1) };
+}
+
+// 只给真正的洞口加外拱和翼墙。下坡墙顶分成短段，车在墙尾可以越过压顶。
+export function portalWalls(ground, s, x, y, range, wall) {
+  if (s.i !== 0 && s.i !== s.edge.segs.length - 1) return;
+  const span = tunnelSpan(ground.roads, s.edge);
+  for (const exit of [0, 1]) {
+    if (exit ? !span.portalB || s.i !== s.edge.segs.length - 1 : !span.portalA || s.i !== 0) continue;
+    if (Math.max(Math.abs(s.x + s.dx * exit - x), Math.abs(s.y + s.dy * exit - y)) > range + 18) continue;
+    const p = portalProfile(ground, s, exit);
+    for (const { dx, dy, tx, ty, points } of [p.negative, p.positive]) {
+      const ax = p.x + dx * (p.width + .25), ay = p.y + dy * (p.width + .25);
+      wall(ax, ay, ax + tx * p.out * 2.8, ay + ty * p.out * 2.8, p.z - .1, p.z + 3.35, 'concrete', .25);
+      for (let j = 1; j < points.length; j++) {
+        const a = points[j-1], b = points[j];
+        const n = Math.max(1, Math.ceil(Math.abs(b.top - a.top)/.45));
+        for (let i = 0; i < n; i++) {
+          const u = i/n, v = (i+1)/n;
+          const top = a.top + (b.top - a.top) * (u + v) * .5 + .055;
+          wall(a.x + (b.x-a.x)*u, a.y + (b.y-a.y)*u, a.x + (b.x-a.x)*v, a.y + (b.y-a.y)*v,
+            Math.min(a.foot, b.foot), top, 'concrete');
+        }
+      }
+    }
+  }
 }
 
 // 在路段的实际灯位上取样。弯道不能把整排近光沿当前切线投射到墙外。

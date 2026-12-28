@@ -1,7 +1,7 @@
 import { TUNNEL_SPACING, tunnelSpan } from './road-tunnel.js';
 import { junctionClearance, junctionEnd } from './road-junction.js';
 import { roadJoinNormal, vergeHeight } from './road-section.js';
-import { roadArcs, arcFrame, addArcRows } from './road-arc.js';
+import { roadArcs, arcFrame, arcHit, addArcRows } from './road-arc.js';
 import { treeStands } from './tree-stands.js';
 import { streetRangeAt, uploadInstances, windowReach } from './planting-window.js';
 import { buildingMaterial, fittingMaterial } from './building-material.js';
@@ -14,6 +14,7 @@ import { siteBoxes } from './site-solids.js';
 import { treePlacements, treeModels } from './birch.js';
 import { fadeScenery } from './camera-fade.js';
 import { fixtureFade } from './fixture-fade.js';
+import { fixtureSolids } from './fixture-solids.js';
 import { sunlitMaterial } from './sunlit-material.js';
 import { farGeometry, loadCar } from '../fleet.js';
 import { rivalMaterial } from '../game/rival-material.js';
@@ -88,7 +89,41 @@ function crossesLane(q, x, y, height, ground) {
     Math.abs(ground.roadHeight(q, u) - height) < 1.6;
 }
 
-const railCenter = {};
+// 分流口和窄桥头常有不同宽度的车道重叠。只检查最近中心线会漏掉较宽的一幅。
+function blocksLane(ground, x, y, bottom, top) {
+  for (const s of ground.roads.segments(x, y, 0)) {
+    const dx = x-s.x, dy = y-s.y;
+    const t = Math.max(0, Math.min(1, (dx*s.dx+dy*s.dy)/(s.len*s.len)));
+    const d2 = (dx-t*s.dx)**2+(dy-t*s.dy)**2;
+    if (d2 > (s.half+1)**2) continue;
+    const hit = arcHit(ground.roads, { s, t, d:Math.sqrt(d2) }, x, y);
+    if (hit.d > hit.s.half+.22) continue;
+    const h = ground.roadHeight(hit.s, hit.t);
+    if (h+2.75 > bottom && h < top) return true;
+  }
+  return false;
+}
+
+// 桥面下方有另一条路时整根略去，留出下层车道和路肩。
+function pierClear(ground, s, x, y, half, bottom, top) {
+  for (const q of ground.roads.segments(x, y, half+10)) {
+    if (q.edge === s.edge) continue;
+    const t = Math.max(0, Math.min(1, ((x-q.x)*q.dx + (y-q.y)*q.dy) / (q.len*q.len)));
+    if (Math.hypot(x-q.x-q.dx*t, y-q.y-q.dy*t) > half + q.half + .85) continue;
+    const h = ground.roadHeight(q,t);
+    if (h < top && h+2.75 > bottom) return false;
+  }
+  return true;
+}
+
+const railCenter = {}, roadside = {};
+function vergeAt(ground, s, t, off, px, py) {
+  ground.roadSection(s, t, Math.sign(off), roadside);
+  // 城内无排水沟断面，路缘外是抬高的人行道，直接取原地形会把护栏埋到路面下。
+  if (!roadside.shaped && !s.edge.attr[4] && Math.abs(off) > roadside.half + roadside.shoulder)
+    return ground.contact(px, py, roadside.center).h;
+  return vergeHeight(roadside, Math.abs(off), ground.natural(px, py));
+}
 // 渲染、碰撞、近墙声和路遇共用护栏的起终点。按护栏自己的位置取相邻车道，不随玩家移动改变。
 export function railSpan(ground, s, t, side) {
   const edge = s.edge;
@@ -106,7 +141,7 @@ export function railSpan(ground, s, t, side) {
   const start = arcFrame(s, t0, arcs, {}, a), end = arcFrame(s, t1, arcs, {}, b);
   const ax = start.x + start.nx * off, ay = start.y + start.ny * off;
   const bx = end.x + end.nx * off, by = end.y + end.ny * off;
-  let bottom = height + (bridge ? .5 : -.4);
+  let floor = -Infinity;
   for (const q of ground.roads.segments(x, y, 24)) {
     if (q.edge === edge) continue;
     if (!q.edge.attr[5] && (crossesLane(q, ax, ay, height, ground) ||
@@ -117,26 +152,27 @@ export function railSpan(ground, s, t, side) {
       const u = Math.max(0, Math.min(1, ((x - q.x) * q.dx + (y - q.y) * q.dy) / (q.len * q.len)));
       if (Math.hypot(q.x + q.dx * u - x, q.y + q.dy * u - y) < q.half + 8) {
         const z = ground.roadHeight(q, u);
-        if (height - z > 1.2) bottom = Math.max(bottom, z + 2.75);
+        if (height - z > 1.2) floor = Math.max(floor, z + 2.75);
       }
     }
   }
-  if (bottom >= height + .95) return null;
-  const span = { ax, ay, bx, by, t0, t1, bottom, top: height + .95 };
-  if (arcs) {
-    const rows = [t0, t1];
-    addArcRows(rows, s, arcs);
-    if (rows.length > 2) {
-      span.parts = [];
-      let px = ax, py = ay;
-      for (let j = 1; j < rows.length; j++) {
-        const p = j + 1 === rows.length ? end : arcFrame(s, rows[j], arcs, {});
-        const qx = p.x + p.nx * off, qy = p.y + p.ny * off;
-        span.parts.push({ ax: px, ay: py, bx: qx, by: qy, t0: rows[j - 1], t1: rows[j] });
-        px = qx;
-        py = qy;
-      }
-    }
+  if (floor >= height + .95) return null;
+  const bottom = Math.max(floor, height + (bridge ? .5 : -.4));
+  const span = { ax, ay, bx, by, t0, t1, bottom, top: height + .95, parts: [] };
+  const rows = [t0, t1];
+  addArcRows(rows, s, arcs);
+  let px = ax, py = ay, pz = vergeAt(ground, s, t0, off, ax, ay);
+  for (let j = 1; j < rows.length; j++) {
+    const p = j + 1 === rows.length ? end : arcFrame(s, rows[j], arcs, {});
+    const qx = p.x + p.nx * off, qy = p.y + p.ny * off;
+    const qz = vergeAt(ground, s, rows[j], off, qx, qy);
+    const low = Math.max(floor, Math.min(pz,qz) + (bridge ? .45 : 0)), high = Math.max(pz,qz) + .78;
+    if (low >= high) return null;
+    span.parts.push({ ax: px, ay: py, az: pz, bx: qx, by: qy, bz: qz, t0: rows[j - 1], t1: rows[j],
+      bottom: low, top: high, material: 'rail', radius: .08 });
+    px = qx;
+    py = qy;
+    pz = qz;
   }
   return span;
 }
@@ -264,7 +300,7 @@ export function objects(scene, ground, jobs, climate) {
       for (const distance of [380, 397, 363, 415, 345]) {
         const [cx, cy, dx, dy] = ground.roads.ahead(q, dir, distance);
         const hit = ground.roads.nearest(cx, cy, 12);
-        if (!hit) continue;
+        if (!hit || hit.s.edge.attr[4] || hit.s.edge.attr[5]) continue;
         const off = hit.s.half + 2.4, x = cx - dy * off, y = cy + dx * off;
         if (junctionClearance(ground.roads, hit.s, x, y) < 1.6) continue;
         gates.push({ name, x, y, ux: -dx, uy: -dy, hit });
@@ -341,7 +377,7 @@ export function objects(scene, ground, jobs, climate) {
         '#include <uv_vertex>\n vMapUv=vec2((mod(signSlot,4.)+uv.x)/4.,1.-(floor(signSlot/4.)+1.-uv.y)/16.);',
       );
   };
-  const fixtures = fixtureFade(batches, climate.u.seconds);
+  const fixtures = fixtureFade(batches, climate.u.seconds), fallen = new Map();
   for (const material of new Set(Object.values(batches).map(mesh => mesh.material))) {
     if (!material.isMeshBasicMaterial) sunlitMaterial(material, climate, true, material === mat || material === plateMat ? '1.3' : material === batches.marker.material ? '(.6+4.*step(.55,diffuseColor.b))' : '');
     if (material !== curbPaint) fadeScenery(material);
@@ -379,7 +415,8 @@ export function objects(scene, ground, jobs, climate) {
   let slots = new Float32Array(uvSlot.count), warnData = new Float32Array(warnSlot.count), wallData = new Float32Array(wallInfo.array.length);
   let styleData = new Float32Array(wallStyle.array.length);
   function* build(x, y, id, tier) {
-    const lampsNext = [], parkedNext = [], clearNext = new Set(), curbsNext = new Map();
+    const lampsNext = [], parkedNext = [], markers = [], clearNext = new Set(), curbsNext = new Map();
+    const solids = fixtureSolids(batches, climate.u.seconds, fallen, x, y);
     const sampled = ground.geo.version;
     const previousCurbs = railVersion === sampled ? curbs : null;
     const counts = {};
@@ -397,7 +434,7 @@ export function objects(scene, ground, jobs, climate) {
       temp.scale.set(w, h, d);
       temp.rotation.set(pitch, a, 0, 'YXZ');
       temp.updateMatrix();
-      if (group) { treeLOD.put(group, temp.matrix, color.setHex(tint), style, lowReach); return; }
+      if (group) { treeLOD.put(group, temp.matrix, color.setHex(tint), style, lowReach); return true; }
       counts[k]++;
       const target = staging[k];
       temp.matrix.toArray(target.matrix, i * 16);
@@ -405,17 +442,19 @@ export function objects(scene, ground, jobs, climate) {
       if (target.style) target.style[i] = style;
       if (k === 'marker' || k === 'tunnelLamp') fixtures.road(k, px, py, i);
       if (k === 'board' || k === 'warn') {
-        // 先画立柱或底板，再写牌面。容量耗尽时只登记牌面。
-        const pole = counts.box < batches.box.instanceMatrix.count ? counts.box - 1 : -1;
+        // 道路标志整组登记，商店门楣还要检查底板是否写入。
+        const shop = k === 'board' && tint >= streetSlots;
+        const pole = shop && counts.box === batches.box.instanceMatrix.count ? -1 : counts.box - 1;
         if (k === 'board') {
           slots[i] = tint;
-          if (tint >= streetSlots) fixtures.shop(px, py, homeX, homeY, pole, i);
+          if (shop) fixtures.shop(px, py, homeX, homeY, pole, i);
           else fixtures.road(k, px, py, i, pole);
         } else {
           warnData[i] = tint;
           fixtures.road(tint === WARNING.ford ? 'ford' : k, px, py, i, pole);
         }
       }
+      return true;
     }
     function park(v) {
       const group = parked.groups['parked-' + v.id];
@@ -430,11 +469,6 @@ export function objects(scene, ground, jobs, climate) {
     const capital = Math.hypot(x - 358000, y - 407500) < 5900;
     const planting=treeStands(ground,x,y,tier,add);
     let n = 0;
-    const roadside = {};
-    function vergeAt(s, t, off, px, py) {
-      ground.roadSection(s, t, Math.sign(off), roadside);
-      return vergeHeight(roadside, Math.abs(off), ground.natural(px, py));
-    }
     // 草场边的羊圈栏：木桩四米一根，三道铁丝；按路段决定哪一侧有、退多远。
     function sheepFence(s, a) {
       const near = tier === 0 ? 220 : 430;
@@ -453,30 +487,52 @@ export function objects(scene, ground, jobs, climate) {
           const type = ground.geo.type(p[0], p[1]);
           if (far > near || type < 4 || type > 7 || junctionClearance(ground.roads, s, p[0], p[1]) < 4) continue;
           const other = ground.roads.nearest(p[0], p[1], 7);
-          if (other) continue;
+          if (other || blocksLane(ground, p[0], p[1], p[2]-.06, p[2]+1.06)) continue;
           if (counts.fence >= batches.fence.instanceMatrix.count) return;
-          fixtures.fence(p[0], p[1], counts.fence, false);
+          const index = counts.fence;
+          fixtures.fence(p[0], p[1], index, false);
           add('fence', p[0], p[1], p[2] + .5, .1, 1.12, .1, -a, 0x74675a);
-          if (far > (tier ? near * .55 : 184)) continue;
-          if (counts.fence + 3 > batches.fence.instanceMatrix.count) return;
+          let q = null;
+          if (far <= (tier ? near * .55 : 184) && counts.fence + 3 <= batches.fence.instanceMatrix.count) {
+            q = at(d + 4);
+            if (blocksLane(ground, q[0], q[1], q[2], q[2]+1.06) ||
+                blocksLane(ground, (p[0]+q[0])*.5, (p[1]+q[1])*.5, (p[2]+q[2])*.5, (p[2]+q[2])*.5+1.06)) q = null;
+          }
+          solids.prop('fence', index, ...p, { yaw:-a, wire:q, top:p[2]+1.06, radius:.06, material:'wood', mass:16 });
+          if (!q) continue;
           fixtures.fence(p[0], p[1], counts.fence, true);
-          const q = at(d + 4), rise = q[2] - p[2];
+          const rise = q[2] - p[2];
           for (const h of [.42, .72, 1.0])
             add('fence', (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2 + h, .014, .014, Math.hypot(4, rise),
               -Math.atan2(q[0] - p[0], q[1] - p[1]), 0x8b877d, Math.atan2(rise, 4));
         }
       }
     }
+    // 牌面和杆成对提交。图集里圆形限速牌两边的透明留白不算车能碰到的宽度。
+    function sign(kind, px, py, z, yaw, poleHeight, center, w, h, slot, width = w, setback = 0) {
+      if (counts[kind] >= batches[kind].instanceMatrix.count) return;
+      const pole = counts.box, index = counts[kind], size = kind === 'warn' ? .08 : .1;
+      const cx = px+Math.sin(yaw)*setback, cy = py-Math.cos(yaw)*setback;
+      const dx = Math.cos(yaw)*width*.5, dy = Math.sin(yaw)*width*.5;
+      const plateBottom = z+center-h*.5, plateTop = z+center+h*.5;
+      if (blocksLane(ground, px, py, z, z+poleHeight) ||
+          blocksLane(ground, cx-dx, cy-dy, plateBottom, plateTop) ||
+          blocksLane(ground, cx+dx, cy+dy, plateBottom, plateTop)) return;
+      if (!add('box', px, py, z+poleHeight*.5, size, poleHeight, size, yaw, 0x9b9f9c)) return;
+      add(kind, cx, cy, z+center, w, h, 1, yaw, slot);
+      solids.prop(kind, index, px, py, z, { pole, top:z+poleHeight, radius:size*.6, yaw, cx, cy, width,
+        plateBottom, plateTop, material:'metal', mass:12+width*h*6 });
+    }
     // 一根杆一块牌，立在行车方向右侧；(ix, iy) 是来车的行驶方向。
-    function post(q, meters, dir, ix, iy, kind) {
+    function post(q, ix, iy, kind) {
       if (kind < 0) return;
       const [cx, cy] = q, hit = ground.roads.nearest(cx, cy, 12);
-      if (!hit) return;
+      if (!hit || hit.s.edge.attr[4] || hit.s.edge.attr[5]) return;
       const off = hit.s.half + 1.7, px = cx + iy * off, py = cy - ix * off;
       if (junctionClearance(ground.roads, hit.s, px, py) < 1.2) return;
-      const z = vergeAt(hit.s, hit.t, off, px, py);
-      add('box', px, py, z + .9, .08, 1.9, .08, 0, 0x9b9f9c);
-      add('warn', px - ix * .06, py - iy * .06, z + 2.1, 1.3, 1.3, 1, -Math.atan2(ix, iy), kind);
+      const side = ix*hit.s.dx+iy*hit.s.dy > 0 ? -1 : 1;
+      const z = vergeAt(ground, hit.s, hit.t, side*off, px, py);
+      sign('warn', px, py, z, -Math.atan2(ix, iy), 1.85, 2.1, 1.3, 1.3, kind, 1.16, .06);
     }
     function roadSigns(s) {
       const e = s.edge, attr = e.attr;
@@ -489,14 +545,14 @@ export function objects(scene, ground, jobs, climate) {
         if ((single && !others.some((o) => o.attr[4])) || (attr[5] && !others.some((o) => o.attr[5]))) {
           const q = ground.roads.ahead(end, dir, single ? 90 : 55);
           const ix = -q[2], iy = -q[3];
-          post(q, 0, dir, ix, iy, single ? WARNING.bridge : warnings.tunnel(attr[1] || attr[0], tunnelSpan(ground.roads, e).length));
+          post(q, ix, iy, single ? WARNING.bridge : warnings.tunnel(attr[1] || attr[0], tunnelSpan(ground.roads, e).length));
           if (single) {
             // 桥头两侧的黄黑示警板。
             const [ex, ey, ux, uy] = ground.roads.ahead(end, dir, 1.5), h = ground.roadHeight(s, end.t);
+            const shoulder = Math.max(s.half, ground.roads.nearest(ex, ey, 4)?.s.half ?? 0) + .75;
             for (const side of [-1, 1]) {
-              const px = ex - uy * side * (s.half + .75), py = ey + ux * side * (s.half + .75), yaw = -Math.atan2(ux, uy);
-              add('box', px, py, h + .3, .08, .6, .08, yaw, 0x9b9f9c);
-              add('warn', px, py, h + .85, .38, 1.05, 1, -Math.atan2(-ux, -uy), WARNING.hazard);
+              const px = ex - uy * side * shoulder, py = ey + ux * side * shoulder;
+              sign('warn', px, py, h, -Math.atan2(-ux, -uy), .6, .85, .38, 1.05, WARNING.hazard);
             }
           }
         } else {
@@ -505,7 +561,7 @@ export function objects(scene, ground, jobs, climate) {
           const g = !f && attr[2] && !e.highland && attr[0] && others.every((o) => !o.attr[2]);
           if (!f && !g) continue;
           const q = ground.roads.ahead(end, -dir, 28);
-          post(q, 0, dir, q[2], q[3], f ? WARNING.froad : WARNING.gravel);
+          post(q, q[2], q[3], f ? WARNING.froad : WARNING.gravel);
         }
       }
     }
@@ -517,9 +573,9 @@ export function objects(scene, ground, jobs, climate) {
         const at = ground.roads.nearest(q[0], q[1], 8);
         if (!at || fordDistance(q[0], q[1]) < 30) continue;
         const off = at.s.half + 1.4, ix = -q[2], iy = -q[3];
-        const px = q[0] + iy * off, py = q[1] - ix * off, z = vergeAt(at.s, at.t, off, px, py);
-        add('box', px, py, z + .8, .08, 1.7, .08, 0, 0x9b9f9c);
-        add('warn', px - ix * .06, py - iy * .06, z + 1.9, 1.15, 1.15, 1, -Math.atan2(ix, iy), WARNING.ford);
+        const side = ix*at.s.dx+iy*at.s.dy > 0 ? -1 : 1;
+        const px = q[0] + iy * off, py = q[1] - ix * off, z = vergeAt(ground, at.s, at.t, side*off, px, py);
+        sign('warn', px, py, z, -Math.atan2(ix, iy), 1.65, 1.9, 1.15, 1.15, WARNING.ford, 1.03, .06);
       }
     }
     for (const gate of gates) {
@@ -528,19 +584,8 @@ export function objects(scene, ground, jobs, climate) {
       const slot = signs.slot(gate.name, false, hit.s.edge.attr[0]);
       if (slot < 0) continue;
       const off = ((py-hit.y)*hit.s.dx - (px-hit.x)*hit.s.dy) / hit.s.len;
-      const z = vergeAt(hit.s, hit.t, off, px, py);
-      add('box', px, py, z + 1.05, 0.1, 2.1, 0.1, 0, 0x9b9f9c);
-      add(
-        'board',
-        px,
-        py,
-        z + 2.12,
-        3.7,
-        0.92,
-        1,
-        -Math.atan2(ux, uy),
-        slot,
-      );
+      const z = vergeAt(ground, hit.s, hit.t, off, px, py);
+      sign('board', px, py, z, -Math.atan2(ux, uy), 2.1, 2.12, 3.7, .92, slot);
     }
     // 自动画质切换不改变路边车位或碰撞，统一按三档都覆盖的街道范围登记。
     const streetRange = streetRangeAt(x, y, tier), parkingRange = streetRangeAt(x, y, 0);
@@ -566,12 +611,13 @@ export function objects(scene, ground, jobs, climate) {
           if ((nearest && nearest.d < nearest.s.half + 0.35) || junctionClearance(ground.roads,s,px,py)<.65) continue;
           const z = ground.roadHeight(s, t) + 0.15;
           if (k % 3 === 0) {
-            if (counts.box + 2 > batches.box.instanceMatrix.count) continue;
+            if (counts.box + 2 > batches.box.instanceMatrix.count || blocksLane(ground, px, py, z, z+4.6)) continue;
             const lx = px + uy*sign*.18, ly = py - ux*sign*.18;
             const lamp = [lx, ly, z + 4.62];
             lampsNext.push(lamp);
             fixtures.lamp(px, py, lamp, counts.box);
             add('box', px, py, z + 2.3, 0.105, 4.6, 0.105, -a, 0x545955);
+            solids.posts.push({ x:px, y:py, z, radius:.10, top:z+4.6 });
             add('box', lx, ly, z + 4.65, 0.48, 0.17, 0.34, -a, 0xaca999);
           } else {
             const height = 6.2 + (k % 5) * 0.54;
@@ -601,14 +647,15 @@ export function objects(scene, ground, jobs, climate) {
               px = p.x + p.nx * off,
               py = p.y + p.ny * off;
             if (junctionClearance(ground.roads,s,px,py)<.35) continue;
-            const z = vergeAt(s, t, off, px, py);
-            add('marker', px, py, z - .03, 0.14, 1.22, 0.11, -Math.atan2(p.ny,-p.nx));
+            const z = vergeAt(ground, s, t, off, px, py);
+            if (blocksLane(ground, px, py, z-.03, z+1.24)) continue;
+            markers.push({ px, py, z, yaw:-Math.atan2(p.ny, -p.nx) });
           }
         }
       }
       if (attr[0] && !attr[4] && !attr[5] && !s.edge.street && !s.edge.village && !s.edge.highland)
         sheepFence(s, a);
-      if (attr[0] && !attr[5] && s.edge.length > 180 && s.along < 64) {
+      if (attr[0] && !attr[4] && !attr[5] && s.edge.length > 180 && s.along < 64) {
         const mouth = junctionEnd(ground.roads, s.edge, 1);
         const signAt = Math.max(16 + 1.5 * s.half, (mouth?.cut || 0) + s.half + 6);
         if (s.along <= signAt && signAt < s.along + s.len) {
@@ -616,11 +663,11 @@ export function objects(scene, ground, jobs, climate) {
           const p = arcFrame(s, t, roadArcs(ground.roads, s), roadFrame);
           const px = p.x + p.nx*off, py = p.y + p.ny*off;
           if (junctionClearance(ground.roads, s, px, py) > 1.6) {
-            const z = vergeAt(s, t, off, px, py), name = attr[1] || attr[0], speed = s.edge.id % 3 === 0;
+            const z = vergeAt(ground, s, t, off, px, py), name = attr[1] || attr[0], speed = s.edge.id % 3 === 0;
             const slot = signs.slot(speed ? (attr[2] ? '80' : '90') : name, speed, attr[0]);
             if (slot >= 0) {
-              add('box', px, py, z + 1.05, .1, 2.1, .1, 0, 0x9b9f9c);
-              add('board', px, py, z + 2.15, speed ? 2.8 : 3.3, speed ? .7 : .83, 1, -Math.atan2(p.ny, -p.nx), slot);
+              sign('board', px, py, z, -Math.atan2(p.ny, -p.nx), 2.1, 2.15, speed ? 2.8 : 3.3, speed ? .7 : .83,
+                slot, speed ? .7 : 3.3);
             }
           }
         }
@@ -629,18 +676,18 @@ export function objects(scene, ground, jobs, climate) {
       else if (!attr[5]) {
         let clear = true;
         for (const sign of [-1, 1]) {
-          const count = Math.ceil(s.len / 12), off = (s.half + .85) * sign;
+          const count = Math.ceil(s.len / 12);
           for (let i = 0; i < count; i++) {
             const spanData = railSpan(ground, s, (i + .5) / count, sign);
             if (!spanData) continue;
             clear = false;
-            for (const beam of spanData.parts || [spanData]) {
-              const { ax, ay, bx, by, t0, t1 } = beam;
-              const az = vergeAt(s,t0,off,ax,ay), bz = vergeAt(s,t1,off,bx,by);
+            for (const beam of spanData.parts) {
+              const { ax, ay, az, bx, by, bz, t0, t1 } = beam;
               const dx=bx-ax, dy=by-ay, rise=bz-az, span=Math.hypot(dx,dy);
               const yaw=-Math.atan2(dx,dy), first = counts.box;
-              add('box',(ax+bx)*.5,(ay+by)*.5,(az+bz)*.5+.64,.16,.28,Math.hypot(span,rise)+.08,
-                yaw,0xb3b9b7,Math.atan2(rise,span));
+              if (!add('box',(ax+bx)*.5,(ay+by)*.5,(az+bz)*.5+.64,.16,.28,Math.hypot(span,rise)+.08,
+                yaw,0xb3b9b7,Math.atan2(rise,span))) continue;
+              solids.walls.push(beam);
               // 立柱按公路里程等距布置，弯道的几何细分不会把一排立柱挤在一起。
               const station = s.along+t0*s.len, length = (t1-t0)*s.len;
               for (let d = (6-(station%6))%6; d < length; d += 6) {
@@ -666,11 +713,24 @@ export function objects(scene, ground, jobs, climate) {
           // 只放附近的：长隧道按整个查询范围放会超过实例上限，反而漏掉头顶的。
           if (attr[5]) { if (Math.hypot(px - x, py - y) < 560) add('tunnelLamp', px, py, z + 4.76, 0.55, 0.18, 1.8, -a); }
           else {
-            const h = Math.max(2, z - ground.geo.base(px, py) + 1.5);
-            add('box', px, py, z - h / 2, s.half * 1.4, h, 0.9, -a, 0x8b8881);
+            const half = s.half*.7, top = z-.4, bottom = Math.min(z-2, ground.geo.base(px, py)-1.5);
+            if (!pierClear(ground,s,px,py,half,bottom,top)) continue;
+            if (add('box', px, py, (top+bottom)*.5, half*2, top-bottom, .9, -a, 0x8b8881)) {
+              const dx = uy*(half-.45), dy = -ux*(half-.45);
+              solids.walls.push({ ax:px-dx, ay:py-dy, bx:px+dx, by:py+dy, bottom, top, material:'concrete', radius:.45 });
+            }
           }
         }
       if (++n % 4 === 0) yield;
+    }
+    // 按最终画出的护栏避让。桩可能正好落在相邻路段的护栏端点，不能只查本段。
+    for (let i = 0; i < markers.length; i++) {
+      if (i % 32 === 31) yield;
+      if (id !== version) return;
+      const { px, py, z, yaw } = markers[i];
+      if (solids.onRail(px, py, z)) continue;
+      if (add('marker', px, py, z - .03, .14, 1.22, .11, yaw))
+        solids.prop('marker', counts.marker-1, px, py, z-.03, { radius:.075, top:z+1.24, material:'plastic', mass:4 });
     }
     const wallLimit = tier === 0 ? 750 : 3200;
     function wall(px, py, bottom, top, w, d, a, tint, foot, doorSide, kind, units, levels) {
@@ -691,7 +751,7 @@ export function objects(scene, ground, jobs, climate) {
         ground.geo.type(px + 170 * Math.cos(i * .785), py + 170 * Math.sin(i * .785)) === 0));
       return shore.get(k);
     }
-    const architecture = { x, y, capital, tier, ground, add, wall, coastal, plots: new Map() };
+    const architecture = { x, y, capital, tier, ground, add, wall, coastal, plots: new Map(), street: [], parking: parkedNext };
     yield* dressStreets(architecture);
     for (const row of nearFirst(x, y, tier === 0 ? 820 : 1850)) {
       if (id !== version) break;
@@ -721,10 +781,10 @@ export function objects(scene, ground, jobs, climate) {
       ) {
         const crown = (vikGardens ? 4.6 : 3.7) + (identity % 5) * .55;
         planting.garden(yardX,yardY,ground.height(yardX,yardY),crown,crown*(vikGardens?1.14:.86),a,false,px,py,vikGardens);
-        if (vikGardens && tier && w > 7) {
+        if (vikGardens && w > 7) {
           const tx = yardX + Math.cos(a) * w * .43, ty = yardY + Math.sin(a) * w * .43;
           if (!ground.roads.nearest(tx, ty, 5))
-            planting.garden(tx,ty,ground.height(tx,ty),crown*.70,crown*.80,a+1.74,false,px,py,true,true);
+            planting.garden(tx,ty,ground.height(tx,ty),crown*.70,crown*.80,a+1.74,false,px,py,true);
         }
       }
       if (++n % 10 === 0) yield;
@@ -759,8 +819,11 @@ export function objects(scene, ground, jobs, climate) {
     warnings.commit();
     signs.commit();
     fixtures.commit();
+    ground.fixtures = solids.commit();
     treeLOD.commit(x, y, tier);
+    ground.treeSolids = treeLOD.solids;
     parked.commit();
+    ground.street = architecture.street;
     streetLamps = lampsNext;
     clearRails = clearNext;
     curbs = curbsNext;
@@ -789,6 +852,7 @@ export function objects(scene, ground, jobs, climate) {
         jobs.add(build(cx, cy, ++version, tier), -1, 'objects', build);
       }
       fixtures.update(x, y, climate.u.sceneryLevel?.value ?? tier);
+      if (ground.fixtures?.update()) revision++;
       root.position.set(bx - ox, 0, oy - by);
     },
   };

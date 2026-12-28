@@ -1,6 +1,8 @@
 // 认得出镇子的街面：蓝教堂外的步行道和雷克雅未克的彩虹路。
 import { rainbowPaving } from './plaza-contact.js';
 import { project, convergence } from './projection.js';
+import { arcFrame, roadArcs } from './road-arc.js';
+import { junctionClearance } from './road-junction.js';
 
 const rainbow = [0xc4343a, 0xe0782a, 0xe8c63a, 0x3f9a58, 0x3276b8, 0x74489a];
 const [rx, ry] = project(64.14405, -21.92985);
@@ -103,11 +105,15 @@ export function shopDetail(shop, { x, y, nx, ny, wide, z }, seed, add) {
 
 // 彩虹街总在同一条街上。只缓存贴在路面、人行道上的部分，地形升级后重采样。
 const furnishings = new WeakMap();
-export function* dressStreets({ x, y, ground, add }) {
+export function* dressStreets({ x, y, ground, add, street }) {
   let parts, fixed;
-  function placePart(...args) {
-    if (parts) parts.push(args);
-    add(...args);
+  function draw({ args, solid }) {
+    if (add(...args) && solid) street.push(solid);
+  }
+  function placePart(solid, ...args) {
+    const part = { args, solid };
+    parts.push(part);
+    draw(part);
   }
   function height(x, y) {
     const q = ground.contact(x, y);
@@ -127,7 +133,7 @@ export function* dressStreets({ x, y, ground, add }) {
     const nx = -dy / len, ny = dx / len;
     const ax = px + nx * offset, ay = py + ny * offset, bx = qx + nx * offset, by = qy + ny * offset;
     const a = height(ax, ay), b = height(bx, by);
-    placePart('box', (ax + bx) / 2, (ay + by) / 2, (a + b) / 2 + lift, width, 0.05, Math.hypot(len, b - a) + 0.04,
+    placePart(null, 'box', (ax + bx) / 2, (ay + by) / 2, (a + b) / 2 + lift, width, 0.05, Math.hypot(len, b - a) + 0.04,
       -Math.atan2(dx, dy), color, Math.atan2(b - a, len));
   }
   function bands(px, py, qx, qy, lift, width) {
@@ -148,7 +154,7 @@ export function* dressStreets({ x, y, ground, add }) {
     yield;
     const known = cache.sections.get(s);
     if (known) {
-      for (const args of known) add(...args);
+      for (const part of known) draw(part);
       continue;
     }
     parts = [];
@@ -156,21 +162,26 @@ export function* dressStreets({ x, y, ground, add }) {
     if (s.edge.attr[1] === 'Skólavörðustígur' && Math.hypot(s.x + s.dx / 2 - rx, s.y + s.dy / 2 - ry) < 85)
       bands(s.x, s.y, s.x + s.dx, s.y + s.dy, 0.04, (s.half * 1.7) / 6);
     // 人行道边的石路桩和黑色路灯，按路线里程排；路口处让开。
-    const ux = s.dx / s.len, uy = s.dy / s.len, yaw = -Math.atan2(ux, uy);
+    const arcs = roadArcs(ground.roads, s), p = {};
     const place = (gap, off, visit) => {
       for (let along = (gap - (s.along % gap)) % gap; along < s.len; along += gap) {
-        const px = s.x + ux * along - uy * off, py = s.y + uy * along + ux * off;
-        const near = ground.roads.nearest(px, py, 6);
-        if (near && near.s.edge !== s.edge && near.d < near.s.half + .8) continue;
-        visit(px, py, height(px, py));
+        arcFrame(s, along / s.len, arcs, p);
+        const px = p.x + p.nx * off, py = p.y + p.ny * off;
+        const near = ground.roadHit(px, py, 12, {});
+        if (near && near.d < near.s.half + (near.s.edge !== s.edge ? .8 : .15)) continue;
+        if (junctionClearance(ground.roads, s, px, py) < .12) continue;
+        visit(px, py, height(px, py), -Math.atan2(p.ny, -p.nx));
       }
     };
+    function pole(x, y, z, w, h, yaw, color, material) {
+      placePart({ x, y, r: w / 2, bottom: z - h / 2, top: z + h / 2, material }, 'box', x, y, z, w, h, w, yaw, color);
+    }
     for (const side of [-1, 1])
-      place(3.2, side * (s.half + .28), (px, py, h) => placePart('box', px, py, h + .38, .2, .78, .2, yaw, 0x6d6a63));
-    place(22, s.half + .5, (px, py, h) => {
-      placePart('box', px, py, h + 2.1, .11, 4.2, .11, yaw, 0x25292b);
-      placePart('box', px, py, h + 4.3, .46, .22, .46, yaw, 0x25292b);
-      placePart('box', px, py, h + 4.15, .3, .12, .3, yaw, 0xf1e3b4);
+      place(3.2, side * (s.half + .28), (px, py, h, yaw) => pole(px, py, h + .38, .2, .78, yaw, 0x6d6a63, 'concrete'));
+    place(22, s.half + .5, (px, py, h, yaw) => {
+      pole(px, py, h + 2.1, .11, 4.2, yaw, 0x25292b, 'rail');
+      placePart(null, 'box', px, py, h + 4.3, .46, .22, .46, yaw, 0x25292b);
+      placePart(null, 'box', px, py, h + 4.15, .3, .12, .3, yaw, 0xf1e3b4);
     });
     if (fixed) cache.sections.set(s, parts);
   }

@@ -654,7 +654,7 @@ export function* makeSite(s, level, geo, model) {
     if (waterCount) g.addGroup(indexCount, waterCount, 1);
   }
   const paving = pavingSurfaces[s.id] ? yield* pavingContact(s, g, base) : null;
-  return { geometry: g, base, paving };
+  return { geometry: g, base, paving, fixtures: m.siteFixtures(s, base) };
 }
 // 各瀑布水雾：落点处的宽、向下游的长、离落点前移多少、雾头高度、浓度（米）。
 const sprays = {
@@ -715,6 +715,14 @@ export function landmarks(scene, geo, env, jobs) {
   let pending = 0;
   const pool = new Map();
   const paving = pavingLayers();
+  let fixtures = new Map();
+  function setFixtures(s, parts) {
+    if (!parts?.length && !fixtures.has(s)) return;
+    fixtures = new Map(fixtures);
+    if (parts?.length) fixtures.set(s, parts);
+    else fixtures.delete(s);
+    if (root.visible) geo.siteFixtures = fixtures;
+  }
   let last = '',
     version = 0,
     rock = false, rockAt = Infinity;
@@ -735,6 +743,7 @@ export function landmarks(scene, geo, env, jobs) {
       if (rockAt < Infinity && material.uniforms.fallReady.value < 1)
         material.uniforms.fallReady.value = T.MathUtils.smoothstep(performance.now(), rockAt, rockAt + 360);
       root.visible = mist.mesh.visible = plume.mesh.visible = active;
+      geo.siteFixtures = active ? fixtures : null;
       geo.cityPaving = active ? paving.contact : null;
       root.position.set(-ox, 0, oy);
       mist.mesh.position.copy(root.position);
@@ -850,6 +859,7 @@ export function landmarks(scene, geo, env, jobs) {
               }
               slot.mesh.rotation.y = s.angle;
               slot.mesh.position.set(s.x, asset.base, -s.y);
+              setFixtures(s, asset.fixtures);
               if (asset.paving) {
                 paving.set(s, asset.paving);
                 if (root.visible) geo.cityPaving = paving.contact;
@@ -864,6 +874,7 @@ export function landmarks(scene, geo, env, jobs) {
       for (const [s, slot] of pool)
         if (!wanted.has(s)) {
           slot.token = 0;
+          setFixtures(s, null);
           if (pavingSurfaces[s.id]) {
             paving.set(s, null);
             if (root.visible) geo.cityPaving = paving.contact;

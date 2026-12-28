@@ -115,8 +115,11 @@ function signed(v) {
 }
 function register(x, y, kind) {
   const key = Math.floor(x / 256) + Math.floor(y / 256) * 4096;
-  if (!surveyed.has(key)) surveyed.set(key, []);
-  surveyed.get(key).push([x, y, kind]);
+  let records = surveyed.get(key);
+  if (!records) surveyed.set(key, records = []);
+  // 地图上的树列和单株可能重合，避免在同一点生成两根碰撞柱。
+  for (const p of records) if (p[0] === x && p[1] === y) return;
+  records.push([x, y, kind]);
 }
 let gx = 0,
   gy = 0;

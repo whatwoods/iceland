@@ -399,6 +399,7 @@ function* harbour(m, s, geo) {
       const top=y0+(y1-y0)*(t-a)/(b-a)-quayBase;
       for (const side of [-1.46,1.46]) {
         const [x,z]=local(at(t,side));
+        m.pillar(x, -1.6, z, .14, 1.64 + top);
         m.box(x,-1.6,z,.28,1.64+top,.28,0x464039);
       }
     }
@@ -410,6 +411,7 @@ function* harbour(m, s, geo) {
       bar(e - un * 1.7, n + ue * 1.7, e + un * 1.7, n - ue * 1.7, .22, 1.08, .12, 0x6b5e4e);
       for (const side of [-1.5, 1.5]) {
         const [x, z] = local([e - un * side, n + ue * side]);
+        m.pillar(x, -1.6, z, .17, 3.3);
         m.box(x, -1.6, z, .34, 3.3, .34, 0x4a4035);
       }
     });
@@ -598,6 +600,7 @@ function* stairway(m, grade, fine) {
   }
   function rail(x, start, stop, top, bottom, count) {
     const span = stop - start, down = bottom - top;
+    m.barrier([x, top, start], [x, bottom, stop], -.04, .98, 'rail', .05);
     m.grid(4, 1, (u, v) => {
       const a = u * Math.PI * 2;
       return [x + .05 * Math.cos(a), top + v * down + .93 + .05 * Math.sin(a), start + v * span];
@@ -646,6 +649,8 @@ function* stairway(m, grade, fine) {
       m.box(x, h + .74, z, .81, .115, .81, 0xcdc9bc, stepStone);
       // 深色铸铁灯柱和磨砂玻璃灯罩。沿平台排布，底端一对照着街口。
       const pole = z === foot ? 2.06 : 1.45;
+      m.pillar(x, h - 2.45, z, .38, 3.305, 'concrete');
+      m.pillar(x, h + .85, z, .09, pole + .69, 'rail');
       m.rings(x, h + .85, z, [[0,.19,.19],[.19,.13,.13],[.29,.07,.07],[pole,.052,.052],[pole+.09,.25,.25]], 8, 0x43484a);
       m.rings(x, h + .94 + pole, z, [[0,.19,.19],[.39,.246,.246]], 8, 0xffdfa5, 78);
       m.rings(x, h + 1.32 + pole, z, [[0,.32,.32],[.12,.13,.13],[.22,0,0]], 8, 0x414749);
@@ -847,6 +852,7 @@ function* church(m, id, fine, grade) {
   if (id === 'vikurkirkja') {
     // 门前的旗杆和冰岛国旗。
     const x = -w * 1.75, z = w * .9;
+    m.pillar(x, -1.5, z, .07, 10.5, 'rail');
     m.box(x, -1.5, z, .14, 10.5, .14, 0xe4e4de);
     m.box(x + .9, 7.5, z, 1.66, 1.18, .05, 0x22457f);
     for (const side of [-.035, .035]) {
@@ -904,11 +910,13 @@ export function* plaza(m, elev, base) {
   // 两列矮灯与木条石凳分列步行区两侧，中间留出宽阔的迎宾视线。
   for (const [x, z, side] of harpaLamps) {
     const h = level(x, z);
+    m.pillar(x, h - .45, z, .14, 3.23, 'rail');
     m.box(x, h - .45, z, .48, .58, .46, 0x434944);
     m.box(x, h + .12, z, .24, 2.58, .18, 0x354649);
     m.box(x, h + 1.67, z + .04, .158, .91, .22, 0xffdaa5, 78);
     m.box(x, h + 2.7, z, .31, .08, .27, 0x526066);
     const bx = x + side * 1.41, by = level(bx, z);
+    m.barrier([bx, by, z - 1.46], [bx, by, z + 1.46], -.47, .46, 'concrete', .43);
     m.box(bx, by - .47, z, .79, .82, 3.6, 0x686862);
     m.box(bx, by + .29, z, .86, .066, 3.78, 0x383831);
     for (let i = -2; i <= 2; i++)

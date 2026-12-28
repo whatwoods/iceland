@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import { buildCourse, events, Race, world, coursePoint, objects } from './drive/island.mjs';
+import { eventFixtures } from '../src/game/event-fixtures.js';
 import { gatePlacement, gateTargets, raceGates } from '../src/game/race-gates.js';
 import { roundabouts } from '../src/world/directions.js';
 const { ground, roads, focus } = await world();
@@ -18,6 +19,7 @@ for (const event of events.events) {
   }
 }
 targets.sort((a, b) => Math.floor(a.q.x / 16000) - Math.floor(b.q.x / 16000) || a.q.y - b.q.y);
+const fixtures = eventFixtures(ground, 'raceProps', { value:0 });
 const batches = [], transforms = [];
 const draw = raceGates(ground, (geo, max) => {
   geo.computeBoundingBox();
@@ -48,14 +50,21 @@ for (const { race, q, i, at } of targets) {
   course.progress = at - 20;
   for (const m of batches) m.used = 0;
   transforms.length = 0;
-  draw(race, coursePoint(course, course.progress), q.x, q.y);
+  fixtures.begin(race);
+  draw(race, coursePoint(course, course.progress), q.x, q.y, fixtures);
+  fixtures.commit();
+  check(ground.raceProps.length === transforms.length, label + ' 碰撞数量与实物不一致');
   const bar = transforms.find(t => t.mesh === (last ? finish : marker));
   check(bar && Math.abs(bar.box.min.y - (point.top - .15)) < .001, label + ' 门型或横梁高度不对');
+  check(ground.raceProps.some(p => p.bx !== undefined && Math.abs(p.bottom - bar.box.min.y) < .001 &&
+    Math.abs(p.top - bar.box.max.y) < .001), label + ' 横梁碰撞高度');
   for (const side of [-1, 1]) {
     const off = side * point.halfWidth;
     const x = q.x + q.uy * off, y = q.y - q.ux * off;
     const placed = transforms.find(t => t.mesh === post && t.box.containsPoint(new T.Vector3(x - q.x, point.top, q.y - y)));
     check(placed, label + ' 立柱错位');
+    check(ground.raceProps.some(p => p.bx === undefined && Math.hypot(p.x-x, p.y-y)<.001 &&
+      p.r === .26 && Math.abs(p.bottom - placed.box.min.y) < .001), label + ' 柱脚碰撞错位');
     const h = edge.attr[4] ? height : Math.min(ground.contact(x, y).h, ground.height(x, y));
     stats.posts++;
     const gap = h - placed.box.min.y;
@@ -82,5 +91,8 @@ for (const { race, q, i, at } of targets) {
   const away = { x: q.x + 135 * q.ux, y: q.y + 135 * q.uy };
   gateTargets(race, away, d => check(d !== at, label + ' 已过的门未退场'));
 }
+fixtures.begin(null);
+fixtures.commit();
+assert.equal(ground.raceProps, null, '赛事离场仍有碰撞');
 check(stats.gates > (all ? 700 : 40) && stats.posts === stats.gates * 2 && stats.ends >= 5 && stats.spans >= 2 && stats.circles > 0, '门架测试覆盖不足');
 console.log(JSON.stringify(stats));

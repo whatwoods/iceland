@@ -82,7 +82,7 @@ export function treeStands(ground, x, y, tier, add) {
       low,
     );
   }
-  function garden(px, py, base, height, width, angle, street = false, hx = px, hy = py, vik = false, extra = false) {
+  function garden(px, py, base, height, width, angle, street = false, hx = px, hy = py, vik = false) {
     const ix = Math.floor(px),
       iy = Math.floor(py);
     const seed = random(ix, iy, 707),
@@ -93,7 +93,7 @@ export function treeStands(ground, x, y, tier, add) {
     const crown = form === 'spruce' ? height * 0.53 : form === 'birch' ? width * 1.19 : width;
     // 低档市中心的建筑批次可能满载，只依赖 nearFirst 先登记的 256 米范围。
     const reach = vik ? radius : windowReach(px, py, tier, hx, hy, street ? 0 : tier ? 380 : 256);
-    const low = extra ? -1 : vik ? 410 : !tier ? reach : windowReach(px, py, 0, hx, hy, street ? 0 : 256);
+    const low = vik ? 410 : !tier ? reach : windowReach(px, py, 0, hx, hy, street ? 0 : 256);
     tree(form, px, py, base, height * scale, crown, angle + seed * 2.3, seed, reach, low);
   }
   const hit = {};

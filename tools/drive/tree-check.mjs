@@ -16,7 +16,8 @@ async function check() {
       count++;
       return next();
     };
-    await jobs.add((function* () {})(), 0, 'ready');
+    // 生成任务按用时轮转，空任务可能先完成。与交车一样等开场队列清空。
+    while (jobs.queue.length) await new Promise(requestAnimationFrame);
     if (jobs.queue.length || !(map.image instanceof ImageData) || !map.version || map.userData.canvas)
       throw Error('开场纹理未就绪或仍保留画布');
     if (map !== deferred.depth.map || map !== deferred.leaves.map) throw Error('叶片与阴影没有共享纹理');

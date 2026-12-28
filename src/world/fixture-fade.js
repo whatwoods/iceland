@@ -93,7 +93,8 @@ export function fixtureFade(batches, clock) {
         const dx = x-o.x, dy = y-o.y, d = Math.sqrt(dx*dx + dy*dy);
         const lo = T.MathUtils.smoothstep(d, .74*o.low, o.low);
         const hi = T.MathUtils.smoothstep(d, .74*o.high, o.high);
-        if (jump) o.until = 0;
+        // 刚提交的近身实体已经参与碰撞，不能等淡入才看得到。
+        if (jump || d < 10) o.until = 0;
         o.until ??= deadline;
         const arrival = o.until > now ? 1 - T.MathUtils.smoothstep(o.until-now, 0, .24) : 1;
         const cut = 255 - Math.round(255 * arrival * (1-lo-(hi-lo)*t));

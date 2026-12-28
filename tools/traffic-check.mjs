@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
+import { on } from '../src/game/bus.js';
 import { Race, advanceDriver, bodyOverlap } from '../src/game/race.js';
 import { feedback, rivalView } from '../src/game/rival-motion.js';
 import { signalGeometry, signals } from '../src/game/rival-material.js';
@@ -108,8 +109,12 @@ for (const range of [25, 35, 45, 55, 65, 75, 85])
     }
 test(!avoidable, '刹距足够时提前减速，不能最后一帧骤停');
 details.following = { count: following, stops, avoidable };
+const impacts = [], stopListening = on('bump', e => impacts.push(e));
 details.tap = tap(16);
 details.crash = tap(0);
+tap(0, .5);
+stopListening();
+test(impacts.length === 2 && impacts.every(e=>e.closing>15) && impacts[1].left > .4, '轻擦、正撞与左侧追尾的声音事件');
 test(details.tap.player > 15.8 && details.tap.lead > 15.8, '同向追尾不能瞬间刹停前车，玩家不倒弹');
 test(details.tap.impact >= .12 && details.tap.impact < .48, '轻擦算接触，不断连段');
 test(details.crash.player < 1 && details.crash.impact > .48, '高速撞停着的车仍会停下、断连段');

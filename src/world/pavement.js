@@ -1,4 +1,4 @@
-import { tunnelSpan } from './road-tunnel.js';
+import { portalProfile, tunnelSpan } from './road-tunnel.js';
 import { detailInner } from './grid.js';
 import { roadSample } from './ground.js';
 import { advice } from './advice.js';
@@ -488,30 +488,11 @@ export function pavement(scene, world, jobs, climate) {
         for (const sign of [-1, 1]) ribbon(sign * side * 0.96, sign * (side + 9), 5.43, -1.2, 4);
         for (const exit of [0, 1])
           if (exit ? portalB && s.i === e.segs.length - 1 : portalA && s.i === 0) {
-            const z = ground.roadHeight(s, exit),
-              px = s.x + s.dx * exit - x,
-              py = y - (s.y + s.dy * exit);
+            const { x:cx, y:cy, z, out, normal, negative, positive } = portalProfile(ground, s, exit);
+            const px = cx - x, py = y - cy;
             let k = positions.length / 3;
-            const out = exit ? 1 : -1, normal = exit ? end : start;
-            // 洞外的弯道和匝道需要净空。各侧顺着本侧最外一条来路展开，和洞内共用斜截面。
-            const arms = ground.roads.links[exit ? e.b : e.a];
-            const approach = sign => {
-              let tx = ux, ty = uy, bend = -Infinity;
-              for (const [road, dir] of arms) if (road !== e) {
-                const adj = dir > 0 ? road.segs[0] : road.segs.at(-1);
-                const dx = adj.dx * dir / adj.len, dy = adj.dy * dir / adj.len;
-                const turn = sign * (left[0] * dx + left[1] * dy);
-                if (turn > bend && out * (ux * dx + uy * dy) > .35) {
-                  tx = out * dx;
-                  ty = out * dy;
-                  bend = turn;
-                }
-              }
-              return [tx, ty];
-            };
-            const negative = approach(-1), positive = approach(1);
             const emit = (off, h, depth = 0, finish = 2) => {
-              const [tx, ty] = off < 0 ? negative : positive;
+              const { tx, ty } = off < 0 ? negative : positive;
               positions.push(px + normal[0] * off + tx * depth, z + h, py - normal[1] * off - ty * depth);
               if (finish === 2) section.push(0, 0, finish);
               else section.push(h, off + side + 1, finish);
@@ -548,23 +529,11 @@ export function pavement(scene, world, jobs, climate) {
             }
             // 翼墙沿来路渐次降低，前缘挑出一圈倒角压顶。墙面以本段米数展开，
             // 防止与贴图投影平行的洞口把纹理拉成水平黑条。
-            for (const sign of [-1, 1]) {
+            for (const { dx, dy, points } of [negative, positive]) {
               let previous;
-              const dx = normal[0] * sign, dz = -normal[1] * sign;
-              const [tx, ty] = sign < 0 ? negative : positive;
-              for (const [distance, flare, cap, rise] of [
-                [0, .7, 5.55, 1],
-                [2.7, 1.15, 3.72, .65],
-                [5.7, 1.96, 1.80, .33],
-                [9, 3.0, .12, 0],
-              ]) {
-                const w = side + flare;
-                const wx = px + tx * out * distance + dx * w;
-                const wz = py - ty * out * distance + dz * w;
-                const grade = ground.natural(wx + x, y - wz);
-                const top = (z - grade) * rise + grade + cap;
-                const foot = Math.min(z, grade) - 1.24;
-                const reach = 2.5 + 5.8 * rise;
+              const dz = -dy;
+              for (const { x:cx, y:cy, top, foot, reach, distance } of points) {
+                const wx = cx - x, wz = y - cy;
                 const toe = ground.natural(wx + x + dx * reach, y - wz - dz * reach) - .45;
                 const first = positions.length / 3;
                 const place = (across, up, material) => {

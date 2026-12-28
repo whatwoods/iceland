@@ -7,7 +7,7 @@ import { landSurface, tune } from '../drivetrain.js';
 import { makeSpec } from './specs.js';
 import { PARTS, SLIDES } from './parts.js';
 import { writeSurfaces } from './surfaces.js';
-import { buildSolids } from './solids.js';
+import { buildSolids, collideSolids } from './solids.js';
 import { solidRocks } from '../world/rocks.js';
 import { createTerrain, OX, OY } from './terrain.js';
 
@@ -48,7 +48,7 @@ export class Motion {
     const spec = applyFeel(makeSpec(this.id, this.hubs, setup), 'sim'), self = this;
     this.lift = this.spec.clearance - tune(this.id).clearance;
     this.wetGrip = -1;
-    this.core = createVehicle(spec, this.terrain, { surfaces: this.surfaces, obstacles: { collide(car, dt) { self.set?.collide(car, dt); } } });
+    this.core = createVehicle(spec, this.terrain, { surfaces: this.surfaces, obstacles: { collide(car, dt) { if (self.set) collideSolids(self.set, car, dt); } } });
     this.driver = createDriver(this.core);
     this.level = null;
     this.weather();
@@ -144,7 +144,11 @@ export class Motion {
   }
   solids() {
     const { set, ground } = this;
-    if (!ground.roads || (set && Math.hypot(this.x - set.cx, this.y - set.cy) < 32 && set.version === ground.geo.version && set.parked === ground.parked)) return;
+    if (!ground.roads || (set && Math.hypot(this.x - set.cx, this.y - set.cy) < 32
+        && set.version === ground.geo.version && set.parked === ground.parked
+        && set.fixtures === ground.fixtures && set.treeSolids === ground.treeSolids
+        && set.raceProps === ground.raceProps && set.roamProps === ground.roamProps
+        && set.street === ground.street && set.pens === ground.pens && set.siteFixtures === ground.geo.siteFixtures)) return;
     this.set = buildSolids(ground, { nearBuildings, railSpan, rocks: solidRocks }, this.x, this.y);
   }
   // 渡口按到中心的距离给水深，野外按水面网格。冬天的湖冻住了，车走在冰上。
@@ -235,6 +239,7 @@ export class Motion {
     }
     core.step(dt);
     const { tel, controls } = core;
+    if (tel.propImpulse) this.set?.fixtures?.release(this.set.props);
     if (!Number.isFinite(core.body.x + core.body.y + core.body.qw)) return this.reset(...this.bank);
     this.flipTime = Math.abs(tel.speed) < 6 && Math.abs(this.roll) > 1.2 ? this.flipTime + dt : 0;
     if (this.flipTime > 2) {

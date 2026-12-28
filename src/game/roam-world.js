@@ -6,6 +6,7 @@ import { sunlitMaterial } from '../world/sunlit-material.js';
 import { airGLSL } from '../world/climate.js';
 import { farGeometry, loadCar } from '../fleet.js';
 import { finishBatch, releaseBatch, dropBatch } from '../render/instance-batch.js';
+import { eventFixtures } from './event-fixtures.js';
 import { coursePoint } from './course.js';
 import { rivalMaterial, signalGeometry, signals } from './rival-material.js';
 import { sizeOf } from './roam-road.js';
@@ -239,6 +240,7 @@ function wallMesh(env) {
 }
 
 export function roamWorld(scene, ground, jobs, env, renderer) {
+  const fixtures = eventFixtures(ground, 'roamProps', env.u.seconds);
   const root = new T.Group(), fleet = new Map(), touch = { nearest: {} };
   root.visible = false;
   scene.add(root);
@@ -323,7 +325,10 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
   function fence(pen) {
     // 圈是十四片栏杆围的，朝路的一片空着当门，两边各撇一片把羊往里引。
     const n = 14, w = 2 * pen.R * Math.tan(Math.PI / n), face = Math.atan2(-pen.ux, -pen.uy), list = [];
-    const add = (x0, y0, x1, y1) => list.push([x0, y0, height(x0, y0), x1, y1, height(x1, y1)]);
+    const add = (x, y, bx, by) => {
+      const h = height(x, y), bh = height(bx, by);
+      list.push({ x, y, h, bx, by, bh, r: .075, bottom: Math.min(h, bh) - .62, top: Math.max(h, bh) + 1.1 });
+    };
     const spot = (a) => [pen.x + Math.sin(a) * pen.R / Math.cos(Math.PI / n), pen.y + Math.cos(a) * pen.R / Math.cos(Math.PI / n)];
     for (let i = 1; i < n; i++) add(...spot(face + ((i - 0.5) / n) * tau), ...spot(face + ((i + 0.5) / n) * tau));
     for (const s of [-1, 1]) {
@@ -333,7 +338,9 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
     return list;
   }
   return function draw(event, eye, ox, oy, dt, camera, active) {
+    fixtures.begin(event);
     if (!event) {
+      fixtures.commit();
       if (root.visible || seen) {
         root.visible = false;
         seen = penSpot = null;
@@ -392,6 +399,7 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
       at.position.set(x - ox, height(x, y) + 0.01, oy - y);
       at.rotation.set(0, -Math.atan2(q.ux, q.uy), 0);
       at.updateMatrix();
+      fixtures.light(at, ox, oy, .22, .51, 2, 'plastic');
       stamp(m.sign, at.matrix);
     }
     if (event.flags) {
@@ -401,13 +409,16 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
         at.position.set(x - ox, height(x, y), oy - y);
         at.rotation.set(0, Math.PI - Math.atan2(q.ux, q.uy) + (k > 0 ? Math.PI : 0) + 0.12 * Math.sin(blink * 1.7 + k), 0);
         at.updateMatrix();
+        fixtures.light(at, ox, oy, .044, 4.6, 5, 'metal');
         stamp(m.flag, at.matrix);
       }
     }
     if (event.sheep) {
       const m = stuff();
       if (!penSpot) penSpot = fence(event.pen);
-      for (const [x0, y0, h0, x1, y1, h1] of penSpot) {
+      for (const rail of penSpot) {
+        const { x: x0, y: y0, h: h0, bx: x1, by: y1, bh: h1 } = rail;
+        fixtures.add(rail);
         const len = Math.hypot(x1 - x0, y1 - y0);
         at.position.set((x0 + x1) / 2 - ox, (h0 + h1) / 2 - 0.12, oy - (y0 + y1) / 2);
         at.rotation.set(0, Math.atan2(y1 - y0, x1 - x0), Math.atan2(h1 - h0, len), 'YZX');
@@ -461,6 +472,8 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
       w.u.show.value = s.rise * s.fade * (1 - 0.8 * s.dense);
     }
     for (const s of Object.values(sky)) if (!s.used) s.mesh.visible = false;
+    if (active) fixtures.commit();
+    else ground.roamProps = null;
     glow.end();
     for (const m of all) finishBatch(m, m.material === paint);
   };

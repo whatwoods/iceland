@@ -1,4 +1,5 @@
 // 路遇用的路和车：往前铺一条路线、找停得下车的路边、给终点起名字、让车像人在开。
+import { vehicleHit } from './rival-motion.js';
 import { coursePoint } from './course.js';
 import { bodyOverlap, bounds } from './race.js';
 import { roadDirection, roundabouts } from '../world/directions.js';
@@ -255,6 +256,7 @@ export function bump(car, a) {
   car.y += ny * deep;
   const into = (car.vx - a.ux * a.speed) * nx + (car.vy - a.uy * a.speed) * ny;
   if (into >= 0) return 0.01;
+  vehicleHit(car, a, -into);
   car.vx -= 1.12 * into * nx;
   car.vy -= 1.12 * into * ny;
   if (into < -1.5) car.impact = Math.min(1, -into / 9);

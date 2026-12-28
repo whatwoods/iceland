@@ -1,4 +1,13 @@
 // 对手和路上的车共用刹车灯、车头朝向。只记演出状态，不回写赛道进度、车道或成绩。
+import { tell } from './bus.js';
+
+// 交通车不在驾驶内核的刚体集合里，给出与内核接触点相同的左向坐标。
+export function vehicleHit(car, other, closing) {
+  if (closing <= .82) return;
+  const left = (car.x - other.x) * Math.cos(car.heading) - (car.y - other.y) * Math.sin(car.heading);
+  tell('bump', { car, closing, left });
+}
+
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 

@@ -1,6 +1,6 @@
 import garage from '../generated/garage.js';
 import { coursePoint } from './course.js';
-import { feedback, rivalView } from './rival-motion.js';
+import { feedback, rivalView, vehicleHit } from './rival-motion.js';
 import { follow } from '../world/navigation.js';
 import { COUNT, crew, cutLine, lead, push, wish } from './elite.js';
 import { aim, eligibleRivals, paceOf, pull, rivalModels, tempo } from './rivals.js';
@@ -466,6 +466,7 @@ export class Race {
         const slide = lateral && d.previous && dt > 0
           ? ((d.pose.x - d.previous.x) * nx + (d.pose.y - d.previous.y) * ny) / dt : 0;
         const closing = Math.sign(push) * ((lateral ? clamp(slide, -LANE_SPEED, LANE_SPEED) : d.speed) - car.vx * nx - car.vy * ny);
+        vehicleHit(car, d.pose, closing);
         car.x += push * nx;
         car.y += push * ny;
         this.auto.pose.x = car.x;

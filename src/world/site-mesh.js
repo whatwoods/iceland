@@ -115,6 +115,32 @@ export class LandmarkMesh extends SiteMesh {
   constructor() {
     super();
     this.grids = [];
+    this.barriers = [];
+  }
+  barrier(a, b, bottom, top, material = 'rail', radius = .06) {
+    this.barriers.push({ a, b, bottom, top, material, radius });
+  }
+  pillar(x, y, z, radius, height, material = 'post') {
+    const p = [x, y, z];
+    this.barrier(p, p, 0, height, material, radius);
+  }
+  siteFixtures(s, base) {
+    const out = [];
+    for (const { a, b, bottom, top, material, radius } of this.barriers) {
+      // 内核每段只有一个高度范围，斜坡扶手的高度分段跟随踏面。
+      const n = Math.max(1, Math.ceil(Math.abs(b[1] - a[1]) / .48));
+      let ax = s.x + s.cs * a[0] + s.sn * a[2], ay = s.y + s.sn * a[0] - s.cs * a[2], h = base + a[1];
+      for (let i = 1; i <= n; i++) {
+        const x = a[0] + (b[0] - a[0]) * i / n, z = a[2] + (b[2] - a[2]) * i / n;
+        const bx = s.x + s.cs * x + s.sn * z, by = s.y + s.sn * x - s.cs * z;
+        const next = base + a[1] + (b[1] - a[1]) * i / n;
+        const part = { x: ax, y: ay, bottom: Math.min(h, next) + bottom, top: Math.max(h, next) + top, material, r: radius };
+        if (a !== b) { part.bx = bx; part.by = by; }
+        out.push(part);
+        ax = bx; ay = by; h = next;
+      }
+    }
+    return out;
   }
   grid(...args) {
     this.grids.push(args);

@@ -77,7 +77,7 @@ function treeMaterials(map, climate) {
           #include <begin_vertex>
           float dist=length(instanceMatrix[3].xz-treeEye);
           // 庭院树的两档视距有时相差数倍，直接插值距离时几帧就会消失。
-          // 只在切档期间多算一次覆盖率，低档不登记的幼树也从零开始。
+          // 只在切档期间多算一次覆盖率。
           float middle=min(560.,treeReach.x), blend=fract(treeLevel);
           float baseReach=treeLevel<1.?treeReach.z:treeLevel<2.?middle:treeReach.x;
           treePresence.x=canopy(dist,baseReach);
@@ -192,6 +192,28 @@ export function treeModels(climate, jobs) {
 
 const lodStep = [3, 5, 6];
 const outside = 255;
+function treeSolids(groups, ox, oy, x, y, range, post) {
+  // 车移动 32 米就会重建碰撞。近处只读当前发布的变换，视距换档无需重新采样。
+  const r2 = Math.min(range, 48) ** 2;
+  for (const key of species) {
+    const { active, mask, near } = groups[key], m = active.matrix;
+    for (let i = 0; i < active.count; i++) {
+      if (mask[i] === outside) continue;
+      const p = i * 16, tx = ox + m[p + 12], ty = oy - m[p + 14];
+      if ((tx - x) ** 2 + (ty - y) ** 2 > r2) continue;
+      const height = m[p + 5], z = m[p + 13] - height * .5;
+      const width = Math.max(Math.hypot(m[p], m[p + 2]), Math.hypot(m[p + 8], m[p + 10]));
+      let radius = 0, top = 0;
+      for (const trunk of near.geometry.userData.trunks) {
+        const t = Math.min(1, .5 / (height * trunk.rise));
+        radius = Math.max(radius, trunk.base + (trunk.bend - trunk.base) * t);
+        top = Math.max(top, trunk.top);
+      }
+      post(tx, ty, radius * width, z, z + top * height, 'post');
+    }
+  }
+}
+
 export function treePlacements(batches) {
   // 单独保存树的原始变换，驾驶中切换近远轮廓无需重新采样地面或重建整个城镇。
   const groups = Object.create(null);
@@ -398,7 +420,11 @@ export function treePlacements(batches) {
           if (late && level === undefined && group.active.reach[i] > 0) {
             const m = group.active.matrix, p = i * 16;
             const dx = x + m[p+12] - eyeX, dy = y - m[p+14] - eyeY;
-            if (dx*dx + dy*dy < group.active.reach[i] ** 2 && !arriving.has(id)) arriving.set(id, now + .24);
+            const d2 = dx*dx + dy*dy;
+            if (d2 < group.active.reach[i] ** 2 && !arriving.has(id)) {
+              // 严重迟到时，近车树干首帧最多显现约三成，既能看见碰撞物，也不整株跳出。
+              arriving.set(id, now + .15 + .09 * T.MathUtils.smoothstep(Math.sqrt(d2), 5, 13));
+            }
           }
         }
       }
@@ -406,6 +432,7 @@ export function treePlacements(batches) {
       oy = y;
       tier = mode;
       refresh(true);
+      this.solids = treeSolids.bind(null, groups, x, y);
     },
     update(x, y) {
       if (Math.max(Math.abs(x - eyeX), Math.abs(y - eyeY)) > 64) jumped = true;

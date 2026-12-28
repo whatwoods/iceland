@@ -1,7 +1,7 @@
 import { fadeScenery } from './camera-fade.js';
 import { sunlitMaterial } from './sunlit-material.js';
 import * as T from 'three';
-import { feedback } from '../game/rival-motion.js';
+import { feedback, vehicleHit } from '../game/rival-motion.js';
 import garage from '../generated/garage.js';
 import fleet from '../generated/traffic.js';
 import { farGeometry, loadCar } from '../fleet.js';
@@ -191,7 +191,7 @@ export function roadLife(scene, ground, climate, jobs) {
   const fence = instance(root, fenceGeo.geometry(), mat, 240);
   let traffic = [],
     herd = [],
-    farms = [],
+    pens = [],
     tier = 2,
     stamp = '',
     animalKey = '',
@@ -444,13 +444,14 @@ export function roadLife(scene, ground, climate, jobs) {
       return;
     }
     if (!v.touch) metrics.collisions++;
-    v.touch = true;
     const { nx, ny, depth } = hit;
     car.x += nx * (depth + .015);
     car.y += ny * (depth + .015);
     // 同向轻擦只消去相对法向速度，不把正在行驶的前车当成静止的墙。迎面撞上也不借对向车加速。
     const into = car.vx * nx + car.vy * ny, toward = v.ux * nx + v.uy * ny;
     const relative = into - v.speed * toward;
+    if (!v.touch) vehicleHit(car, v, -relative);
+    v.touch = true;
     const rebound = Math.min(0, Math.max(into, relative)) * 1.15;
     car.vx -= rebound * nx;
     car.vy -= rebound * ny;
@@ -554,7 +555,8 @@ export function roadLife(scene, ground, climate, jobs) {
     if (key === animalKey) return;
     animalKey = key;
     herd = [];
-    farms = [];
+    const previous = ground.pens;
+    pens = [];
     const count = tier === 0 ? 1 : 3;
     for (const [x, y] of nearbyFarms(car.x, car.y, 650)) {
       const q = roads.nearest(x, y, 75);
@@ -565,16 +567,26 @@ export function roadLife(scene, ground, climate, jobs) {
         fy = y + (dy / d) * 49;
       if (ground.geo.type(fx, fy) < 2 || roads.nearest(fx, fy, 31) || !usable(fx, fy)) continue;
       // 围栏边长 36 米，四角离中心超过 25 米。
+      // 换格或切画质时，不能给已经开进空地的车套上新围栏。
+      if (Math.max(Math.abs(fx - car.x), Math.abs(fy - car.y)) < 22 &&
+          !previous?.some(row => row[0].x === fx - 18 && row[0].y === fy - 18)) continue;
       let free = true;
       for (let i = -3; i <= 3 && free; i++) for (const side of [-18, 18])
         if (!usable(fx + side, fy + i * 6) || !usable(fx + i * 6, fy + side)) free = false;
       if (!free) continue;
-      farms.push([fx, fy]);
+      for (const side of [-18, 18]) {
+        const across = [], along = [];
+        for (let i = -18; i <= 18; i += 6) {
+          across.push({ x: fx + i, y: fy + side });
+          along.push({ x: fx + side, y: fy + i });
+        }
+        pens.push(across, along);
+      }
       for (let i = 0; i < count; i++) {
         const px = fx + noise(i, x) * 18 - 9, py = fy + noise(i, y) * 14 - 7;
         graze(px, py, dx / d, dy / d, i * 2.3, true);
       }
-      if (farms.length >= count) break;
+      if (pens.length >= count * 4) break;
     }
     if (season !== 'summer' && season !== 'autumn') return;
     for (let j = gy - 1; j <= gy + 1; j++)
@@ -621,7 +633,11 @@ export function roadLife(scene, ground, climate, jobs) {
   function render(car, ox, oy, dt, quality, active, season) {
     root.visible = active;
     for (const mesh of root.children) mesh.count = 0;
-    if (!active) return;
+    if (!active) {
+      ground.pens = null;
+      animalKey = '';
+      return;
+    }
     tier = quality;
     fields(car, season);
     for (const v of traffic) {
@@ -701,32 +717,21 @@ export function roadLife(scene, ground, climate, jobs) {
         graze,
       );
     }
-    for (const [x, y] of farms) {
-      for (const side of [-1, 1])
-        for (let i = -3; i <= 3; i++) {
-          for (const vertical of [false, true]) {
-            const dx = vertical ? side * 18 : i * 6,
-              dy = vertical ? i * 6 : side * 18;
-            const px = x + dx,
-              py = y + dy,
-              h = ground.height(px, py);
-            draw(fence, px - ox, oy - py, h, 0, 0x93816c, 0.13, 1.22, 0.13);
-            if (i < 3)
-              for (const ht of [0.49, 0.93])
-                draw(
-                  fence,
-                  px - ox + (vertical ? 0 : 3),
-                  oy - py - (vertical ? 3 : 0),
-                  h + ht,
-                  0,
-                  0xc5b89d,
-                  vertical ? 0.07 : 6,
-                  0.085,
-                  vertical ? 6 : 0.07,
-                );
-          }
-        }
+    for (const row of pens) {
+      const vertical = row[0].x === row[1].x;
+      for (let i = 0; i < row.length; i++) {
+        const b = row[i];
+        b.h = ground.height(b.x, b.y);
+        if (!vertical || i > 0 && i < row.length - 1)
+          draw(fence, b.x - ox, oy - b.y, b.h, 0, 0x93816c, .13, 1.22, .13);
+        if (!i) continue;
+        const a = row[i - 1], rise = b.h - a.h;
+        for (const ht of [.49, .93])
+          draw(fence, (a.x + b.x) / 2 - ox, oy - (a.y + b.y) / 2, (a.h + b.h) / 2 + ht,
+            vertical ? 0 : -Math.PI / 2, 0xc5b89d, .07, .085, Math.hypot(6, rise), Math.atan2(rise, 6));
+      }
     }
+    ground.pens = pens.length ? pens : null;
     for (const mesh of root.children) finishBatch(mesh, mesh.material === carPaint);
   }
   function nearby(car) {

@@ -96,6 +96,8 @@ export function* stairBeds(m, grade, step, fine) {
     const courses = Math.max(1, Math.ceil((cap - bottom) / .31)), height = (cap - bottom) / courses;
     const across = t => inner + (outer - inner) * t;
     // 灰缝落在整块背墙上。砌块只露正面，不让每道横缝都积上一条白雪。
+    m.barrier([across(.08), bottom, end.z + .094], [across(.92), bottom, end.z + .094],
+      0, cap + .135 - bottom, 'concrete', .16);
     m.box(across(.5), bottom, end.z + .094, 1.95, cap - bottom, .208, 0x565650, stepStone);
     for (let row = 0; row < courses; row++) {
       const cuts = row % 2 ? [0, .19, .54, .83, 1] : [0, .34, .68, 1];

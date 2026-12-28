@@ -119,6 +119,7 @@ for (const id of ['akureyrarkirkja', 'harpa']) {
     gen = pavingContact(s, g, base);
     do { step = gen.next(); } while (!step.done);
     geo.cityPaving = step.value;
+    geo.siteFixtures = new Map([[s, m.siteFixtures(s, base)]]);
     const lift = ground.contact(...prior).h - original;
     assert(lift > (hall ? .9 : .3), '地标铺面没有接住轮胎');
     for (const [x, y, h] of baseline) assert.equal(ground.contact(x, y).h, h, '车道高度改变');
@@ -153,6 +154,7 @@ for (const id of ['akureyrarkirkja', 'harpa']) {
       console.log(id, '横向位置', lane, '实车碰撞强度', peak.toFixed(2), '车心距墙', clearance.toFixed(2));
     }
     geo.cityPaving = null;
+    geo.siteFixtures = null;
     assert.equal(ground.contact(...prior).h, original, '地标卸载后仍有碰撞面');
     g.dispose();
   }

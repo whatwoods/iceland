@@ -117,7 +117,7 @@ for (const [tag, a, b] of stations) {
     assert(rendered, tag + ' 停车位缺实例');
     assert.ok(Math.abs(rendered.cover - v.cover) < 1e-6, tag + ' 车位覆盖率未同步');
     assert.equal(!!rendered.pair, v.detail > 0 && v.detail < 1, tag + ' 车位换档漏画');
-    box(v.x, v.y, v.length * .49, v.width * .46, v.ux, v.uy, 'rail');
+    box(v.x, v.y, v.length * .49, v.width * .46, v.ux, v.uy, 'car');
     totals.parked++;
   }
   // 逐段比对实际护栏中点和方向。靠采样圆周边界的停放车辆另按车心归属。

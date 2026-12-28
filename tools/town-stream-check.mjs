@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import * as T from 'three';
 import { world, objects } from './drive/island.mjs';
 const { streetSlots } = await import('../src/world/streets.js');
+const { portalWalls } = await import('../src/world/road-tunnel.js');
 const { pavement } = await import('../src/world/pavement.js');
 const { parkedCars } = await import('../src/world/settlement-parking.js');
 const { loadCar } = await import('../src/fleet.js');
@@ -184,7 +185,7 @@ if (wide) {
   local.roads = subset;
   const fixture = pavement(new T.Scene(), local, jobs, climate);
   const point = new T.Vector3(), contact = new T.Vector3(), tri = new T.Triangle();
-  let mouths = 0, internal = 0, shared = 0, probes = 0, clearance = Infinity;
+  let mouths = 0, internal = 0, shared = 0, probes = 0, clearance = Infinity, wallGap = Infinity;
   for (const e of roads.edges) if (e.attr[5]) {
     for (const s of new Set([e.segs[0], e.segs.at(-1)])) {
       segment = s;
@@ -213,6 +214,18 @@ if (wide) {
       shared += joins;
       // 12871 号岔口和 23727 号急弯的洞翼曾切入来路，沿道路中心线检查低处净空。
       const ox = Math.round(s.x / 256) * 256, oy = Math.round(s.y / 256) * 256;
+      const walls = [];
+      portalWalls(local, s, s.x, s.y, s.len, (x, y, bx, by, foot, top, material, r = .1) => {
+        assert(top > foot && material === 'concrete');
+        walls.push({ x, y, dx:bx-x, dy:by-y, foot, top, r });
+      });
+      assert.equal(walls.filter(w=>w.r===.25).length, edges.length * 2, '隧道外拱碰撞数量');
+      for (let i = 0; i < p.count; i++) {
+        if (Math.abs(section.getZ(i) - 2.48) > .001 || Math.abs(p.getY(i) - p.getY(i-1)) > .001) continue;
+        const wx = ox + p.getX(i), wy = oy - p.getZ(i);
+        assert(walls.some(w => Math.min(Math.hypot(wx-w.x, wy-w.y), Math.hypot(wx-w.x-w.dx, wy-w.y-w.dy)) < .005 &&
+          Math.abs(w.top - (p.getY(i)+.215)) < .25), '翼墙碰撞偏离模型 ' + e.id);
+      }
       for (const [road, dir] of edges.flat()) {
         const arm = dir > 0 ? road.segs[0] : road.segs.at(-1);
         for (let d = 0; d <= Math.min(14, arm.len); d += .4) {
@@ -228,13 +241,20 @@ if (wide) {
               const distance = tri.closestPointToPoint(point, contact).distanceTo(point);
               clearance = Math.min(clearance, distance);
             }
+            for (const w of walls) {
+              if (point.y < w.foot || point.y > w.top) continue;
+              const x = point.x + ox - w.x, z = oy - point.z - w.y;
+              const t = Math.max(0, Math.min(1, (x*w.dx+z*w.dy)/(w.dx*w.dx+w.dy*w.dy)));
+              wallGap = Math.min(wallGap, Math.hypot(x-t*w.dx, z-t*w.dy) - w.r);
+            }
+            assert.ok(wallGap > 1.9, '翼墙占用车道 ' + e.id);
             assert.ok(clearance > 1.9, '洞口净空 ' + e.id + ' → ' + road.id);
           }
         }
       }
     }
   }
-  results.portals = { mouths, internal, shared, probes, clearance };
+  results.portals = { mouths, internal, shared, probes, clearance, wallGap };
   assert.ok(mouths && internal && probes);
 }
 console.log(JSON.stringify({ results, samples }));

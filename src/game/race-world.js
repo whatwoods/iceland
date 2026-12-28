@@ -4,6 +4,7 @@ import { fadeScenery } from '../world/camera-fade.js';
 import { sunlitMaterial } from '../world/sunlit-material.js';
 import { farGeometry, loadCar } from '../fleet.js';
 import { finishBatch, dropBatch } from '../render/instance-batch.js';
+import { eventFixtures } from './event-fixtures.js';
 import { raceGates } from './race-gates.js';
 import { coursePoint } from './course.js';
 import { rivalMaterial, signalGeometry, signals } from './rival-material.js';
@@ -25,6 +26,7 @@ export function raceWorld(scene, ground, jobs, env) {
     return mesh;
   }
   const gateMaterial = sunlitMaterial(fadeScenery(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })), env, true, '1.3');
+  const fixtures = eventFixtures(ground, 'raceProps', env.u.seconds);
   const gates = raceGates(ground, batch, stamp, gateMaterial);
   const fleet = new Map(),
     paint = sunlitMaterial(rivalMaterial(env), env);
@@ -113,6 +115,7 @@ export function raceWorld(scene, ground, jobs, env) {
     stamp(mesh, matrix.multiplyMatrices(root.matrix, part.matrix), color);
   }
   return (race, car, ox, oy, beacon, camera) => {
+    fixtures.begin(race || beacon);
     for (const mesh of all) mesh.count = 0;
     function pose(q, side = 0, lift = 0, scale = 1) {
       const x = q.x + side * q.uy,
@@ -135,6 +138,7 @@ export function raceWorld(scene, ground, jobs, env) {
           : { x: beacon.start[0], y: beacon.start[1], ux: 0, uy: 1 };
         for (const side of [-1,1]) {
           pose(q, side*((segment?.half ?? 3)+1.45));
+          fixtures.light(root, ox, oy, .038, 2.42, 3, 'plastic');
           stamp(flags, root.matrix);
         }
       }
@@ -142,7 +146,7 @@ export function raceWorld(scene, ground, jobs, env) {
       const { course, event, elapsed: t } = race,
         progress = course.progress;
       gateMaterial.color.setScalar(1 + 1.8 * (1 - env.u.daylight.value) ** 3);
-      gates(race, car, ox, oy);
+      gates(race, car, ox, oy, fixtures);
       if (event.points)
         for (let i = 0; i < 5; i++) {
           const at = (Math.ceil(progress / 21) + i) * 21;
@@ -243,10 +247,12 @@ export function raceWorld(scene, ground, jobs, env) {
           const q = coursePoint(course, at);
           for (const side of [-1, 1]) {
             pose(q, side * race.stormWidth);
+            fixtures.light(root, ox, oy, .09, 4.5, 9, 'wood');
             stamp(boundary, root.matrix);
           }
         }
     }
+    fixtures.commit();
     for (const mesh of all) finishBatch(mesh, mesh.material === paint);
   };
 }

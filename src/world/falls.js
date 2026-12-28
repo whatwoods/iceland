@@ -135,6 +135,7 @@ export function trail(m, groundAt, points, { width = 2.6, rail = 0, lift = .16, 
       m.box(x, y + .806, z, .156, .084, .156, 0x5e5e54, 3);
     } else m.box(x, y - .3, z, .14, 1.34, .14, 0x726148);
     if (!i) continue;
+    m.barrier(links[i - 1], links[i], -.3, 1.036, 'post', .071);
     const [a, b, c] = links[i - 1];
     const span = Math.hypot(x - a, z - c) || 1;
     m.grid(3, fine ? 4 : 2, (u, v) => {
@@ -270,6 +271,7 @@ function stair(m, face, grade, fine) {
     m.grid(1, 1, (u, v) => at(v, 2 * u - 1, -.28), 0x59534d);
     const posts = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2);
     for (const side of [-1, 1]) {
+      m.barrier(at(0, side, 0), at(1, side, 0), -.28, 1.165);
       m.grid(1, 1, (u, v) => at(v, side, -.28 + u * .47), 0x4d4d49, 3);
       m.grid(1, 1, (u, v) => at(v, side, 1.06 + u * .105), 0xc8c3ad, 3);
       if (!fine) m.box(...at(0, side, -.27), .11, 1.43, .11, 0x676966, 3);
@@ -281,6 +283,7 @@ function stair(m, face, grade, fine) {
   }
   const deck = sections.at(-1);
   const end = (u, h) => [deck.x + deck.nx * u, deck.h + h, deck.z + deck.nz * u];
+  m.barrier(end(-1, 0), end(1, 0), -.28, 1.165);
   for (const [h, w] of [[-.28, .31], [.58, .064], [1.06, .105]])
     m.grid(1, 1, (u, v) => end(2 * u - 1, h + w * v), 0x828681, 3);
   for (let i = -2; i <= 2; i++) m.box(...end(i / 2, -.27), .10, 1.43, .10, 0x626563, 3);
@@ -341,6 +344,7 @@ export function skogafoss(m, s, fine, groundAt) {
   if (fine) {
     for (let x = 24; x <= 72; x += 3.4) {
       const z = 56 + (x - 24) * .2, y = groundAt(x, z);
+      m.barrier([x, y, z], [x + 3.4, groundAt(x + 3.4, z + .68), z + .68], -.2, 1, 'post', .07);
       m.box(x, y - .2, z, .14, 1.2, .14, 0x55432f);
       m.grid(1, 1, (u, v) => [x + u * 3.4, y + .75 + v * .07 + u * (groundAt(x + 3.4, z + .68) - y), z + u * .68], 0x6a5a42);
     }

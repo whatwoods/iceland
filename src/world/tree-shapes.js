@@ -363,6 +363,16 @@ export function treeGeometry(model, far) {
     }
   }
   const g = new T.BufferGeometry();
+  if (!far) {
+    // 只取落地的主干。保留第一节的外缘，在保险杠高度合并一丛桦树的五支主干。
+    const trunks = model.crowns.length ? model.crowns.map((c) => c.base) : [model.stems[0]];
+    g.userData.trunks = trunks.map(({ points, radii }) => ({
+      base: (Math.hypot(points[0][0], points[0][2]) + radii[0]) * w,
+      bend: (Math.hypot(points[1][0], points[1][2]) + radii[1]) * w,
+      rise: (points[1][1] + .5) * h,
+      top: (points[points.length - 1][1] + .5) * h,
+    }));
+  }
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3));
   g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
