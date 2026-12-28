@@ -1,5 +1,18 @@
 import * as T from 'three';
 
+const axisX = new T.Vector3(), axisY = new T.Vector3(), step = new T.Vector3();
+// 两种正交阴影图均在光源平面上整格平移，避免固定物体的影子随车位游走。
+export function alignShadow(target, at, dir, camera, size) {
+  axisX.set(dir.z, 0, -dir.x).normalize();
+  axisY.crossVectors(dir, axisX);
+  step.subVectors(at, target);
+  const texel = (camera.right - camera.left) / size;
+  const dx = step.dot(axisX) / texel, dy = step.dot(axisY) / texel;
+  target.copy(at)
+    .addScaledVector(axisX, (Math.round(dx) - dx) * texel)
+    .addScaledVector(axisY, (Math.round(dy) - dy) * texel);
+}
+
 // 村镇远影与车旁的精细阴影分开更新，房屋换批或太阳移动后才重画。
 export function townShadow(renderer, scene, scenery, u) {
   const size = 1024;
@@ -10,7 +23,7 @@ export function townShadow(renderer, scene, scenery, u) {
   const solid = new T.MeshDepthMaterial({ side: T.DoubleSide, colorWrite: false });
   const casters = scenery.root.children.filter(mesh => mesh.layers.test(eye.layers))
     .map(mesh => [mesh, mesh.material, mesh.customDepthMaterial || solid]);
-  const last = new T.Vector3(Infinity,0,0), lastSun = new T.Vector3();
+  const last = new T.Vector3(Infinity,0,0), focus = new T.Vector3(), lastSun = new T.Vector3();
   let revision = -1, originX, originY;
   return (at, ox, oy, on) => {
     u.townShadowReady.value = +(on && (scenery.hasBuildings || scenery.hasWoodland) && u.sun.value.y > .04);
@@ -19,11 +32,16 @@ export function townShadow(renderer, scene, scenery, u) {
         last.distanceToSquared(at) < 10000 && lastSun.distanceToSquared(u.sun.value) < .00004) return;
     last.copy(at);
     lastSun.copy(u.sun.value);
+    if (originX !== undefined) {
+      focus.x += originX - ox;
+      focus.z += oy - originY;
+    }
+    alignShadow(focus, at, lastSun, eye, size);
     originX = ox;
     originY = oy;
     revision = scenery.revision;
-    eye.position.copy(at).addScaledVector(lastSun, 1700);
-    eye.lookAt(at);
+    eye.position.copy(focus).addScaledVector(lastSun, 1700);
+    eye.lookAt(focus);
     eye.updateMatrixWorld();
     u.townProjection.value.multiplyMatrices(eye.projectionMatrix,eye.matrixWorldInverse);
     const previous = renderer.getRenderTarget(), shadow = renderer.shadowMap.needsUpdate;

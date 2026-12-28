@@ -4,6 +4,32 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import * as T from 'three';
 import { createSunlight, localSunlightGLSL } from '../src/world/sunlight.js';
+import { alignShadow } from '../src/world/town-shadow.js';
+
+// 近影逐帧跟车，远影隔一段才重画。固定阳光下，同一根灯柱只能移动整数个阴影纹素。
+for (const [span, size, stride] of [[68, 768, .17], [1640, 1024, 101]]) {
+  const camera = new T.OrthographicCamera(-span/2, span/2, span/2, -span/2, 1, 3400);
+  const dir = new T.Vector3(-.65, .33, .58).normalize(), target = new T.Vector3();
+  const car = new T.Vector3(), pole = new T.Vector3(), previous = new T.Vector3();
+  let origin = 0;
+  for (let i = 0; i < 12; i++) {
+    const x = 512 + stride * (i - 5), next = Math.round(x / 1024) * 1024;
+    target.x += origin - next;
+    origin = next;
+    car.set(x - origin, 7 + i * .12, 20);
+    alignShadow(target, car, dir, camera, size);
+    assert(target.distanceTo(car) <= Math.SQRT1_2 * span / size);
+    camera.position.copy(target).addScaledVector(dir, 1700);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    pole.set(512 - origin, 8, 20).project(camera).multiplyScalar(size / 2);
+    if (i) for (const k of ['x', 'y']) {
+      const move = pole[k] - previous[k];
+      assert(Math.abs(move - Math.round(move)) < 1e-7, '阴影游移 ' + move);
+    }
+    previous.copy(pole);
+  }
+}
 
 function check(ext) {
   const u = { keyDir: { value: new T.Vector3(-.65, .33, .58) }, movingClouds: { value: 0 },

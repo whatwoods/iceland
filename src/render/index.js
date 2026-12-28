@@ -34,6 +34,7 @@ void main(){
   }
   s.rgb=clean(s.rgb)*shade;
   if(uStill>0.){gl_FragColor=vec4(mix(s.rgb,texture2D(uHistory,vUv).rgb,uStill),1.);return;}
+  if(uWeight==0.){gl_FragColor=vec4(s.rgb,1.);return;}
   vec4 clip=vec4(vec3(vUv,texture2D(uDepth,vUv).r)*2.-1.,1.);
   vec4 local=uLocal*clip;
   bool onCar=all(lessThan(abs(local.xyz-uBoxC*local.w),uBoxH*local.w));
@@ -57,7 +58,8 @@ void main(){
   k*=1.-min(1.,max(0.,s.a-1.)*2.5);
   if(prev.w<=0.||max(abs(old.x-.5),abs(old.y-.5))>.5)k=0.;
   vec3 detail=c-(a+b+d+e)*.25;
-  c=clamp(c+.23*clamp(detail,-.7*c,.7*c),vec3(0.),vec3(.98));
+  // 防止细线和高光锐化过冲，尤其是逆光的山脊和车身饰条。
+  c=clamp(c+.23*clamp(detail,-.7*c,.7*c),lo,hi);
   gl_FragColor=vec4(it(mix(c,safe,k)),1.);
 }`;
 // 半分辨率的环境遮蔽：平面的 1/z 在屏幕上是线性的，相对两点的平均比中心近就是凹角，不用重建法线。
@@ -83,12 +85,18 @@ void main(){
   gl_FragColor=vec4(1.-dark*.25*(1.-smoothstep(70.,160.,z)),mark,0.,1.);
 }`;
 const LUM = CLEAN + `varying vec2 vUv;uniform sampler2D t;
-void main(){vec3 c=min(clean(textureLod(t,vUv,0.).rgb),vec3(8.));float w=1.-.8*smoothstep(.5,.8,vUv.y);
+// 驾驶时对前方路面测光，降低天空、后视镜和仪表台的影响。
+void main(){vec3 c=min(clean(textureLod(t,vUv,0.).rgb),vec3(8.));
+vec2 offset=(vUv-vec2(.5,.47))*vec2(1.6,2.);
+float w=(.15+.85*max(0.,1.-dot(offset,offset)))*(1.-.8*smoothstep(.52,.78,vUv.y));
 gl_FragColor=vec4(log(dot(c,vec3(.2126,.7152,.0722))+1e-3)*w,w,0.,1.);}`;
 const EYE = `uniform sampler2D t,o;uniform float dt,reset;
 void main(){vec2 m=textureLod(t,vec2(.5),6.).rg;float avg=exp(m.x/max(m.y,1e-3));
 if(!(avg>0.&&avg<100.))avg=.1;vec2 p=texelFetch(o,ivec2(0),0).rg;if(!(p.x>0.&&p.y>0.&&p.x<100.&&p.y<100.))p=vec2(avg);
-gl_FragColor=reset>.5?vec4(avg,avg,0.,1.):vec4(mix(p,vec2(avg),1.-exp(-dt/vec2(.7,12.))),0.,1.);}`;
+// 在对数亮度域适应，出隧道时收光比进隧道时提亮更快。
+float quick=exp(mix(log(p.x),log(avg),1.-exp(-dt/(avg>p.x?.27:.68))));
+float reference=mix(p.y,avg,1.-exp(-dt/12.));
+gl_FragColor=reset>.5?vec4(avg,avg,0.,1.):vec4(quick,reference,0.,1.);}`;
 const DOWN = CLEAN + `varying vec2 vUv;uniform sampler2D t;uniform vec2 e;uniform float th;
 vec3 g(vec2 o){return clean(textureLod(t,vUv+o*e,0.).rgb);}
 void main(){vec3 c=g(vec2(0.))*.25;
@@ -137,7 +145,7 @@ export function createPost(renderer) {
   const mat = (fragmentShader, uniforms, extra) => new T.ShaderMaterial({ vertexShader: VS, fragmentShader,
     uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])), depthTest: false, depthWrite: false, ...extra });
   const taa = mat(TAA, { uColor: null, uDepth: null, uHistory: null, uScene: new T.Matrix4(), uLocal: new T.Matrix4(), uVehicle: new T.Matrix4(),
-    uTexel: new T.Vector2(), uBoxC: new T.Vector3(0, .7, 0), uBoxH: new T.Vector3(1.1, 1, 2.6), uWeight: 0, uStill: 0, uShade: null, uShadeK: 0 });
+    uTexel: new T.Vector2(), uBoxC: new T.Vector3(), uBoxH: new T.Vector3(), uWeight: 0, uStill: 0, uShade: null, uShadeK: 0 });
   const shadeMat = mat(SHADE, { uDepth: null, uLens: new T.Vector4(), uTurn: 0 });
   const lum = mat(LUM, { t: null }), eyeMat = mat(EYE, { t: null, o: null, dt: .016, reset: 1 });
   const down = mat(DOWN, { t: null, e: new T.Vector2(), th: 0 });
@@ -155,7 +163,7 @@ export function createPost(renderer) {
   function resize() {
     const nw = renderer.domElement.width, nh = renderer.domElement.height;
     if (!tier.on || (main && nw === w && nh === h)) return;
-    release(); w = nw; h = nh; frame = 0; eyeMat.uniforms.reset.value = 1;
+    release(); w = nw; h = nh; frame = 0;
     main = new T.WebGLRenderTarget(w, h, { ...wide, samples: tier.samples, resolveDepthBuffer: tier.taa, depthTexture: tier.taa ? new T.DepthTexture(w, h) : null });
     if (tier.taa) { a = new T.WebGLRenderTarget(w, h, { ...wide, depthBuffer: false }); b = a.clone(); shade = new T.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { ...wide, format: T.RGFormat, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter }); }
     for (let i = 0, x = w, y = h; i < tier.bloom; i++) { x = Math.max(2, x >> 1); y = Math.max(2, y >> 1); chain.push(new T.WebGLRenderTarget(x, y, packed)); }
@@ -164,12 +172,34 @@ export function createPost(renderer) {
   return {
     supported: half, info: { calls: 0, triangles: 0 },
     get on() { return !!tier.on; }, get target() { return main; },
-    setTier(next) { tier = { ...next, on: next.on && half }; linearOutput.value = +tier.on; release(); w = 0; if (tier.on) resize(); },
+    setTier(next) {
+      const on = next.on && half;
+      if (tier.on === on && tier.taa === next.taa && tier.samples === next.samples && tier.bloom === next.bloom) return resize();
+      if (!tier.on) eyeMat.uniforms.reset.value = 1;
+      tier = { ...next, on };
+      linearOutput.value = +on;
+      if (on) { w = 0; resize(); }
+      else release();
+    },
     resize,
     /** 浮动原点改了：历史矩阵里的世界坐标跟着平移，历史图不作废 */
     shift(dx, dz) { last.multiply(move.makeTranslation(-dx, 0, -dz)); if (Number.isFinite(eye.x)) { eye.x += dx; eye.z += dz; } },
     reset() { frame = 0; eyeMat.uniforms.reset.value = 1; },
-    carBox(b, scale) { taa.uniforms.uBoxC.value.set((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2).multiplyScalar(scale); taa.uniforms.uBoxH.value.set(b[1] - b[0], b[3] - b[2], b[5] - b[4]).multiplyScalar(scale / 2).addScalar(.06); },
+    carBox({ panels, wheels }) {
+      // 皮卡货斗和前悬并不关于原点对称。按实际车身范围重投影到上一帧的车位。
+      const box = new T.Box3(), part = new T.Box3(), end = new T.Vector3();
+      for (const mesh of Object.values(panels)) {
+        const g = mesh.geometry;
+        if (!g.boundingBox) g.computeBoundingBox();
+        box.union(part.copy(g.boundingBox).translate(mesh.position));
+      }
+      for (const w of wheels) {
+        box.expandByPoint(end.set(w.x, 0, w.z - w.R));
+        box.expandByPoint(end.set(w.x, w.y + w.R, w.z + w.R));
+      }
+      box.getCenter(taa.uniforms.uBoxC.value);
+      box.getSize(taa.uniforms.uBoxH.value).multiplyScalar(.5).addScalar(.06);
+    },
     render(scene, camera, car, { dt = .016, time = 0, daylight = 1, still = 0, sun = null } = {}) {
       if (!tier.on) { renderer.setRenderTarget(null); renderer.render(scene, camera); Object.assign(this.info, renderer.info.render); return; }
       resize();
@@ -193,8 +223,8 @@ export function createPost(renderer) {
         if (!tier.taa) break;
         inv.copy(vp).invert();
         u.uScene.value.multiplyMatrices(last, inv);
-        if (car) u.uLocal.value.copy(car.matrixWorld).invert().multiply(inv); else u.uLocal.value.makeScale(0, 0, 0);
-        u.uWeight.value = frame && eye.distanceToSquared(camera.position) < 25 ? .8 : 0;
+        if (car?.visible) u.uLocal.value.copy(car.matrixWorld).invert().multiply(inv); else u.uLocal.value.multiplyScalar(0);
+        u.uWeight.value = !still && frame && eye.distanceToSquared(camera.position) < 25 ? .8 : 0;
         u.uStill.value = still ? i / (i + 1) : 0;
         {
           const { near, far } = camera, m = shadeMat.uniforms;

@@ -574,7 +574,9 @@ float closeVisibility(vec3 pos){
  float b=step(z,texelFetch(shadowDepth,base+ivec2(1,0),0).r);
  float c=step(z,texelFetch(shadowDepth,base+ivec2(0,1),0).r);
  float d=step(z,texelFetch(shadowDepth,base+1,0).r);
- return mix(.13,1.,mix(mix(a,b,sub.x),mix(c,d,sub.x),sub.y));
+ float edge=max(abs(at.x-.5),abs(at.y-.5));
+ float shadow=mix(mix(a,b,sub.x),mix(c,d,sub.x),sub.y);
+ return mix(mix(.13,1.,shadow),1.,smoothstep(.40,.495,edge));
 }
 float castVisibility(vec3 pos){
  float close=closeVisibility(pos);
@@ -585,6 +587,7 @@ float castVisibility(vec3 pos){
  ivec2 k=ivec2(floor(p));vec2 f=fract(p);float z=uv.z-.00034;
  float near=mix(step(z,texelFetch(townShadow,k,0).r),step(z,texelFetch(townShadow,k+ivec2(1,0),0).r),f.x);
  float far=mix(step(z,texelFetch(townShadow,k+ivec2(0,1),0).r),step(z,texelFetch(townShadow,k+1,0).r),f.x);
- return min(close,mix(.13,1.,mix(near,far,f.y)));
+ float edge=max(abs(uv.x-.5),abs(uv.y-.5));
+ return min(close,mix(mix(.13,1.,mix(near,far,f.y)),1.,smoothstep(.42,.495,edge)));
 }`;
 

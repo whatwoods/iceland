@@ -30,7 +30,7 @@ import { nearGround } from './world/near-ground.js';
 import { icebergs } from './world/ice.js';
 import { gpuSamples } from './world/gpu-samples.js';
 import { perfPanel } from './ui/perf.js';
-import { townShadow } from './world/town-shadow.js';
+import { alignShadow, townShadow } from './world/town-shadow.js';
 import { carReflection } from './world/car-reflection.js';
 import { rearMirror } from './world/rear-mirror.js';
 import { carHorizon } from './world/car-horizon.js';
@@ -187,10 +187,11 @@ async function startGame() {
   const sun = new T.Vector3(),
     light = new T.DirectionalLight(0xffe0ae, 2.1);
   const ambient = new T.HemisphereLight();
-  light.layers.enable(2);
-  light.layers.enable(6);
-  ambient.layers.enable(2);
-  ambient.layers.enable(6);
+  // 湿路和后视镜里的车身共用主视角的日光和环境光。
+  for (const layer of [2, 4, 6]) {
+    light.layers.enable(layer);
+    ambient.layers.enable(layer);
+  }
   scene.add(light, light.target, ambient);
   renderer.shadowMap.enabled = profile !== 'low';
   renderer.shadowMap.type = T.BasicShadowMap;
@@ -325,7 +326,13 @@ async function startGame() {
     } else if (on) addEventListener('deviceorientation', tiltReading);
     else removeEventListener('deviceorientation', tiltReading);
   }
-  scene.add(car.body);
+  function attachCar() {
+    car.body.traverse(o => o.layers.enable(4));
+    post.carBox(car);
+    post.reset();
+    scene.add(car.body);
+  }
+  attachCar();
   const input = controls(canvas, { engage, settings: () => settings, driving: () => ui?.screen === 'drive' && !transferring && !postcardSession && !modal(), act: (name) => press[name]() }),
     cam = input.state,
     chase = chaseView(ground, (x, y) => [nearBuildings(x, y), landmarkPosts(x, y)]),
@@ -374,6 +381,7 @@ async function startGame() {
     life.clear();
     geo.stream(x, y);
     car.reset(x, y, (heading - convergence(lon)) * rad);
+    post.reset();
     snap = true;
     accumulator = 0;
     teleportAt = performance.now();
@@ -403,11 +411,13 @@ async function startGame() {
       }
     }
     if (mode !== 'cockpit') return;
+    post.reset();
     owner.setInside(owner.cabin);
     owner.cabin.turn(owner.steer, owner.core, owner.speed);
     owner.body.visible = snap = true;
   }
   function view(v = 'chase', h = 600, bearing = 270, distance = 6, pitch = -5, lateral = 0) {
+    if (mode !== v) post.reset();
     mode = v;
     alt = h;
     viewHeading = bearing;
@@ -442,12 +452,15 @@ async function startGame() {
   else if (at?.length === 3 && at.every(Number.isFinite)) teleport(...at);
   else place(snapRoad(roads, ...project(...airport)));
   view(mode);
+  let litCars = [];
   function updateView(dt, simulatedTime = 0, wheelTime = 0) {
     const nx = Math.round(car.x / 1024) * 1024,
       ny = Math.round(car.y / 1024) * 1024;
     camera.position.x += ox - nx;
     camera.position.z += ny - oy;
     if (ox !== nx || oy !== ny) {
+      light.target.position.x += ox - nx;
+      light.target.position.z += ny - oy;
       skid.shift(ox - nx, ny - oy);
       post.shift(ox - nx, ny - oy);
       film.shift(ox - nx, ny - oy);
@@ -503,14 +516,18 @@ async function startGame() {
     ford.update(car, ox, oy);
     horizon.update(car.x, car.y, car.h);
     skid.update(car, ox, oy, simulatedTime, active, tier, snap);
+    convoy?.draw(ox, oy, dt, tier);
     const others = nearCars();
-    light.target.position.copy(car.body.position);
-    light.position.copy(car.body.position).addScaledVector(env.u.keyDir.value, 90);
-    updateLamps(env.u, car, highBeam(others,dt));
+    // 队友只参与可见车辆的灯光和接地，不进入本地交通及物理模拟。
+    litCars = convoy?.visibleCars.length ? others.concat(convoy.visibleCars) : others;
+    const dir = env.u.keyDir.value;
+    alignShadow(light.target.position, car.body.position, dir, light.shadow.camera, light.shadow.mapSize.x);
+    light.position.copy(light.target.position).addScaledVector(dir, 90);
+    updateLamps(env.u, car, highBeam(litCars, dt));
     env.u.nearShadow.value = +(active && tier > 0 && effects.shadows && env.u.keyDir.value.y > 0);
     renderer.shadowMap.needsUpdate = !!env.u.nearShadow.value && (tier === 2 || frameCount % 2 === 0 || snap);
     env.u.shadowDepth.value = light.shadow.map?.depthTexture || null;
-    lights(car, others, ox, oy, tier, active);
+    lights(car, litCars, ox, oy, tier, active);
     tunnelLight(car, ox, oy);
     particles(car, others, ox, oy, simulatedTime, active, tier, snap);
     // 暂停和切换面板期间不推进开赛、冲线镜头。
@@ -519,7 +536,7 @@ async function startGame() {
     if (cinema) {
       car.body.visible = true;
       if (car.inside) car.setInside(null);
-      if (film.cut) snap = true;
+      if (film.cut) { snap = true; post.reset(); }
     } else if (mode === 'surface') {
       camera.up.set(0, 0, -1);
       camera.position.set(x, car.h + alt, z);
@@ -573,7 +590,6 @@ async function startGame() {
     cameraRange.value = cinema || ['near','chase'].includes(mode) ? Math.max(3,Math.hypot(camera.position.x-x,camera.position.z-z)-1.5) : mode === 'hood' || mode === 'cockpit' ? 2 : 0;
     if (!drawRace && (game?.race || game?.beacon)) drawRace = raceWorld(scene, ground, jobs, env);
     drawRace?.(game?.race, car, ox, oy, game?.beacon, camera);
-    convoy?.draw(ox,oy);
     if (roadside?.scene || drawRoam) (drawRoam ||= roamWorld(scene, ground, jobs, env, renderer))(roadside.scene, car, ox, oy, dt, camera, active);
     weatherParticles(camera, car, tier, active && effects.precipitation, ox, oy, dt, snap);
     snap = false;
@@ -621,7 +637,7 @@ async function startGame() {
   }
   function wetPass(force) {
     const show = car.body.visible;
-    markCars(car, nearCars(), ox, oy, camera.position, show || mode === 'hood' || mode === 'cockpit');
+    markCars(car, litCars, ox, oy, camera.position, show || mode === 'hood' || mode === 'cockpit');
     const hit = car.hit, on = profile !== 'low' && hit && env.u.wetness.value > .12 && env.u.winter.value < .5 && car.surface < 2 && !hit.s.edge.attr[5];
     let slope = 0, tx = 0, tz = -1, h = car.h;
     if (hit) {
@@ -629,7 +645,6 @@ async function startGame() {
       slope = (ground.roadHeight(s, b) - ground.roadHeight(s, a)) / Math.max(.1, (b - a) * s.len);
       tx = s.dx / s.len; tz = -s.dy / s.len; h = ground.roadHeight(s, hit.t) + .04;
     }
-    if (!wetPass.done) { car.body.traverse((o) => o.layers.enable(4)); wetPass.done = true; }
     wetRoad(camera, { h, tx, tz, slope }, car.x - ox, oy - car.y, on, 2, profile === 'high' ? 720 : 420, force);
   }
   function renderWorld(still = 0) {
@@ -1084,7 +1099,7 @@ async function startGame() {
       });
       car = replacement;
       id = target;
-      scene.add(car.body);
+      attachCar();
       sitInside();
     }
   }
