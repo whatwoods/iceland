@@ -752,6 +752,11 @@ body.pc .steer {
   font-size: 4rem;
   line-height: 1.1;
 }
+#chain small {
+  font-size: 2.2rem;
+  color: var(--y);
+  text-shadow: 0 .12rem .45rem var(--k);
+}
 #chain b {
   padding: 0.2rem 2rem;
   font-size: 3rem;
@@ -789,10 +794,10 @@ body.pc .steer {
   animation: hit2 0.24s;
 }
 @keyframes hit {
-  from { transform: scale(1.5); }
+  from { transform: scale(1.06, 1.24); }
 }
 @keyframes hit2 {
-  from { transform: scale(1.5); }
+  from { transform: scale(1.06, 1.24); }
 }
 .banked,
 .broken {
@@ -1807,6 +1812,9 @@ body.pc #chain {
 }
 body.pc #chain span {
   font-size: 6.4rem;
+}
+body.pc #chain small {
+  font-size: 3.4rem;
 }
 body.pc #chain b {
   font-size: 5rem;

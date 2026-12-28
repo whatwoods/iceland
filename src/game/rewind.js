@@ -3,6 +3,7 @@ const EVERY = 0.1, KEEP = 300, RATE = 3.2, SLOW = RATE * .55, LEAST = 2.5;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const mix = (a, b, k) => a + (b - a) * k;
 const carKeys = ['x', 'y', 'h', 'pitch', 'roll', 'steer', 'speed', 'vx', 'vy', 'vz'];
+const comboKeys = ['points', 'multiplier', 'timer', 'kind', 'interval', 'epoch', 'saved', 'shield', 'smashes', 'smashTime', 'grazeWait'];
 const raceReadings = ['elapsed', 'brightness', 'score', 'rival', 'stormWidth', 'stormDensity', 'sunAltitude', 'lastProgress'];
 const raceKeys = [...raceReadings, 'next', 'missed', 'rank', 'barrier', 'closesAt', 'flow', 'lavaFill', 'lavaFront', 'closing', 'cut'];
 const rivalKeys = ['meters', 'speed', 'lane', 'targetLane', 'finish', 'stopped', 'loose', 'yield', 'maxStopped', 'blocked', 'out', 'brake', 'brakeHold', 'viewYaw', 'parkedAt'];
@@ -182,7 +183,8 @@ export function rewinder() {
     if (tape.length > KEEP) tape.shift();
   }
   function capture(car, race, combo, route) {
-    const f = { t: clock, car: pick(car, carKeys), heading: car.heading, combo: pick(combo, ['points', 'multiplier', 'timer', 'kind', 'interval', 'epoch']) };
+    const f = { t: clock, car: pick(car, carKeys), heading: car.heading, combo: pick(combo, comboKeys) };
+    f.combo.kinds = { ...combo.kinds };
     f.motion = recorded(car);
     if (!race && combo.challenges) f.challenge = combo.challenges.capture();
     if (race) {

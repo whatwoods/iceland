@@ -144,7 +144,10 @@ export class Challenges {
   }
 }
 // 一次拿多少分，都再乘倍率。
-export const tricks = { drift: '漂移', jump: '飞跃', rough: '越野', near: '擦身', pass: '超车', draft: '贴尾', bend: '好弯', fast: '全速', wade: '涉水' };
+export const tricks = {
+  drift: '漂移', jump: '飞跃', rough: '越野', near: '擦身', pass: '超车', draft: '贴尾', bend: '好弯', fast: '全速', wade: '涉水',
+  smash: '撞飞', sweep: '横扫', graze: '擦边',
+};
 const keyOf = Object.fromEntries(Object.entries(tricks).map(([k, name]) => [name, k]));
 const TOP = 5, HOLD = 3.5;
 /** 滞空几秒：trick 给连段分，count 才记进“飞起来几次”（成就、每天的小事）。 */
@@ -157,17 +160,14 @@ export class Combo {
     // 当前这台车的天赋（mastery.js 的 perks），换车时换掉。
     this.perks = NONE;
     this.surface = 0;
-    this.reset();
     this.offTime = 0;
     this.air = 0;
     this.nearId = null;
-    this.tail = 0;
-    this.fast = 0;
-    this.bend = null;
     this.passed = new Map();
     this.clock = 0;
     this.behind = null;
     this.tails = new Map();
+    this.clear();
   }
   reset() {
     this.points = 0;
@@ -179,17 +179,22 @@ export class Combo {
     this.tail = this.fast = 0;
     this.bend = null;
     this.saved = this.shield = 0;
+    this.bonus = null;
   }
   clear() {
     this.reset();
-    this.passed?.clear();
-    this.tails?.clear();
+    this.smashes = this.smashTime = this.grazeWait = 0;
+    this.passed.clear();
+    this.tails.clear();
   }
   /** 倒带回来：已经入账的那串不再给第二次。 */
   restore(was) {
     this.reset();
-    if (was.epoch !== this.epoch) return;
-    for (const k of ['points', 'multiplier', 'timer', 'kind', 'interval']) this[k] = was[k];
+    if (was.epoch !== this.epoch) {
+      this.smashes = this.smashTime = 0;
+      return;
+    }
+    Object.assign(this, was, { kinds: { ...was.kinds } });
     this.passed.clear();
   }
   add(kind, base) {
@@ -207,15 +212,27 @@ export class Combo {
   /** near 是刚擦过的车；others 是附近的车（对手或车流）；bend 是前方要减速的弯。 */
   step(dt, car, p, near, others = null, racing = false, bend = null) {
     const v = Math.abs(car.speed);
+    if (this.bonus && (this.bonus.left -= dt) <= 0) this.bonus = null;
     this.surface = car.surface || 0;
     this.shield -= dt;
-    if (car.impact > 0.48 && this.points && this.shield <= 0 && this.saved < this.perks.guard) {
+    this.smashTime -= dt;
+    this.grazeWait -= dt;
+    const tel = car.core?.tel, contacts = tel?.contacts;
+    // 代驾可能没有新的物理步。内核复用数组，每一步重新创建接触事件。
+    const fresh = contacts?.length && contacts[0] !== this.lastContact;
+    if (fresh) this.lastContact = contacts[0];
+    const crashed = car.impact > .48;
+    if (crashed) {
+      this.smashes = this.smashTime = 0;
+      this.grazeWait = 1;
+    }
+    if (crashed && this.points && this.shield <= 0 && this.saved < this.perks.guard) {
       // 同一下撞击要过一会儿才散，这段时间里不再算。
       this.saved++;
       this.shield = 0.9;
       this.kept?.(this.saved);
     }
-    if (car.impact > 0.48 && !(this.shield > 0)) {
+    if (crashed && !(this.shield > 0)) {
       if (this.points) {
         this.broken?.(this.points);
         this.epoch++;
@@ -257,6 +274,7 @@ export class Combo {
     }
     this.nearId = near?.id;
     this.around(dt, car, v, others, racing);
+    if (fresh && this.bend) this.bend.clean = false;
     this.corner(car, v, bend);
     // 全速：开到极速的八成以上（超级跑车按 180 km/h 算）撑住 4 秒。
     const quick = Math.min(50, (this.top || 50) * 0.8);
@@ -264,6 +282,31 @@ export class Combo {
     if (this.fast > (this.perks.fastTime || 4)) {
       this.add(tricks.fast, 90);
       this.fast = 0;
+    }
+    if (fresh && !crashed) this.impacts(contacts, tel.groundSpeed ?? v);
+  }
+  impacts(contacts, speed) {
+    const before = this.points;
+    let graze = false;
+    for (const e of contacts) {
+      if (e.prop) {
+        // 每件倒伏物只释放一次。密集围栏每四米一段，横扫后给整排留出间隔。
+        if (!e.first || speed < 4) continue;
+        if (this.smashTime <= 0) this.smashes = 0;
+        this.smashes++;
+        this.smashTime = this.smashes >= 3 ? .65 : 2.5;
+        if (this.smashes < 3) this.add(tricks.smash, 100);
+        else if (this.smashes === 3) this.add(tricks.sweep, 200);
+      } else if (e.material !== 'car') {
+        if (this.grazeWait <= 0 && e.first && e.closing >= .35 && Math.abs(e.slip) >= 10 && speed >= 10) graze = true;
+        // 护栏接缝会换接触面。离开一段时间才允许下一次擦边。
+        this.grazeWait = 1;
+      }
+    }
+    if (graze && this.points === before) this.add(tricks.graze, 75);
+    if (this.points > before) {
+      const burst = this.bonus?.left > .45 ? this.bonus.points : 0;
+      this.bonus = { kind: this.kind, points: burst + this.points - before, left: .9 };
     }
   }
   around(dt, car, v, others, racing) {

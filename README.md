@@ -40,6 +40,7 @@ node tools/cockpit-check.mjs                    # 座舱仪表和后视镜
 node tools/vehicle-check.mjs                    # 车身、昼夜、晴雨和画质切换
 node tools/drive/check.mjs                      # 物理、声音、地形的断言
 node tools/drive/fixture-solids.mjs --all       # 全车库高速撞柱、护栏、标牌和高度差
+node tools/drive/impact-combo.mjs               # 撞飞、横扫、擦边、倒带和分数入账
 node tools/drive/tree-solids.mjs                # 树干与各档模型、擦边测试
 node tools/drive/street-solids.mjs              # 街灯、院墙、牧场和站台
 node tools/drive/site-solids.mjs                # 地标、赛事和路遇

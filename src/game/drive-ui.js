@@ -44,7 +44,8 @@ export function gameUI(actions) {
   const hud = $('hud'), layer = h('div#journey');
   hud.append(layer);
   const msg = h('div#activity', { hidden: true }, h('b'), h('span'));
-  const chain = h('aside#chain', { hidden: true }, h('span'), h('b.num'), h('strong.num'), h('i', null, h('em')));
+  const trick = h('span'), added = h('small.num', { hidden: true }), factor = h('b.num'), total = h('strong.num'), life = h('em');
+  const chain = h('aside#chain', { hidden: true }, trick, added, factor, total, h('i', null, life));
   const entry = h('section#entry', { hidden: true });
   const bar = h('section#racebar', { hidden: true },
     h('div.rank', null, h('strong.num'), h('small.num')),
@@ -279,10 +280,13 @@ export function gameUI(actions) {
     }
     chain.hidden = !c.points || phase === 'result';
     if (!chain.hidden) {
-      label(chain.children[0], c.kind);
-      label(chain.children[1], '×' + String(+c.multiplier.toFixed(2)));
-      label(chain.children[2], c.points.toLocaleString());
-      chain.lastChild.firstChild.style.transform = 'scaleX(' + c.life.toFixed(3) + ')';
+      const bonus = c.bonus;
+      label(trick, bonus?.kind || c.kind);
+      added.hidden = !bonus || bonus.points === c.points;
+      if (!added.hidden) label(added, '+' + num(bonus.points));
+      label(factor, '×' + String(+c.multiplier.toFixed(2)));
+      label(total, (bonus?.points === c.points ? '+' : '') + c.points.toLocaleString());
+      life.style.transform = 'scaleX(' + c.life.toFixed(3) + ')';
       if (hits !== c.hits) {
         hits = c.hits;
         chain.className = 'm' + Math.min(4, Math.floor(c.multiplier));
