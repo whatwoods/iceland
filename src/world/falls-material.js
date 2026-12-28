@@ -229,8 +229,10 @@ vec4 fallingWater(float layer,vec3 tint,float sunshine){
  float body=.55*strand+.30*fine+.42*(pulse-.45)+.30*(comet-.45);
  float fallen=clamp(st.y,0.,1.);
  float edge=min(st.x,1.-st.x);
+ // 两边的薄水束先被风撕开，厚水束在下半段才散成飞沫。
  float tear=(.018+.15*fallen*(1.2-tint.y))*(.4+1.3*pulse);
- float side=smoothstep(0.,.05+.13*fallen,edge-tear*.55);
+ tear+=spray*(.075*(pulse-.5)+.044*(comet-.5));
+ float side=smoothstep(0.,.05+.13*fallen,edge-max(0.,tear)*.55);
  float thick=mix(1.22,.86,smoothstep(0.,.55,fallen))*tint.y;
  float open=mix(.02,.30+.09*layer,smoothstep(.02,.5,fallen));
  float dense=smoothstep(open-.10,open+.42,body*thick+.16*(1.-fallen));
@@ -240,7 +242,7 @@ vec4 fallingWater(float layer,vec3 tint,float sunshine){
  dense=max(dense,.93*(1.-smoothstep(.4,3.2,drop))*side);
  float px=fwidth(uv.x)*9.;
  dense=mix(dense,.70*tint.y,smoothstep(.6,2.5,px));
- float white=clamp(.10+1.35*body+.16*fallen,0.,1.);
+ float white=clamp(.09+1.28*body+.16*fallen+.18*(pulse-.5),0.,1.);
  float glassy=1.-smoothstep(.3,3.4,drop+2.*(strand-.5));
  // 水帘是白到暖灰：背阴处的天光偏蓝，底色往暖里配才不发青。
  vec3 c=mix(vec3(.50,.485,.45),vec3(.985,.965,.925),white);
@@ -345,7 +347,8 @@ void main(){
  float enter=max(max(tmin.x,tmin.y),max(tmin.z,.8)),leave=min(min(tmax.x,tmax.y),tmax.z);
  if(leave<=enter)discard;
  float ds=(leave-enter)/12.,t=enter+.5*ds;
- float total=0.,mass=0.,moment=0.,square=0.,skew=(.10+.55*wind)*.6,scale=1./max(5.,H*1.7);
+ // 把近地风投到瀑口横向。飞沫自冲击区向上翻，离开瀑脚后主要随风和水流漂移。
+ float total=0.,mass=0.,moment=0.,square=0.,skew=(.10+.55*wind)*.6*dot(axisU.xz,vec2(.912,.410)),scale=1./max(5.,H*1.7);
  // 足迹取屏幕像素张角和射线步长中的较大者。稀薄云边跳过采样，也沿用同一层级。
  float pixelArc=max(length(dFdx(dir)),length(dFdy(dir)));
  float lod=clamp(log2(max(1.,256.*scale*max(pixelArc*(enter+leave)*.62,ds*.044))),0.,4.);
@@ -362,8 +365,13 @@ void main(){
    mass+=w;
    moment+=w*sampleAt;
    square+=w*sampleAt*sampleAt;
-   vec2 flow=vec2(q.x*.75+q.y*.3,q.z*.3-q.y*.55-seconds*(1.1+H*.045))*scale*1.35;
-   float n=textureLod(field,flow,lod).r*.62+textureLod(field,vec2(q.x*.9-q.z*.15,q.y*1.5-seconds*2.1)*scale*1.9+.37,lod+.45).a*.38;
+   float jet=1.-smoothstep(.03,.58,run);
+   float speed=1.1+H*.045;
+   vec2 flow=vec2((q.x-skew*q.z)*.75+q.y*.23,q.z*.46+q.y*.68-seconds*speed)*scale*1.35;
+   vec2 billow=textureLod(field,flow,lod).ra;
+   vec2 fine=vec2(q.x*.9-q.z*.15,q.y*1.5+q.z*.35-seconds*2.1)*scale*1.9+.37;
+   float n=.63*billow.r+.37*textureLod(field,fine+.066*(billow-.5),lod+.45).a;
+   d*=1.+jet*(.38*billow.y-.13);
    // 噪声从外缘往里啃：浓处连成一片，稀处撕成丝缕。
    d=max(0.,d*(.20+2.2*n*n*1.5)-(1.-n)*.34);
    total+=d;

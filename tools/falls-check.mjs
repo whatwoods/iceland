@@ -154,7 +154,7 @@ for (const [u, v] of [[-54, 94], [-51, 152], [55, 155], [75, 216]]) {
 }
 assert(!skogaField(skoga.x, skoga.y));
 // 在冰川山麓补丁上检查梯段和休息台。各自投影到崖壁时，曾在同一段木梯内留下数米的缺级。
-const { skogafoss, gullfoss } = await import('../src/world/falls.js');
+const { skogafoss, gullfoss, svartifoss } = await import('../src/world/falls.js');
 const { LandmarkMesh } = await import('../src/world/site-mesh.js');
 for (const fine of [false, true]) {
   const terrain = (x, z) => geo.base(skoga.x + skoga.cs * x + skoga.sn * z, skoga.y + skoga.sn * x - skoga.cs * z);
@@ -277,6 +277,26 @@ for (const id of ['dettifoss', 'svartifoss']) {
     assert(at(85, 166) < 256 && at(wall, 166) < 256, '砾石滩在崖脚前抬起');
     assert(at(wall + 24, 166) > 292, '柱壁后缘没有接回台地');
   } else {
+    const h = site.size.height_m, base = Math.min(...[0, h*.5+4, h*.9+6, h*.28+4].map(z => at(0,z)));
+    for (const fine of [false, true]) {
+      const mesh = new LandmarkMesh();
+      svartifoss(mesh, site, fine, (x,z) => at(x,z) - base);
+      const pool = mesh.grids.find(g => g[4] === 94), foam = mesh.grids.find(g => g[4] === 93);
+      assert(mesh.grids.indexOf(pool) < mesh.grids.indexOf(foam), '潭面不能盖住白沫');
+      const level = pool[2](0,0)[1], center = foam[2](0,0);
+      for (let i = 0; i <= foam[0]; i++) {
+        const u = i / foam[0];
+        assert.deepEqual(foam[2](u,0), center, '白沫中心有空洞');
+        assert(Math.abs(foam[2](u,1)[1] - level) < .05, '白沫边缘离开水面');
+      }
+      const sheets = mesh.grids.filter(g => g[4] >= 90 && g[4] <= 92);
+      assert.equal(sheets.length, 3);
+      for (const [cols, rows, point] of sheets) for (let i = 0; i <= cols; i++) {
+        const u = i / cols, [x,y,z] = point(u,1);
+        assert(Math.hypot(x/9,(z+3)/6.5) < .76 && y < level, '水帘末端没有浸入潭面');
+        assert(point(u,1-1/rows)[1] > level, '最后一段水帘不应完全没入水中');
+      }
+    }
     for (let u = -10; u <= 10; u++) {
       assert(at(u, -6) < 215.8 && at(u, -2) < 215.5, '潭后的斜坡穿出柱廊');
     }

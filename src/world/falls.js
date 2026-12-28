@@ -184,8 +184,10 @@ export function sheet(m, lip, { drop, layers = 3, fine, throwOut = 2.4, spread =
 // 落水处的翻滚白沫，贴着水面向外散。
 export function boil(m, x, z, rx, rz, level, fine) {
   m.grid(fine ? 28 : 12, 6, (u, v) => {
-    const a = u * Math.PI * 2, r = .12 + .88 * v;
-    return [x + Math.cos(a) * rx * r, level + .5 * (1 - v) * (1 - v) * (1 + .5 * Math.sin(a * 5)), z + Math.sin(a) * rz * r];
+    // 只在落水区翻涌，中心闭合，外缘落回潭面。
+    const a = u * Math.PI * 2, rim = .085 * Math.sin(a * 3) + .052 * Math.sin(a * 7 + 2);
+    const r = v * (1 + v * rim), crest = (1 - v) ** 2 * (1 + .55 * Math.sin(a * 5) * Math.min(1, 4 * v));
+    return [x + Math.cos(a) * rx * r, level + .5 * crest, z + Math.sin(a) * rz * r];
   }, () => [1, 1, 1], 93);
 }
 
@@ -346,7 +348,7 @@ export function skogafoss(m, s, fine, groundAt) {
   sheet(m, (u) => {
     const x = (u - .5) * 32;
     return [x, h + .5 * fbm(u * 6, 2), -.6 + .8 * fbm(u * 5, 8)];
-  }, { drop: h - .4, fine, throwOut: 3.2, spread: .08, volume: 1.12 });
+  }, { drop: h - .4, fine, throwOut: 3.2, spread: .20, volume: 1.12 });
   m.grid(8, 14, (u, v) => {
     const x = (u - .5) * mix(31.6, 20, v), z = mix(-1.2, -56, v);
     return [x, mix(h + .2, groundAt(0, -58) + .2, ease(0, 1, v)), z];
@@ -817,12 +819,14 @@ export function svartifoss(m, s, fine, groundAt) {
   sheet(m, (u) => {
     const x = (u - .5) * 3.4;
     return [x, h - .2 + .15 * fbm(u * 7, 2), -8.6 + .3 * fbm(u * 5, 8), 0, 1];
-  }, { drop: h - .6, fine, throwOut: 2.2, spread: .28, volume: 1.05 });
-  boil(m, 0, -4.8, 5.5, 4, groundAt(0, -5) + .45, fine);
+  }, { drop: h - .18, fine, throwOut: 2.2, spread: .36, volume: 1.05 });
+  const pool = groundAt(0, -5) + .12;
   m.grid(18, 8, (u, v) => {
     const a = u * Math.PI * 2, x = Math.cos(a) * 9 * v, z = -3 + Math.sin(a) * 6.5 * v;
-    return [x, groundAt(x, z) + .12, z];
+    return [x, mix(pool, groundAt(x, z) + .12, ease(.76, 1, v)), z];
   }, 0x789094, 94);
+  // 透明水面不写深度，最后画泡沫，让它压在潭面上。
+  boil(m, 0, -4.8, 5.5, 4, pool + .012, fine);
   creek(m, groundAt, { from: 2, reach: 64, fine, calm: .85, center: (z) => -z * .14 + 2.4 * Math.sin(z * .13), width: (z) => 4.2 + Math.sin(z * .3) });
   // 崩下来的断柱碎块堆在崖脚和溪里：大的半埋着横躺，小的填缝。
   for (let i = 0; i < (fine ? 900 : 170); i++) {
