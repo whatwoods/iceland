@@ -34,7 +34,9 @@ const kinds = new Map([[0x545955, 'lamp'], [0xaca999, 'lamp'], [0xb3b9b7, 'rail'
 function readBatch(x, y, crossing) {
   const data = [];
   for (const m of town.root.children) {
-    if (!m.visible || !m.count) continue;
+    assert.equal(m.visible, m.count > 0, '地物批次可见性应与实例数一致');
+    if (!m.visible) continue;
+    assert.deepEqual(m.instanceMatrix.updateRanges, [{ start: 0, count: 16 * m.count }], '只更新本批实例');
     const g = m.geometry.attributes;
     const name = g.buildingInfo ? 'wall' : g.roofStyle ? 'roof' : g.treeSurface ? 'tree' : g.signSlot ? 'board'
       : m.material.isMeshBasicMaterial ? 'tunnel' : m.geometry.type === 'BoxGeometry' ? 'box' : m.instanceColor ? 'parked' : 'marker';

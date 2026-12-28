@@ -5,6 +5,7 @@ const cache = new WeakMap();
 const maxCut = 40;
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
+export { at as junctionStation };
 function at(arm, distance) {
   const { edge, dir } = arm;
   const station = dir > 0 ? distance : edge.length - distance;
@@ -222,6 +223,29 @@ function traceBoundary(plan,fine) {
   if (plan.tight) {
     ring.sort((a, b) => angle(a) - angle(b));
     for (const arm of plan.arms) arm.overlap = true;
+    // 裁满 40 米后，单车道匝道的中线仍可能落在双车道干线内。直到两侧路肩分开，
+    // 纵坡和内侧横断面共用。接回原坡需留 32 米，不能延伸到下一路口。
+    if (plan.main && plan.arms.length === 3) {
+      const ramp = plan.arms.find(a => !plan.main.includes(a));
+      const trunk = plan.main.find(a => a.cut === maxCut && ramp.cut === maxCut &&
+        Math.hypot(a.mx - ramp.mx, a.my - ramp.my) < a.half && a.edge.attr[3] === 2 && ramp.edge.attr[3] === 1);
+      if (trunk && [ramp, trunk].every(({ edge: e }) =>
+          !e.street && !e.village && !e.access && !e.attr[2] && !e.attr[4] && !e.attr[5])) {
+        const end = Math.min(trunk.edge.length, ramp.edge.length) - maxCut;
+        const width = trunk.half + ramp.half + shoulderWidth(trunk) + shoulderWidth(ramp);
+        let split = maxCut;
+        while (split < end) {
+          const a = at(trunk, split), b = at(ramp, split);
+          if (Math.hypot(a.x - b.x, a.y - b.y) > width) break;
+          split += 4;
+        }
+        if (end - split >= 32) {
+          const inner = Math.sign(trunk.ux * (ramp.my - trunk.my) - trunk.uy * (ramp.mx - trunk.mx));
+          ramp.fork = { other: trunk, end: split + 32, split, sign: -inner * ramp.dir };
+          trunk.fork = { other: ramp, split, sign: inner * trunk.dir };
+        }
+      }
+    }
     // 近端点有时插到另一条入路的口沿中间，切出缺少路面的楔形。
     // 沿该点的极角找到最外截面。缺口下的轮胎本已读取该支路，保持接触判定不变。
     for (const p of ring) for (const a of plan.arms) {

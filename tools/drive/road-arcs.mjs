@@ -93,6 +93,36 @@ async function paved(id, index) {
 await paved(21086, 71); // 1 号路，两端各约 26 米的稀疏长段。
 await paved(6362, 16); // 8770 号路，44.7° 短弯。
 
+// 41 号路两幅分流口，主路和匝道的口沿仍然交叠。检查实际发布的路口与接线顶点。
+for (const [main, ramp, dir] of [[21692, 5439, -1], [21701, 6639, 1]]) {
+  const arms = [main, ramp].map(id => junctionEnd(roads, roads.edges[id], dir));
+  const center = a => ({ x: a.s.x + a.s.dx * a.t, y: a.s.y + a.s.dy * a.t });
+  const { x, y } = center(arms[0]);
+  await focus(x, y);
+  const road = pavement(new Scene(), ground, { add(g) { for (const _ of g); } }, { u: { detailLevel: { value: 2 } } });
+  road.update(x, y, x, y, 0, 0);
+  const { geometry, position } = road.mesh, { position: p, section } = geometry.attributes;
+  const z = ground.roadHeight(arms[0].s, arms[0].t) + .04;
+  for (const a of arms) for (const [dx, dy] of [a.left, a.right]) {
+    const q = center(a);
+    let junction = false, lane = false;
+    for (let i = 0; i < p.count; i++) {
+      const px = x + position.x + p.getX(i), py = y - position.z - p.getZ(i);
+      if (Math.hypot(px - q.x + a.mx - dx, py - q.y + a.my - dy) > .001) continue;
+      if (section.getZ(i) > 4.5) continue;
+      assert(Math.abs(p.getY(i) - z) < .001, '分流口沿高差 ' + main);
+      if (section.getZ(i) < -1.5) {
+        lane = true;
+        const u = section.getX(i);
+        if (Math.sign(u) === a.fork.sign) assert(Math.abs(u) <= .88, '分流口内侧出现砾肩 ' + main);
+      } else junction = true;
+    }
+    assert(junction && lane, '分流口接线缺失 ' + main);
+  }
+  geometry.dispose();
+  road.mesh.material.dispose();
+}
+
 // 阿库雷里临水护栏，不能把弯道的一排短梁简化成一面笔直的碰撞墙。
 const rail = roads.edges[14754].segs[9];
 await focus(rail.x, rail.y);

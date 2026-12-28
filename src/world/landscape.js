@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { reliefSegments, useReliefGrid } from './local-relief.js';
-import { ringExtent, terrainGridGLSL } from './terrain-grid.js';
+import { groundFrustum, ringExtent, terrainGridGLSL } from './terrain-grid.js';
 import { detailInner, detailOuter, baseHeightGLSL } from './grid.js';
 import { landMaterial } from './land-material.js';
 import { fineGLSL, fineLayer } from './fine-relief.js';
@@ -37,8 +37,9 @@ uniform vec2 gridOrigin,detailCenter,bedOrigin,outerOrigin,center;
 float classAt(vec2 p){
   ivec2 a=ivec2(floor((p-gridOrigin)/100.+.5)), sz=textureSize(geoMaps,0).xy;
   if(any(lessThan(a,ivec2(0)))||a.x>=sz.x*2||a.y>=sz.y*2)return 0.;
-  int pair=int(texelFetch(geoMaps,ivec3(a.x/2,a.y%sz.y,a.y/sz.y),0).r*255.+.5);
-  return float(a.x%2==0?pair>>4:pair&15);
+  int layer=int(a.y>=sz.y);
+  int pair=int(texelFetch(geoMaps,ivec3(a.x>>1,a.y-layer*sz.y,layer),0).r*255.+.5);
+  return float((a.x&1)==0?pair>>4:pair&15);
 }
 float bedAt(int i){
   return texelFetch(bedMap,ivec2(i%${bedTextureWidth},i/${bedTextureWidth}),0).r;
@@ -123,7 +124,7 @@ float terrain(vec2 p){
 export const terrainVertex = `
       ${sampling}
       ${habitatVertexGLSL}
-      uniform vec2 origin;uniform float ringHalf;
+      uniform vec2 origin;uniform float ringHalf;uniform vec4 groundCone;
       ${terrainGridGLSL}
       out vec3 local;out vec3 landNormal;out vec2 xy,coastal;out float altitude,ridgeLight,terrainBend;uniform vec3 sun;uniform float seconds,detailLevel,wind;uniform sampler2D field;
       ${surfGLSL}
@@ -169,6 +170,13 @@ export const terrainVertex = `
           }
         }else{
           xy=gridVertex(position.xy,position.z);
+          // 竖直裁面与地形高度无关，留出相邻三角形和近岸浪的水平位移。
+          vec2 flatPos=(xy-origin)*vec2(1.,-1.);
+          vec2 offset=flatPos-cameraPosition.xz;
+          if(min(dot(offset,groundCone.xy),dot(offset,groundCone.zw)) < -2.*position.z-4.){
+            gl_Position=projectionMatrix*viewMatrix*vec4(flatPos.x,0.,flatPos.y,1.);
+            return;
+          }
           altitude=gridHeight(xy,position.z);
         }
         vegetationCover=landHabitat(xy);
@@ -362,6 +370,7 @@ export function landscape(scene, geo, ground, climate, geometry) {
     mirrorHeight: { value: 0 },
     mirrorValid: { value: 0 },
     ringHalf: { value: 32 },
+    groundCone: { value: new T.Vector4() },
     reflecting: { value: false },
     springBed: { value: new T.Vector4(0,0,0,0) },
     springAxis: { value: new T.Vector2() },
@@ -423,10 +432,14 @@ export function landscape(scene, geo, ground, climate, geometry) {
   patch.frustumCulled = false;
   patch.visible = false;
   scene.add(patch);
+  // 路面、车身和岩石先写深度，避免把它们下面的地表再着色一遍。
+  terrain.renderOrder = patch.renderOrder = 8;
+  terrain.material.onBeforeRender = (_, scene, camera) => groundFrustum(camera, uniforms.groundCone.value);
   terrain.frustumCulled = false;
   scene.add(terrain);
   const lid = new T.Mesh(new T.BufferGeometry(), terrain.material);
   lid.frustumCulled = lid.visible = false;
+  lid.renderOrder = terrain.renderOrder;
   terrain.add(lid);
   let currentCover;
   return {

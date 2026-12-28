@@ -3,7 +3,7 @@ import { junctionClearance, junctionEnd } from './road-junction.js';
 import { roadJoinNormal, vergeHeight } from './road-section.js';
 import { roadArcs, arcFrame, addArcRows } from './road-arc.js';
 import { treeStands } from './tree-stands.js';
-import { streetRangeAt, windowReach } from './planting-window.js';
+import { streetRangeAt, uploadInstances, windowReach } from './planting-window.js';
 import { buildingMaterial, fittingMaterial } from './building-material.js';
 import { roofGeometry, roofMaterial } from './house-roof.js';
 import { drawBuilding } from './building-form.js';
@@ -319,6 +319,7 @@ export function objects(scene, ground, jobs, climate) {
   ]) {
     const mesh = new T.InstancedMesh(geometry, material, max);
     mesh.count = 0;
+    mesh.visible = false;
     if (key === 'walls' || material === roofPaint || material === trees.leaves) mesh.layers.enable(2);
     if (material === trees.leaves) mesh.customDepthMaterial = trees.depth;
     mesh.frustumCulled = false;
@@ -591,7 +592,11 @@ export function objects(scene, ground, jobs, climate) {
         const gap = bends(s) ? 25 : 50;
         for (let d = (gap - (s.along % gap)) % gap; d < s.len; d += gap) {
           const t = d / s.len, p = arcFrame(s, t, roadArcs(ground.roads, s), roadFrame);
+          const ends = ground.sectionJoins(s.edge), station = s.along + d;
+          const fork = ends[0].fork || ends[1].fork;
           for (const side of [-1, 1]) {
+            // 两幅路肩分开前，干线内侧的桩会立在匝道上。
+            if (fork?.sign === side && (ends[0].fork ? station : s.edge.length - station) < fork.split) continue;
             const off = side * (s.half + .95),
               px = p.x + p.nx * off,
               py = p.y + p.ny * off;
@@ -731,25 +736,26 @@ export function objects(scene, ground, jobs, climate) {
       if (!target) continue;
       [mesh.instanceMatrix.array, target.matrix] = [target.matrix, mesh.instanceMatrix.array];
       mesh.count = counts[key];
-      mesh.instanceMatrix.needsUpdate = true;
+      mesh.visible = mesh.count > 0;
+      uploadInstances(mesh.instanceMatrix, mesh.count);
       if (mesh.instanceColor) {
         [mesh.instanceColor.array, target.color] = [target.color, mesh.instanceColor.array];
-        mesh.instanceColor.needsUpdate = true;
+        uploadInstances(mesh.instanceColor, mesh.count);
       }
       if (target.style) {
         const attribute = mesh.geometry.getAttribute('roofStyle');
         [attribute.array, target.style] = [target.style, attribute.array];
-        attribute.needsUpdate = true;
+        uploadInstances(attribute, mesh.count);
       }
     }
     [warnSlot.array, warnData] = [warnData, warnSlot.array];
-    warnSlot.needsUpdate = true;
+    uploadInstances(warnSlot, counts.warn);
     [uvSlot.array, slots] = [slots, uvSlot.array];
-    uvSlot.needsUpdate = true;
+    uploadInstances(uvSlot, counts.board);
     [wallInfo.array,wallData]=[wallData,wallInfo.array];
-    wallInfo.needsUpdate=true;
+    uploadInstances(wallInfo, counts.walls);
     [wallStyle.array, styleData]=[styleData, wallStyle.array];
-    wallStyle.needsUpdate=true;
+    uploadInstances(wallStyle, counts.walls);
     warnings.commit();
     signs.commit();
     fixtures.commit();

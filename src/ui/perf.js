@@ -76,13 +76,14 @@ export function perfPanel({ root, gl, gpu, read }) {
       line.textContent = Math.round(1000 / mean) + ' 帧　慢帧 ' + Math.round(1000 / slow) + '　' + state;
       if (level !== 'detail') return;
       draw();
-      const s = read();
+      const s = read(), output = s.width + '×' + s.height;
+      const scaled = s.scene && (s.scene.width !== s.width || s.scene.height !== s.height);
       rows.textContent = [
         ['帧间隔', ms(mean) + '，最慢 ' + ms(slow)],
         ['CPU', ms(busy) + '（物理 ' + ms(s.physics) + '，生成 ' + ms(s.generate) + '，绘制 ' + ms(s.submit) + '）'],
         ['显卡', gpuMs == null ? '这台设备测不到' : ms(gpuMs)],
         ['绘制', s.calls + ' 次，' + (s.triangles / 1e4).toFixed(1) + ' 万三角'],
-        ['画面', s.width + '×' + s.height + '，' + s.quality],
+        ['画面', (scaled ? s.scene.width + '×' + s.scene.height + ' / ' : '') + output + '，' + s.quality],
         ['对象', '贴图 ' + s.textures + '，网格 ' + s.geometries + '，程序 ' + s.programs],
         ['内存', performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : '测不到'],
         ['显卡型号', device],

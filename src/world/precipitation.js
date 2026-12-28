@@ -102,7 +102,8 @@ export function precipitation(scene, climate) {
       }`,
   }));
   mesh.onBeforeRender = (renderer) => {
-    u.viewport.value.set(renderer.domElement.width, renderer.domElement.height);
+    const size = renderer.getRenderTarget() ?? renderer.domElement;
+    u.viewport.value.set(size.width, size.height);
   };
   mesh.frustumCulled = false;
   mesh.renderOrder = 11;

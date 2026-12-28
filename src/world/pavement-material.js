@@ -336,7 +336,9 @@ void main(){
   bool loose_=v.z>.5&&v.z<1.5;
   vec4 rs=roadState(p,anchor,local.y,earth?1.1+lat*.2:lat,earth?.0:loose_?.45:1.,0.,1.-exposed);
   // 雪先填骨料之间的缝，再盖住顶；冰让柏油变深、发亮。
-      vec4 crust=vec4(.5);if(roadWx.y>0.)crust=texture2D(field,vec2(v.y*.117,v.x*5.2)+fract(anchor.x*.01));
+  // 里程和横向坐标已经固定在路段上，浮动原点切换时雪纹不跟着移动。
+  vec4 crust=vec4(.5);
+  if(roadWx.y>0.)crust=texture2D(field,vec2(v.y*.117,v.x*5.2));
   // 雪的边缘被轮胎压碎：石子尖先露出来，结块的地方留着
   float broken=(.5-mix(.5,relief,close))*.42+.34*(crust.r-.5)+.22*(aggregate.a-.5);
   float cover_=smoothstep(.20,.52,rs.x+broken*(1.-.8*rs.x));
@@ -464,7 +466,7 @@ void main(){
   // 人行道上积雪，踩实处露一点灰；路缘石立面留着。
   if((v.z<-.5 && v.z>-5.) || (v.z>-.4 && v.z<0. && lat>1.)){
     float walk_=N.y<.5?0.:winter*smoothstep(.02,.35,roadWx.y)*(.80+.14*smoothstep(.15,.85,shoulder+.4*(repair-.5)));
-    cover_=walk_;c=mix(c,vec3(.74,.78,.83)*(.87+.26*chips),walk_);
+    cover_=walk_;c=mix(c,vec3(.74,.78,.83)*(.98+.08*(aggregate.a-.5)+.04*grain),walk_);
   }
   float contactShadow=1.-carContact(local);
   // 持续降雪盖住了柏油，压实轮迹仍比两侧新雪少散射一部分天光和车灯光。

@@ -11,7 +11,7 @@ import { roadLife } from './world/road-life.js';
 import { landmarks, sights } from './world/landmarks.js';
 import { geothermal } from './world/geothermal.js';
 import * as T from 'three';
-import { forcedTier, deviceTier, profiles, adaptiveTier, sceneryStep } from './quality.js';
+import { forcedTier, gpuName, deviceTier, scenePixels, profiles, adaptiveTier, sceneryStep } from './quality.js';
 import { project, unproject, convergence } from './world/projection.js';
 import { Geography } from './world/data.js';
 import { Jobs, foreground, pumpJobs, travelBudget } from './world/jobs.js';
@@ -83,6 +83,7 @@ import { keyText } from './shell/settings.js';
 import { buzz, initHost, keepScreen } from './host.js';
 import { surroundings, roadContact } from './audio/field.js';
 import { createAudio } from './audio/index.js';
+import { prepareOutput } from './audio/out.js';
 import { updateLamps } from './world/lamps.js';
 import { nightLights } from './world/night-lights.js';
 const params = new URLSearchParams(location.search);
@@ -175,7 +176,7 @@ async function startGame() {
   timings.contextMs = performance.now() - renderAt;
   const gpu = gpuSamples(renderer.getContext()),
     adaptive = adaptiveTier();
-  const deviceProfile = deviceTier(renderer.getContext());
+  const chip = gpuName(context), deviceProfile = deviceTier(chip);
   let profile =
     forcedTier(params.get('quality')) || (settings.quality === 'auto' ? deviceProfile : settings.quality);
   const sharpness = () => Math.min(1.5, devicePixelRatio) * profiles[profile].scale * { low: 0.75, normal: 1, high: 1.25 }[settings.sharp];
@@ -205,7 +206,11 @@ async function startGame() {
   light.shadow.bias = -.00008;
   const env = climate(field, sun, light, ambient);
   const post = createPost(renderer);
-  const postTier = (tier) => ({ on: tier !== 'low' && post.supported, taa: tier === 'high', samples: tier === 'high' ? 0 : 4, bloom: tier === 'high' ? 5 : 4 });
+  const postTier = (tier) => ({
+    on: tier !== 'low' && post.supported, taa: tier === 'high',
+    samples: tier === 'high' ? 0 : 4, bloom: tier === 'high' ? 5 : 4,
+    pixels: scenePixels(chip, settings.sharp),
+  });
   post.setTier(postTier(profile));
   const sunlight = createSunlight(renderer, geo, env);
   Object.assign(env.u, photos.u);
@@ -482,8 +487,6 @@ async function startGame() {
     scenery.update(car.x, car.y, ox, oy, tier);
     generateMs += performance.now() - roadStart;
     const active = mode !== 'surface';
-    land.mesh.geometry = tier === 0 ? coarseGeometry : terrainGeometry;
-    land.uniforms.ringHalf.value = tier === 0 ? 12 : 32;
     scene.fog.density = env.u.mist.value * 0.83;
     scene.fog.color.setRGB(
       0.34 * env.u.daylight.value + 0.008,
@@ -647,7 +650,12 @@ async function startGame() {
     }
     wetRoad(camera, { h, tx, tz, slope }, car.x - ox, oy - car.y, on, 2, profile === 'high' ? 720 : 420, force);
   }
+  function terrainGrid(coarse) {
+    land.mesh.geometry = coarse ? coarseGeometry : terrainGeometry;
+    land.uniforms.ringHalf.value = coarse ? 12 : 32;
+  }
   function renderWorld(still = 0) {
+    terrainGrid(profile === 'low');
     detail.cull(camera);
     post.render(scene, camera, car.body, { dt: Math.min(.1, dtMs / 1000), time: performance.now() / 1000, daylight: env.u.daylight.value, still, sun });
   }
@@ -661,6 +669,7 @@ async function startGame() {
       frames: frameCount,
       frameMs: dtMs,
       drawCalls: post.info.calls,
+      sceneSize: [post.target?.width ?? canvas.width, post.target?.height ?? canvas.height],
       triangles: post.info.triangles,
       geometries: info.memory.geometries,
       textures: info.memory.textures,
@@ -732,7 +741,7 @@ async function startGame() {
       try {
         renderer.setPixelRatio(1);
         renderer.setSize(wide, Math.round(wide * 9 / 16), false);
-        post.resize();
+        post.resize(true);
         camera.aspect = 16 / 9;
         camera.updateProjectionMatrix();
         updateSunlight();
@@ -763,7 +772,7 @@ async function startGame() {
     try {
       renderer.setPixelRatio(1);
       renderer.setSize(width, Math.round(width*9/16), false);
-      post.resize();
+      post.resize(true);
       camera.aspect = 16 / 9;
       camera.updateProjectionMatrix();
       updateSunlight();
@@ -1019,6 +1028,16 @@ async function startGame() {
     document.body.classList.add('touring');
     ui.show('drive');
   }
+  // three 按渲染目标的色彩空间缓存程序。直接对画布预热会漏掉行车时用的线性版本。
+  function prepareWorld(root) {
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(post.target);
+    try {
+      renderer.compile(root, camera, scene);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
   function resolution(tier) {
     if (!boot) photos.change(tier).catch(console.error);
     profile = tier;
@@ -1083,7 +1102,7 @@ async function startGame() {
       replacement.km = car.km;
       replacement.body.visible = mode !== 'cockpit' && car.body.visible;
       replacement.setLowDetail(profile === 'low');
-      renderer.compile(replacement.body, camera, scene);
+      prepareWorld(replacement.body);
       clearRewind();
       scene.remove(car.body);
       car.cabin?.group.removeFromParent();
@@ -1682,7 +1701,8 @@ async function startGame() {
     root: document.getElementById('perf'), gl: renderer.getContext(), gpu,
     read: () => ({
       physics: timings.physicsMs || 0, generate: generateMs, submit: submitMs, calls: post.info.calls || 0, triangles: post.info.triangles || 0,
-      width: canvas.width, height: canvas.height, quality: { high: '精致', mid: '均衡', low: '流畅' }[profile],
+      width: canvas.width, height: canvas.height, scene: post.target,
+      quality: { high: '精致', mid: '均衡', low: '流畅' }[profile],
       textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs.length,
     }),
   });
@@ -1890,6 +1910,8 @@ async function startGame() {
         gpu.begin();
         updateSunlight();
         villageShadow(car.body.position, ox, oy, profile === 'high' && effects.shadows && mode !== 'surface');
+        // 96 像素车漆探针、湿路和水面倒影共用后视镜网格，局部地形补丁照常绘制。
+        terrainGrid(true);
         reflections.update(car.body, streetReflection(), transferring);
         rearGlass(car, camera, profile === 'high' && post.on && effects.reflection && mode === 'cockpit', performance.now(), transferring);
         wetPass(transferring);
@@ -1993,17 +2015,19 @@ async function startGame() {
   renderer.shadowMap.needsUpdate = true;
   timings.sceneReadyMs = performance.now();
   updateSunlight();
-  if (profile !== 'low') renderer.compile(scene, camera);
+  if (profile !== 'low') prepareWorld(scene);
   // 倒影目标使用线性颜色；在交出操控前编译水中和街窗中可见的地标材质。
   if (profile === 'high') reflections.prepare(sites.materials, camera);
   timings.firstDrawStartMs = performance.now();
   villageShadow(car.body.position, ox, oy, profile === 'high' && effects.shadows && mode !== 'surface');
+  terrainGrid(true);
   reflections.update(car.body, streetReflection(), false);
   renderWorld();
   timings.firstDrawMs = performance.now() - timings.firstDrawStartMs;
   const gl = renderer.getContext(),
     fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   gl.flush();
+  if (device.pc) prepareOutput();
   if (fence) {
     let status;
     while ((status = gl.clientWaitSync(fence, 0, 0)) === gl.TIMEOUT_EXPIRED) await frame();

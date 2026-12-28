@@ -6,7 +6,7 @@ import { foot } from './roads.js';
 import { arcHit, trimArcBank } from './road-arc.js';
 import { lowArch, roadElevation } from './road-grade.js';
 import { tunnelCover } from './tunnel-cover.js';
-import { junctionEnd, junctionSurface } from './road-junction.js';
+import { junctionEnd, junctionStation, junctionSurface } from './road-junction.js';
 import { profiledRoad, roadSurfaceHeight, setRoadSection, smoothFraction, vergeHeight } from './road-section.js';
 
 import { basinWater, waterline } from './harbours.js';
@@ -133,7 +133,15 @@ export class Ground {
     return h;
   }
   roadHeight(s, t) {
-    return roadElevation(this, s, t);
+    const base = roadElevation(this, s, t), edge = s.edge;
+    if (edge.attr[3] !== 1 || !profiledRoad(s)) return base;
+    const station = s.along + s.len * t, ends = this.sectionJoins(edge);
+    const fork = ends[0].fork || ends[1].fork;
+    if (!fork) return base;
+    const d = ends[0].fork ? station : edge.length - station;
+    if (d >= fork.end) return base;
+    const q = junctionStation(fork.other, d);
+    return base + (roadElevation(this, q.s, q.t) - base) * smoothFraction((fork.end - d) / (fork.end - fork.split));
   }
   sectionJoins(edge) {
     let ends = this.sectionEnds.get(edge);
@@ -143,7 +151,7 @@ export class Ground {
       if (!arm) return { cut: -Infinity, normal: null };
       const node = dir > 0 ? edge.a : edge.b;
       const through = arm.through && this.roads.links[node].every(([other]) => !(other.attr[4] || other.attr[5]));
-      return { cut: through ? -Infinity : arm.cut, normal: through ? arm.normal : null };
+      return { cut: through ? -Infinity : arm.cut, normal: through ? arm.normal : null, fork: arm.fork };
     });
     this.sectionEnds.set(edge, ends);
     return ends;
@@ -153,7 +161,9 @@ export class Ground {
     const edge = s.edge,
       station = s.along + s.len * t,
       ends = this.sectionJoins(edge);
-    const toJunction = Math.min(station - ends[0].cut, edge.length - station - ends[1].cut);
+    const a = ends[0], b = ends[1];
+    const toJunction = Math.min(station - (a.fork?.sign === sign ? a.fork.split : a.cut),
+      edge.length - station - (b.fork?.sign === sign ? b.fork.split : b.cut));
     const fade = smoothFraction((toJunction - 0.08) / 12);
     if (!fade) return setRoadSection(out, s, center, 0, 0, 0);
     // 每隔约32米从中心向两侧取原始高程。弯道接点沿共同的法向采样，两段共用同一截面。

@@ -133,7 +133,7 @@ uniform vec2 eye;uniform vec3 band;uniform float shell,winter,hairs;
 #ifdef DETAIL
  uniform vec4 nearCar[4],nearWay[4],underCar;
 #endif
-varying vec3 pos,norm;varying vec2 skin;varying vec4 trait;varying float above;
+varying vec3 pos,norm,skin;varying vec4 trait;varying float above;
 void main(){
  mat3 m=mat3(instanceMatrix);vec3 ctr=instanceMatrix[3].xyz;
  float d=length(ctr.xz-eye);
@@ -181,10 +181,10 @@ void main(){
  #endif
  float near=(1.-smoothstep(12.,19.,d))*(1.-.6*lavaTrait.w)*(1.-winter)*hairs;
  if(shell>0.&&near<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
- skin=st.xy*size.xz;trait=lavaTrait;trait.x=abs(trait.x);
- if(lavaTrait.w>.9&&band.x<0.)skin*=.78+.44*fract(lavaTrait.z*5.37);
+ skin=vec3(st.xy*size.xz,shell*near);trait=lavaTrait;trait.x=abs(trait.x);
+ if(lavaTrait.w>.9&&band.x<0.)skin.xy*=.78+.44*fract(lavaTrait.z*5.37);
  norm=m*(N/scale2);
- p+=normalize(norm)*shell*near;
+ p+=normalize(norm)*skin.z;
  vec4 wp=modelMatrix*vec4(p,1.);pos=wp.xyz;
  gl_Position=projectionMatrix*viewMatrix*wp;}`;
 
@@ -202,14 +202,15 @@ const fragmentShader = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL 
  uniform vec4 nearCar[4],nearWay[4],underCar;
 #endif
 uniform sampler2D mossMap,rockMap;uniform vec2 stoneBlend;uniform float cameraRange,ditherPhase,shell;
-varying vec3 pos,norm;varying vec2 skin;varying vec4 trait;varying float above;
+varying vec3 pos,norm,skin;varying vec4 trait;varying float above;
 void main(){
  vec3 N=normalize(norm);
- vec2 st=skin+trait.z*vec2(17.,29.);
- vec2 dx=dFdx(skin),dy=dFdy(skin);
+ vec2 st=skin.xy+trait.z*vec2(17.,29.);
+ vec2 dx=dFdx(skin.xy),dy=dFdy(skin.xy);
  vec4 wear=textureGrad(field,st*.11,dx*.11,dy*.11);
  vec3 tuft=mix(vec3(.502),textureGrad(mossMap,st*.42,dx*.51,dy*.51).rgb,stoneBlend.x);
- vec2 cushion=st*.13+wear.rg*.016;
+ // 三层共用苔纹会把亮斑重复成排。按绒片实际高度错开斑点，退远收拢时仍贴回原位。
+ vec2 cushion=st*.13+wear.rg*.016+skin.z*vec2(.33,-.19);
  float patchy=mix(.502,textureGrad(mossMap,cushion,dFdx(cushion),dFdy(cushion)).b,stoneBlend.x);
  float dist=length(pos-cameraPosition);
  // 按照片取样的灰绿绒苔：偏灰、低饱和，团与团之间略黄或发白。

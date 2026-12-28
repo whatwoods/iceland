@@ -96,7 +96,6 @@ Sample scan(int layer,vec2 uv,vec2 gradientsX,vec2 gradientsY,Footprint broadUV,
  vec2 d=vec2(1.-2.*flip);
  f=mix(f,1.-f,flip);
  vec2 a=base+flip;
- vec2 corners[3]=vec2[3](a,a+vec2(d.x,0),a+vec2(0,d.y));
  vec3 weights=vec3(1.-f.x-f.y,f.x,f.y);
  float top=max(weights.x,max(weights.y,weights.z));
  vec4 c=vec4(0),r=vec4(0);float total=0.;
@@ -104,7 +103,9 @@ Sample scan(int layer,vec2 uv,vec2 gradientsX,vec2 gradientsY,Footprint broadUV,
  float zoom=(layer==1||layer==2||layer==7)?2.:1.;
  for(int i=0;i<3;i++){
    if(weights[i]<top-.24)continue;
-   vec3 st=vec3(uv*zoom+jitter(corners[i]),float(layer));
+   // ANGLE 的 D3D11 编译器会把动态索引的局部角点数组编译成无效字节码。
+   vec2 corner=i==0?a:i==1?a+vec2(d.x,0.):a+vec2(0.,d.y);
+   vec3 st=vec3(uv*zoom+jitter(corner),float(layer));
    vec4 q=textureGrad(photoGround,st,gradientsX*zoom,gradientsY*zoom);
    float k=max(0.,weights[i]-top+.24*(.35+.65*q.a));
    k*=k;

@@ -65,3 +65,20 @@ export function gridHeight(ground, x, y, cx, cy, s, ringHalf) {
   const h = ground.height(x,y);
   return h + (parent-h)*w*w*(3-2*w);
 }
+
+// 将视锥的四条边投到水平面。俯瞰、仰视时若看得到正下方或正上方，保留整圈。
+export function groundFrustum(camera, out) {
+  const m = camera.matrixWorld.elements, p = camera.projectionMatrix.elements;
+  const fx = -m[8], fz = -m[10];
+  let left = Infinity, right = -Infinity;
+  for (let i = 0; i < 4; i++) {
+    const u = ((i & 1 ? 1 : -1) + p[8]) / p[0], v = ((i & 2 ? 1 : -1) + p[9]) / p[5];
+    const x = fx + u*m[0] + v*m[4], z = fz + u*m[2] + v*m[6];
+    const forward = x*fx + z*fz;
+    if (forward <= 0 || !camera.isPerspectiveCamera) return out.set(0,0,0,0);
+    const side = (fx*z - fz*x) / forward, length = Math.hypot(x,z);
+    if (side < left) { left = side; out.x = -z/length; out.y = x/length; }
+    if (side > right) { right = side; out.z = z/length; out.w = -x/length; }
+  }
+  return out;
+}

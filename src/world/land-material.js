@@ -119,6 +119,7 @@ bool underPatch(){
  // 边缘和底层三角折线不完全重合，留一格重叠封住掠视像素缝。
  return min(min(r.x,r.y),patchRegion.z-1.-max(r.x,r.y))>1.;
 }
+vec3 waterBed(float visibility){return illuminate(vec3(.17,.168,.162),.6,visibility);}
 #if LOW_TERRAIN == 1
 void main(){
  if(underPatch())discard;
@@ -158,7 +159,7 @@ void main(){
  vec2 groundMeters=vec2(local.x,-local.z);
  // 整片都是水的像素不算地面。
  if(lake>.99||(sea>.99&&coast<-8.)){
-  visibility=localSunlight(local);col=lampBase=illuminate(vec3(.17,.168,.162),.6,visibility);
+  visibility=localSunlight(local);col=lampBase=waterBed(visibility);
  }else{
  Hillside hill=hillside(xy,altitude,N,d,float(id==2));
  N=hillNormal(N,hill);
@@ -256,6 +257,13 @@ void main(){
 }
 #else
 ${braidCoverGLSL}
+// 只保留前两层的（权重，层号）。按层号从小到大比较，同权时先到的层优先。
+void rankLayer(inout vec2 top,inout vec2 next,float weight,float layer){
+ vec2 candidate=vec2(weight,layer);
+ bool wins=weight>top.x;
+ next=wins?top:(weight>next.x?candidate:next);
+ top=wins?candidate:top;
+}
 void main(){
  if(underPatch())discard;
  int id=int(classAt(xy));if(debugMap){pixel=vec4(palette[id],1);return;}
@@ -306,13 +314,15 @@ void main(){
  float lagoonShore=1.-smoothstep(1600.,4800.,length(xy-vec2(637702.,397165.)));
  // 四角都是水、离岸够远：整段地面的取图和混合都不走，直接画水。
  bool lakeOnly=slope<.002&&all(equal(ids,ivec4(1)))&&(altitude<10.||length(xy-vec2(637702.,397165.))>11000.)&&(altitude<.5||lagoonShore<.01)&&length(xy-vec2(474557.9,336455.6))>300.&&length(xy-vec2(296191.56,498726.18))>52.;
- bool openWaterOnly=dryTown<.01&&(lakeOnly||(fringe<-max(7.,waterPixel.edge)&&altitude<1.1&&all(lessThan(ids,ivec4(2)))));
+ // 泊位比百米地类格窄。港内按实际水线决定水底，避免透过浅水看见岸上的草纹。
+ float seaCover=sea*(1.-smoothstep(1.1,4.2,altitude)),portWater=port*seaCover;
+ bool openWaterOnly=dryTown<.01&&(lakeOnly||portWater>=1.||(fringe<-max(7.,waterPixel.edge)&&altitude<1.1&&all(lessThan(ids,ivec4(2)))));
  // 湖面本身不进倒影图，否则远处的水域格在倒影里是一个个方块。
  if(reflecting&&lakeOnly)discard;
  if(openWaterOnly){
   inland=float(lakeOnly);
   if(!reflecting)visibility=localSunlight(local);
-  col=lampBase=illuminate(vec3(.17,.168,.162),.6,visibility);
+  col=lampBase=waterBed(visibility);
  }else{
  sandCover*=1.-port;
  float carpark=float(reynisParking(xy));
@@ -346,32 +356,35 @@ void main(){
    float weathering=.47*middle.a+.35*stones.r+.18*macro.a-.23*frame.x;
    snowCover*=mix(1.,rockSnow(ledge,weathering),winter);
  }
- float steep=cliff*(1.-max(ice,snowCover));
+ float bare=1.-max(ice,snowCover);
+ float steep=cliff*bare;
  float urban=weight(ids,w,8);
- float weights[9];
- weights[0]=moss;weights[1]=sandCover;weights[2]=max(rock*(1.-moss),urban);
- weights[3]=max(.001,1.-moss-rock-sandCover-urban);weights[4]=0.;
- weights[5]=rhyolite*max(rock,cliff);weights[6]=hot;
- weights[7]=snowCover;weights[8]=ice;
- for(int i=0;i<5;i++)weights[i]*=(1.-max(hot,rhyolite*rock));
- for(int i=0;i<7;i++)weights[i]*=(1.-max(ice,snowCover));
- int first=0,second=1;
- for(int i=1;i<9;i++)if(weights[i]>weights[first])first=i;
- second=first==0?1:0;
- for(int i=0;i<9;i++)if(i!=first&&weights[i]>weights[second])second=i;
+ vec4 ground=vec4(moss,sandCover,max(rock*(1.-moss),urban),max(.001,1.-moss-rock-sandCover-urban));
+ ground*=1.-max(hot,rhyolite*rock);
+ ground*=bare;
+ vec2 top=vec2(ground.x,0.),next=vec2(ground.y,1.);
+ if(ground.y>ground.x){next=top;top=vec2(ground.y,1.);}
+ rankLayer(top,next,ground.z,2.);
+ rankLayer(top,next,ground.w,3.);
+ rankLayer(top,next,0.,4.);
+ rankLayer(top,next,rhyolite*max(rock,cliff)*bare,5.);
+ rankLayer(top,next,hot*bare,6.);
+ rankLayer(top,next,snowCover,7.);
+ rankLayer(top,next,ice,8.);
+ int first=int(top.y),second=int(next.y);
  vec2 baseUV=uvLocal*.29+fract(mod(origin,100.)*.29);
  vec2 du=dFdx(uvLocal)*.29,dv=dFdy(uvLocal)*.29;
  Footprint broadUV,toneUV;
  tileFootprints(uvLocal,origin,rot,macro,basin,dist,broadUV,toneUV);
  Sample material=Sample(vec3(0.),vec4(.5,.5,.78,.96),0.);
  float mw=first==0?1.:0.;
- int layers=steep>=.999?0:(weights[second]>.008?2:1);
+ int layers=steep>=.999?0:(next.x>.008?2:1);
  for(int i=0;i<layers;i++){
    int id=i==0?first:second;
    Sample layer=scan(id,baseUV,du,dv,broadUV,toneUV,dist);
    if(i==0)material=layer;
    else{
-     float share=weights[second]/(weights[first]+weights[second]);
+     float share=next.x/(top.x+next.x);
      float blend=smoothstep(.12,.88,share+(layer.height-material.height)*.43);
      material.color=mix(material.color,layer.color,blend);
      material.response=mix(material.response,layer.response,blend);
@@ -381,7 +394,6 @@ void main(){
  col=material.color*(.94+.24*basin.r+.28*macro.r);
  col*=mix(vec3(1.),vec3(1.11,.71,.47),mw*autumn*(.49+.51*middle.r));
  col*=mix(vec3(1.),vec3(.82,.95,.80),float(first==3)*(.28+.46*macro.r));
- float bare=1.-max(snowCover,ice);
  float medium=smoothstep(10.,220.,dist);
  inland=lakeBoundary(xy,base,ids,weight(ids,w,1),surveyUV,aerialColor,dist)*(1.-smoothstep(.002,.048,slope));
  if(fallsDry(xy,altitude))inland=0.;
@@ -519,8 +531,9 @@ void main(){
    col=mix(col,illuminate(bank,diffuse,visibility),creekBank*(1.-snowCover));
    inland*=1.-creekBank;
  }
+ if(portWater>0.)col=mix(col,waterBed(visibility),portWater);
  }
- float water=max(inland,sea*(1.-smoothstep(1.1,4.2,altitude)));
+ float water=max(inland,seaCover);
  if(water>.015&&!reflecting){
    int code=riverCode(xy);
    Water w;

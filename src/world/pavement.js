@@ -214,7 +214,7 @@ export function pavement(scene, world, jobs, climate) {
       indices.append(previous[2], i, count, (base - p) / 3);
       return true;
     }
-    const profile = {};
+    const profile = {}, adjacent = {};
     const offsets = new Float64Array(10);
     const rows = [], heights = [], guideRows = [], frame = {};
     const capital = Math.hypot(x - 358000, y - 407500) < 5900;
@@ -339,15 +339,20 @@ export function pavement(scene, world, jobs, climate) {
       const walk = s.edge.village ? .83 : 1.48;
       const edge = side + (s.edge.street && !raisedWalk ? walk : 0);
       if (shaped && highT>lowT) {
+        const ends = ground.sectionJoins(e);
+        const fork = ends[0].fork || ends[1].fork;
         const columns = nearBank ? 10 : drawBank ? 7 : 3;
         for (let j = 0; j < rows.length; j++) {
           const t = rows[j];
           const norm = j === 0 ? start : j === rows.length - 1 ? end : left;
           const { x: px, y: py, nx, ny } = arcFrame(s, t, arcs, frame, norm);
+          const center = ground.roadHeight(s, t) + .04;
           const blend = nearBank ? Math.max(0, Math.min(1, (nearRange-Math.hypot(px-x,py-y))/72)) : 0;
           for (const sign of [-1, 1]) {
-            ground.roadSection(s, t, sign, profile);
+            ground.roadSection(s, t, sign, profile, center);
             const rim = s.half + profile.shoulder, reach = profile.fillWidth;
+            // 重叠处的内侧路肩仍是通车面，沿用路口柏油的横向范围。分开后再显出边线和砾肩。
+            const paintHalf = fork?.sign === sign ? s.half + (rim / .88 - s.half) * (1 - profile.shapeWeight) : s.half;
             offsets[0] = 0;
             offsets[1] = s.half;
             offsets[2] = offsets[3] = rim;
@@ -361,6 +366,14 @@ export function pavement(scene, world, jobs, climate) {
                 offsets[8] = rim + bank + .85 * (reach - bank);
               }
               offsets[columns - 1] = rim + reach;
+              // 分流后沟坡逐渐展开，但不能越过两条中线的中点盖住相邻车道。
+              if (fork?.sign === sign && reach) {
+                const q = ground.roads.nearest(px, py, 2 * (rim + reach), adjacent, fork.other.edge.segs);
+                if (q) {
+                  const limit = Math.max(rim, q.d * .5);
+                  for (let i = 4; i < columns; i++) offsets[i] = Math.min(offsets[i], limit);
+                }
+              }
             }
             let bankZ = 0, toeZ = 0;
             for (let col = 0; col < columns; col++) {
@@ -384,7 +397,7 @@ export function pavement(scene, world, jobs, climate) {
               }
               positions.push(wx - x, h, y - wy);
               const drainage = col === 4 ? Math.min(1, profile.ditchDepth * 2.8) : 0;
-              section.push(soil ? u : side / s.half, s.along + s.len * t, soil ? 4.55 + .38 * drainage : -2 - materialId);
+              section.push(soil ? u : side / paintHalf, s.along + s.len * t, soil ? 4.55 + .38 * drainage : -2 - materialId);
               if (j && col !== 0 && col !== 3) {
                 const b = positions.length / 3 - 1, a = b - 2 * columns;
                 indices.push(a - 1, a, b - 1, a, b, b - 1);

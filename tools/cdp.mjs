@@ -68,6 +68,8 @@ export async function withBrowser(run) {
       '--use-angle=swiftshader',
       '--enable-unsafe-swiftshader',
     );
+  if (!software && process.platform === 'darwin' && process.env.CHROME_BIN?.endsWith('/chrome-headless-shell'))
+    args.push('--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=metal', '--mute-audio');
   const chrome = port ? null : spawn(
     process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     [...args, 'about:blank'],
@@ -134,7 +136,7 @@ export async function withBrowser(run) {
         width,
         height,
         deviceScaleFactor: Number(process.env.DPR) || 1,
-        mobile: true,
+        mobile: process.env.DESKTOP !== '1',
       });
     }
     async function evaluate(expression, timeout = 600000) {

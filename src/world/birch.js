@@ -325,6 +325,7 @@ export function treePlacements(batches) {
         for (let j = 0; j < 3; j++) color[slot * 3 + j] = active.color[i * 3 + j];
       }
       for (const mesh of meshes) {
+        mesh.visible = mesh.count > 0;
         uploadInstances(mesh.instanceMatrix, mesh.count);
         uploadInstances(mesh.instanceColor, mesh.count);
         uploadInstances(mesh.geometry.attributes.treeReach, mesh.count);

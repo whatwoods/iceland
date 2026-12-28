@@ -15,9 +15,18 @@ export function atDetail(level, low, mid, high) {
 const forcedTiers = new Map([['流畅', 'low'], ['均衡', 'mid'], ['精致', 'high']]);
 export const forcedTier = (value) => Object.prototype.hasOwnProperty.call(profiles,value) ? value : forcedTiers.get(value);
 
-export function deviceTier(gl) {
+export function gpuName(gl) {
   const ext = gl.getExtension('WEBGL_debug_renderer_info');
-  const gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  return gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+}
+
+// 基础款 M3 的精致档按约 130 万像素着色，历史图保留输出尺寸。更清楚和拍照用全分辨率。
+export function scenePixels(gpu, sharp) {
+  if (sharp === 'high' || !/Apple M3\b(?! Pro| Max| Ultra)/i.test(gpu)) return Infinity;
+  return 1440 * 900 * (sharp === 'low' ? .75 ** 2 : 1);
+}
+
+export function deviceTier(gpu) {
   const cores = navigator.hardwareConcurrency || 4;
   const memory = navigator.deviceMemory;
   const pixels = screen.width * screen.height * (devicePixelRatio || 1) ** 2;
