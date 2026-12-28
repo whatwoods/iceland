@@ -30,19 +30,23 @@ export function deviceTier(gl) {
 // 只在连续驾驶时累计。降档观察半秒，升档需要十二秒余量，并在切档后重新计时。
 export function adaptiveTier() {
   const tiers = ['low', 'mid', 'high'];
-  let elapsed = 0, samples = 0, headroom = 0;
-  function reset() { elapsed = samples = headroom = 0; }
+  let elapsed = 0, samples = 0, longest = 0, headroom = 0;
+  function reset() { elapsed = samples = longest = headroom = 0; }
   return {
     reset,
     sample(tier, dt) {
-      elapsed += Math.min(dt, 0.25);
+      const duration = Math.min(dt, .25);
+      elapsed += duration;
+      longest = Math.max(longest, duration);
       samples++;
       if (elapsed < 0.5) return tier;
       const mean = elapsed / samples, index = tiers.indexOf(tier);
       headroom = mean < 0.0185 ? headroom + elapsed : 0;
-      const next = mean > 0.029 ? Math.max(0, index - 1)
+      // 偶尔一次编译或加载停顿不触发降档。升档仍要求整段时间都留有余量。
+      const sustained = (elapsed - longest) / (samples - 1);
+      const next = sustained > 0.029 ? Math.max(0, index - 1)
         : headroom >= 12 ? Math.min(2, index + 1) : index;
-      elapsed = samples = 0;
+      elapsed = samples = longest = 0;
       if (next !== index) reset();
       return tiers[next];
     },
