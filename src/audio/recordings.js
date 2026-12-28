@@ -18,14 +18,15 @@ export function recordings(ctx, n) {
     }
     return buffers.get(name);
   }
-  function hit(to, name, gain, rate) {
+  function hit(to, name, gain, rate, pan = 0) {
     const b = get(name);
-    if (!b || shots.size >= 4) return;
-    const v = source(ctx, to, name, b, rate);
+    if (!b || shots.size >= 4) return false;
+    const v = source(ctx, to, name, b, rate, pan);
     v.gain.value = gain;
     shots.add(v);
     v.src.addEventListener('ended', () => shots.delete(v));
     v.src.start(ctx.currentTime);
+    return true;
   }
   function play(to, name, amount, rate = 1, fade = .09) {
     const t = ctx.currentTime;
@@ -60,6 +61,9 @@ export function recordings(ctx, n) {
   return {
     enable(on) { enabled = on; if (!on) stop(); },
     has: name => active.has(name),
+    strike(name, gain, rate, pan) {
+      return enabled && hit(n.chassis, name, gain, rate, pan);
+    },
     update(f, audible, level) {
       if (!enabled || !audible || f.mode === 'quiet') {
         if (lastCar) stop();
@@ -95,7 +99,11 @@ export function recordings(ctx, n) {
       play(n.chassis, 'drift', .27 * roll * snow, rate, .046);
       play(n.chassis, 'ice', .17 * roll * ice, rate, .057);
       play(n.chassis, 'wet', .215 * roll * (wet * (tar + .45 * grass) + water), rate, .057);
-      if (road && speed > 2) { get('flood1'); get('flood2'); }
+      if (road && speed > 2) {
+        get('flood1'); get('flood2');
+        get('joint'); get('joint2');
+        if (gravel + sand + lava > 0 || f.shoulder) { get('chip'); get('chip2'); }
+      }
       if (road && car === lastCar && splashes < f.splashes && t > lastSplash + .32) {
         hit(n.chassis, ++alternative % 2 ? 'flood1' : 'flood2', .64 * unit(speed / 14), .84 + .23 * v);
         lastSplash = t;

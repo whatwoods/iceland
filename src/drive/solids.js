@@ -38,7 +38,8 @@ export function buildSolids(ground, objects, x, y, R = 90) {
         if (Math.abs(mx - x) > R || Math.abs(my - y) > R) continue;
         if (tunnel) { tubes.push([s, i / count, (i + 1) / count, off]); continue; }
         const span = objects.railSpan(ground, s, t, sign);
-        if (span) wall(span.ax, span.ay, span.bx, span.by, span.bottom, span.top, 'rail');
+        if (span) for (const beam of span.parts || [span])
+          wall(beam.ax, beam.ay, beam.bx, beam.by, span.bottom, span.top, 'rail');
       }
     }
   }

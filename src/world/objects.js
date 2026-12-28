@@ -1,6 +1,7 @@
 import { TUNNEL_SPACING, tunnelSpan } from './road-tunnel.js';
 import { junctionClearance, junctionEnd } from './road-junction.js';
 import { roadJoinNormal, vergeHeight } from './road-section.js';
+import { roadArcs, arcFrame, addArcRows } from './road-arc.js';
 import { treeStands } from './tree-stands.js';
 import { streetRangeAt, windowReach } from './planting-window.js';
 import { buildingMaterial, fittingMaterial } from './building-material.js';
@@ -87,21 +88,24 @@ function crossesLane(q, x, y, height, ground) {
     Math.abs(ground.roadHeight(q, u) - height) < 1.6;
 }
 
+const railCenter = {};
 // 渲染、碰撞、近墙声和路遇共用护栏的起终点。按护栏自己的位置取相邻车道，不随玩家移动改变。
 export function railSpan(ground, s, t, side) {
   const edge = s.edge;
   if (edge.attr[5]) return null;
   const count = Math.ceil(s.len / 12), i = Math.min(count - 1, Math.floor(t * count));
-  const mid = (i + .5) / count, x = s.x + s.dx * mid, y = s.y + s.dy * mid;
-  const nx = -s.dy / s.len, ny = s.dx / s.len, off = (s.half + .85) * side;
+  const mid = (i + .5) / count, arcs = roadArcs(ground.roads, s);
+  const { x, y, nx, ny } = arcFrame(s, mid, arcs, railCenter);
+  const off = (s.half + .85) * side;
   const height = ground.roadHeight(s, mid), bridge = edge.attr[4];
   if (!bridge && height - ground.geo.base(x + nx * side * (s.half + 4.5), y + ny * side * (s.half + 4.5)) <= 2.4) return null;
   if (junctionClearance(ground.roads, s, x + nx * off, y + ny * off) <= .18 + .5 * s.len / count) return null;
-  const t0 = i / count, t1 = (i + 1) / count, left = [nx, ny];
+  const t0 = i / count, t1 = (i + 1) / count, left = [-s.dy / s.len, s.dx / s.len];
   const a = i === 0 ? roadJoinNormal(ground.roads, s, false, left) : left;
   const b = i + 1 === count ? roadJoinNormal(ground.roads, s, true, left) : left;
-  const ax = s.x + s.dx * t0 + a[0] * off, ay = s.y + s.dy * t0 + a[1] * off;
-  const bx = s.x + s.dx * t1 + b[0] * off, by = s.y + s.dy * t1 + b[1] * off;
+  const start = arcFrame(s, t0, arcs, {}, a), end = arcFrame(s, t1, arcs, {}, b);
+  const ax = start.x + start.nx * off, ay = start.y + start.ny * off;
+  const bx = end.x + end.nx * off, by = end.y + end.ny * off;
   let bottom = height + (bridge ? .5 : -.4);
   for (const q of ground.roads.segments(x, y, 24)) {
     if (q.edge === edge) continue;
@@ -117,7 +121,24 @@ export function railSpan(ground, s, t, side) {
       }
     }
   }
-  return bottom >= height + .95 ? null : { ax, ay, bx, by, t0, t1, bottom, top: height + .95 };
+  if (bottom >= height + .95) return null;
+  const span = { ax, ay, bx, by, t0, t1, bottom, top: height + .95 };
+  if (arcs) {
+    const rows = [t0, t1];
+    addArcRows(rows, s, arcs);
+    if (rows.length > 2) {
+      span.parts = [];
+      let px = ax, py = ay;
+      for (let j = 1; j < rows.length; j++) {
+        const p = j + 1 === rows.length ? end : arcFrame(s, rows[j], arcs, {});
+        const qx = p.x + p.nx * off, qy = p.y + p.ny * off;
+        span.parts.push({ ax: px, ay: py, bx: qx, by: qy, t0: rows[j - 1], t1: rows[j] });
+        px = qx;
+        py = qy;
+      }
+    }
+  }
+  return span;
 }
 export function rail(ground, s, t, side) {
   return !!railSpan(ground, s, t, side);
@@ -339,7 +360,7 @@ export function objects(scene, ground, jobs, climate) {
     tag = '',
     bx = 0,
     by = 0;
-  const temp = new T.Object3D(),
+  const roadFrame = {}, temp = new T.Object3D(),
     color = new T.Color();
   // 生成器随时可能被取消，直到同一原点的所有批次就绪才一次交换缓冲。
   const staging = {};
@@ -569,14 +590,14 @@ export function objects(scene, ground, jobs, climate) {
       if (attr[0] && !attr[4] && !attr[5] && !s.edge.street) {
         const gap = bends(s) ? 25 : 50;
         for (let d = (gap - (s.along % gap)) % gap; d < s.len; d += gap) {
+          const t = d / s.len, p = arcFrame(s, t, roadArcs(ground.roads, s), roadFrame);
           for (const side of [-1, 1]) {
-            const t = d / s.len,
-              off = side * (s.half + .95),
-              px = s.x + s.dx * t - uy * off,
-              py = s.y + s.dy * t + ux * off;
+            const off = side * (s.half + .95),
+              px = p.x + p.nx * off,
+              py = p.y + p.ny * off;
             if (junctionClearance(ground.roads,s,px,py)<.35) continue;
             const z = vergeAt(s, t, off, px, py);
-            add('marker', px, py, z - .03, 0.14, 1.22, 0.11, -a);
+            add('marker', px, py, z - .03, 0.14, 1.22, 0.11, -Math.atan2(p.ny,-p.nx));
           }
         }
       }
@@ -587,13 +608,14 @@ export function objects(scene, ground, jobs, climate) {
         const signAt = Math.max(16 + 1.5 * s.half, (mouth?.cut || 0) + s.half + 6);
         if (s.along <= signAt && signAt < s.along + s.len) {
           const t = (signAt - s.along) / s.len, off = -(s.half + 2.3);
-          const px = s.x + s.dx*t - uy*off, py = s.y + s.dy*t + ux*off;
+          const p = arcFrame(s, t, roadArcs(ground.roads, s), roadFrame);
+          const px = p.x + p.nx*off, py = p.y + p.ny*off;
           if (junctionClearance(ground.roads, s, px, py) > 1.6) {
             const z = vergeAt(s, t, off, px, py), name = attr[1] || attr[0], speed = s.edge.id % 3 === 0;
             const slot = signs.slot(speed ? (attr[2] ? '80' : '90') : name, speed, attr[0]);
             if (slot >= 0) {
               add('box', px, py, z + 1.05, .1, 2.1, .1, 0, 0x9b9f9c);
-              add('board', px, py, z + 2.15, speed ? 2.8 : 3.3, speed ? .7 : .83, 1, -a, slot);
+              add('board', px, py, z + 2.15, speed ? 2.8 : 3.3, speed ? .7 : .83, 1, -Math.atan2(p.ny, -p.nx), slot);
             }
           }
         }
@@ -607,19 +629,21 @@ export function objects(scene, ground, jobs, climate) {
             const spanData = railSpan(ground, s, (i + .5) / count, sign);
             if (!spanData) continue;
             clear = false;
-            const { ax, ay, bx, by, t0, t1 } = spanData;
-            const az = vergeAt(s,t0,off,ax,ay), bz = vergeAt(s,t1,off,bx,by);
-            const dx=bx-ax, dy=by-ay, rise=bz-az, span=Math.hypot(dx,dy);
-            const yaw=-Math.atan2(dx,dy), first = counts.box;
-            add('box',(ax+bx)*.5,(ay+by)*.5,(az+bz)*.5+.64,.16,.28,Math.hypot(span,rise)+.08,
-              yaw,0xb3b9b7,Math.atan2(rise,span));
-            // 立柱按公路里程等距布置，弯道的几何细分不会把一排立柱挤在一起。
-            const station = s.along+t0*s.len, length = s.len/count;
-            for (let d = (6-(station%6))%6; d < length; d += 6) {
-              const u=d/length;
-              add('box',ax+u*dx,ay+u*dy,az+u*rise+.32,.13,.65,.15,yaw,0x828781);
+            for (const beam of spanData.parts || [spanData]) {
+              const { ax, ay, bx, by, t0, t1 } = beam;
+              const az = vergeAt(s,t0,off,ax,ay), bz = vergeAt(s,t1,off,bx,by);
+              const dx=bx-ax, dy=by-ay, rise=bz-az, span=Math.hypot(dx,dy);
+              const yaw=-Math.atan2(dx,dy), first = counts.box;
+              add('box',(ax+bx)*.5,(ay+by)*.5,(az+bz)*.5+.64,.16,.28,Math.hypot(span,rise)+.08,
+                yaw,0xb3b9b7,Math.atan2(rise,span));
+              // 立柱按公路里程等距布置，弯道的几何细分不会把一排立柱挤在一起。
+              const station = s.along+t0*s.len, length = (t1-t0)*s.len;
+              for (let d = (6-(station%6))%6; d < length; d += 6) {
+                const u=d/length;
+                add('box',ax+u*dx,ay+u*dy,az+u*rise+.32,.13,.65,.15,yaw,0x828781);
+              }
+              fixtures.road('box', (ax+bx)*.5, (ay+by)*.5, first, -1, counts.box-first);
             }
-            fixtures.road('box', (ax+bx)*.5, (ay+by)*.5, first, -1, counts.box-first);
           }
         }
         if (clear) clearNext.add(s);

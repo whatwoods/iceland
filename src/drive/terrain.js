@@ -40,6 +40,8 @@ export function createTerrain(ground, landSurface, climate, roadAt) {
     frozen: (x, y) => climate?.winter() && ground.geo.type(x, y) === 1,
     /** 四个轮子里压在路上的那一个，没有就是在野外。 */
     hit() { for (let i = 0; i < Math.min(4, used); i++) if (planes[i].contact.hit) return planes[i].contact.hit; return null; },
+    // 前四个接触平面与内核的轮序一致，车身碰撞采样排在后面。
+    wheelContact(i) { return i < used ? planes[i].contact : null; },
     floor() { const n = Math.min(4, used); let h = 0; for (let i = 0; i < n; i++) h += planes[i].h; return n ? h / n : -Infinity; },
     forget() { used = had = 0; shift.fill(0); },
     sample(kx, kz, out) {

@@ -5,7 +5,7 @@ import * as T from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
-import { cameraRange, ditherPhase, cameraDiscard } from './camera-fade.js';
+import { cameraRange, ditherPhase, cameraDiscard, groundDiscard } from './camera-fade.js';
 import { hash } from './meadow-plants.js';
 import { junctionClearance } from './road-junction.js';
 import { inParking } from './reynis-parking.js';
@@ -44,12 +44,13 @@ function dome(seed, refine) {
   raw.deleteAttribute('normal');
   const coarse = mergeVertices(raw);
   const p = coarse.attributes.position, unit = new T.Vector3();
-  const skin = new T.BufferAttribute(new Float32Array(p.count*2), 2);
+  const skin = new T.BufferAttribute(new Float32Array(p.count*3), 3);
   const sphere = p.clone();
   function shape(i, v, attr, st) {
     v.normalize();
     const span = Math.sqrt(2 / Math.max(.2, 1 + v.y));
-    st.setXY(i, v.x * span, v.z * span);
+    // 岩冠权重随纹理坐标插值，细面退到父面时，底边的延伸量也要完全吻合。
+    st.setXYZ(i, v.x * span, v.z * span, T.MathUtils.smoothstep(v.y, -.03, .36));
     const a = v.x * 2.1 + seed * 1.7, b = v.z * 2.3 - seed, c = v.y * 1.9 + seed * .6;
     const r = 1 + .15 * Math.sin(a + Math.sin(c * 1.4)) * Math.sin(b + 1.3)
       + .09 * Math.sin(v.x * 4.7 + v.y * 3.1 + seed * 5) * Math.sin(v.z * 4.3 - v.y * 2.2)
@@ -113,16 +114,16 @@ function dome(seed, refine) {
 }
 const vertexShader = `
 attribute vec4 lavaTrait;
-attribute vec2 lavaSkin,lavaRange;
+attribute vec3 lavaSkin;
+attribute vec2 lavaRange;
 attribute vec3 rugged;
 #ifdef DETAIL
  attribute vec3 low_position,low_normal,low_rugged;
- attribute vec2 low_lavaSkin;
+ attribute vec3 low_lavaSkin;
 #endif
 uniform vec2 eye;uniform vec3 band;uniform float shell,winter,hairs;
 #ifdef DETAIL
  uniform vec4 nearCar[4],nearWay[4],underCar;
- uniform float bellyHeight;
 #endif
 varying vec3 pos,norm;varying vec2 skin;varying vec4 trait;varying float above;
 void main(){
@@ -132,7 +133,7 @@ void main(){
  if(band.x>0.)grow*=smoothstep(band.x,band.x+band.z,d);
  if(grow<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
  vec3 local=position, N=normal, roughness=rugged;
- vec2 st=lavaSkin;
+ vec3 st=lavaSkin;
  #ifdef DETAIL
   float t=smoothstep(19.,band.z,d);
   local=mix(position,low_position,t);
@@ -155,21 +156,24 @@ void main(){
   float r=max(size.x,size.z);
   float skirt=(.64+.066*r)*smoothstep(.0,.13,-local.y)+(.16+.04*r)*smoothstep(.0,.23,.21-local.y);
   p.y-=skirt*grow+(.45+.085*r)*(1.-smoothstep(.0,.82,grow));
+ }else if(lavaTrait.w>.9){
+  // 西部熔岩的米级起伏在粗地形上会被抹平。沿底边封到坡下，退场时再收岩冠。
+  p.y-=.76*smoothstep(14.,35.,d)*(1.-st.z*grow);
  }
  #ifdef DETAIL
-  // 只压进到车底的苔面顶点。车外、腾空时和实心露岩保持原貌。
-  if(d<7.&&nearCar[0].w>.5&&lavaTrait.x<=0.){
+  // 贴地苔垫在胎下压平，车边留出软苔三角面和绒毛的余量。实心岩不变形。
+  if(d<9.&&nearCar[0].w>.5&&lavaTrait.x<=0.){
    vec4 way=nearWay[0];
    vec2 q=p.xz-nearCar[0].xz;
    vec2 footprint=abs(vec2(dot(q,way.yx),dot(q,vec2(way.x,-way.y))))-way.zw;
-   float cover=1.-smoothstep(-.13,.33,max(footprint.x,footprint.y));
-   float limit=nearCar[0].y+underCar.z+dot(q,underCar.xy)+max(.05,bellyHeight-.055);
+   float cover=1.-smoothstep(.11,.57,max(footprint.x,footprint.y));
+   float limit=nearCar[0].y+underCar.z+dot(q,underCar.xy)+.024;
    p.y-=max(0.,p.y-limit)*cover;
   }
  #endif
  float near=(1.-smoothstep(12.,19.,d))*(1.-.6*lavaTrait.w)*(1.-winter)*hairs;
  if(shell>0.&&near<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
- skin=st*size.xz;trait=lavaTrait;trait.x=abs(trait.x);
+ skin=st.xy*size.xz;trait=lavaTrait;trait.x=abs(trait.x);
  norm=m*(N/scale2);
  p+=normalize(norm)*shell*near;
  vec4 wp=modelMatrix*vec4(p,1.);pos=wp.xyz;
@@ -185,6 +189,9 @@ vec3 mossTone(vec4 wear,float patchy,float tone){
  return moss*vec3(1.0,1.01,.99)*mix(vec3(1.),vec3(1.12,.86,.60),autumn*.6);
 }`;
 const fragmentShader = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + mossGLSL + `
+#ifdef DETAIL
+ uniform vec4 nearCar[4],nearWay[4],underCar;
+#endif
 uniform sampler2D mossMap,rockMap;uniform vec2 stoneBlend;uniform float cameraRange,ditherPhase,shell;
 varying vec3 pos,norm;varying vec2 skin;varying vec4 trait;varying float above;
 void main(){
@@ -234,7 +241,11 @@ void main(){
  float relief=.018*wear.a+.007*wear.g+mix(.013*rock.r,.013*patchy+.004*tuft.g+.006*grain.r,cover);
  vec2 dh=vec2(dFdx(relief),dFdy(relief));
  vec3 a=dFdx(pos),b=dFdy(pos);
- ${cameraDiscard}
+ #ifdef DETAIL
+  ${groundDiscard}
+ #else
+  ${cameraDiscard}
+ #endif
  // 两层绒片沿同一条苔纹生长，随高度逐渐稀疏。
  if(shell>0.&&(.35*tuft.g+.38*patchy+.27*wear.a<.418+shell*2.65||above<.02))discard;
  if(near>0.){

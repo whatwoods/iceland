@@ -31,7 +31,9 @@ await new Promise(resolve => setImmediate(resolve));
 drain();
 await new Promise(resolve => setImmediate(resolve));
 
+const bend = roads.edges[14754].segs[9];
 const stations = [
+  ['弯道护栏', bend.x, bend.y],
   ['road-06', 300], ['road-06', 1313], ['road-08', 60], ['cross-05', 200],
   ['市区', ...project(64.145, -21.94)], ['街区', ...project(64.14, -21.934)],
   ['维克', ...project(63.419, -19.01)], ['阿库雷里', ...project(65.683, -18.09)],
@@ -133,7 +135,7 @@ for (const [tag, a, b] of stations) {
   assert.equal(remaining.size, 0, tag + ' 护栏缺碰撞');
   for (const kind of ['trees', 'markers', 'signs', 'lamps', 'parked']) {
     for (const { x: px, y: py } of visual[kind]) {
-      const q = roads.nearest(px, py, 18, {});
+      const q = ground.roadHit(px, py, 18, {});
       if (q && !q.s.edge.attr[5]) assert(q.d >= q.s.half, [tag, kind, px, py, q.d - q.s.half].join(' '));
     }
     if (kind !== 'parked') totals[kind] += visual[kind].length;

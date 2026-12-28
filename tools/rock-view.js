@@ -9,6 +9,8 @@ import { Roads } from '../src/world/roads.js';
 import { prepareSettlements } from '../src/world/settlement-data.js';
 import { climate } from '../src/world/climate.js';
 import { surfaceField } from '../src/world/surface-field.js';
+import { clipmapGeometry } from '../src/world/landscape.js';
+import { gridHeight, ringExtent } from '../src/world/terrain-grid.js';
 import { nearGround } from '../src/world/near-ground.js';
 import { photoTextures } from '../src/world/photo-textures.js';
 import { roadCars } from '../src/world/road-cars.js';
@@ -63,7 +65,28 @@ const mat = new T.MeshLambertMaterial({ color: 0x666458 });
 const lamp = new T.DirectionalLight(0xfff4dc,1.65);
 lamp.position.set(-10,12,3);
 scene.add(lamp,new T.HemisphereLight(0xcde2fa,0x7e745d,1.5));
-const groundPlane = (ridge ? new T.PlaneGeometry(640,640,320,320) : new T.PlaneGeometry(288,288,288,288)).rotateX(-Math.PI/2);
+const groundPlane=new T.PlaneGeometry(288,288,288,288).rotateX(-Math.PI/2);
+function ringFloor(cx,cy,tier) {
+  const half=tier===0?12:32;
+  const g=finish(clipmapGeometry(half)), a=g.attributes.position;
+  // 只铺到第一圈覆盖所有可见岩丘的地形环。
+  let i=0;
+  for(;i<a.count;i++){
+    const s=a.getZ(i);
+    if(s>16)break;
+    const radius=ringExtent(s,half)*s;
+    const coord=(c,index)=>{
+      const center=Math.round(c/(2*s))*2*s;
+      return Math.max(center-radius,Math.min(center+radius,(Math.round(c/s)+index)*s));
+    };
+    const x=coord(cx,a.getX(i)),y=coord(cy,a.getY(i));
+    a.setXYZ(i,x-Math.round(cx),gridHeight(ground,x,y,cx,cy,s,half),Math.round(cy)-y);
+  }
+  const end=g.index.array.findIndex(v=>v>=i);
+  g.setIndex(new T.BufferAttribute(g.index.array.slice(0,end),1));
+  g.setAttribute('position', new T.BufferAttribute(a.array.slice(0,i*3),3));
+  g.computeVertexNormals();return g;
+}
 const floor = new T.Mesh(groundPlane,mat);
 scene.add(floor);
 const probes = {
@@ -86,7 +109,7 @@ function chaseAt(id,x,y,ox,oy,h,ux,uy) {
   car.body.rotation.set(0,Math.PI-heading,0,'YXZ');
   const chase = chaseView(ground,()=>[[],[]]);
   chase.step(car.core);
-  camera.fov = chase.update(camera,car,ox,oy,1/60,{mode:'chase',snap:true,far:1.075,shake:1});
+  camera.fov = chase.update(camera,car,ox,oy,1/60,{mode:'chase',snap:true,far:1,shake:1});
   camera.updateProjectionMatrix();
   cameraRange.value = Math.max(3,Math.hypot(camera.position.x-x+ox,camera.position.z+y-oy)-1.5);
 }
@@ -107,8 +130,23 @@ const passes = m => {
   return !!(a.rockTrait || a.lavaTrait || a.gravelSeed || a.bladeWidth ||
     m.material.vertexShader.includes('shade=fract(instanceMatrix') || a.tone && m.material.vertexShader.includes('float sway=sin(seconds*2.1'));
 };
+// 在车尾两侧去掉低频明暗，检查横向错开四像素后是否仍成片重复。
+function mossGrid(pixels) {
+  const w=gl.domElement.width;
+  const luma=k=>.2126*pixels[k]+.7152*pixels[k+1]+.0722*pixels[k+2];
+  const detail=k=>luma(k)-.25*(luma(k-4)+luma(k+4)+luma(k-4*w)+luma(k+4*w));
+  return [[45,174],[865,1086]].map(([x0,x1])=>{
+    let ab=0,aa=0,bb=0,n=0;
+    for(let y=11;y<81;y++)for(let x=x0;x<x1-4;x++) {
+      const k=(y*w+x)*4, a=detail(k), b=detail(k+16);
+      aa+=a*a;bb+=b*b;ab+=a*b;n++;
+    }
+    return {rms:Math.sqrt(aa/n),repeat:ab/Math.sqrt(aa*bb)};
+  });
+}
 window.probe = async (id, tier, record, travel, contact) => {
   const [sx,sy,ux,uy] = ridge ? ridgePose(id) : probes[id];
+  const carId=id==='R15'?'super':'D', body=garage[carId];
   const ox = Math.round(sx/1024)*1024, oy = Math.round(sy/1024)*1024;
   geo.stream(sx,sy);
   await idle();
@@ -116,14 +154,19 @@ window.probe = async (id, tier, record, travel, contact) => {
   env.update(0,sx,sy);
   env.u.detailLevel.value = tier;
   await idle();
-  const p = groundPlane.attributes.position;
-  for (let i=0;i<p.count;++i) {
-    const z = ground.height(Math.round(sx)+p.getX(i),Math.round(sy)-p.getZ(i));
-    p.setY(i,z);
+  if (ridge) {
+    floor.geometry.dispose();
+    floor.geometry=ringFloor(sx,sy,tier);
+  } else {
+    const p = groundPlane.attributes.position;
+    for (let i=0;i<p.count;++i) {
+      const z = ground.height(Math.round(sx)+p.getX(i),Math.round(sy)-p.getZ(i));
+      p.setY(i,z);
+    }
+    groundPlane.computeVertexNormals();
+    groundPlane.computeBoundingSphere();
+    p.needsUpdate = true;
   }
-  groundPlane.computeVertexNormals();
-  groundPlane.computeBoundingSphere();
-  p.needsUpdate = true;
   floor.position.set(Math.round(sx)-ox,0,oy-Math.round(sy));
   const pixels = new Uint8Array(gl.domElement.width*gl.domElement.height*4), stats=[];
   let prev;
@@ -136,7 +179,7 @@ window.probe = async (id, tier, record, travel, contact) => {
     const h = ground.height(cx,cy);
     camera.position.set(cx-ox-5.7*ux,h+2.85,oy-cy+5.7*uy);
     camera.lookAt(cx-ox+7*ux,h+.85,oy-cy-7*uy);
-    if (ridge) chaseAt(id==='R15'?'super':'D',x,y,ox,oy,h,ux,uy);
+    if (ridge) chaseAt(carId,x,y,ox,oy,h,ux,uy);
     camera.updateMatrixWorld();
     const shift = !travel && i===2 ? 1024 : 0;
     detail.update(x,y,ox+shift,oy+shift,tier,true);
@@ -147,7 +190,7 @@ window.probe = async (id, tier, record, travel, contact) => {
       floor.position.x -= shift; floor.position.z += shift;
     }
     env.u.nearCar.value[0].set(x-ox-shift,ground.height(x,y),oy+shift-y,+contact);
-    env.u.nearWay.value[0].set(ux,uy,.87,2.08);
+    env.u.nearWay.value[0].set(ux,uy,ridge ? body.width*.46 : .87,ridge ? body.length*.5 : 2.08);
     env.u.underCar.value.set(0,0,0,1);
     detail.cull(camera);
     const suppressed = [];
@@ -186,6 +229,7 @@ window.probe = async (id, tier, record, travel, contact) => {
     }
     prev = pixels.slice();
     stats.push({i:frame,count,changed,peak,mean:+(total*4/pixels.length).toFixed(3),triangles:gl.info.render.triangles});
+    if (ridge && contact && id==='field' && !frame) stats[0].moss=mossGrid(pixels);
     if (record) await window.writeFrame(id+'-'+tier+'-'+String(frame).padStart(2,'0'),gl.domElement.toDataURL('image/png'));
     suppressed.forEach(m => {m.visible = true;});
     if (shift) {

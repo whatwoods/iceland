@@ -34,7 +34,8 @@ function treeMaterials(map, climate) {
           if(treePart.x>.5){
             float decid=mod(floor(treePart.x+.5),2.);
             // 近处细梢缩小容易消失，远处烘好的轮廓却会叠得过厚。
-            float scale=mix(1.,treePart.x<2.5?1.32:treePart.x>4.5?.79:.68,winter*decid);
+            float scale=treePart.x<2.5?mix(1.,1.32,winter*decid)
+              :treePart.x>4.5?mix(1.,.79,winter):mix(.68,.61,winter*decid);
             scale*=treePart.w*(1.+.10*min(leafLod,4.));
             diffuseColor.a=clamp(diffuseColor.a*scale+(grit-.5)*.42*min(1.,leafLod),0.,1.);
           }
@@ -118,6 +119,11 @@ function treeMaterials(map, climate) {
         varying +
         'uniform float autumn,winter,daylight; uniform vec3 sun;\n' +
         shader.fragmentShader
+          .replace('#include <alphatest_fragment>', `
+          // 树梢像素的覆盖率已经错开，按斑点间的导数再软化一遍会把冬枝截断。
+          diffuseColor.a=smoothstep(alphaTest,alphaTest+.08,diffuseColor.a);
+          if(diffuseColor.a<=0.)discard;
+          `)
           .replace(
             '#include <color_fragment>',
             `

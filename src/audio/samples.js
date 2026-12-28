@@ -16,7 +16,7 @@ export function sampleReader(ctx, hz) {
   };
 }
 
-export function source(ctx, to, name, buffer, rate = 1) {
+export function source(ctx, to, name, buffer, rate = 1, pan = 0) {
   const src = ctx.createBufferSource(), gain = ctx.createGain();
   const length = loops[name];
   src.buffer = buffer;
@@ -28,7 +28,9 @@ export function source(ctx, to, name, buffer, rate = 1) {
   }
   gain.gain.value = 0;
   src.connect(gain);
-  gain.connect(to);
-  src.onended = () => { src.disconnect(); gain.disconnect(); };
+  const p = pan && ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  if (p) { p.pan.value = pan; gain.connect(p); p.connect(to); }
+  else gain.connect(to);
+  src.onended = () => { src.disconnect(); gain.disconnect(); p?.disconnect(); };
   return { src, gain: gain.gain };
 }

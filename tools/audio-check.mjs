@@ -25,7 +25,8 @@ const cases = {
   mud: { ...rolling, surface: 3, wet: 1 }, snow: { ...rolling, surface: 5, snow: 1 },
   ice: { ...rolling, surface: 6 }, skid: { ...rolling, slip: 1.7 }, ford: { speed: 13, depth: .22 },
   shoulder: { ...rolling, shoulder: 1 }, bridge: { ...rolling, bridge: 1 },
-  motor: { speed: 26, ev: true }, engine: { speed: 0, engine: true }, idle: { engine: true, rpm: 830 },
+  edgeDrive: rolling, joints: rolling,
+  motor: { speed: 26, ev: true }, motorDrag: { speed: 26, ev: true }, engine: { speed: 0, engine: true }, idle: { engine: true, rpm: 830 },
   outside: { ...rolling, engine: true }, inside: { ...rolling, engine: true, cabin: true },
   tunnel: { ...rolling, cover: 1 }, canyon: { ...rolling, canyon: 1 }, rail: { ...rolling, rail: 1, side: -1 },
   wall: { ...rolling, wall: 1, side: 1 }, passing: { pass: true }, plane: { plane: true },
@@ -73,7 +74,7 @@ async function render({ name, options: o, sr, rich }) {
   const car = {
     spec: { engine: { electric: !o.engine, cylinders: 4, idle: 830, redline: 6700 }, mass: 1350 },
     body: { x: 0, z: 0, vx: 0, vz: 0 }, tel: { rpm: o.rpm || 3600, gear: 3, throttle: o.rpm ? 0 : .68, heading: Math.PI, speed: 0 },
-    wheels: Array.from({ length: 4 }, (_, i) => ({ contact: true, front: i < 2, R: .32, load: 3000, surface: o.surface || 0 })),
+    wheels: Array.from({ length: 4 }, (_, i) => ({ contact: true, front: i < 2, left: i % 2 === 0, R: .32, load: 3000, surface: o.surface || 0 })),
   };
   const v = { x: 500003.6, y: 492120, ux: 0, uy: -1, target: 42, speed: 41 };
   const f = { mode: 'drive', x: 500000, y: 492000, car, traffic: [], splashes: 0, cover: 0, ...o };
@@ -94,6 +95,15 @@ async function render({ name, options: o, sr, rich }) {
     clock = i / 30;
     const t = clock;
     f.seconds = 22 + t;
+    if (name === 'edgeDrive') {
+      f.shoulderPan = t < 2 ? -1 : t < 3 ? 0 : 1;
+      f.shoulder = Math.abs(f.shoulderPan);
+    }
+    if (name === 'joints') f.deck = i < 30 ? 0 : i < 35 ? 1 : i < 90 ? 3 : i < 95 ? 2 : 0;
+    if (name === 'motorDrag') {
+      car.spec.engine.braking = 95;
+      car.powertrain = { maxTorque: 800, st: { torque: t < 1.5 ? 540 : t < 3 ? 0 : -45 } };
+    }
     if (o.depth && t >= 1) { f.splashes = 1; car.tel.wade = o.depth; }
     if (o.ramp) f[o.ramp] = Math.max(0, 1 - Math.abs(t - 5) / 5) ** 2;
     if (o.plane) f.planeGap = (3.5 - t) * 62;
@@ -188,6 +198,14 @@ async function render({ name, options: o, sr, rich }) {
     colour.push(10 * Math.log10(high / (energy || 1) + 1e-14));
   }
   if (!Number.isFinite(peak + power + seam)) throw Error('非有限值');
+  if (name === 'edgeDrive') {
+    const energy = (channel, start) => pcm.getChannelData(channel).subarray(start * sr, (start + 1) * sr)
+      .reduce((sum, v) => sum + v * v, 0);
+    for (const [side, start] of [[0, 1], [1, 4]]) {
+      const ratio = energy(side, start) / energy(1 - side, start);
+      if (ratio < 1.06) throw Error('轮胎压边的声像方向 ' + side + ' ' + ratio);
+    }
+  }
   const bytes = new Uint8Array(buf.buffer);
   let raw = '';
   for (let i = 0; i < bytes.length; i += 16384) raw += String.fromCharCode(...bytes.subarray(i, i + 16384));
@@ -278,6 +296,12 @@ function adjacent(values, start, end, test, name) {
     const diff = values[i] - values[i - 1];
     assert(test(diff), name + ' 第 ' + i + ' 窗变化 ' + diff.toFixed(2) + ' dB');
   }
+}
+if (rows.joints && rows.asphalt)
+  assert.equal(rows.joints.sources - rows.asphalt.sources, 4, '进出桥两次，每次各响前后轴');
+if (rows.motorDrag) {
+  const w = rows.motorDrag.windows;
+  assert(w[5] > w[18] + 3 && w[18] > w[10] + 2, '电机驱动、反拖、滑行应有区别');
 }
 if (rows.trafficFade) {
   const w = rows.trafficFade.windows;

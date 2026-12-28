@@ -13,6 +13,8 @@ import { raced } from './rocks.js';
 import { bridgeTraffic } from './single-bridge.js';
 import { roundaboutTraffic } from './roundabout.js';
 import { junctionClearance } from './road-junction.js';
+import { arcFrame, roadArcs } from './road-arc.js';
+import { smoothFraction } from './road-section.js';
 import { canMerge, canPass, crossing, deadEnd, shoulder, sight } from './traffic-driver.js';
 import { roadDirection, roundabouts, singleLane } from './directions.js';
 import { project } from './projection.js';
@@ -85,11 +87,15 @@ function instance(root, geo, material, n) {
 function laneOffset(s, t, width, roads) {
   const edge = s.edge, single = singleLane(edge);
   const base = single ? 0 : Math.max(.42, Math.min(s.half - width * .51, s.half * .56));
-  if (!edge.attr[0] || roundabouts.has(edge.id)) return base;
+  if (roundabouts.has(edge.id)) return base;
   const m = s.along + s.len * t, d = Math.min(m, edge.length - m);
   if (d >= 18) return base;
   const links = roads.links[m < edge.length * .5 ? edge.a : edge.b];
   if (!links) return base;
+  // 环岛按中心线行驶。在让行线与出口之间渐变车道，短连接道的另一端保留本车道位置。
+  if (!single && links.some(([arm]) => roundabouts.has(arm.id)))
+    return base * smoothFraction(d / Math.min(9, edge.length * .5));
+  if (!edge.attr[0]) return base;
   for (const [arm] of links) {
     if (arm === edge || arm.attr[0] !== edge.attr[0] || singleLane(arm) === single || roundabouts.has(arm.id)) continue;
     const k = 1 - d / 18;
@@ -97,14 +103,30 @@ function laneOffset(s, t, width, roads) {
   }
   return base;
 }
-function pose(v, ground, bridges) {
+const laneFrame = {};
+function pose(v, ground, bridges, dt) {
   const s = v.s;
-  v.ux = (s.dx / s.len) * v.dir;
-  v.uy = (s.dy / s.len) * v.dir;
+  const p = arcFrame(s, v.t, roadArcs(ground.roads, s), laneFrame);
+  v.ux = p.ny * v.dir;
+  v.uy = -p.nx * v.dir;
   const off = bridges.lane(s, v.t) * (laneOffset(s, v.t, widths[v.type], ground.roads) + (v.yieldOffset || 0));
-  v.x = s.x + s.dx * v.t + v.uy * off;
-  v.y = s.y + s.dy * v.t - v.ux * off;
-  v.h = ground.roadSurface(s, v.t, -v.dir * off);
+  let x = p.x + v.uy * off, y = p.y - v.ux * off;
+  // 多岔路和车道数变化处没有唯一的接续车道。沿新路前进，同时按实际行程并入，
+  // 让碰撞、声源和车身共用同一位置，停下时不继续平移。
+  if (dt && v.lateral !== undefined) {
+    const step = v.speed * dt, limit = Math.min(step * .44, 3 * dt);
+    const dx = x - v.x - v.ux * step, dy = y - v.y - v.uy * step;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > limit * limit) {
+      const k = 1 - limit / Math.sqrt(d2);
+      x -= k * dx;
+      y -= k * dy;
+    }
+  }
+  v.x = x;
+  v.y = y;
+  v.lateral = -((x - p.x) * p.nx + (y - p.y) * p.ny);
+  v.h = ground.roadSurface(s, v.t, -v.lateral);
 }
 // 车身的四条轴都要重叠才有接触，桥上桥下先按高度剔除。
 function contact(car, v, following = false) {
@@ -305,7 +327,7 @@ export function roadLife(scene, ground, climate, jobs) {
       [v.s, v.dir] = next;
       v.t = v.dir > 0 ? 0 : 1;
     }
-    pose(v, ground, bridges);
+    pose(v, ground, bridges, dt);
   }
   const seen = {};
   let still = 0;
@@ -469,7 +491,8 @@ export function roadLife(scene, ground, climate, jobs) {
       const oldS = v.s,
         oldT = v.t,
         oldDir = v.dir,
-        oldOffset = v.yieldOffset;
+        oldOffset = v.yieldOffset,
+        oldUx = v.ux, oldUy = v.uy, oldLane = v.lateral;
       // 横向速度随车速收敛，停车时不能在路面上横滑。
       const sweep = dt * Math.min(v.speed * .44, v.passing ? 1.8 : v.pullOver > 0 ? 2.2 : 1.55);
       v.yieldOffset += Math.max(-sweep, Math.min(sweep, v.pullOver - v.yieldOffset));
@@ -485,7 +508,8 @@ export function roadLife(scene, ground, climate, jobs) {
         v.t = oldT;
         v.dir = oldDir;
         v.yieldOffset = oldOffset;
-        pose(v, ground, bridges);
+        v.x = oldX; v.y = oldY; v.h = oldH;
+        v.ux = oldUx; v.uy = oldUy; v.lateral = oldLane;
         const lead = Math.max(0, other.speed * (v.ux * other.ux + v.uy * other.uy) - .3);
         v.speed = Math.min(v.speed, lead);
         v.target = Math.min(target, lead);
@@ -621,13 +645,12 @@ export function roadLife(scene, ground, climate, jobs) {
       // 排队解码期间车可能已擦肩而过。留出再出现的距离，跨过 32 米时不中断渐入。
       v.arrival = !dt ? 1 : Math.min(1, (v.arrival || 0) + dt * 4);
       v.cover = Math.min(v.fade ?? 1, v.arrival, (1800 - d) / 350);
-      // 两档模型互补覆盖同一组像素，不会在换档时同时变透明。另一档没加载好时沿用已到的一档。
+      // 两档从同一抖动阈值的两端分配像素。车身尚在渐入或退出时也要保持各档连续。
       const v0 = v.detail ?? +detail;
       v.detail = !near?.ready ? 0 : !far.ready ? 1 : Math.max(0, Math.min(1, v0 + (detail ? 1 : -1) * dt * 3.5));
-      if (v.detail > 0 && v.detail < 1 && v.cover === 1) {
-        drawVehicle(far, v, ox, oy, 1 - v.detail);
-        drawVehicle(near, v, ox, oy, v.detail - 1);
-      } else drawVehicle(v.detail >= .5 ? near : far, v, ox, oy, v.cover);
+      if (v.detail < 1) drawVehicle(far, v, ox, oy, (1 - v.detail) * v.cover);
+      const share = v.detail * v.cover;
+      if (share > 0) drawVehicle(near, v, ox, oy, share === 1 ? 1 : share - 1);
     }
     for (const a of herd) {
       const dist = Math.hypot(a.x - car.x, a.y - car.y);

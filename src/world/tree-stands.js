@@ -144,7 +144,7 @@ export function treeStands(ground, x, y, tier, add) {
     for (let ring = 0; ring <= count; ring++) {
       for (let j = -ring; j <= ring; j++)
         for (let i = -ring; i <= ring; i += Math.abs(j) === ring ? 1 : 2 * ring) {
-          if (++tested % 50 === 0) yield;
+          if (++tested % 40 === 0) yield;
           const col = cx + i,
             row = cy + j;
           const px = (col + 0.09 + 0.82 * random(col, row, 17)) * step,
@@ -212,17 +212,18 @@ export function treeStands(ground, x, y, tier, add) {
           );
           // 林缘和林隙周围的幼株通常成团，旁株的根须单独贴坡并避开路肩。
           const sapling = colony > 0.54 && age > 0.45 && random(col, row, 983) < 0.67;
-          const clumps = needle || d >= 310 ? 0
-            : thicket && tier > 0 ? 2
-              : sapling ? 1 : 0;
+          const clumps = needle || d >= 310 ? 0 : thicket ? 2 : sapling ? 1 : 0;
           for (let n = 0; n < clumps; n++) {
             // 稠密矮林里的两级幼树在母树之前退入林冠，随树龄错开距离。
             const fresh = random(col, row, 961 + n);
             const childReach = thicket
               ? n ? 76 + 17*age + 45*fresh : 123 + 32*age + 56*fresh
               : (n ? 131 : 249) + (n ? 48 : 54) * fresh;
-            const limit = Math.min(range - 5, childReach);
+            // 密林近处两层幼桦都保留。低档只缩短额外幼株的视距，换档前后沿用同一渐隐范围。
+            const lowLimit = Math.min(low - 5, thicket && (n || !sapling) ? 68 + 13*age + 14*fresh : childReach);
+            const limit = tier ? Math.min(range - 5, childReach) : lowLimit;
             if (d > limit + 5) continue;
+            if (++tested % 40 === 0) yield;
             const angle = random(col, row, 389) * 6.283 + n * 2.4,
               reach = 2.3 + 2.5 * age;
             const tx = px + Math.cos(angle) * reach,
@@ -231,7 +232,7 @@ export function treeStands(ground, x, y, tier, add) {
               const tint = seed + scrub * (random(col, row, 873 + n) - seed);
               const young = h * (0.3 + 0.3 * tint + (thicket ? 0.2 : 0));
               tree('birch', tx, ty, ground.height(tx, ty), young, young * (1.26 - scrub * (tint - .5) * .63), angle + n, tint,
-                limit, n || !sapling ? -1 : Math.min(low - 5, childReach));
+                limit, lowLimit);
             }
           }
         }

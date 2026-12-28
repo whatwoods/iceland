@@ -69,6 +69,38 @@ function start() {
 }
 const stats = {};
 {
+  // 总覆盖率连续时，还要检查逐档覆盖率，避免车辆渐入一半就整辆换模。
+  const { add, frame } = start();
+  const v = add(49, 'cruiser');
+  const release = delay('cruiser-far');
+  frame();
+  await decoded('cruiser', '-dot');
+  // 跟踪从首个可见帧到整个换模过程。
+  const previous = new Map();
+  let peak = 0, blended = false;
+  for (let i = 0; i < 50; i++) {
+    if (i === 1) { release(); await decoded('cruiser', '-far'); }
+    if (i >= 19 && i < 27) v.fade -= .025;
+    if (i >= 28) v.fade = Math.min(1, v.fade + .045);
+    frame();
+    let total = 0, count = 0;
+    for (const mesh of scene.children[0].children) {
+      const signal = mesh.geometry.attributes.roadSignal;
+      if (!signal) continue;
+      const k = mesh.count ? signal.getY(0) : 0;
+      const alpha = k < 0 ? 1+k : k;
+      if (alpha) count++;
+      total += alpha;
+      peak = Math.max(peak, Math.abs(alpha - (previous.get(mesh) || 0)));
+      previous.set(mesh, alpha);
+    }
+    blended ||= count === 2 && v.cover < 1;
+    assert.ok(Math.abs(total - v.cover) < 1e-5);
+  }
+  stats.handoff = { peak, blended };
+  assert.ok(peak < .14 && blended && v.detail === 1, JSON.stringify(stats.handoff));
+}
+{
   // 近车驶出中模的预订半径时小模还没完成下载。
   const { car, add, frame }=start();
   const v=add(50);

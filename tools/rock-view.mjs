@@ -10,7 +10,7 @@ const ridge = process.argv.includes('--ridge');
 const contact = process.argv.includes('--contact');
 const travel = process.argv.includes('--travel');
 if (root) fs.mkdirSync(root,{recursive:true});
-const server = await createServer({ configFile: false, appType:'custom', logLevel:'error',
+const server = await createServer({ configFile: false, cacheDir:process.env.ROCK_CACHE, appType:'custom', logLevel:'error',
   server:{host:'127.0.0.1', port:0,hmr:false,watch:null},
   optimizeDeps:{noDiscovery:true, include:['three','three/examples/jsm/utils/BufferGeometryUtils.js']} });
 server.middlewares.use('/inspect',(_,res)=>{
@@ -41,6 +41,10 @@ try {
     assert(count > 1,id);
     const changes = rows.filter(r=>r.i>=1 && r.i<=8);
     console.log(id,tier,count,ridge?'去掉远丘、仅留远丘后的变化像素':'单米内变化像素', changes.map(r=>r.changed).join(), '平均色差',changes.map(r=>r.mean).join());
+    if (ridge && contact && id==='field') {
+      console.log('苔面四像素相关',rows[0].moss.map(m=>m.repeat.toFixed(3)).join());
+      for(const m of rows[0].moss) assert(m.rms>3 && Math.abs(m.repeat)<.3,JSON.stringify(m));
+    }
     if(!travel && !contact && !ridge) {
       for(const row of changes) {
         assert(row.changed<1100 && row.mean<.85,id+' '+tier+' '+JSON.stringify(row));

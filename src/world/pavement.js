@@ -7,6 +7,7 @@ import * as T from 'three';
 import { pavementGLSL } from './pavement-material.js';
 import { roadDirection, roundabouts } from './directions.js';
 import { foot } from './roads.js';
+import { roadArcs, arcFrame, addArcRows } from './road-arc.js';
 import { localFords } from './objects.js';
 import { junctionEnd, junctionGuide, drawJunction, trimJunctions } from './road-junction.js';
 import { profiledRoad, roadJoinNormal, roadSurfaceHeight, vergeHeight } from './road-section.js';
@@ -215,7 +216,7 @@ export function pavement(scene, world, jobs, climate) {
     }
     const profile = {};
     const offsets = new Float64Array(10);
-    const rows = [], heights = [], guideRows = [];
+    const rows = [], heights = [], guideRows = [], frame = {};
     const capital = Math.hypot(x - 358000, y - 407500) < 5900;
     const reach = capital && tier < .5 ? 1250 : 2320;
     // 256 米格对角半径为 181 米。再留出至少 67 米，避免在车边切走路口和人行道。
@@ -280,9 +281,10 @@ export function pavement(scene, world, jobs, climate) {
       if (approachB?.cut) addNode(e.b, distance, local);
       const p0 = positions.length, i0 = indices.length;
       const lowT=Math.max(0,((approachA?.cut||0)-s.along)/s.len);
-      // 段长为单精度。隧道末端不足一毫米的舍入差不能算作路口裁剪，否则弯道会丢掉斜截面。
-      const highT = attr[5] && !approachB?.cut ? 1 : Math.min(1,(e.length-(approachB?.cut||0)-s.along)/s.len);
+      // 段长为单精度。末端不足一毫米的舍入差不能算作路口裁剪，否则弯道会丢掉斜截面。
+      const highT = !approachB?.cut ? 1 : Math.min(1,(e.length-approachB.cut-s.along)/s.len);
       const n = Math.ceil(s.len / (capital && distance > 420 ? 32 : 16)) * (shaped && distance < 220 ? 2 : 1);
+      const arcs = roadArcs(ground.roads, s);
       rows.length = heights.length = 0;
       if (highT > lowT) {
         rows.push(lowT);
@@ -303,6 +305,7 @@ export function pavement(scene, world, jobs, climate) {
           t0 = t1;
           h0 = h1;
         }
+        addArcRows(rows, s, arcs, distance < 350 ? .018 : distance < 800 ? .12 : .45);
       }
       const start=lowT>0?left:roadJoinNormal(ground.roads,s,false,left);
       const end=highT<1?left:roadJoinNormal(ground.roads,s,true,left);
@@ -314,14 +317,12 @@ export function pavement(scene, world, jobs, climate) {
         let a = positions.length / 3;
         const lining=materialId===3, tunnelFace=lining || materialId===.44;
         for (let j = 0; j < rows.length; j++) {
-          const t = rows[j],
-            px = s.x + s.dx * t,
-            py = s.y + s.dy * t,
-            norm = j === 0 ? start : j === rows.length - 1 ? end : left;
+          const t = rows[j], norm = j === 0 ? start : j === rows.length - 1 ? end : left;
+          const { x: px, y: py, nx, ny } = arcFrame(s, t, arcs, frame, norm);
           // 同一截面的隧道衬砌、路面和边沟共用高程。
           const z = heights[j] ??= ground.roadHeight(s, t) + 0.04;
-          positions.push(px - x + norm[0] * low, z + y0, y - py - norm[1] * low);
-          positions.push(px - x + norm[0] * high, z + y1, y - py - norm[1] * high);
+          positions.push(px - x + nx * low, z + y0, y - py - ny * low);
+          positions.push(px - x + nx * high, z + y1, y - py - ny * high);
           const station=s.along+s.len*t;
           const depth=tunnelFace?Math.min(38,portalA?station:38,portalB?e.length-station:38):0;
           const surface=tunnelFace?materialId+.01*(1-depth/38):materialId;
@@ -341,8 +342,8 @@ export function pavement(scene, world, jobs, climate) {
         const columns = nearBank ? 10 : drawBank ? 7 : 3;
         for (let j = 0; j < rows.length; j++) {
           const t = rows[j];
-          const px = s.x + s.dx * t, py = s.y + s.dy * t;
           const norm = j === 0 ? start : j === rows.length - 1 ? end : left;
+          const { x: px, y: py, nx, ny } = arcFrame(s, t, arcs, frame, norm);
           const blend = nearBank ? Math.max(0, Math.min(1, (nearRange-Math.hypot(px-x,py-y))/72)) : 0;
           for (const sign of [-1, 1]) {
             ground.roadSection(s, t, sign, profile);
@@ -364,7 +365,7 @@ export function pavement(scene, world, jobs, climate) {
             let bankZ = 0, toeZ = 0;
             for (let col = 0; col < columns; col++) {
               const d = offsets[col], side = sign * d;
-              const wx = px + norm[0] * side, wy = py + norm[1] * side;
+              const wx = px + nx * side, wy = py + ny * side;
               const soil = col >= 3, u = reach > 0 ? (d - rim) / reach : 0;
               let h;
               if (col <= 3) h = roadSurfaceHeight(profile, d);
@@ -374,7 +375,7 @@ export function pavement(scene, world, jobs, climate) {
                 if (nearBank && blend < 1 && reach > bank) {
                   if (col === 5) {
                     bankZ = h;
-                    toeZ = ground.natural(px+norm[0]*sign*(rim+reach),py+norm[1]*sign*(rim+reach));
+                    toeZ = ground.natural(px+nx*sign*(rim+reach),py+ny*sign*(rim+reach));
                   } else if (col > 5 && col < columns-1) {
                     const line = bankZ + (toeZ-bankZ)*(d-rim-bank)/(reach-bank);
                     h = line + blend*(h-line);
@@ -434,9 +435,10 @@ export function pavement(scene, world, jobs, climate) {
           const count = Math.ceil(((b - a) * s.len) / (band === 1 ? 8 : 1.25));
           for (let i = 1; i <= count; i++) guideRows.push(i === count ? b : a + ((b - a) * i) / count);
         }
+        addArcRows(guideRows, s, arcs);
         for (let j = 0; j < guideRows.length; j++) {
-          const t = guideRows[j], px = s.x + s.dx * t, py = s.y + s.dy * t;
-          const normal = t === 0 ? start : t === 1 ? end : left;
+          const t = guideRows[j], normal = t === 0 ? start : t === 1 ? end : left;
+          const { x: px, y: py, nx, ny } = arcFrame(s, t, arcs, frame, normal);
           const station = visit.start + Math.abs(t - visit.a) * s.len, pace = advice(navigation, station, guide) / 100;
           const junction = (lowT > 0 && t <= lowT) || (highT < 1 && t >= highT);
           // 砂石路拱高出两侧 5 cm。以路冠定中线高度，两侧只保留横坡差。
@@ -444,7 +446,7 @@ export function pavement(scene, world, jobs, climate) {
           const tilt = shaped && !junction ? .5 * (ground.roadSurface(s, t, 1.45) - ground.roadSurface(s, t, -1.45)) : 0;
           for (const sign of [-1, 1]) {
             const off = 1.45 * sign;
-            positions.push(px - x + normal[0] * off, h + sign * tilt, y - py - normal[1] * off);
+            positions.push(px - x + nx * off, h + sign * tilt, y - py - ny * off);
             section.push(off, station, 6 + pace);
           }
           const k = begin + j * 2;

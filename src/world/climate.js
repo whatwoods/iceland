@@ -265,7 +265,10 @@ export const skyPhotoGLSL = `
 // 粗糙水面反射天空时按浪坡的散布把云抹匀，平时为零。
 float skyBlur=0.;
 #ifdef SKY_DOME
-float skyPixel=0.;
+float skyPixel=0.,cloudCap=0.;
+vec2 capShift=vec2(0.);
+// 云图的初始 mip 偏移、连续画质档位和云影强度。
+uniform vec3 cloudBlend;
 #endif
 uniform vec3 skyK[8];
 vec3 skyCurve(vec3 x){
@@ -277,13 +280,20 @@ vec3 clearSky(float up,float mu){
  vec3 w=1.-exp(-vec3(.050,.112,.272)/(h+.045));
  return w*(1.+.18*h)*max(skyK[0]+low*(skyK[1]+mu*skyK[2])+mu*mu*skyK[3]+glow*(skyK[4]+low*low*skyK[5]),vec3(.012));
 }
-float cloudRow(vec2 at,float top,float rows,float lod){
+float sampleCloud(vec2 at,float top,float rows,float lod){
  float rim=1.5*exp2(lod);
 #ifdef SKY_DOME
  // 高清、预览两版图集行数不同，缩小时也要避开隔壁一行的云层。
  rim=min(.42*rows,rim*2816./max(1.,float(textureSize(cloudPhoto,0).y)));
 #endif
  return textureLod(cloudPhoto,vec2(at.x,(top+clamp(at.y*rows,rim,rows-rim))*3.5511e-4),lod).r;
+}
+float cloudRow(vec2 at,float top,float rows,float lod){
+ float value=sampleCloud(at,top,rows,lod);
+#ifdef SKY_DOME
+ if(cloudCap>0.)value=mix(value,sampleCloud(at+capShift,top,rows,lod),cloudCap);
+#endif
+ return value;
 }
 float cloudRow(vec2 at,float top,float rows){
  return cloudRow(at,top,rows,skyBlur);
@@ -299,11 +309,27 @@ vec4 cloudVeil(vec3 v,float drift,float mu,float push){
  // 由视线的像素张角换算经纬云图上的采样宽度。临近地平线的垂直压缩最强。
  vec2 extent=vec2(textureSize(cloudPhoto,0));
  float span=max(.15915*extent.x/max(.16,length(v.xz)),extent.y*.0897*(1.-at.y)/max(.006,angle));
- skyBlur=clamp(log2(max(.74,span*skyPixel))+.67,0.,3.);
+ float level=cloudBlend.y;
+ float focus=cloudBlend.x;
+ // 经纬云图在天顶会收成放射线。仰角超过 40° 后，逐渐转到云底的水平投影。
+ if(h>.65){
+  float t=smoothstep(.65,.915,h);
+  // 云底的水平坐标轴沿着云影平移的方向。
+  vec2 plane=mat2(-.912,-.410,-.410,.912)*v.xz;
+  vec2 upper=vec2(.72+drift,.47)+plane*vec2(.157,.382)/h;
+  span=mix(span,extent.x*.157/(h*h),t);
+  if(h>=.915)at=upper;
+  else{cloudCap=t;capShift=upper-at;}
+ }
+ // 换到更大云图的首帧保持旧图的采样宽度。地表噪声的分辨率没有变。
+ skyBlur=clamp(log2(max(.74*exp2(focus),span*skyPixel))+.67,0.,3.+focus);
  vec2 folds=vec2(0.);
- if(detailLevel>.5&&heavy<1.){
+ if(level>0.&&heavy<1.){
   // 薄云卷边和明暗随同一张云图漂移，方位角转满一周时使用整数周期。
-  folds=textureLod(field,at*vec2(7.,1.7),max(1.9,skyBlur+.79)).ra-.5;
+  float foldMip=max(1.9,skyBlur+.79-focus);
+  folds=textureLod(field,at*vec2(7.,1.7),foldMip).ra-.5;
+  if(cloudCap>0.)folds=mix(folds,textureLod(field,(at+capShift)*vec2(7.,1.7),foldMip).ra-.5,cloudCap);
+  folds*=min(1.,level);
   at+=folds*vec2(.0021,.011);
   push+=dot(folds,vec2(.067,.035));
  }
@@ -311,13 +337,11 @@ vec4 cloudVeil(vec3 v,float drift,float mu,float push){
  if(broken<1.){
   a=cloudRow(at,0.,640.);s=cloudRow(at,640.,640.);
 #ifdef SKY_DOME
-  if(detailLevel>1.5){
+  if(level>1.){
    float fringe=cloudRow(at+vec2(.0012,-.007),0.,640.);
-   s+=.096*(a-fringe)+.118*folds.x+.059*folds.y;
-   a=mix(a,fringe,.24);
+   s+=(level-1.)*(.096*(a-fringe)+.118*folds.x+.059*folds.y);
+   a=mix(a,fringe,.24*(level-1.));
   }
-#endif
-#ifdef SKY_DOME
   // 薄云边缘保留半透明，避免二次截断后还原成锯齿。
   a=clamp(a+(cloud-.33)*.5+.72*push,0.,1.);
   a=mix(a,smoothstep(.06,.96,a),.59);
@@ -342,14 +366,14 @@ vec4 cloudVeil(vec3 v,float drift,float mu,float push){
  }
 #ifdef SKY_DOME
  // 高积云从近处积云的空隙透出。高空风切变使云带略倾，远一层的视角移动较慢。
- if(detailLevel>.5&&cloud<.49&&sun.y>.065&&h>.04&&h<.98&&a<1.){
+ if(level>0.&&cloud<.49&&sun.y>.065&&h>.04&&h<.915&&a<1.){
   vec2 b=vec2(at.x+.24+.064*(at.y-.58)-.43*drift,at.y*.65+.19);
-  float density=cloudRow(b,1280.,512.,min(3.5,skyBlur+.95));
-  float lightness=cloudRow(b,1792.,512.);
+  float density=sampleCloud(b,1280.,512.,min(3.5+focus,skyBlur+.95));
+  float lightness=sampleCloud(b,1792.,512.,skyBlur);
   // 以明暗图里的絮状纹理调制厚度。只取云量图会把薄云截成整片实色。
   float tufts=smoothstep(.41,.74,lightness+.17*folds.x-.09*folds.y-.08*(density-.5));
-  float high=.23*density*(.17+.83*tufts)*(.80+.20*folds.y);
-  high*=smoothstep(.04,.21,h)*(1.-smoothstep(.78,.98,h));
+  float high=.23*min(1.,level)*density*(.17+.83*tufts)*(.80+.20*folds.y);
+  high*=smoothstep(.04,.21,h)*(1.-smoothstep(.71,.915,h));
   high*=smoothstep(.065,.31,sun.y)*(1.-smoothstep(.34,.49,cloud));
   vec3 tint=skyK[7]*(.92+.55*lightness)+skyK[6]*(.38+.62*lightness+glow*.60);
   float gap=(1.-a)*high;
@@ -450,7 +474,12 @@ vec3 auroraSky(vec3 v,float phase){
 vec3 skyColor(vec3 v,float sunDiscVisibility){
  float h=max(.001,v.y),mu=clamp(dot(v,sun),-1.,1.),cover=smoothstep(.41,.93,cloud),push=0.;
  // 视线和阳光投到同一片云底，头顶的云量和地面的云影跟着同一阵风走。
- if(movingClouds>.5&&h>.04)push=(cloudMass(cloudObserver+vec2(v.x,-v.z)*(420./max(.30,h)))-.5)*.55*smoothstep(.04,.25,h);
+#ifdef SKY_DOME
+ float movement=cloudBlend.z;
+#else
+ float movement=movingClouds;
+#endif
+ if(movement>0.&&h>.04)push=movement*(cloudMass(cloudObserver+vec2(v.x,-v.z)*(420./max(.30,h)))-.5)*.55*smoothstep(.04,.25,h);
  vec3 clear=clearSky(h,mu);
  vec4 veil=cloudVeil(v,windTravel*.000008,mu,push);
  veil.rgb*=(1.-.16*rain)*(1.+push*cover*.9);

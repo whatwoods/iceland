@@ -81,12 +81,25 @@ export function surroundings(f, car, ground, season) {
 
 // 路肩只比胎宽大一点，随车更新，不能等下一轮地形采样。
 export function roadContact(f, car) {
-  const hit = car.hit, s = hit?.s;
-  f.cover = s?.edge.attr[5] ? 1 : 0;
-  f.bridge = s?.edge.attr[4] && s.half < 2.1 ? 1 : 0;
-  f.shoulder = 0;
-  if (!s || f.cover || s.edge.attr[4] || s.edge.street || s.edge.access) return;
-  const d = Math.abs((car.x - s.x) * s.dy - (car.y - s.y) * s.dx) / s.len;
-  const track = Math.abs(car.core.spec.front.track) * .5;
-  f.shoulder = sat(1 - Math.abs(Math.abs(d - s.half - .32) - track) / .56);
+  f.cover = car.hit?.s.edge.attr[5] ? 1 : 0;
+  let left = 0, right = 0, deck = 0, narrow = 0;
+  for (let i = 0; i < 4; i++) {
+    const w = car.core.wheels[i], c = car.terrain.wheelContact(i);
+    const s = c?.deck || c?.hit?.s;
+    if (!s) continue;
+    if (s.edge.attr[4]) {
+      deck |= w.front ? 1 : 2;
+      if (s.half < 2.1 && w.contact && w.load > 0) narrow += .25;
+    } else if (w.contact && w.load > 0 && !c.deck && !s.edge.attr[5] && !s.edge.street && !s.edge.access) {
+      // 轮下的命中已处理曲线、坡道和桥下分层，车身中心可能仍在柏油上。
+      const frozen = w.surface >= 5 ? 1 - w.mix : w.other >= 5 ? w.mix : 0;
+      const strength = (1 - frozen) * sat(1 - Math.abs(c.hit.d - s.half - .30) / .50);
+      if (w.left) left += strength;
+      else right += strength;
+    }
+  }
+  f.deck = deck;
+  f.bridge = narrow;
+  f.shoulder = Math.min(1, .5 * (left + right));
+  f.shoulderPan = (right - left) / Math.max(1, right + left);
 }

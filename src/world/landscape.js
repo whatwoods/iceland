@@ -507,13 +507,14 @@ export function landscape(scene, geo, ground, climate, geometry) {
   };
 }
 export function atmosphere(scene, climate) {
+  const u = climate.u, blend = new T.Vector3();
   const mesh = new T.Mesh(
     new T.SphereGeometry(65000, 32, 16),
     new T.ShaderMaterial({
       defines: { SKY_DOME: 1 },
       side: T.BackSide,
       depthWrite: false,
-      uniforms: climate.u,
+      uniforms: { ...u, cloudBlend: { value: blend } },
       vertexShader:
         'varying vec3 dir;void main(){dir=position;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=p.xyww;}',
       fragmentShader:
@@ -528,6 +529,25 @@ export function atmosphere(scene, climate) {
     }),
   );
   mesh.frustumCulled = false;
+  // 高清图到达时从实际显示过的清晰度开始，切后视镜和暂停都不改变天气时钟。
+  let width = 0, start = 0, bias = 0, moving = 0;
+  mesh.onBeforeRender = () => {
+    const next = u.cloudPhoto.value.image.width;
+    if (width !== next) {
+      bias = width ? Math.max(0, blend.x + Math.log2(next / width)) : 0;
+      start = performance.now();
+      width = next;
+      blend.x = bias;
+    } else if (bias) {
+      blend.x = bias * (1 - T.MathUtils.smoothstep(performance.now() - start, 0, 330));
+      if (!blend.x) bias = 0;
+    }
+    const tier = u.detailLevel.value;
+    const level = u.sceneryLevel?.value ?? tier;
+    if (tier > 0) moving = u.movingClouds.value;
+    blend.y = level;
+    blend.z = moving * Math.min(1, level);
+  };
   mesh.renderOrder = 9;
   mesh.layers.enable(6); // 后视镜
   scene.add(mesh);

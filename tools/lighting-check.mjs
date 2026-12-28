@@ -1,7 +1,7 @@
 // node tools/lighting-check.mjs             按五分钟扫描四季七种天气、天空表、显示曲线
 // node tools/lighting-check.mjs --gpu       另用 Playwright 的 WebGL2 实跑一行色块，不加载地图和车库
 // node tools/lighting-check.mjs --gpu --report  列出每个色块，方便同机位对照
-// node tools/lighting-check.mjs --sky       另用预览和高清云图检查晴空、云影和微小转向
+// node tools/lighting-check.mjs --sky       另查云图加载、天顶、云影和微小转向
 // node tools/look.mjs dist shots/light "$(node tools/lighting-check.mjs --views)" size=960x480
 // 机位里的时刻是起始值，行车画面里的太阳和云仍随时间移动。固定光照下对比颜色用 --gpu。
 import assert from 'node:assert/strict';
@@ -160,16 +160,27 @@ async function render({ fragment, cases, keys, dome }) {
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, values);
     if (gl.getError() !== gl.NO_ERROR) throw Error('读回失败');
     if (dome) {
+      if (label === 'pole') {
+        const center = [];
+        for (let y = h / 2 - 2; y < h / 2 + 2; y++) {
+          for (let x = w / 2 - 2; x < w / 2 + 2; x++) center.push(values[4 * (y * w + x) + 1]);
+        }
+        rows.pole = Math.max(...center) - Math.min(...center);
+        continue;
+      }
       // WebGL 的原点在左下角。上方 70 行均在地平线之上，避开天际线与地面。
       let blue = 0, white = 0, delta = 0, peak = 0, min = 255, max = 0;
+      const first = (h - 70) * w * 4;
+      if (!baseline && !dome.reference) rows.reference = Array.from({ length: 70 * w }, (_, i) => values[first + 4 * i + 1]);
       for (let i = 0; i < values.length; i += 4) {
         min = Math.min(min, values[i + 3]);
         max = Math.max(max, values[i + 3]);
-        if (i < (h - 70) * w * 4) continue;
+        if (i < first) continue;
         if (values[i + 2] - values[i] > 56) blue++;
         if (values[i] > 201 && values[i + 1] > 212) white++;
-        if (!baseline) continue;
-        const d = Math.abs(values[i + 1] - baseline[i + 1]);
+        const old = label === 'shift' ? baseline[i + 1] : dome.reference?.[(i - first) / 4];
+        if (old === undefined) continue;
+        const d = Math.abs(values[i + 1] - old);
         delta += d;
         peak = Math.max(peak, d);
       }
@@ -183,6 +194,8 @@ async function render({ fragment, cases, keys, dome }) {
 }
 
 async function checkDome(page) {
+  await import('./drive/hooks.mjs');
+  const { atmosphere } = await import('../src/world/landscape.js');
   const { readFile } = await import('node:fs/promises');
   const { surfaceField } = await import('../src/world/surface-field.js');
   const { project, convergence } = await import('../src/world/projection.js');
@@ -194,19 +207,27 @@ async function checkDome(page) {
   const yaw = (104.510607 - convergence(-19.538381)) * Math.PI / 180;
   env.update(0, x, y);
   const [, daylight] = probe('summer', 'clear', 15);
-  const cases = [0, .0006].map((turn, i) => [i ? 'shift' : 'road', {
-    ...daylight, detailLevel: [2], movingClouds: [1], yaw: [yaw + turn], windTravel: [7 * (4.2 + 10.8 * u.wind.value)],
-  }]);
+  const scene = new T.Scene(), image = { width: 704 };
+  atmosphere(scene, { u: { ...u, cloudPhoto: { value: { image } }, detailLevel: { value: 2 }, movingClouds: { value: 1 } } });
+  const mesh = scene.children[0];
+  mesh.onBeforeRender();
+  const roadView = {
+    ...daylight, detailLevel: [2], movingClouds: [1], yaw: [yaw], pitch: [-11 * Math.PI / 180],
+    windTravel: [7 * (4.2 + 10.8 * u.wind.value)], cloudBlend: mesh.material.uniforms.cloudBlend.value.toArray(),
+  };
+  const cases = [
+    ['road', roadView], ['shift', { ...roadView, yaw: [yaw + .0006] }],
+    ['pole', { ...roadView, pitch: [Math.PI / 2] }],
+  ];
   const fragment = `#version 300 es
 #define SKY_DOME 1
 precision highp float;
 uniform vec3 cameraPosition;
-uniform float yaw;
+uniform float yaw,pitch;
 ${airGLSL}
 out vec4 rgb;
 void main(){
   vec2 uv=(gl_FragCoord.xy-vec2(240.,120.))*(.589045/120.);
-  float pitch=radians(-11.);
   vec3 forward=vec3(sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch));
   vec3 right=vec3(cos(yaw),0.,sin(yaw));
   vec3 ray=normalize(forward+uv.x*right+uv.y*cross(right,forward));
@@ -214,10 +235,23 @@ void main(){
   vec2 xy=cloudObserver+vec2(500000.,400000.)+uv*vec2(2200.,4000.);
   rgb=vec4(skyColor(ray),cloudShade(xy));
 }`;
+  let reference;
   for (const [name, width] of [['cloud-preview', 704], ['cloud', 3072]]) {
     const photo = await readFile(new URL('../public/tex/' + name + '.webp', import.meta.url), 'base64');
-    const { road, shift } = await page.evaluate(render, { fragment, cases, dome: { photo, width, field } });
-    console.log(name, { ...road, delta: +shift.delta.toFixed(3), peak: shift.peak });
+    if (reference) {
+      image.width = width;
+      mesh.onBeforeRender();
+      cases.push(['arrival', { ...roadView, cloudBlend: mesh.material.uniforms.cloudBlend.value.toArray() }]);
+    }
+    const rows = await page.evaluate(render, { fragment, cases, dome: { photo, width, field, reference } });
+    const { road, shift, pole, arrival } = rows;
+    reference = rows.reference;
+    console.log(name, { ...road, delta: +shift.delta.toFixed(3), peak: shift.peak, pole });
+    assert(pole < 30, '天顶出现放射纹');
+    if (arrival) {
+      console.log('高清云图首帧变化', road.delta.toFixed(3), '→', arrival.delta.toFixed(3));
+      assert(arrival.delta < .9 * road.delta && arrival.peak < road.peak, '高清云图到达时过锐');
+    }
     assert(road.blue > 4800 && road.white > 900, '晴天缺少蓝天或积云');
     assert(road.min >= 100 && road.min < 140 && road.max >= 250, '晴天云影过重或缺失');
     assert(shift.delta > .005 && shift.delta < 1.1 && shift.peak < 45, '微小转向时云边跳变');

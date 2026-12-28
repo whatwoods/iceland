@@ -2,7 +2,12 @@
 import { roadDirection, roundabouts } from './directions.js';
 const station = p => p.s.along + p.t * p.s.len;
 const endSegment = (edge, dir) => edge.segs[dir > 0 ? edge.segs.length - 1 : 0];
-const offset = (v, s, dir) => ((v.x - s.x) * s.dy - (v.y - s.y) * s.dx) * dir / s.len;
+function offset(v, s, dir) {
+  if (v.lateral !== undefined) return v.lateral * dir;
+  const h = v.hit;
+  if (h?.s === s && h.nx !== undefined) return -((v.x - h.x) * h.nx + (v.y - h.y) * h.ny) * dir;
+  return ((v.x - s.x) * s.dy - (v.y - s.y) * s.dx) * dir / s.len;
+}
 export const remaining = v => v.dir > 0 ? v.s.edge.length - station(v) : station(v);
 export function deadEnd(v, roads, allowed) {
   const gap = remaining(v) - v.length * .5 - .9;

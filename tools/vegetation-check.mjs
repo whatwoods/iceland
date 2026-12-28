@@ -148,12 +148,12 @@ for (const key of species) {
 const treeTime = { value: 0 };
 for (const mesh of Object.values(meshes)) mesh.material = { userData: { treeTime } };
 const lod = treePlacements(meshes), shape = new T.Object3D(), color = new T.Color();
-function place(key, x, y, z, w, h, d, a, tint, pitch = 0, reach = 0) {
+function place(key, x, y, z, w, h, d, a, tint, pitch = 0, reach = 0, low) {
   shape.position.set(x, z, -y);
   shape.scale.set(w, h, d);
   shape.rotation.y = a;
   shape.updateMatrix();
-  lod.put(lod.groups[key], shape.matrix, color.setHex(tint), reach);
+  lod.put(lod.groups[key], shape.matrix, color.setHex(tint), reach, low);
 }
 function audit() {
   let count = 0, triangles = 0;
@@ -230,6 +230,27 @@ if (process.argv.includes('--island') || process.argv.includes('--motion')) {
     const { count, triangles } = audit();
     assert(count > 950 && triangles < 125000);
     console.log(at, '真岛树木', count, '株，单遍', triangles, '三角');
+    // 高档降到流畅时先按 treeReach.z 退远树，稍后才换成低档批次。检查两个阶段的完整近冠。
+    function nearBirches() {
+      const roots = new Set();
+      for (const mesh of lod.groups.birch.meshes) {
+        const matrix = mesh.instanceMatrix.array, range = mesh.geometry.attributes.treeReach;
+        for (let i = 0; i < mesh.count; i++) {
+          const p = 16 * i + 12, tx = matrix[p], tz = matrix[p + 2], d = Math.hypot(ox + tx - x, oy - tz - y);
+          if (d > 50) continue;
+          assert(d <= .76 * range.getZ(i), '近处幼桦在流畅档过早隐去');
+          roots.add(tx + ',' + tz);
+        }
+      }
+      return roots;
+    }
+    const near = nearBirches();
+    lod.begin();
+    for (const _ of treeStands(ground, ox, oy, 0, add).populate());
+    lod.commit(ox, oy, 0);
+    assert(near.size > 20);
+    assert.deepEqual(nearBirches(), near, '换到流畅档时近处幼桦缺失');
+    console.log('两档 50 米内一致', near.size, '株，流畅档单遍', audit().triangles, '三角');
     if (at === dense) {
       // 地块边界和角点相同车位的树不得因换格消失。读已经提交的实例，包含满批次截断的影响。
       for (const tier of [0, 1, 2]) {

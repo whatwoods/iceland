@@ -3,6 +3,7 @@ import { westLava } from './projection.js';
 import { springs } from '../game/discovery-models.js';
 import { texture } from './data.js';
 import { foot } from './roads.js';
+import { arcHit, trimArcBank } from './road-arc.js';
 import { lowArch, roadElevation } from './road-grade.js';
 import { tunnelCover } from './tunnel-cover.js';
 import { junctionEnd, junctionSurface } from './road-junction.js';
@@ -199,7 +200,9 @@ export class Ground {
     const left = pair.left0 + (pair.left1 - pair.left0) * f;
     const right = pair.right0 + (pair.right1 - pair.right0) * f;
     const bank = sign * Math.max(-0.014, Math.min(0.014, (left - right) * 0.065));
-    return setRoadSection(out, s, center, sign > 0 ? left : right, bank, fade);
+    setRoadSection(out, s, center, sign > 0 ? left : right, bank, fade);
+    trimArcBank(this.roads, s, t, sign, out);
+    return out;
   }
   roadSurface(s, t, offset) {
     const section = this.roadSection(s, t, offset < 0 ? -1 : 1, this.contactSection);
@@ -222,9 +225,9 @@ export class Ground {
     if (previous && previous.edge !== hit.s.edge && (previous.edge.attr[4] || hit.s.edge.attr[4])) {
       const same = foot(previous, x, y);
       if (same.t > 0 && same.t < 1 && same.d < previous.half + 0.65)
-        return Object.assign(result, same);
+        Object.assign(result, same);
     }
-    return hit;
+    return arcHit(this.roads, hit, x, y);
   }
   contact(x, y, bodyHeight = Infinity, result = { nearest: {} }) {
     // 只在离开车道后用已显示的铺地抬高接触面，水深和桥面仍由原逻辑决定。
