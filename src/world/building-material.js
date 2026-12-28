@@ -21,7 +21,7 @@ float ruled(float coordinate,float pitch,float width){
   return (1.-smoothstep(width*.5,width*.5+pixel,d))*(1.-smoothstep(.23*pitch,.61*pitch,pixel));
 }
 // 窗后数米的墙、地板和顶面有不同的视差；室内灯和店架用同一组交点遮挡。
-vec3 roomInterior(vec2 inner,vec2 hole,vec2 sight,float family,bool display,out float light){
+vec3 roomInterior(vec2 inner,vec2 hole,vec2 sight,float family,bool display,bool home,out float light){
   vec2 ray=-sight;
   vec2 bounds=hole+vec2(display?.53:.34,.39);
   vec2 wallDist=(bounds-sign(ray)*inner)/max(abs(ray),vec2(.001));
@@ -52,6 +52,22 @@ vec3 roomInterior(vec2 inner,vec2 hole,vec2 sight,float family,bool display,out 
   }
   float fixture=cap&&at.y>0.?boxCover(vec2(at.x,hit-depth*.52),vec2(display?.48:.18,.078),cov):0.;
   light=.11+.84*dot(room,vec3(.30,.52,.18))+fixture*.63;
+  // 吊灯在房间中间，与背墙、窗帘分别按深度偏移。先撞到侧墙时看不到灯。
+  if(home&&family>.42){
+    float reach=.85+.42*fract(family*3.7);
+    vec2 bulb=vec2((fract(family*8.3)-.5)*hole.x,hole.y*.41);
+    vec3 delta=vec3(at-bulb,hit-reach);
+    float pool=1./(.78+dot(delta,delta));
+    light*=.67+pool*.85;
+    if(reach<hit){
+      vec2 q=inner+ray*reach-bulb;
+      float shade=boxCover(q,vec2(clamp(.148-.57*q.y,.08,.22),.092),cov);
+      float cord=(1.-smoothstep(.007,.007+cov,abs(q.x)))*step(.07,q.y)*(1.-smoothstep(.016,.07,cov));
+      room*=1.-.88*cord;
+      room=mix(room,vec3(.39,.34,.25),shade);
+      light=mix(light*(1.-cord),.54+.19*(1.-smoothstep(-.09,.09,q.y)),shade);
+    }
+  }
   return room*(.47+.30*(1.-hit/depth))+.027*fixture;
 }
 `;
@@ -134,7 +150,8 @@ export function buildingMaterial(climate, maps) {
           bool garage=type==7., chapel=type==8., greenhouse=type==9.;
           bool dormer=type==13., oldWin=win<.5&&!dormer||dormer, flank=wallSun.w>1.5;
           bool shed=factory||barn||garage, publicFront=shop||civic;
-          bool front=wallFace.w>.5&&type!=13.;
+          bool front=wallFace.w>.5&&!dormer;
+          bool home=!publicFront&&!shed&&!chapel&&!greenhouse&&!dormer;
           float height=wallFace.y, width=wallFace.x, story=height/floors;
           vec2 p=wallPoint;float aa=clamp(max(fwidth(p.x),fwidth(p.y))*.59,.002,.30);
           float row=clamp(floor(p.y/story),0.,floors-1.);
@@ -155,6 +172,9 @@ export function buildingMaterial(climate, maps) {
           float index=clamp(floor(along/bay),0.,count-1.);
           float code=moduleId*17.+index+(doorwayRow&&u<0.?31.:0.);
           float family=roomSeed(vec2(seed*37.+code,row*8.1+floor(wallFace.w)));
+          // 同一铺面的橱窗、招牌和入口同步开灯。
+          float tenant=roomSeed(vec2(seed*49.+moduleId,3.3));
+          float shopLight=.14+.86*step(.18,tenant);
           vec2 center=vec2((index+.5)*bay,row*story+min(story*.54,1.64));
           float wide=roomSeed(vec2(seed*53.+floor(wallFace.w),7.+floor(index*.5)));
           float halfWidth=min(bay*.37,oldWin?.47+.17*step(.72,wide):apartment||win==2.?.72+.38*step(.45,wide):.52+.46*step(.48,wide));
@@ -228,7 +248,11 @@ export function buildingMaterial(climate, maps) {
             // 店招：一条色板，夜里从里面打亮。
             banner=boxCover(vec2(p.x,p.y-story+.30),vec2(width*.5-.35,.21),aa);
             vec3 hue=seed<.25?vec3(.33,.055,.035):seed<.5?vec3(.045,.12,.22):seed<.75?vec3(.05,.055,.055):vec3(.42,.40,.35);
-            wall=mix(wall,hue,banner);wallTilt*=1.-banner;
+            // 有压边的金属牌和向下的灯槽，保留无字立面。
+            float band=abs(p.y-story+.30);
+            float rim=smoothstep(.145-aa,.171+aa,band);
+            wall=mix(wall,mix(hue,vec3(.048,.054,.053),rim),banner);
+            wallTilt*=1.-banner;
           }
           vec2 toSun=wallSun.xy/max(.16,wallSun.z);
           if(doorwayRow&&u<0.)toSun.x=-toSun.x;
@@ -256,9 +280,9 @@ export function buildingMaterial(climate, maps) {
           vec2 room=(inner-sight*(.27+.18*family))/max(hole,vec2(.13));
           float roomLight=0.;
           vec3 roomColor=vec3(.071,.085,.080);
-          if(pane>.003)roomColor=roomInterior(inner,hole,sight,family,display,roomLight);
+          if(pane>.003)roomColor=roomInterior(inner,hole,sight,family,display,home,roomLight);
           float blindLevel=mix(.98,-.47,fract(family*7.31));
-          float blind=smoothstep(blindLevel-.016,blindLevel+.016,room.y)*step(.66,family)*float(!shed&&!greenhouse);
+          float blind=smoothstep(blindLevel-.016,blindLevel+.016,room.y)*step(.66,family)*float(!shed&&!greenhouse&&!display);
           float curtain=smoothstep(.53+.29*family,.79+.12*family,abs(room.x+.08*sin(2.6*room.y+seed*6.)))
             *step(.42,fract(family*9.3))*float(!publicFront&&!shed&&!greenhouse);
           vec2 cloth=.5+.5*clamp((inner-.10*sight)/max(hole,vec2(.12)),vec2(-1),vec2(1));
@@ -303,18 +327,35 @@ export function buildingMaterial(climate, maps) {
           }
           // 白天屋里比外面暗得多，只有贴着玻璃的窗帘接得到天光。
           float veil=max(blind,curtain);
-          vec3 seen=mix(deep*.08,roomColor*.46,veil);
+          vec3 seen=mix(deep*.12,roomColor*.57,veil);
+          // 玻璃与木压条之间的密封条只在近景分辨得出。
+          vec2 lip=sash-abs(inner)-(joinery?.052:.042);
+          float seal=1.-smoothstep(.012-aa,.012+aa,min(lip.x,lip.y));
+          seen*=1.-.67*seal*(1.-smoothstep(.012,.043,aa));
           float recess=boxCover(inner+toSun*.085,hole,aa+.01);
           float lintel=1.-.45*exp(-max(halfHeight-inner.y,0.)*9.);
           sunlight*=mix(1.,recess,pane);
           wall=mix(wall,mix(seen,trim*.86,mullion)*lintel,pane);
           glass=pane*(1.-mullion);
-          lamp=glass*step(publicFront?.41:.56,family)*float(!barn&&!garage)*(1.-daylight)*(1.-blind*.55);
+          float on=display?shopLight:step(publicFront?.41:.56,family)*float(!barn&&!garage);
+          float lit=on*(1.-daylight);
+          lamp=glass*lit*(1.-blind*.55);
           vec3 bulb=mix(vec3(1.0,.56,.25),vec3(1.,.80,.56),fract(family*5.7));
           if(fract(family*23.)>.93)bulb=vec3(.52,.70,1.);
+          if(display)bulb=mix(vec3(1.,.65,.32),vec3(1.,.87,.62),tenant);
           emission=glass*mix(deep*.085,vec3(0.),veil)*daylight
-            +lamp*(roomColor*2.3+.05+roomLight*roomLight*2.2)*bulb*(.45+1.1*fract(family*11.3));
-          emission+=banner*wall*.75*(1.-daylight);
+            +lamp*(roomColor*2.3+.05+roomLight*roomLight*2.2)*bulb*(display?.73+.22*tenant:.45+1.1*fract(family*11.3));
+          if(lit>.001 && enough>.5){
+            // 窗洞内壁与下沿接到室内暖光，窗外墙只保留窄亮边。
+            vec2 gap=max(abs(point)-hole,vec2(0.));
+            float spill=1.-smoothstep(.01,.18+aa,length(gap));
+            float gain=.034*spill+.067*window+.059*sill;
+            emission+=lit*bulb*gain*(1.-glass)*(.21+wall);
+          }
+          if(shop&&doorwayRow){
+            float strip=boxCover(vec2(p.x,p.y-story+.462),vec2(width*.5-.42,.024),aa);
+            emission+=(1.-daylight)*shopLight*(banner*wall*.31+strip*vec3(.72,.58,.38));
+          }
           skyline=win>2.5?.03:.13+.20*roomSeed(vec2(floor(p.x*.21+wallSun.x*7.+wallEye.x*.05),seed*17.));
 
           if(front){
@@ -322,7 +363,10 @@ export function buildingMaterial(climate, maps) {
             vec2 doorSize=vec2(entryWidth,entryHeight)*.5;
             float casingD=boxCover(doorPoint,doorSize+vec2(.069,.052),aa);
             float door=boxCover(doorPoint,doorSize-vec2(.014,.014),aa);
-            vec2 innerDoor=doorPoint-sight*.095;
+            // 左右窗列以门为轴镜像，门本身必须保留同一个视差方向。
+            vec2 doorSight=sight, doorSun=toSun;
+            if(doorwayRow&&u<0.){doorSight.x=-doorSight.x;doorSun.x=-doorSun.x;}
+            vec2 innerDoor=doorPoint-doorSight*.095;
             float leaf=door*boxCover(innerDoor,doorSize-vec2(.038,.024),aa);
             vec3 finish=mix(vec3(.103,.071,.049),paint*.47,seed);
             if(shed){
@@ -354,7 +398,7 @@ export function buildingMaterial(climate, maps) {
             float doorPanel=boxCover(innerDoor+vec2(0.,entryHeight*.25),vec2(entryWidth*.32,entryHeight*.12),aa);
             finish*=1.-doorPanel*.18*float(!shed);
             wall=mix(wall,trim,casingD);wall=mix(wall,trim*.32,door);wall=mix(wall,finish,leaf);
-            wallTilt*=1.-casingD;sunlight*=mix(1.,boxCover(innerDoor+toSun*.095,doorSize,aa+.01),door);
+            wallTilt*=1.-casingD;sunlight*=mix(1.,boxCover(innerDoor+doorSun*.095,doorSize,aa+.01),door);
             vec2 lightSize=(publicFront||greenhouse)?doorSize*vec2(.83,.78):vec2(entryWidth*.29,entryHeight*.15);
             float glazing=leaf*boxCover(innerDoor-vec2(0.,(publicFront||greenhouse)?.04:entryHeight*.19),lightSize,aa)*float(!shed);
             if(publicFront)glazing*=smoothstep(.024,.047+aa,abs(innerDoor.x));
@@ -362,7 +406,19 @@ export function buildingMaterial(climate, maps) {
             float handle=boxCover(innerDoor-vec2(entryWidth*.33,.98-entryHeight*.5),vec2(.063,.025),aa)*leaf*float(!shed);
             wall=mix(wall,vec3(.48,.47,.40),handle);
             glass=mix(glass,glazing,casingD);emission*=1.-casingD;
-            emission+=glazing*(1.-daylight)*vec3(.091,.060,.032);
+            emission+=glazing*(1.-daylight)*vec3(.091,.060,.032)*(display?shopLight*1.94:1.);
+            if(doorwayRow&&(home||publicFront)&&story>entryHeight+.34){
+              // 门楣下照灯。只打亮本单元门板和墙面，不加逐栋点光源。
+              vec2 q=vec2(u,p.y-entryHeight-.21);
+              float hood=boxCover(q,vec2(publicFront?.32:.153,.078),aa);
+              float lens=boxCover(q+vec2(0.,.037),vec2(publicFront?.28:.107,.032),aa);
+              wall=mix(wall,vec3(.046,.052,.048)+.56*lens,hood);
+              float spread=.17+.81*max(0.,-q.y);
+              float beam=smoothstep(-.16,.04+aa,-q.y)*(1.-smoothstep(.18*spread,spread+aa,abs(q.x)));
+              float glow=(.044+.52*beam)/(1.+dot(q,q)*2.4);
+              float power=(1.-daylight)*(display?shopLight:.63+.37*tenant);
+              emission+=power*vec3(1.,.669,.368)*(1.41*lens+glow*(.095+wall)*(1.-glazing));
+            }
           }
           diffuseColor.rgb=wall;
         }

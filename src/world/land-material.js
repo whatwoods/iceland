@@ -1,6 +1,6 @@
 import { tuffGLSL } from './coast-rocks.js';
 import { carContactGLSL } from './road-cars.js';
-import { parkingGLSL } from './reynis-parking.js';
+import { parkingGLSL, reynisLot } from './reynis-parking.js';
 import { apronPaintGLSL } from './airport-apron.js';
 import { fallsDesertGLSL } from './falls-ground.js';
 import { basaltGLSL } from './basalt.js';
@@ -478,7 +478,13 @@ void main(){
  col+=wet*(horizonColor(R)*fres*(1.-material.response.b*.7)*.53+vec3(1.,.83,.65)*pow(max(0.,dot(R,sun)),72.)*.58*visibility)*daylight;
  if(sand>.01&&fringe>-14.&&fringe<40.&&surfZone>0.)col=shadeSwash(col,lampBase,surf,xy,fringe,V,visibility,surfZone*sand*(1.-snowCover)*waterPixel.swash);
  col=stokksnesFilm(col,xy,V,sand,visibility,fringe,altitude,dist);
- if(carpark>.5)col=illuminate(texture(photoGround,vec3(uvLocal*.73,2.)).rgb*vec3(.68,.66,.65),diffuse,visibility);
+ if(carpark>.5){
+   vec2 lot=uvLocal+(origin-vec2(${reynisLot.x}.,${reynisLot.y}.));
+   vec3 chips=textureGrad(photoGround,vec3(lot*.73,2.),du*(.73/.29),dv*(.73/.29)).rgb;
+   vec3 gravel=parkingGravel(lot,chips,vec2(stones.a,clods.r),wet,max(length(du),length(dv))/.29);
+   lampBase=mix(gravel,lampBase,snowCover);
+   col=mix(illuminate(gravel,diffuse,visibility),col,snowCover);
+ }
  vec2 sk=xy-vec2(474557.9,336455.6);
  float riverAlong=dot(sk,vec2(-.551,-.834)),across=dot(sk,vec2(.834,-.551));
  float bend=riverAlong*.31+8.*sin(riverAlong*.019);

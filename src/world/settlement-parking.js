@@ -3,7 +3,7 @@ import fleet from '../generated/traffic.js';
 import { houses } from './settlement-data.js';
 import { siteRows } from './site-solids.js';
 import { junctionClearance } from './road-junction.js';
-import { inParking } from './reynis-parking.js';
+import { inParking, reynisLot } from './reynis-parking.js';
 import { lowArch } from './road-grade.js';
 import { raced } from './rocks.js';
 
@@ -103,11 +103,11 @@ export function curbSpace(ground, s, t, side, prior, previous, next) {
 }
 
 export function* viewpointSpaces(ground, x, y, prior) {
-  if (Math.abs(x - 497735) > 500 || Math.abs(y - 322110) > 500) return;
+  const { x:cx, y:cy, c, s, pitch, offset } = reynisLot;
+  if (Math.abs(x - cx) > 500 || Math.abs(y - cy) > 500) return;
   // 雷尼斯黑沙滩的两排车，沿实测停车区长边留一条贯通的通道。
-  const a = -.365, c = Math.cos(a), s = Math.sin(a);
   for (const side of [-1, 1]) for (let i = -5; i <= 5; i++) {
-    const px = 497736 + c * i * 6.5 - s * side * 10, py = 322109 + s * i * 6.5 + c * side * 10;
+    const px = cx + c * i * pitch - s * side * offset, py = cy + s * i * pitch + c * side * offset;
     const seed = spin(px, py);
     if (seed % 5 === 0) continue;
     const dir = seed % 3 ? side : -side, model = models[seed % models.length];
