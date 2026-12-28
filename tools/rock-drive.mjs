@@ -72,10 +72,17 @@ try {
   await page.goto('http://127.0.0.1:'+server.address().port+'/'+args,{timeout:5400000});
   await page.waitForFunction(()=>window.__g&&__g.stats().texturesReady&&__g.stats().ui==='drive',null,{polling:230});
   log('驾驶已就绪');
-  await page.evaluate(async count=>{
+  await page.evaluate(async ([count,point])=>{
     const idle=async n=>{while(n-->0)await new Promise(requestAnimationFrame)};
     __g.view('chase');
     await idle(6);
+    // 新存档在机场附近会自动导航去首场比赛。回到原机位清掉路线，让回放按镜头方向沿路驾驶。
+    if (__g.stats().routeKm!==null) {
+      __g.teleport(...point.split(',').map(Number));
+      while (__g.stats().teleportReadyMs===null || !document.querySelector('#wipe').hidden) await idle(1);
+      await idle(6);
+    }
+    if (__g.stats().routeKm!==null) throw Error('仍有生涯导航');
     window.sync=performance.now();
     const car=__g.vehicle(), hit=car.ground.roads.nearest(car.x,car.y,12);
     if(!hit)throw Error('未落在道路');
@@ -86,7 +93,7 @@ try {
     await idle(8);
     window.limit=count;
     window.go=true;
-  },frames);
+  },[frames,point]);
   while(record.length<frames&&!errors.length){
     if(Date.now()-start>21600000)throw Error('录制超时');
     await new Promise(r=>setTimeout(r,1200));
