@@ -1,6 +1,6 @@
 // node tools/harbour-check.mjs。逐港加载真实岸线、地标两档和实例船队。
 import assert from 'node:assert/strict';
-import { Scene, BufferGeometry, Matrix4, MeshBasicMaterial, Vector3, Vector2 } from 'three';
+import { Scene, BufferGeometry, Matrix4, MeshBasicMaterial, Sphere, Vector3, Vector2 } from 'three';
 import { world } from './drive/island.mjs';
 const { sites } = await import('../src/world/landmarks.js');
 const { architecture } = await import('../src/world/site-buildings.js');
@@ -45,17 +45,21 @@ function compareHulls(fleet) {
   }
 }
 function follow(h,fleet,total) {
-  const buffer=new Matrix4();
+  const buffer=new Matrix4(), hull=new Sphere();
   let previous=null, changes=0, frames=0;
   for(let f=0;f<=680;f++) {
     const x=h.x-530+Math.min(f,680-f)*2.8, y=h.y-33+Math.sin(.028*f)*56;
     fleet.update(x,y);
     const next=new Map();
     for(const [i,mesh] of fleet.group.children.entries()) if(mesh.visible) {
+      assert(mesh.frustumCulled && mesh.boundingSphere);
       const focus=mesh.material.uniforms.fleetFocus.value;
       assert(focus.x===x&&focus.y===-y);
       for(let j=0;j<mesh.count;j++) {
         mesh.getMatrixAt(j,buffer);
+        hull.copy(mesh.geometry.boundingSphere).applyMatrix4(buffer);
+        const batch=mesh.boundingSphere;
+        assert(hull.center.distanceTo(batch.center)+hull.radius<=batch.radius+1e-6,'换批后有船超出裁剪范围');
         const e=buffer.elements, key=e[12]+','+e[14];
         const d=Math.hypot(e[12]-x,e[14]+y);
         if(i%2===1)assert(d>=fittingsEnd,'近处小件未送去绘制');

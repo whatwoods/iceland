@@ -191,7 +191,6 @@ export function fleetAt(id, material) {
     const mesh = new T.InstancedMesh(shapes[s][level], material, Math.max(1, count));
     mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(Math.max(1, count) * 3), 3);
     mesh.count = 0;
-    mesh.frustumCulled = false;
     mesh.layers.enable(1);
     mesh.layers.enable(3);
     group.add(mesh);
@@ -226,6 +225,8 @@ export function fleetAt(id, material) {
       for (const pair of meshes)
         for (const mesh of pair) {
           mesh.visible = mesh.count > 0;
+          // 换批会改变每批船的分布。重算包围球，让主镜头、后视镜和倒影各自裁剪。
+          if (mesh.visible) mesh.computeBoundingSphere();
           mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
         }
     },
