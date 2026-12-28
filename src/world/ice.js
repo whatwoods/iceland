@@ -67,19 +67,24 @@ void main(){
  // 积灰留在朝上的凹窝；融水冲过的硬棱和崩口会重新露出青冰。
  float grime=smoothstep(.84,1.,k.y)*smoothstep(.43,.88,broad.r+.23*(.47-pit)+.17*S.y+.26*(streak.a-.5)-.12*cav);
  float facing=clamp(dot(N,V),0.,1.),rim=1.-facing;rim*=rim;rim*=rim;
- vec3 R=reflect(-V,N);R.y=abs(R.y)*.9+.02;
+ vec3 R=reflect(-V,N);
+ float reflectedUp=R.y;
+ R.y=abs(R.y)*.9+.02;
  vec3 sky=horizonColor(R)*(1.+.14*R.y);
  vec3 lit;
  float hollow=clamp(-cav,0.,1.),ridge=clamp(cav,0.,1.);
  if(drifting>.5){
-  // 朝天的面风化成白霜；陡面、蚀槽和凹坑露出致密的蓝冰。
-  // 大多是风化的白到浅灰蓝；蓝只在新翻出的面、蚀槽和凹坑深处。
-  float weather=smoothstep(.05,.70,S.y+.55*(broad.r-.5)+.3*(pit-.45)+.25)*(1.-.8*k.x);
-  float dense=clamp(k.x*.72+.55*hollow+.18*(1.-smoothstep(-.35,.25,S.y))+.5*(broad.a-.55)-.14*ridge,0.,1.);
+  // 迎天面保留风化的白霜，靠近水线的凹槽和压实的夹层露出蓝冰。
+  float wet=1.-smoothstep(.02,.21,above/max(size,.15)+.054*(broad.a-.5));
+  float frost=smoothstep(.16,.74,S.y+.62*(broad.r-.5)+.32*(pit-.45)+.15*ridge);
+  float weather=frost*(1.-.44*k.x)*(1.-.8*wet);
+  float strata=smoothstep(.32,.67,.68*streak.r+.32*streak.a+.19*(broad.r-.5));
+  float dense=clamp(k.x*.72+.55*hollow+.18*(1.-smoothstep(-.35,.25,S.y))+.5*(broad.a-.55)-.14*ridge
+                   +big*(.18*(strata-.5)+.12*wet-.08*frost),0.,1.);
   vec3 ice=mix(vec3(.735,.775,.79),vec3(.60,.755,.80),smoothstep(.18,.55,dense));
   ice=mix(ice,vec3(.34,.62,.71),smoothstep(.58,.88,dense));
   ice=mix(ice,vec3(.13,.40,.52),smoothstep(.86,1.,dense));
-  ice=mix(ice,vec3(.845,.86,.865),weather*.85);
+  ice=mix(ice,vec3(.845,.87,.89),weather);
   ice*=.88+.22*pit+.08*ridge+.10*(streak.a-.5);
   ice=mix(ice,vec3(.19,.18,.165)*(.6+.8*grit),ash*.84);
   ice=mix(ice,mix(vec3(.13,.125,.115),vec3(.52,.53,.51),min(1.,pit*grit*1.9)),grime*.9);
@@ -99,8 +104,12 @@ void main(){
  }else{
   // 搁浅的冰：清冰像玻璃，透出背后的天和黑沙；气泡和风化面发白。
   vec3 D=refract(-V,N,.763);
-  vec3 sand=vec3(.045,.05,.055)*(.25+.75*daylight);
-  vec3 behind=mix(sand,horizonColor(normalize(vec3(D.x,abs(D.y)+.05,D.z))),smoothstep(-.55,.18,D.y));
+  // 折射光穿过薄边可见天空，向下落到冰底时透出湿沙。背向天空的断面反射暗滩。
+  float edge=clamp(.75*rim+.45*ridge,0.,1.);
+  float bottom=smoothstep(.0,.48,-D.y-.12*above/size);
+  vec3 sand=vec3(.053,.051,.05)*(.25+.75*daylight)*(.68+.62*broad.a);
+  vec3 behind=mix(horizonColor(normalize(vec3(D.x,abs(D.y)+.05,D.z))),sand,bottom*(1.-edge*.55));
+  sky=mix(sky,sand,glass*.78*(1.-smoothstep(-.34,.18,reflectedUp)));
   vec3 deep=m+D*size*.6;
   float bubble=smoothstep(.52,.92,texture2D(icePit,(deep.xz+deep.y*.7)/tile*.8+k.w).a);
   // 内部的裂面和成串气泡：沿折射方向在两个深度各取一层。
@@ -108,11 +117,10 @@ void main(){
   vec4 cracks=texture2D(field,(inner.xy*vec2(.8,1.1)+inner.z*.6)*.21+k.w*3.);
   float flake=dot(inner,vec3(.49,1.83,-.65))/size+.24*cracks.r+k.w*5.;
   float fissure=ashBand(flake,.008+.016*cracks.a)*smoothstep(.23,.57,cracks.a*.7+.3*grit);
-  float depth=size*(.3+.7*facing);
+  float depth=size*(.3+.7*facing)*(1.-.58*edge);
   vec3 absorb=exp(-vec3(.34,.10,.07)*depth);
-  // 冰里的散射让清冰也泛着亮，不会黑得像玻璃块。
   // 最清的冰像水晶：里面黑得能看见沙，只靠凹面的反光和棱上的亮边显形。
-  lit=behind*absorb*(.8+.25*glass)+mix(vec3(.20,.34,.38),vec3(.085,.15,.17),glass)*daylight*(.55+.5*facing+.9*through*sunlight);
+  lit=behind*absorb*(.78+.21*glass)+mix(vec3(.20,.34,.38),vec3(.065,.12,.15),glass)*daylight*(.55+.5*facing+.9*through*sunlight);
   float dimple=smoothstep(.10,.42,abs(dot(slope,vec3(.9,.7,-1.))));
   lit=mix(lit,horizonColor(normalize(vec3(R.x+slope.x*2.,abs(R.y+slope.y)+.15,R.z+slope.z*2.)))*1.15,dimple*glass*.32);
   lit+=vec3(.55,.60,.62)*daylight*glass*smoothstep(.78,.95,grit)*(.5+.5*facing);
@@ -125,8 +133,10 @@ void main(){
   lit=mix(lit,illuminate(vec3(.09),.4,sunlight),min(1.,ash*.6+grime*.7));
   float beads=smoothstep(.62,.95,texture2D(icePit,(inner.zy+inner.x*.5)/tile*1.7+k.w).a);
   lit+=vec3(.50,.66,.72)*daylight*(fissure*.58+beads*.16)*(1.-.63*milk)*(1.-ash);
-  lit=mix(lit,sky,.05+.8*rim);
-  lit+=vec3(.16,.20,.22)*(rim+.6*smoothstep(.2,.8,ridge))*daylight;
+  float polish=glass*(1.-.76*milk)*(1.-ash)*(.72+.56*pit);
+  float bevel=smoothstep(.15,.75,ridge);
+  lit=mix(lit,sky,.05+.8*rim+.09*polish*bevel);
+  lit+=vec3(.16,.20,.22)*(rim+(.6+.54*polish)*bevel)*daylight;
   lit*=1.-.25*hollow*(1.-milk);
  }
  float glint=max(0.,dot(sun,reflect(-V,N)));glint*=glint;glint*=glint;glint*=glint;glint*=glint;
