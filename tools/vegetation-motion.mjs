@@ -260,13 +260,11 @@ function rebase(label, x, y) {
           matrix[i+12] += a + offset.x;
           matrix[i+14] += offset.y - b;
         }
-        const data = ['cover', 'bed', 'groundLift', 'entering'].map(name => {
-          const field = mesh.geometry.attributes[name];
-          return field.array.slice(0, field.itemSize * mesh.count);
-        });
-        if (a === ox && mesh.count) for (const attr of [
-          mesh.instanceMatrix,mesh.geometry.attributes.cover,mesh.geometry.attributes.bed,mesh.geometry.attributes.groundLift,
-        ]) {
+        const { cover, bed, groundLift, edgeLift, entering } = mesh.geometry.attributes;
+        const fields = [cover, bed, groundLift];
+        if (mesh.geometry.attributes.tuft) fields.push(edgeLift);
+        const data = [...fields, entering].map(field => field.array.slice(0, field.itemSize * mesh.count));
+        if (a === ox && mesh.count) for (const attr of [mesh.instanceMatrix, ...fields]) {
           assert.deepEqual(attr.updateRanges,[{start:0,count:mesh.count*attr.itemSize}]);
           submitted += mesh.count*attr.itemSize*attr.array.BYTES_PER_ELEMENT;
           capacity += attr.array.byteLength;

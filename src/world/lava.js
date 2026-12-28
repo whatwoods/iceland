@@ -57,7 +57,15 @@ function dome(seed, refine) {
       + .035 * Math.sin(v.x * 7.4 + seed + 2 * v.y) * Math.sin(v.z * 6.8 - v.y * 5.1)
       + .04 * Math.sin(v.x * 12.6 - v.z * 4 + seed) * Math.sin(v.z * 11.8 + v.y * 9);
     const skirt = 1 + .28 * Math.max(0, 1 - Math.max(0, v.y) / .45) ** 2;
-    attr.setXYZ(i, v.x * r * skirt, (v.y > 0 ? Math.pow(v.y, .9) : v.y * .6) * r, v.z * r * skirt);
+    // 近岩各留一条偏心的熔沟或斜肩，沟底在母网格上也有采样。裙边和远丘不动。
+    let cap = v.y > 0 ? Math.pow(v.y, .9) : v.y * .6;
+    if (refine && v.y > .18) {
+      const crest = T.MathUtils.smoothstep(v.y, .18, .69);
+      const cut = v.x + .18*Math.sin(v.z*3.2 + seed) - .25*Math.cos(seed);
+      const cleft = 1 - T.MathUtils.smoothstep(Math.abs(cut), .02, .47);
+      cap -= crest * ((.14 + .12*Math.sin(seed))*cleft + .16*v.z*Math.cos(seed));
+    }
+    attr.setXYZ(i, v.x * r * skirt, cap * r, v.z * r * skirt);
   }
   for (let i=0; i<p.count; i++) shape(i, unit.fromBufferAttribute(sphere,i), p, skin);
   const ix = coarse.index.array, kept = [];
@@ -174,6 +182,7 @@ void main(){
  float near=(1.-smoothstep(12.,19.,d))*(1.-.6*lavaTrait.w)*(1.-winter)*hairs;
  if(shell>0.&&near<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
  skin=st.xy*size.xz;trait=lavaTrait;trait.x=abs(trait.x);
+ if(lavaTrait.w>.9&&band.x<0.)skin*=.78+.44*fract(lavaTrait.z*5.37);
  norm=m*(N/scale2);
  p+=normalize(norm)*shell*near;
  vec4 wp=modelMatrix*vec4(p,1.);pos=wp.xyz;
@@ -223,7 +232,9 @@ void main(){
  rock=mix(rock,vec3(.36,.36,.31),smoothstep(.55,.72,wear.g*.6+clump.r*.45)*.7);
  // 苔几乎盖满，只有露岩团的侧面和零星破口见黑岩。
  float hold=N.y*.44+above*.32+(wear.r-.5)*.80+(tuft.b-.5)*.23-trait.x*.95+.31;
- hold+=trait.w*(.22*(grain.a-.5)+.28*(patchy-.5));
+ // 露岩、覆苔沿着同一条裂缝分布，薄苔区保留破碎的玄武岩斑。
+ hold+=trait.w*(.22*(grain.a-.5)+.28*(patchy-.5)+.21*(trait.y-.5)
+                -.19*(1.-smoothstep(.09,.48,wear.g)));
  float cover=smoothstep(.12,.35,hold);
  vec3 c=mix(rock,moss,cover);
  // 只在缝里压暗。

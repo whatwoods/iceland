@@ -307,7 +307,7 @@ export function cardVertex(close, turfGLSL, visibilityGLSL) {
 ${visibilityGLSL}
 uniform sampler2D islandPhoto;
 uniform vec2 eye,offset,windPhase,innerBand,worldOrigin;uniform float reach,windTravel;
-attribute vec4 tuft,cover,bed,groundLift;
+attribute vec4 tuft,cover,bed,groundLift,edgeLift;
 attribute float entering,tuftRank;
 uniform float grassLevel;
 uniform vec2 fordCenter,fordAxis;
@@ -364,11 +364,11 @@ void main(){
    float run=dot(ford,fordAxis);vec2 shore=fordShape(run,dot(ford,vec2(-fordAxis.y,fordAxis.x)));
    if(shore.x<shore.y+2.2+1.4*sin(run*.47)&&abs(run)<46.){gl_Position=vec4(2.,2.,2.,1.);return;}
  }
- // 车辙旁的凹沟和坡折处，四角插值会跨过格心。用格心的实测高程修正草根。
- vec2 base=local/(span*.36),uvRoot=.5+.5*base;
- float centerLift=.25*dot(groundLift,vec4(1.));
- float weight=${close ? 'max(0.,1.-.5*dot(base,base))' : 'max(0.,1.-base.x*base.x)*max(0.,1.-base.y*base.y)'};
- root.y+=mix(mix(groundLift.x,groundLift.y,uvRoot.x),mix(groundLift.z,groundLift.w,uvRoot.x),uvRoot.y)-weight*centerLift;
+ // 按草根所在象限，用格心、两边中点与一个角拟合坡面，避免跨沟插值。
+ vec2 base=local/(span*.36),side=step(vec2(0.),base),q=abs(base);
+ vec2 edges=mix(edgeLift.xz,edgeLift.yw,side);
+ float corner=mix(mix(groundLift.x,groundLift.y,side.x),mix(groundLift.z,groundLift.w,side.x),side.y);
+ root.y+=mix(q.x*edges.x,mix(edges.y,corner,q.x),q.y);
  turf=turfTone(xy,colony,bed.z,max(vec2(0.),vec2(bed.w,-bed.w)),cover.w,near,dry);
  float grow=length(instanceMatrix[1].xyz)*(.72+.5*seed)*(species==5?1.:.78+.44*colony);
  float grassy=species<3?1.:0.;
@@ -417,9 +417,8 @@ void main(){
  // 根贴坡，茎梢向上。整幅草尖完全顺坡时会连成一排斜线。
  vec2 ramp=-bed.xy/max(.4,bedN.y);
  ${close ? '' : `
- // 远草横跨数米，沟沿的中心坡度不能直接套在两侧。四角实测高差给出每簇自己的局部坡向。
- vec2 fit=vec2(mix(groundLift.y-groundLift.x,groundLift.w-groundLift.z,uvRoot.y),
-               mix(groundLift.z-groundLift.x,groundLift.w-groundLift.y,uvRoot.x))/(span*.72);
+ // 远草横跨数米，草簇朝向沿用同一局部坡面的斜率。
+ vec2 fit=(edges+q.yx*(corner-edges.x-edges.y))*(2.*side-1.)/(span*.36);
  vec2 lateral=instanceMatrix[2].xz;
  vec2 plane=instanceMatrix[0].xz*fit.x+lateral*(fit.y/max(.04,dot(lateral,lateral)));
  ramp=mix(ramp,plane,.73*grade);

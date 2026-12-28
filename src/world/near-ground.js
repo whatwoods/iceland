@@ -230,7 +230,6 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
   if (dense) {
     kinds.push([pebbles(), new T.ShaderMaterial({ uniforms: u, vertexShader: stoneVertex, fragmentShader: stoneFragment })]);
   }
-  const parts = ['matrix', 'cover', 'bed', 'lift'];
   // 散布记录留在 CPU，每帧只把看得见的写进实例缓冲。
   const pools = kinds.map(([g, material]) => {
     const entering = new T.InstancedBufferAttribute(new Float32Array(slots), 1).setUsage(T.DynamicDrawUsage);
@@ -238,6 +237,11 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
     for (const name of ['cover', 'bed', 'groundLift'])
       g.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(slots*4), 4).setUsage(T.DynamicDrawUsage));
     const mesh = new T.InstancedMesh(g, material, slots);
+    const targets = { matrix: mesh.instanceMatrix, cover: g.attributes.cover, bed: g.attributes.bed, lift: g.attributes.groundLift };
+    if (material === cards) {
+      targets.edgeLift = new T.InstancedBufferAttribute(new Float32Array(slots*4), 4).setUsage(T.DynamicDrawUsage);
+      g.setAttribute('edgeLift', targets.edgeLift);
+    }
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.count = 0;
     mesh.frustumCulled = false;
@@ -245,7 +249,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
     return {
       mesh, entering, count: 0, dirty: false, radius: g.boundingSphere.center.length() + g.boundingSphere.radius,
       matrix: new Float32Array(slots*16), cover: new Float32Array(slots*4), bed: new Float32Array(slots*4), lift: new Float32Array(slots*4),
-      targets: { matrix: mesh.instanceMatrix, cover: g.attributes.cover, bed: g.attributes.bed, lift: g.attributes.groundLift },
+      targets, parts: Object.keys(targets), edgeLift: material === cards ? new Float32Array(slots*4) : null,
       visible: new Uint16Array(slots),
     };
   });
@@ -267,7 +271,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
       last = --pool.count,
       to = index[k];
     if (last !== to) {
-      for (const name of parts) {
+      for (const name of pool.parts) {
         const n = name === 'matrix' ? 16 : 4;
         pool[name].copyWithin(to*n, last*n, last*n + n);
       }
@@ -491,6 +495,21 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           pool.lift[dst*4 + c] = lift;
           rise = Math.max(rise, Math.abs(lift));
         }
+        if (pool.edgeLift) {
+          const b = dst*4, h = pool.lift, edges = pool.edgeLift;
+          // 两条对角线的中点都贴近格心时可视为平坡。只在坡折处补采四边中点。
+          if (Math.max(Math.abs(h[b]+h[b+3]), Math.abs(h[b+1]+h[b+2])) > .05) {
+            for (let c = 0; c < 4; c++) {
+              const ax = c < 2 ? (c ? span : -span) : 0, az = c < 2 ? 0 : (c === 3 ? span : -span);
+              const lift = plantingHeight(terrain, px + mat[0]*ax + mat[8]*az, py - mat[2]*ax - mat[10]*az, x, y, ringHalf) - bed;
+              edges[b+c] = lift;
+              rise = Math.max(rise, Math.abs(lift));
+            }
+          } else {
+            edges[b] = (h[b]+h[b+2])*.5; edges[b+1] = (h[b+1]+h[b+3])*.5;
+            edges[b+2] = (h[b]+h[b+1])*.5; edges[b+3] = (h[b+2]+h[b+3])*.5;
+          }
+        }
         for (let c = 0; c < 4; c++) { pool.cover[dst*4 + c] = cover[c]; pool.bed[dst*4 + c] = bedInfo[c]; }
         radii[k] = pool.radius*Math.max(1, dummy.scale.x) + 2.2*rise;
         pool.dirty = true;
@@ -522,7 +541,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           sphere.radius=radii[slot];
           if (!frustum.intersectsSphere(sphere)) continue;
           if (pool.dirty || count>=mesh.count || pool.visible[count]!==i) {
-            for (const name of parts) {
+            for (const name of pool.parts) {
               const n=name==='matrix'?16:4, to=pool.targets[name].array, from=pool[name];
               for (let j=0;j<n;j++) to[count*n+j]=from[i*n+j];
             }
@@ -541,7 +560,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           }
           count++;
         }
-        if (changed) for (const name of parts) uploadInstances(pool.targets[name], count);
+        if (changed) for (const name of pool.parts) uploadInstances(pool.targets[name], count);
         if (fading || count > mesh.count) uploadInstances(entering, count);
         mesh.count=count;
         mesh.visible=count>0;
