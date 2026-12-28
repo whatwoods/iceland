@@ -36,6 +36,16 @@ function pane(w, h, corner) {
   geo.setIndex(indices);
   return geo;
 }
+function mirrorMaterial(color) {
+  const mat = new T.MeshBasicMaterial({ side: T.DoubleSide, toneMapped: false, color });
+  mat.onBeforeCompile = shader => {
+    // 保留镜片底色和明亮灯斑，只补偿暗处被镀膜吃掉的路面细节。
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      float lum=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+      diffuseColor.rgb*=1.+.85/(1.+lum*72.);`);
+  };
+  return mat;
+}
 export function mirrorGlass(id, pivot, dash, group, mount) {
   const frame = measured[id];
   if (!height[id] && !frame && !mount) return;
@@ -43,8 +53,7 @@ export function mirrorGlass(id, pivot, dash, group, mount) {
   const geo = pane(frame ? frame[3]/500 : raid ? .213 : .205, frame ? frame[4]/500 : .064);
   const uv = geo.attributes.uv;
   for (let i=0;i<uv.count;i++) uv.setX(i, 1/6+uv.getX(i)*2/3);
-  const mat = new T.MeshBasicMaterial({ side: T.DoubleSide, toneMapped: false, color: 0xd5e2e5 });
-  const glass = new T.Mesh(geo, mat);
+  const glass = new T.Mesh(geo, mirrorMaterial(0xd5e2e5));
   // S14 的陡斜前挡把镜座压向座椅，959 保留的原厂镀铬外壳比重建镜座厚。
   const offset = id === 'B' ? .08 : id === 's14' ? .258 : id === 'p959' ? .016 : 0;
   if (mount) {
@@ -113,7 +122,7 @@ export function doorMirrors(id, group) {
       p.setZ(i, (side*p.getX(i)*sx + p.getY(i)*sy)*.01);
       uv.setXY(i, .5 + side*.246 + (uv.getX(i)-.5)*span, .47 + (uv.getY(i)-.5)*.90);
     }
-    const glass = new T.Mesh(g, new T.MeshBasicMaterial({side:T.DoubleSide, toneMapped:false, color:0xc5d3de}));
+    const glass = new T.Mesh(g, mirrorMaterial(0xc5d3de));
     glass.position.set(side*x/1000,y/1000,z/1000);
     glass.name = side > 0 ? 'leftMirror' : 'rightMirror';
     glass.visible = false;
@@ -137,7 +146,9 @@ export function rearMirror(renderer, scene, land, coarseGeometry) {
   const eye = new T.PerspectiveCamera(23, 4.8, .12, 17000);
   eye.layers.set(1); eye.layers.enable(3); eye.layers.enable(6);
   const temp = new T.Vector3(), last = new T.Vector3();
-  const target = new T.WebGLRenderTarget(384, 80, { type: T.HalfFloatType, generateMipmaps: false });
+  const target = new T.WebGLRenderTarget(384, 80, {
+    type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter,
+  });
   let owner, next = 0;
   return function reflect(car, camera, enabled, now, jump) {
     const cab = car.cockpit, panes = cab?.mirrors;

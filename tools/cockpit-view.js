@@ -8,12 +8,13 @@ import { makeSpec } from '../src/drive/specs.js';
 import { Vehicle } from '../src/vehicle.js';
 import { rearMirror } from '../src/world/rear-mirror.js';
 import { cameraRange } from '../src/world/camera-fade.js';
+import { lampUniforms } from '../src/world/lamps.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 const jobs = { add(it) { let r; do r = it.next(); while (!r.done); return r.value; } };
 const sun = new T.DataTexture(new Uint8Array([255,255,255,255]), 1, 1);
 sun.needsUpdate = true;
-const climate = { u: { daylight: { value: 1 }, sunVisibilityMap: { value: sun }, sunVisibilityGrid: { value: new T.Vector4() } } };
+const climate = { u: { ...lampUniforms(), daylight: { value: 1 }, sunVisibilityMap: { value: sun }, sunVisibilityGrid: { value: new T.Vector4() } } };
 const scene = new T.Scene(), W = 832, H = 414;
 const gl = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 gl.setSize(W, H); gl.toneMapping = T.ACESFilmicToneMapping; gl.toneMappingExposure = 1.24;
@@ -101,6 +102,29 @@ window.inspect = async id => {
     const err = gl.getContext().getError();
     if (err) glError.push(err);
     photos.push(gl.domElement.toDataURL('image/webp', .92));
+    if (i === 2 && id === 'D') {
+      // 夜路经过一盏暖色灯，光应扫过方向盘，车顶正上方的灯不应透过顶棚。
+      const u = climate.u, context = gl.getContext();
+      const read = () => {
+        const pixels = new Uint8Array(300*126*4);
+        context.readPixels(W/2-150,0,300,126,context.RGBA,context.UNSIGNED_BYTE,pixels);
+        return pixels;
+      };
+      const dark = read();
+      function lit(z) {
+        u.lampP.value[0].set(0,5,z,1/196);
+        u.lampC.value[0].set(14.5,12.6,9.6,0);
+        u.lampN.value = 1;
+        gl.render(scene,camera);
+        u.lampN.value = 0;
+        const pixels = read();
+        let count = 0;
+        for (let k=0; k<pixels.length; k+=4) if (pixels[k]>dark[k]+2) count++;
+        return count;
+      }
+      const passing = lit(4), overhead = lit(.3);
+      if (passing < 500 || overhead > passing*.1) throw Error('座舱透光异常 '+JSON.stringify({passing,overhead}));
+    }
     if (i === 1 && reflection?.updated) {
       const samples = [];
       for (const side of [1, -1]) {

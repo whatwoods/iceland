@@ -76,18 +76,46 @@ export async function loadCockpit(id, jobs, climate) {
     const m = new T.MeshStandardMaterial({ side: T.DoubleSide, vertexColors: !skin, roughness: look.rough, metalness: look.metal || 0 });
     if (skin) {
       m.map = atlas;
+      if (climate.u.lampN) m.defines.CABIN_LAMPS = 1;
       m.onBeforeCompile = (shader) => {
+        if (climate.u.lampN) {
+          for (const k of ['lampP', 'lampC', 'lampN']) shader.uniforms[k] = climate.u[k];
+        }
         shader.uniforms.leatherGrain = { value: file.grainRects[0] };
         shader.uniforms.clothGrain = { value: file.grainRects[1] };
         // 仪表漫反射落在方向盘和附近的饰板上。光源挂在座舱，打方向和转头都不会挪。
         shader.uniforms.daylight = climate.u.daylight;
         shader.uniforms.cabinWorld = { value: group.matrixWorld };
         shader.uniforms.dialCenter = { value: new T.Vector3(pos[0], pos[1] + .03, pos[2] + .23) };
-        const glow = 'varying vec4 vDial;\n';
+        const glow = `varying vec4 vDial;
+          #ifdef CABIN_LAMPS
+            varying vec3 vCabinLight;
+          #endif
+        `;
         shader.vertexShader = glow + 'uniform vec3 dialCenter;uniform mat4 cabinWorld;attribute vec2 finish;varying vec2 vFinish,vGrain;\n' + shader.vertexShader
+          .replace('#include <common>', `#include <common>
+            #ifdef CABIN_LAMPS
+              uniform vec4 lampP[4],lampC[4];
+              uniform float lampN;
+            #endif`)
           .replace('#include <project_vertex>', `#include <project_vertex>
             vDial.xyz=(viewMatrix*(cabinWorld*vec4(dialCenter,1.))).xyz-mvPosition.xyz;
-            vDial.w=dot(vDial.xyz,mat3(viewMatrix)*cabinWorld[1].xyz);`)
+            vDial.w=dot(vDial.xyz,mat3(viewMatrix)*cabinWorld[1].xyz);
+            #ifdef CABIN_LAMPS
+              // 灯在车顶正上方时被遮住，从前挡或侧窗斜照进来时才扫过饰板。
+              vec3 P=(modelMatrix*vec4(transformed,1.)).xyz;
+              vec3 N=normalize(mat3(modelMatrix)*objectNormal);
+              vCabinLight=vec3(0.);
+              for(int i=0;i<4;i++){
+                if(float(i)>=lampN)break;
+                vec3 L=lampP[i].xyz-P;
+                float d2=dot(L,L),edge=max(0.,1.-lampP[i].w*d2);
+                L*=inversesqrt(d2+.001);
+                float window=1.-smoothstep(.46,.94,dot(L,cabinWorld[1].xyz));
+                float incidence=max(0.,dot(N,L));
+                vCabinLight+=lampC[i].rgb*(edge*edge*window*(.11+.89*incidence)/(d2+2.));
+              }
+            #endif`)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\n vFinish=finish;vGrain=46.*vec2(position.x+.72*position.z,position.y-.65*position.z);');
         shader.fragmentShader = glow + 'uniform float daylight;varying vec2 vFinish,vGrain;uniform vec4 leatherGrain,clothGrain;\n' + shader.fragmentShader
           .replace('#include <map_fragment>', `#include <map_fragment>
@@ -99,13 +127,17 @@ export async function loadCockpit(id, jobs, climate) {
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=max(.2,vFinish.x);')
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vFinish.y*.6;')
           .replace('#include <opaque_fragment>', `
+            float rim=1.-abs(dot(normal,normalize(vViewPosition)));
+            #ifdef CABIN_LAMPS
+              float sheen=(1.-roughnessFactor)*(.009+.042*rim*rim);
+              outgoingLight+=vCabinLight*(diffuseColor.rgb*.48+sheen);
+            #endif
             if(daylight<.999){
               float d2=dot(vDial.xyz,vDial.xyz);
               float facing=max(0.,dot(normal,vDial.xyz)*inversesqrt(.001+d2));
-              float rim=1.-abs(dot(normal,normalize(vViewPosition)));
               // 仪表罩截住朝顶棚的光。
               float spill=smoothstep(-.34,-.08,vDial.w)*.14/(.14+d2);
-              vec3 bounce=diffuseColor.rgb*(.57+.54*facing)+vec3(.016+.035*rim*rim);
+              vec3 bounce=diffuseColor.rgb*(.57+.54*facing)+vec3(.023+.084*rim*rim);
               outgoingLight+=vec3(.095,.119,.138)*bounce*((1.-daylight)*spill);
             }
             #include <opaque_fragment>`);
