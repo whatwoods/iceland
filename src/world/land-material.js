@@ -171,16 +171,19 @@ void main(){
  bool parking=reynisParking(xy);
  float port=harbourPort(xy);
  int baseLayer=(id==4||coast<16.)&&port<.5||reynisSand(xy)>.5||parking?1:id==3||id==8?2:id==5?0:3;
- int layer=id==2?8:id==9||snow>.65?7:baseLayer;
+ float coat=id==2||id==9?0.:smoothstep(.35,.94,snow);
+ int layer=id==2?8:id==9||coat>=1.?7:baseLayer;
  float plantPixel=max(length(dFdx(groundMeters)),length(dFdy(groundMeters)));
  vec2 uv=groundMeters*.22+fract(origin*.22);
- vec3 ground=texture(photoGround,vec3(uv,float(layer))).rgb;
- if(layer==7&&id!=9&&snow<.94)
-   ground=mix(texture(photoGround,vec3(uv,float(baseLayer))).rgb,ground,smoothstep(.35,.94,snow));
+ vec2 du=dFdx(groundMeters)*.22,dv=dFdy(groundMeters)*.22;
+ vec3 ground=textureGrad(photoGround,vec3(uv,float(layer)),du,dv).rgb;
  float grain=broad.r;
  vec3 dry=surveyColor(ground,aerialColor,(.32+.56*smoothstep(12.,260.,d))*(1.-snow)*float(layer<7));
  ${meadowLowTerrain}
  volcanicLow(dry,xy,altitude,N,d,id,(1.-snow)*(1.-mossHabitat)*float(layer!=1&&layer<7),broad);
+ // 半覆雪带连续覆盖底材和植被，纯雪、裸地各只读一张贴图。
+ if(coat>0.&&coat<1.)
+   dry=mix(dry,textureGrad(photoGround,vec3(uv,7.),du,dv).rgb,coat);
  vec4 chips=texture(field,groundMeters*.013+fract(origin*.013));
  hillsideCover(dry,hill,N,altitude,steepness,(1.-snow)*(1.-sea)*float(id!=2),d,broad,chips);
  lagoonHills(dry,xy,(1.-snow)*(1.-sea)*float(id!=2),broad.a);
@@ -190,7 +193,7 @@ void main(){
  float damp=beachMoisture(coast,altitude,wetEdge,broad.a)*(1.-port);
  if(layer==1&&!parking){
    vec4 clods=texture(field,groundMeters*.083+fract(origin*.083));
-   volcanicSand(dry,lowResponse,groundMeters,origin,coast,altitude,max(wetness,damp),1.-snow,d,broad,clods);
+   volcanicSand(dry,lowResponse,groundMeters,origin,coast,altitude,max(wetness,damp),(1.-snow)*(1.-coat),d,broad,clods);
  }
  if(id==4)braidedPlain(dry,xy,altitude,1.-N.y,(1.-snow)*(1.-sea),broad.arga);
  if(coastal.x>0. && xy.x>600000. && coast<75. && altitude<17. && id!=8){
@@ -214,7 +217,7 @@ void main(){
  col=mix(col,snowLight(lampBase,col,N,visibility,mix(1.,openSky,.35)),snow)+apronLight;
  if(id==2)col=glacierLight(col,1.,snow);
  if(coast>-6.&&coast<40.&&surfZone>0.&&sea<1.)col=shadeSwash(col,col,surf,xy,coast,V,visibility,surfZone*(1.-snow)*damp*waterPixel.swash);
- if(layer==1)col=stokksnesFilm(col,xy,V,1.,visibility,coast-8.,altitude,d);
+ if(layer==1)col=stokksnesFilm(col,xy,V,1.-coat,visibility,coast-8.,altitude,d);
  }
  if(sea>.01||lake>.01){
    int code=riverCode(xy);
@@ -338,7 +341,8 @@ void main(){
  snowCover*=1.-thawed(xy,middle.a-.5);
  // 陡崖边界的顶点法线被缓坡平均。用实际朝上的分量限制积雪，沿风蚀斑保留断续积雪。
  if(winter>.01&&snowCover>.001){
-   float ledge=mix(n.y,min(n.y,facet.y),.48*(1.-smoothstep(170.,780.,dist)));
+   // 限制单个三角面的修正量，避免雪线沿网格的斜边断开。
+   float ledge=n.y-.48*clamp(n.y-facet.y,0.,.10)*(1.-smoothstep(170.,780.,dist));
    float weathering=.47*middle.a+.35*stones.r+.18*macro.a-.23*frame.x;
    snowCover*=mix(1.,rockSnow(ledge,weathering),winter);
  }

@@ -147,7 +147,7 @@ Hillside hillside(vec2 point,float height,vec3 normal,float dist,float ice){
  vec3 axisX=vec3(px,hd.x),axisY=vec3(py,hd.y),area=cross(axisX,axisY);
  float trace=dot(axisX,axisX)+dot(axisY,axisY);
  float edge=(1.-smoothstep(.022,.158,dot(area,area)/max(1.e-9,trace*trace)))
-           *smoothstep(18.,65.,dist)*(1.-smoothstep(1350.,2450.,dist))*(1.-.7*ice);
+           *smoothstep(18.,65.,dist)*(1.-smoothstep(1950.,4350.,dist))*(1.-.7*ice);
  vec2 up=grade/max(.001,steep),p=point-vec2(500000.,400000.);
  float sector=atan(up.y,up.x)*1.27323954;
  float base=floor(sector),turn=smoothstep(.36,.64,sector-base);
@@ -219,16 +219,18 @@ Hillside hillside(vec2 point,float height,vec3 normal,float dist,float ice){
  slope=mix(slope,seam.ga*.52,edge*.59);
  m.y=mix(m.y,.62+.25*seam.r,edge*.46);
 #else
- if(edge>.008){
+ // 辉长岩的碎石扇在正视时也保留横向裂面，避免底色只剩沿沟的宽条带。
+ float fracture=max(edge,.88*igneous*cone*sculpt*(1.-smoothstep(3200.,5600.,dist)));
+ if(fracture>.008){
    // 用独立倾角的碎屑接替细沟。在同一斜面上算纹理坐标和梯度，避免连续多排深槽。
    mat2 axes=mat2(.59,.807,-.807,.59);
-   vec2 rise=vec2(-.38,.29);
-   vec2 sx=(axes*px+rise*hd.x)*.0073,sy=(axes*py+rise*hd.y)*.0073;
-   vec4 rock=textureGrad(field,(axes*p+rise*height)*.0073,sx,sy)-.5;
+   vec2 rise=vec2(-.32,.46);
+   vec2 sx=(axes*px+rise*hd.x)*.0043,sy=(axes*py+rise*hd.y)*.0043;
+   vec4 rock=textureGrad(field,(axes*p+rise*height)*.0043+.09*seam.ar*sculpt,sx,sy)-.5;
    vec2 chips=vec2(.55*rock.g+.39*rock.b+.12*rock.r,.52*rock.a-.26*rock.g+.44*rock.b);
-   slope=slope*(1.-(.75+.10*province.x)*edge)+chips*1.17*edge;
-   m.y=mix(m.y,.62+.35*rock.a+.18*rock.g+.12*rock.b,edge*.64);
-   hill.debris=mix(hill.debris,rock+.5,edge*.67);
+   slope=slope*(1.-(.75+.10*province.x)*edge)+chips*1.17*fracture;
+   m.y=mix(m.y,.62+.35*rock.a+.18*rock.g+.12*rock.b,fracture*.64);
+   hill.debris=mix(hill.debris,rock+.5,fracture*.72);
  }
 #endif
  // 冰脊只借用冲沟的走向。把岩坡整幅度的凹凸压在冰面上，会在顺流方向出现长黑条。
@@ -441,7 +443,8 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
    float high=smoothstep(14.,70.,height+60.*(broad.a-.5)+35.*(grain.r-.5));
    vec3 gabbro=mix(vec3(.128,.126,.118),vec3(.248,.236,.208),smoothstep(.3,.72,broad.r+.6*(grain.a-.5)))*(.80+.8*(grain.r-.5)+.4*grain.a);
    // 碎石顺坡流下，冲沟里颜色浅、脊上深。
-   vec3 fan=mix(vec3(.335,.312,.290),vec3(.515,.474,.440),smoothstep(.30,.72,.55*broad.a+.45*(1.-hill.hollow)+.35*(broad.r-.5)))*(.90+.45*(grain.r-.5));
+   float deposit=.55*broad.a+.45*(1.-hill.hollow)+.35*(broad.r-.5)+.44*(chip.r-.5)+.31*(chip.g-.5);
+   vec3 fan=mix(vec3(.335,.312,.290),vec3(.515,.474,.440),smoothstep(.30,.72,deposit))*(.90+.45*(grain.r-.5));
    color=mix(color,mix(fan,gabbro,crag),massif*high);
  }
  float rhy=volcanicProvinces(xy).x*max(bare,.6);
@@ -450,8 +453,8 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
  if(tuff>.01){
    // 露头沿走向延伸，跨过裂隙后错层。
    vec4 knob=texture(field,vec2((xy.x+.6*xy.y)*.0018,height*.0029+(xy.y-.6*xy.x)*.0011)
-                         +vec2(.57,.23)+.057*(fissure.ga-.5));
-   float outcrop=smoothstep(.62,.80,.6*knob.r+.4*broad.a+.34*(grain.a-.5)+.30*(steep-.55)+.12*(1.-hill.hollow))*smoothstep(.28,.55,steep);
+                         +vec2(.57,.23)+.078*(fissure.ga-.5)+.036*(chip.ar-.5));
+   float outcrop=smoothstep(.62,.80,.6*knob.r+.4*broad.a+.34*(grain.a-.5)+.30*(steep-.55)+.27*(chip.g-.5)+.12*(1.-hill.hollow))*smoothstep(.28,.55,steep);
    vec3 palagonite=mix(vec3(.130,.112,.085),vec3(.250,.200,.130),smoothstep(.35,.68,knob.a+.5*(grain.r-.5)));
    color=mix(color*mix(vec3(1.),vec3(.90,.87,.80),tuff*.7),palagonite,outcrop*tuff*.55);
  }
