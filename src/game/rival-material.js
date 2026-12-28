@@ -31,10 +31,20 @@ export function signals(mesh, brake = 0, cover = 1) {
   if (!mesh.count) attr.needsUpdate = true;
 }
 
-export function rivalMaterial(env) {
+// 远近车身共用，所有零件都按整车中心给跟车镜头让位。
+export const rivalCoverGLSL = `
+float rivalCover(vec3 center,float range){
+  float depth=-center.z;
+  float cover=smoothstep(range*.57,range+.65,depth);
+  return range>.1?smoothstep(.55,1.8,depth)*mix(cover,1.,smoothstep(1.1,2.55,abs(center.x))):1.;
+}
+`;
+export function rivalMaterial(env, detail) {
   const m = new T.MeshPhongMaterial({ vertexColors: true, shininess: 32, specular: 0x3c4246 });
   m.defaultAttributeValues = { roadSignal: [0, 1, 0, 0] };
+  if (detail) m.customProgramCacheKey = () => 'convoy-far';
   m.onBeforeCompile = (shader) => {
+    if (detail) shader.uniforms.convoyDetail = detail;
     shader.uniforms.cameraRange = cameraRange;
     shader.uniforms.cloudPhoto = env.u.cloudPhoto;
     shader.uniforms.daylight = env.u.daylight;
@@ -42,8 +52,9 @@ export function rivalMaterial(env) {
     shader.uniforms.cloud = env.u.cloud;
     shader.uniforms.skyK = env.u.skyK;
     shader.vertexShader =
+      (detail ? 'uniform float convoyDetail;\n' : '') +
       'attribute float bodyPaint;attribute vec4 roadSignal;uniform float cameraRange;varying vec3 panel;varying vec4 lamps;varying vec2 mask;\n' +
-      shader.vertexShader.replace('#include <color_vertex>', `
+      rivalCoverGLSL + shader.vertexShader.replace('#include <color_vertex>', `
         #include <color_vertex>
         #if defined(USE_INSTANCING_COLOR) && defined(USE_COLOR)
           vColor.rgb = color.rgb * mix(vec3(1.), instanceColor.rgb, float(bodyPaint==1.));
@@ -53,11 +64,8 @@ export function rivalMaterial(env) {
         `#include <begin_vertex>
           panel=position;
           vec3 center=(modelViewMatrix*instanceMatrix*vec4(0.,1.,0.,1.)).xyz;
-          float depth=-center.z;
-          // 跟车镜头只给正挡住玩家的车让位，隔壁车道和后视里的车要看得见。
-          float cover=smoothstep(cameraRange*.57,cameraRange+.65,depth);
-          mask.x=cameraRange>.1?smoothstep(.55,1.8,depth)*mix(cover,1.,smoothstep(1.1,2.55,abs(center.x))):1.;
-          mask.y=roadSignal.y;
+          mask.x=rivalCover(center,cameraRange);
+          mask.y=roadSignal.y${detail ? '*(1.-convoyDetail)' : ''};
           lamps=vec4(step(1.5,bodyPaint),roadSignal.x,roadSignal.zw);`,
       );
     shader.fragmentShader =

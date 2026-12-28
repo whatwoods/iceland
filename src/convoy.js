@@ -191,11 +191,12 @@ export function createConvoy({ scene, jobs, env, car, ui, allowed, meet, invitat
   }
   return {
     peers:fleet.peers,
-    draw(ox,oy) {
+    visibleCars:fleet.visibleCars,
+    draw(ox,oy,dt,tier) {
       const available = allowed();
       const hidden = !available && !session;
       if (entry.hidden !== hidden) hud.hidden = entry.hidden = hidden;
-      if (session) fleet.draw(ox,oy,car(),available && ui.screen === 'drive');
+      if (session) fleet.draw(ox,oy,car(),available && ui.screen === 'drive',dt,tier);
     }
   };
 }
