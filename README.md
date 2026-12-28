@@ -4,6 +4,12 @@
 
 ![冰岛南岸的驾驶画面](docs/art-direction/coast-road-preview.jpg)
 
+## 四人联机版
+
+[在线试玩](https://iceland-ring-drive.wayaia.chatgpt.site)。首页点「联机」创建车队，分享邀请链接或六位房间码。车队只同步自由驾驶车辆，比赛和存档各自独立。
+
+安装依赖后使用 Node.js 22.13 或更新版本运行 `pnpm dev:sites`。本地房间使用内存数据库，重启服务后清空。运行 `pnpm test:sites` 检查房间和车模，运行 `pnpm build:sites` 生成 Sites 客户端和 Worker。线上数据库绑定为 `DB`，迁移文件在 `drizzle/`。B 站单机版仍使用 `pnpm build`，两个构建共用 `dist/`，请顺序执行。
+
 ## 本地运行
 
 准备 Node.js 22.12 或更新版本及 pnpm，然后运行：

@@ -173,6 +173,9 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
       if (Math.abs(o.x-c.x)>r||Math.abs(o.y-c.y)>r)continue;
       dot(ctx,o.x,-o.y,2.2/k,'#d6ebf9','#12212c',1/k);
     }
+    for (const p of journey()?.convoy || []) {
+      if (p.visible) dot(ctx,p.x,-p.y,4/k,'#65ead6',theme.k,1.4/k);
+    }
     ctx.setTransform(dpr,0,0,dpr,mid,mid);
     if(north)ctx.rotate(c.heading);
     ctx.beginPath();

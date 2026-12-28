@@ -1,0 +1,61 @@
+.convoy-entry.icon-btn {
+  padding: 0 2rem;
+  color: #fff;
+  font: 700 max(14px,1.65rem) var(--font);
+}
+.home-front .convoy-entry {
+  position: absolute;
+  top: calc(var(--T) + 5.6rem);
+  right: var(--R);
+}
+.convoy-entry svg { color: var(--y); }
+.convoy-entry.online, .convoy-entry:hover { background: var(--y); color: var(--k); }
+.convoy-entry.online svg, .convoy-entry:hover svg { color: inherit; }
+body.phone .hud-keys .convoy-entry { padding: 0 1.45rem; gap: .35rem; }
+#convoy {
+  width: min(51rem,94vw);
+  max-height: 94vh;
+  border: none;
+  border-left: .55rem solid var(--y);
+  padding: 2.5rem 3rem 3rem;
+  background: #151719f7;
+  color: white;
+  font: 600 max(16px,1.85rem)/1.45 var(--font);
+  box-shadow: 0 1rem 6rem #0007;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+#convoy::backdrop { background: #060b13a8; }
+#convoy :is(header,form div,footer,li,.share) { display: flex; align-items: center; gap: 1rem; }
+#convoy header { margin-bottom: 2.5rem; }
+#convoy h2 { color: white; font: 800 italic 3.4rem var(--font); margin: 0 auto 0 0; }
+#convoy header b { font-size: max(14px,1.6rem); color: var(--soft); }
+#convoy button, #convoy input {
+  min-height: max(42px,5rem);
+  padding: 0 1.8rem;
+  background: #35383b;
+  white-space: nowrap;
+  font-weight: 700;
+}
+#convoy button { clip-path: var(--cut-s); }
+#convoy header button { background: none; padding: 0; min-width: 4rem; font-size: 3.4rem; line-height: 1; }
+#convoy form .primary { width: 100%; margin-bottom: 2rem; font-size: max(18px,2.2rem); min-height: max(52px,6.2rem); }
+#convoy button.primary, #convoy button:hover:not(:disabled) { background: var(--y); color: var(--k); }
+#convoy button:disabled { opacity: .45; }
+#convoy input { width: 100%; min-width: 0; color: white; user-select: text; -webkit-user-select: text; background: #0c0e10; border: 1px solid #ffffff59; }
+#convoy input[name=code] { text-transform: uppercase; letter-spacing: .15em; }
+#convoy input::placeholder { color: var(--soft); font-size: max(14px,1.6rem); letter-spacing: 0; }
+#convoy [role=status]:not(:empty) { display: block; margin-top: 1.4rem; color: var(--y); }
+#convoy strong { margin-right: auto; color: var(--y); font: 800 4rem var(--num); letter-spacing: .14em; user-select: text; }
+#convoy ol { padding: 0; margin: 1.8rem 0 2rem; }
+#convoy li { min-height: 4.15rem; border-top: 1px solid var(--line); }
+#convoy li b { margin-left: auto; color: #65ead6; font-size: max(14px,1.6rem); }
+#convoy footer .primary { flex: 1; }
+@media (max-height: 500px), (max-width: 540px) {
+  #convoy { padding: 1.2rem 1.6rem 1.6rem; }
+  #convoy button { padding: 0 1.3rem; }
+  #convoy header { margin-bottom: .8rem; }
+  #convoy h2, #convoy strong { font-size: 2.7rem; }
+  #convoy li { min-height: 3.5rem; }
+  #convoy ol { margin: 1rem 0; }
+}

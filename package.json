@@ -5,7 +5,10 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build --mode m3 && node tools/package-bili.mjs",
-    "data": "pnpm --dir tools/data install --frozen-lockfile && node --max-old-space-size=5800 tools/data/build.mjs && node tools/data/check.mjs"
+    "data": "pnpm --dir tools/data install --frozen-lockfile && node --max-old-space-size=5800 tools/data/build.mjs && node tools/data/check.mjs",
+    "dev:sites": "vite --config vite.site.config.js --host",
+    "build:sites": "vite build --config vite.site.config.js --mode m3 && node tools/site-build.mjs",
+    "test:sites": "node --test tests/convoy.test.mjs tests/vehicles.test.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

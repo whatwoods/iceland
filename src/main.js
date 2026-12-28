@@ -1,3 +1,4 @@
+import { createConvoy } from './convoy.js';
 import { createPost } from './render/index.js';
 import './compat.js';
 import { cameraRange } from './world/camera-fade.js';
@@ -85,6 +86,8 @@ import { createAudio } from './audio/index.js';
 import { updateLamps } from './world/lamps.js';
 import { nightLights } from './world/night-lights.js';
 const params = new URLSearchParams(location.search);
+const online = import.meta.env.VITE_CONVOY === '1';
+if (online && !params.has('opening')) params.set('home', '');
 const timings = {},
   jobs = new Jobs();
 const loading = document.querySelector('#loading'),
@@ -274,7 +277,7 @@ async function startGame() {
     precipitation: true,
     cloudShadows: true,
   };
-  let game, roadside = null, drawRoam = null;
+  let convoy, game, roadside = null, drawRoam = null;
   let drawRace = profile === 'low' ? null : raceWorld(scene, ground, jobs, env);
   let car = new Vehicle(ground, model, id, env);
   car.setLowDetail(profile === 'low');
@@ -570,6 +573,7 @@ async function startGame() {
     cameraRange.value = cinema || ['near','chase'].includes(mode) ? Math.max(3,Math.hypot(camera.position.x-x,camera.position.z-z)-1.5) : mode === 'hood' || mode === 'cockpit' ? 2 : 0;
     if (!drawRace && (game?.race || game?.beacon)) drawRace = raceWorld(scene, ground, jobs, env);
     drawRace?.(game?.race, car, ox, oy, game?.beacon, camera);
+    convoy?.draw(ox,oy);
     if (roadside?.scene || drawRoam) (drawRoam ||= roamWorld(scene, ground, jobs, env, renderer))(roadside.scene, car, ox, oy, dt, camera, active);
     weatherParticles(camera, car, tier, active && effects.precipitation, ox, oy, dt, snap);
     snap = false;
@@ -2002,10 +2006,27 @@ async function startGame() {
   loading.hidden = true;
   // 开机进首页；测量脚本和调试参数直接开车
   const straight = ['auto', 'event', 'at', 'drive', 'debug'].some((k) => params.has(k)) || game.race;
-  // 新玩家先看开场；?home 直接进首页，?opening 随时重看。
   if (params.has('opening') || (!straight && !params.has('home') && !game.progress.intro && !game.progress.races)) openingShow();
   else ui.show(straight ? 'drive' : 'home');
   firstScene = null;
+  if (online) {
+    convoy = createConvoy({
+      scene, jobs, env, ui, car: () => car, invitation: params.get('room'),
+      allowed: () => !game.race && !game.progress.ring && !game.busy && !tripRun && !intro &&
+        !drive && !film.on && !transferring && !rewind.on && !postcardSession && !last,
+      meet(peer, slot) {
+        const gap = 7 * (slot > peer.slot ? slot - 1 : slot);
+        const x = peer.x - Math.sin(peer.heading) * gap, y = peer.y - Math.cos(peer.heading) * gap;
+        const hit = roads.nearest(x,y,35);
+        if (!hit) return false;
+        routeRequest++;
+        setNav(null);
+        place(hit, hit.s.dx * Math.sin(peer.heading) + hit.s.dy * Math.cos(peer.heading) >= 0 ? 1 : -1);
+        return true;
+      }
+    });
+    game.convoy = convoy.peers;
+  }
   tiltControl();
   audio = createAudio(window);
   document.addEventListener('click', event => {
