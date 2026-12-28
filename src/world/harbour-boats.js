@@ -1,7 +1,7 @@
 // 港里的小渔船：几种船形各做细模和远模，按实例摆在浮码头两侧。
 import * as T from 'three';
 import { SiteMesh, finish as f } from './site-mesh.js';
-import { harbours, waterline } from './harbours.js';
+import { harbours, quayBase, waterline } from './harbours.js';
 
 // 顶点色写成品红的面吃实例色（腰线或整个彩色船身），见 landmarks.js 的顶点着色器。
 const paint = 0xff00ff;
@@ -35,6 +35,12 @@ class Hull extends SiteMesh {
     this.part('rings',args,x,y+.32,z);
   }
   line(...args) { this.part('grid',args,...args[2](.5,.5)); }
+  // 两根首缆的端点压在栈桥面上。桥面高度不随单船缩放。
+  mooring(side) {
+    const start=this.positions.length/3;
+    this.line(2,1,(u,v)=>[3.94+1.74*u,1.34-.045*Math.sin(u*Math.PI)+.035*v,side*(.32+.48*u)],0xb5a889);
+    for(let i=0;i<6;i++)this.fittings[start+i][3]=1+i%3*.5;
+  }
   geometry() {
     const g=super.geometry(), anchor=new T.BufferAttribute(new Float32Array(g.attributes.position.count*4),4);
     this.fittings.forEach((q,i)=>anchor.setXYZW(i,...q));
@@ -51,6 +57,10 @@ export const boatDetailGLSL=`
 #endif`;
 export const boatFoldGLSL=`
  if(boatFit.w>.5){
+   if(boatFit.w>1.){
+     float height=${quayBase+1.06-waterline}/instanceMatrix[1].y;
+     q.y+=(height-1.34)*(boatFit.w-1.);
+   }
    float dist=length(instanceMatrix[3].xz-fleetFocus);
    float w=smoothstep(96.,${fittingsEnd}.,dist);
    q=mix(q,boatFit.xyz,w);
@@ -63,18 +73,25 @@ function boatGeometry(style, fine) {
   const beam = (t) => (B / 2) * (t > .5 ? Math.max(.02, 1 - ((t - .5) / .5) ** 2) : 1 - .12 * ((.5 - t) / .5) ** 2);
   const sheer = (t) => .5 * t * t * t;
   const n = 8;
-  const strake = (y0, y1, in0, in1, color) => {
-    for (const side of [-1, 1])
-      m.grid(n, 1, (t, v) => [(t - .5) * L, y0 + v * (y1 - y0) + sheer(t) * (v ? 1 : .6), side * beam(t) * (in0 + v * (in1 - in0))], color);
-    m.grid(1, 1, (u, v) => [-L / 2, y0 + v * (y1 - y0), (u * 2 - 1) * beam(0) * (in0 + v * (in1 - in0))], color);
-  };
-  strake(-.25, .34, .7, .94, hull);
-  strake(.34, .56, .94, .98, band);
-  strake(.56, .96, .98, 1.03, hull);
-  m.grid(n, 1, (t, v) => [(t - .5) * L, .8 + sheer(t), (v * 2 - 1) * beam(t) * .98], deck);
+  // 每层共用上、下缘的弧升和宽度。吃水线保持水平，船首不能随舷缘一起抬离水面。
+  const courses = [
+    [-.26,0,.70,0x42352e], [.065,0,.83,hull], [.34,.63,.94,band],
+    [.56,.76,.98,hull], [.885,1,1.03,0x292f32], [.96,1,1.03,hullWhite],
+  ];
+  const station=(t,side,[y,k,b])=>[(t-.5)*L,y+sheer(t)*k,side*beam(t)*b];
+  for(let j=0;j<courses.length-1;j++){
+    const rim=(t,side,v)=>station(t,side,courses[j+v]), color=courses[j][3];
+    for(const side of [-1,1])m.grid(n,1,(t,v)=>rim(t,side,v),color);
+    for(const t of [0,1])m.grid(1,1,(u,v)=>rim(t,2*u-1,v),color);
+  }
+  // 舷墙内面收到甲板上。船艏、船尾视角不再透出海面。
+  const floor=[.8,1,.98];
+  for(const side of [-1,1])m.grid(n,1,(t,v)=>station(t,side,v?courses.at(-1):floor),0x8b908a);
+  m.grid(n,1,(t,v)=>station(t,v*2-1,floor),deck);
   // 驾驶舱：白墙、一圈窗、出檐顶。
   const top = .8 + sheer(.5 + hx / L);
-  m.box(hx, top, 0, long, tall * .45, wide, hullWhite);
+  const lower=.8+sheer(.5+(hx-long*.5)/L)-.02;
+  m.box(hx, lower, 0, long, top-lower+tall*.45, wide, hullWhite);
   m.box(hx, top + tall * .45, 0, long * .97, tall * .4, wide * .97, glass, f.glass);
   m.box(hx, top + tall * .85, 0, long, tall * .15, wide, hullWhite);
   m.box(hx + .12, top + tall, 0, long + .45, .09, wide + .2, band === paint ? paint : hull);
@@ -83,11 +100,23 @@ function boatGeometry(style, fine) {
     for (const dx of [-.48, 0, .48]) for (const side of [-1, 1])
       m.box(hx + dx * long, top + tall * .45, side * wide * .49, .09, tall * .4, .06, hullWhite);
     for (const side of [-1, 1]) m.box(hx + long * .49, top + tall * .45, side * wide * .17, .06, tall * .4, .09, hullWhite);
+    // 驾驶舱的挡雨眉和窗下压条。
+    for(const side of [-1,1]){
+      m.line(1,1,(u,v)=>[hx+.10+(u-.5)*(long+.21),top+tall-.055*v,side*(wide*.5+.067)],0x535e63);
+      m.line(1,1,(u,v)=>[hx+(u-.5)*long,top+tall*.45-.044*v,side*(wide*.5+.04)],0x57646a);
+      m.mooring(side);
+    }
     // 护舷。
     for (const t of [.2, .42, .64])
-      for (const side of [-1, 1])
-        m.rings((t - .5) * L, .12, side * (beam(t) + .1), [[0, .04, .04], [.1, .17, .17], [.55, .17, .17], [.66, .04, .04]], 6,
-          t > .5 ? orange : rubber);
+      for (const side of [-1, 1]){
+        const x=(t-.5)*L, z=side*(beam(t)+.1);
+        const base=.12+sheer(t)*.5;
+        // 反光带直接缝进护舷轮廓，避免港口大坐标下两层薄面深度重叠。
+        const tint=t>.5?[.85,.38,.12]:[.12,.13,.13];
+        m.rings(x,base,z,[[0,.04,.04],[.1,.17,.17],[.36,.17,.17],[.46,.17,.17],[.55,.17,.17],[.66,.04,.04]],5,
+          (u,v)=>v===.6?[.80,.80,.72]:tint);
+        m.line(1,1,(u,v)=>[x+.032*v,base+.65+u*(.97+sheer(t)-base-.65),z-side*.10*u],0x837962);
+      }
     // 船首栏杆。
     for (const side of [-1, 1]) {
       for (const t of [.68, .8, .91]) m.box((t - .5) * L, .8 + sheer(t), side * beam(t) * .92, .04, .55, .04, steel, f.metal);
@@ -100,7 +129,13 @@ function boatGeometry(style, fine) {
     m.box(-3.6, .8, .7, .7, .34, .55, 0x2f66a8);
     m.box(-3.5, .8, -.65, .7, .34, .55, orange);
     m.box(3.3, .8 + sheer(.87), 0, .14, .24, .14, rubber);
-    m.box(hx - long * .52, top + tall * .3, wide * .28, .09, .42, .42, orange);
+    // 救生圈固定在舱外，反光布条按四分之一圆间距排列。
+    for(const side of [-1,1]){
+      m.line(16,1,(u,v)=>{
+        const a=u*Math.PI*2, r=(.135+.080*v)*Math.min(1,tall);
+        return [hx-long*.28+Math.cos(a)*r,top+tall*.23+Math.sin(a)*r,side*(wide*.5+.048)];
+      },(u)=>u*4%1===0?[1,.93,.83]:[.96,.30,.061]);
+    }
   }
   if (mast) {
     m.fine=false;

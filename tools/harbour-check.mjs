@@ -85,7 +85,13 @@ function waterProbe(h) {
     if(!cells.has(k))cells.set(k,ground.height(x,y));
     return cells.get(k);
   };
-  let worst=0,count=0,maxDeck=-Infinity,keel=Infinity,far=Infinity;
+  let worst=0,count=0,maxDeck=-Infinity,keel=Infinity,far=Infinity,lines=0;
+  const insidePier=(x,y)=>h.piers.some(([[ax,ay],[bx,by]])=>{
+    const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy);
+    const east=x-h.x-ax,north=y-h.y-ay;
+    const along=(east*dx+north*dy)/len,across=(north*dx-east*dy)/len;
+    return along>=0 && along<=len && Math.abs(across)<=1.6;
+  });
   const sample=(x,y)=>{
     const d=p.step, u=(x-p.x)/d,v=(y-p.y)/d;
     far=Math.min(far,u,v,p.n-u,p.n-v);
@@ -95,23 +101,37 @@ function waterProbe(h) {
     return up ? (a+b-1)*height(e+d,n+d)+(1-b)*east+(1-a)*north : (1-a-b)*height(e,n)+a*east+b*north;
   };
   return {
-    boat(M){
-      const point=new Vector3(),scale=Math.abs(M.elements[5]);
-      for(let i=1;i<=10;i++) for (const side of [-1,1]){
-        const t=i/12,beam=1.5*(t>.5?1-(2*t-1)**2:1-.12*(1-2*t)**2),rise=.5*t**3;
-        const probe=f=>{
-          point.set((t-.5)*9,0,side*beam*f).applyMatrix4(M);
-          return sample(point.x,-point.z)-waterline;
-        };
-        maxDeck=Math.max(maxDeck,probe(1.03)-scale*(.96+rise));
-        keel=Math.min(keel,probe(.70)-scale*(-.25+.6*rise));
-        worst=Math.max(worst,Math.abs(probe(.9)));
+    boat(M,{position,boatFit}){
+      // 直接看实际船模两舷的最下缘，必须包含艏尖和艉板，避免只验中段漏掉翘出水面的船头。
+      const sections=new Map(),point=new Vector3();
+      let anchors=0;
+      for(let i=0;i<position.count;i++){
+        const x=position.getX(i),z=position.getZ(i),fit=boatFit.getW(i);
+        point.fromBufferAttribute(position,i).applyMatrix4(M);
+        if(fit===2){
+          assert(insidePier(point.x,-point.z),'首缆落点离开码头');
+          anchors++;
+        }
+        if(fit||!z)continue;
+        const key=x+','+Math.sign(z), section=sections.get(key)||{x};
+        if(!section.low || point.y<section.low.y)section.low=point.clone();
+        if(!section.outer || Math.abs(z)>section.width){section.outer=point.clone();section.width=Math.abs(z);}
+        sections.set(key,section);
+      }
+      if(anchors){assert.equal(anchors,4);lines+=2;}
+      const sides=[...sections.values()].filter(s=>s.low.y<waterline+.1);
+      assert(sides.filter(s=>s.x===4.5).length===2&&sides.filter(s=>s.x===-4.5).length===2);
+      for(const {low,outer} of sides){
+        const level=sample(low.x,-low.z);
+        maxDeck=Math.max(maxDeck,sample(outer.x,-outer.z)-outer.y);
+        keel=Math.min(keel,level-low.y);
+        worst=Math.max(worst,Math.abs(level-waterline));
         count++;
       }
     },
     end(){
-      console.log('船舷',count,'采样，最小甲板净高',(-maxDeck).toFixed(3),'最浅吃水',keel.toFixed(3),'最大水面高差',worst.toFixed(3),'格数',p.n);
-      assert(far>4 && maxDeck<0 && keel>-.02);
+      console.log('船舷',count,'采样，最小甲板净高',(-maxDeck).toFixed(3),'最浅吃水',keel.toFixed(3),'最大水面高差',worst.toFixed(3),'格数',p.n,'首缆',lines);
+      assert(far>4 && maxDeck<0 && keel>.12 && lines>0);
     }
   };
 }
@@ -299,7 +319,7 @@ for (const s of list) {
       for(let i=0;i<mesh.count;i++) {
         const M=new Matrix4();
         mesh.getMatrixAt(i,M);n++;
-        if(near)probe.boat(M);
+        if(near)probe.boat(M,mesh.geometry.attributes);
         assert.ok(M.elements.every(Number.isFinite));
         // 首、尾、中心和舷侧。车道和镇区干地不能与新增的浮船相交。
         if(near) for(const [dx,dz] of [[0,0],[-4,0],[4,0],[0,-1.5],[0,1.5]]) {
