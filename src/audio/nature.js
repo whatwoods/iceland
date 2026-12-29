@@ -5,7 +5,7 @@ import { wildlife } from './wildlife.js';
 
 const rand = Math.random;
 export function createNature(ctx, room, drive, recorded) {
-  const { band, hit } = voices(ctx), birds = wildlife(ctx, room);
+  const { band, hit } = voices(ctx), animals = wildlife(ctx, room, recorded.get);
   let gust = .45, aim = .45, next = 0, phase = rand(), period = 6, swell = 1;
   let floe = 0, drip = 0, bubble = 0, plane = null;
   return (f, dt, enabled = true) => {
@@ -62,7 +62,7 @@ export function createNature(ctx, room, drive, recorded) {
       bubble = .12 + rand() ** 2 * 1.25;
       hit(room, 'bubble', pot * (recorded.has('steamfield') ? .56 : 1) * (.12 + rand() * .32), .62 + rand() * 1.16, rand() - .5);
     }
-    birds(f, dt, air * (1 - .72 * unit(speed / 24)) * (1 - .66 * rain));
+    animals(f, air * (1 - .72 * unit(speed / 24)) * (1 - .66 * rain));
 
     // 引擎的多普勒在内核，这里只给迎面轮胎和气流加径向频移。
     let best = 0, side = 0, pitch = 1;

@@ -42,6 +42,7 @@ export function note(ctx, to, buffer, level, rate = 1, pan = 0, delay = 0) {
   if (p) { p.pan.value = pan; g.connect(p); p.connect(to); } else g.connect(to);
   s.onended = () => { s.disconnect(); g.disconnect(); if (p) p.disconnect(); };
   s.start(ctx.currentTime + delay);
+  return { source:s, gain:g.gain };
 }
 
 // 实录泥泡多在 130–300 Hz，水滴约 1 kHz。碰撞用非整数倍频模拟不同材质。

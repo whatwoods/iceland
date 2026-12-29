@@ -5,6 +5,7 @@ import { Scene, Vector3 } from 'three';
 import { world, events, buildCourse, coursePoint, Race } from '../drive/island.mjs';
 import { hoofTarget, strideLength, stockPose, birdPose, boneCount } from '../../src/world/animal-pose.js';
 import { raceHorse, horseContacts, horseStartSpeed } from '../../src/game/animal-path.js';
+import { wildlife } from '../../src/audio/wildlife.js';
 import { animalSteps } from '../../src/audio/animal-steps.js';
 const { animalDetail, animalDraw } = await import('../../src/world/animal-draw.js');
 const { pasture } = await import('../../src/world/pasture.js');
@@ -80,6 +81,71 @@ mare.cycle = 1.26;
 mare.time = 0;
 listen(ear,1);
 assert.equal(hits.length,3,'倒带不能补播落蹄声');
+
+// 同一群受惊只响一次，新的呼叫要从当前动物所在一侧传来。
+{
+  const calls = [], clock = {
+    currentTime:0, createBuffer:()=>({getChannelData:()=>new Float32Array(5760)}),
+    createBufferSource:()=>({playbackRate:{},connect(){},stop(){},start(){calls.push([this.buffer.name,Math.sign(pan.value)]);}}),
+    createGain:()=>({gain:{setTargetAtTime(){}},connect(){}}),createStereoPanner:()=>({pan,connect(){}}),
+  }, pan = {};
+  const speak = wildlife(clock,{},name=>({name,duration:1}));
+  const animal = {kind:'deer',horse:true,x:-12,y:0,fear:1};
+  const f = {mode:'drive',heading:0,x:0,y:0,animals:[animal,{...animal,x:15}]};
+  speak(f,1);
+  clock.currentTime=.1;
+  speak(f,1);
+  assert(animal.call>0);
+  clock.currentTime=4;
+  speak(f,1);
+  assert.deepEqual(calls,[['stag',-1]]);
+  f.animals=[{x:4,y:0,lamb:true,fear:1}];
+  speak(f,1);
+  assert.deepEqual(calls.at(-1),['lamb',1]);
+  clock.currentTime=30;
+  f.animals=[{x:180,y:0,kind:'whale',swim:true,dive:.7}];
+  speak(f,1);
+  assert.equal(calls.length,2);
+  f.animals[0].dive=.1;
+  speak(f,1);
+  assert.deepEqual(calls.at(-1),['whale',1]);
+  clock.currentTime+=.1;
+  speak(f,1);
+  assert(f.animals[0].call>0);
+  f.animals[0].dive=.6;
+  speak(f,1);
+  assert.equal(f.animals[0].call,0);
+  // 母羊左侧先叫，右侧幼羊应答。鸣笛时只触发一次警戒。
+  f.animals=[{x:-4,y:0},{x:6,y:0,lamb:true}];
+  const random = Math.random;
+  try {
+    Math.random=()=>.23;
+    clock.currentTime=60;
+    speak(f,1);
+    clock.currentTime=61.8;
+    speak(f,1);
+    assert.deepEqual(calls.slice(-2),[['ewe',-1],['lamb',1]]);
+    f.horn=.4;
+    speak(f,1);
+    clock.currentTime+=.1;
+    speak(f,1);
+    assert.deepEqual(calls.at(-1),['baa',-1]);
+    assert.equal(calls.filter(([name])=>name==='baa').length,1);
+  } finally {
+    Math.random=random;
+  }
+}
+{
+  const whale = {kind:'whale',swim:true,x:170,y:0,dive:0,seed:.7,time:0};
+  const sounds = [], clock = {currentTime:0};
+  const listen = animalSteps(clock,()=>{},name=>sounds.push(name));
+  for (let i=0;i<36;i++) {
+    clock.currentTime=whale.time=i/10;
+    whale.dive=i>=3 && i<32 ? .6 : 0;
+    listen({x:0,y:0,heading:0,animals:[whale]},1);
+  }
+  assert.deepEqual(sounds,['slap','spout']);
+}
 
 const {ground,roads,focus,geo} = await world();
 const event = events.events.find(e=>e.special==='horses');

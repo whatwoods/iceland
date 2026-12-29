@@ -32,6 +32,11 @@ const cases = {
   tunnel: { ...rolling, cover: 1 }, canyon: { ...rolling, canyon: 1 }, rail: { ...rolling, rail: 1, side: -1 },
   wall: { ...rolling, wall: 1, side: 1 }, passing: { pass: true }, plane: { plane: true },
   gull: { cliff: 1 }, puffin: { puffin: 1 }, plover: { meadow: 1 }, sheep: { heading: 0, animals: [{ x: 500006, y: 492008 }] },
+  ...Object.fromEntries(['horse','lamb','fox','deer','seal','swan','whale'].map(kind=>[kind,{
+    heading:0, animals:[{ x:500006,y:492008,time:0,seed:.5,size:1,gait:0,cycle:0,
+      horse:kind==='horse'||kind==='deer',lamb:kind==='lamb',swim:['seal','swan','whale'].includes(kind),
+      kind:['horse','lamb'].includes(kind)?undefined:kind }],
+  }])),
   geyser: { jet: 1 }, bubbles: { pot: 1 }, steam: { steam: 1 },
   mixed: { speed: 45, wind: 1, rain: .9, wet: 1, engine: true, surf: 1, black: 1, pass: true, wall: 1, slip: 1.6 },
   speed: { sweep: true }, distance: { ramp: 'fall' }, riverDistance: { ramp: 'stream' },
@@ -147,8 +152,8 @@ async function render({ name, options: o, sr, rich }) {
     a.step(car); a.frame(1 / 30, f);
   };
   frame(0);
+  await window.pendingSound();
   if (rich) {
-    await window.pendingSound();
     // 涉水和远近瀑布会在片段中才首次出现，先把同一组解码好，避免受测试机速度影响。
     if (o.depth || o.ramp) {
       const key = o.depth ? 'wet' : o.ramp;
@@ -252,7 +257,7 @@ try {
   const queue = tasks.slice(), results = new Map(), js = (Array.isArray(bundle) ? bundle[0] : bundle).output[0].code;
   async function run() {
     const page = await browser.newPage();
-    if (rich) {
+    {
       const files = Object.fromEntries(fs.readdirSync('public/audio').filter(f=>!Object.hasOwn(tracks, path.parse(f).name))
         .map(f=>['audio/'+f, fs.readFileSync('public/audio/'+f).toString('base64')]));
       await page.evaluate(files => {

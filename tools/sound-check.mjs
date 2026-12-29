@@ -24,13 +24,19 @@ try {
     const { sampleReader } = await import('/src/audio/samples.js');
     const { tracks } = await import('/src/audio/music.js');
     const c = new AudioContext(), music = sampleReader(c,32000), fx = sampleReader(c,24000);
+    const { recordings } = await import('/src/audio/recordings.js');
+    const cache = recordings(c, {});
     let bytes = 0, worst = 0;
     for (const [name, len] of Object.entries(loops)) {
       const song = Object.hasOwn(tracks, name);
       const b = await (song ? music : fx)(name);
       if (b.sampleRate !== (song ? 32000 : 24000) || b.numberOfChannels !== (song ? 2 : 1)) throw Error(name + ' 声道或采样率');
       if (len && b.duration < len + .45) throw Error(name + ' 长度');
-      if (!song) bytes += b.numberOfChannels * b.length * 4;
+      if (!song) {
+        for (let i=0; i<300 && !cache.get(name); i++) await new Promise(resolve=>setTimeout(resolve,10));
+        if (!cache.get(name)) throw Error(name+' 缓存失败');
+        bytes = Math.max(bytes,cache.cachedBytes);
+      }
       for (let ch = 0; ch < b.numberOfChannels; ch++) {
         const s = b.getChannelData(ch);
         let power = 0, change = 0, max = 0;
@@ -50,7 +56,7 @@ try {
     await c.close();
     return { bytes, worst };
   }, loops);
-  console.log('解码', Object.keys(loops).length, '个声音，音效 PCM 上限', r.bytes, 'B，最大接缝比', r.worst.toFixed(2));
+  console.log('解码', Object.keys(loops).length, '个声音，音效 PCM 缓存峰值', r.bytes, 'B，最大接缝比', r.worst.toFixed(2));
   assert(r.bytes < 12e6);
 
   const samples = await page.evaluate(async loops => {
@@ -134,7 +140,10 @@ try {
       const shot = starts.filter(s=>!s.loop).at(-1);
       if (fired() !== n+1 || Math.abs(shot.buffer.duration-duration) > .035 || pans.at(-1).pan.value*side >= 0)
         throw Error(material+' 漏响、重复或声像错误 '+shot.buffer.duration);
-      await wait(320);
+      // 并行构建时音频时钟可能落后于墙钟，按实际播放时间分隔连续撞击。
+      const until = c.currentTime+.32;
+      for (let i=0; c.currentTime<until && i<360; i++) await wait(30);
+      if (c.currentTime<until) throw Error('WebAudio 时钟停住 '+c.state);
     }
     await wait(650);
     await knock('rail', 1, .98);

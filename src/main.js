@@ -1899,7 +1899,7 @@ async function startGame() {
     Object.assign(sound, {
       mode: rewind.on ? 'quiet' : ui.screen !== 'drive' ? (ui.screen === 'pause' || ui.screen === 'map' ? 'quiet' : 'menu') : transferring || postcardSession ? 'quiet' : 'drive',
       car: car.core, x: car.x, y: car.y, race: game.race, roads: ground.roads, traffic: game.race ? life.list() : nearCars(), splashes: car.splashes,
-      animals: life.animals.nearby, heading: car.heading, horn:car.horn, animalKick:car.animalKick,
+      animals: life.animals.nearby, heading: car.heading, horn:car.horn,
       stalled: !!car.stall, cabin: mode === 'cockpit', wiper: car.wiperSound, seconds: env.u.seconds.value,
       wet: env.u.wetness.value, flakes: env.u.flakes.value, snow: env.u.roadWx.value.y,
       wind: env.u.wind.value, rain: env.u.rain.value, sand: env.u.sand.value,

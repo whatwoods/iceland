@@ -44,10 +44,25 @@ export function recordings(ctx, n) {
         grind = Math.max(grind, Math.min(Math.abs(e.slip), Math.sqrt(e.frictionWork) * .45));
     }
   }
+  // 长途旅行会经过所有栖息地。按近期使用顺序释放闲置循环，保留需要瞬时触发的短声。
+  let bytes = 0;
   function get(name) {
     if (!buffers.has(name)) {
       buffers.set(name, null);
-      read(name).then(b => buffers.set(name, b), () => {});
+      read(name).then(b => {
+        buffers.set(name,b);
+        bytes += b.length*4;
+        for (const [key,old] of buffers) {
+          if (bytes<=12000000) break;
+          if (!old || !loops[key] || active.has(key)) continue;
+          buffers.delete(key);
+          bytes -= old.length*4;
+        }
+      }, () => {});
+    } else if (loops[name]) {
+      const b = buffers.get(name);
+      buffers.delete(name);
+      buffers.set(name,b);
     }
     return buffers.get(name);
   }
@@ -104,6 +119,8 @@ export function recordings(ctx, n) {
     },
     shutter() { return enabled && hit(n.ui, 'shutter', .37, 1); },
     enable(on) { enabled = on; if (!on) stop(); },
+    get,
+    get cachedBytes() { return bytes; },
     has: name => active.has(name),
     strike(name, gain, rate, pan) {
       return enabled && hit(n.chassis, name, gain, rate, pan);

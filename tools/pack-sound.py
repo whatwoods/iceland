@@ -86,7 +86,7 @@ pack('tideline', 0, 100, 0, -19.5, music=True)
 pack('embers', 1.18, 106.82, 0, -20, music=True)
 pack('basalt', 0, 85.82, 0, -20, music=True, splice=(59.04, 4.18))
 pack('whiteout', 0, 100.5, 0, -19.5, music=True)
-# 环境长声截取平稳段循环，全部单声道素材解码后仍在 12 MB 以内。
+# 环境长声截取平稳段循环，按需解码，缓存预算由播放端控制。
 pack('coast', .4, 16, 1.4, -21)
 pack('falls', 1.2, 12.5, 1.75, -21)
 pack('wind', .85, 11.2, 1.4, -23)
@@ -132,6 +132,23 @@ pack('hoof', .509, .128, 0, -21)
 pack('hoof2', 1.046, .129, 0, -21, src='hoof')
 pack('snort', .531, .268, 0, -22)
 pack('wings', .028, .282, 0, -22)
+# 近场叫声和动作取自 Sound，保持不同个体的起音和气息。
+for name, take, start, length in [
+    ('nicker','nicker',.26,1.29), ('neigh','neigh',.11,2.33), ('whinny','horse',2.26,1.75),
+    ('baa','sheep',.60,1.19), ('ewe','ewe',.12,1.73), ('lamb','lamb',.98,.94), ('herd','herd',0,2.52),
+    ('gull','gull',0,.42), ('gull2','gull',2.53,.42), ('flock','flock',.64,1.9),
+    ('puffin','puffin',.6,.99), ('puffin2','puffin',2.81,.38),
+    ('plover','plover',.83,.54), ('plover2','plover',4.85,.56),
+    ('deer','buck',.21,.84), ('deer2','buck',1.16,1.09), ('stag','stag',.13,1.4),
+    ('fox','fox',.11,.27), ('bark','bark',.33,.91),
+    ('seal','seal',.96,.8), ('seal2','seal',3.79,.73),
+    ('swan','swan',.59,.84), ('swan2','swan',1.57,.84), ('honk','honk',0,2.36),
+    ('whale','songwhale',.17,2.52), ('spout','spout',.32,2.08), ('slap','slap',.13,1.99),
+    ('dive','dive',.27,1.96), ('swim','swim',0,1.63),
+    ('whalereply','whalereply',.23,2.14), ('trill','trill',.1,1.92), ('vixen','vixen',.6,1.02),
+    ('paws','paws',.45,.64), ('scramble','paws',2.73,1.29),
+]:
+    pack(name, start, length, 0, -21, src=take)
 pack('ice', .04, 1.5, .2, -22, directory=kit)
 pack('spool', .02, 1., .13, -21, directory=kit)
 pack('valve', 0, .75, 0, -21, directory=kit)

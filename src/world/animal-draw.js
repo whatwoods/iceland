@@ -198,7 +198,7 @@ export function animalDraw(scene, ground, climate, jobs) {
   }
 
   function draw(a, road = false) {
-    if (Math.hypot(a.x-car.x,a.y-car.y) < 116) nearby.push(a);
+    if (Math.hypot(a.x-car.x,a.y-car.y) < (a.kind==='whale' ? 400 : 116)) nearby.push(a);
     (road ? onRoad : stock).push(a);
   }
   function stamp(a, road) {
