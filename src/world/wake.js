@@ -165,7 +165,7 @@ export function wake(scene, climate) {
         kind === 'mist' ? wet * Math.min(1.5, v / 24) : Math.min(1.25, .5 + v / 26), Math.min(1.5, .7 + v / 38), lag);
     }
   }
-  return (car, others, ox, oy, dt, visible, tier, snap) => {
+  return (car, others, ox, oy, dt, visible, tier, snap, animals = []) => {
     if (!visible) { mesh.visible = false; paused = true; return; }
     if (snap || paused || owner !== car.core) {
       paused = false;
@@ -187,6 +187,13 @@ export function wake(scene, climate) {
     }
     if (dt > 0) {
       const wet = climate.u.wetness.value, cold = climate.u.winter.value > .5, density = [.45, .75, 1][tier];
+      for (const a of animals) {
+        if (a.jump>.35 && !a.lastPuff && wet<.4 && Number.isFinite(a.footH)) {
+          for (let j=0; j<5; j++) put(cold?'snow':'dust',a.x,a.y,a.footH+.05,
+            Math.sin(j*5),Math.cos(j*5),.72,tones[cold?5:3],.56,.49);
+          a.lastPuff = true;
+        } else if (!a.jump) a.lastPuff = false;
+      }
       const roof = car.hit?.s.edge.attr[5];
       if (car.water > .02 || car.air) plumes.reset();
       if (car.water > .02) spray(car, dt, density, car.splashes !== splashes);

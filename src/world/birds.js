@@ -64,7 +64,7 @@ function fly(a, car, ground, dt, wind, day) {
   const vx = car.vx || 0, vy = car.vy || 0;
   const ahead = Math.max(0,Math.min(1.55,-(dx*vx+dy*vy)/(vx*vx+vy*vy+1)));
   const pass = Math.hypot(dx+ahead*vx,dy+ahead*vy);
-  const danger = pass < (a.bird==='plover' ? 9 : 7)+a.seed*5;
+  const danger = (car.horn>0 && pass<72) || pass < (a.bird==='plover' ? 9 : 7)+a.seed*5;
   a.time += dt;
   if (!a.airborne && dt>0 && (danger || ((a.wait -= dt)<0 && day>.22))) {
     a.airborne = a.launching = true;
@@ -127,7 +127,11 @@ function fly(a, car, ground, dt, wind, day) {
   const z = ground.height(a.x,a.y);
   const rise = 1-a.fold;
   const base = a.h0+(z-a.h0)*(1-ease(glide/.17));
-  a.h = Math.max(z+1.7*glide,base+height*glide+(plover || puffin ? .22 : .44)*rise*(1-glide));
+  const speed = Math.hypot(vx,vy);
+  const lift = speed>6 && danger ? 3*ease((1.2-Math.hypot(car.x-a.x,car.y-a.y)/speed)/.94) : 0;
+  const last = a.evade || 0;
+  a.evade = Math.max(last-3*dt,Math.min(last+10*dt,lift));
+  a.h = Math.max(z+a.evade,z+1.7*glide,base+height*glide+(plover || puffin ? .22 : .44)*rise*(1-glide));
 }
 
 export function birds(ground,climate) {
@@ -136,10 +140,11 @@ export function birds(ground,climate) {
   let stamp = '', flocks = new Map(), summer = false;
   function spawn(x,y,seed,summer) {
     const coast = geo.coastDistance(x,y), type = geo.type(x,y);
-    const shore = Math.abs(coast)<200 && (type===0 || type===4 || type===6 || type===7);
-    const cliff = shore && summer && coast>0 && ground.height(x,y)>16;
-    const meadow = summer && !shore && (type===5 || type===6 || type===7) && noise(seed,3)<.36;
-    if ((!shore && !meadow) || builtUp(x,y)) return [];
+    const shore = Math.abs(coast)<310 && (type===0 || type===4 || type===6 || type===7);
+    const town = builtUp(x,y);
+    const cliff = shore && !town && summer && coast>0 && ground.height(x,y)>16;
+    const meadow = summer && !shore && (type===5 || type===6 || type===7) && noise(seed,3)<.24;
+    if (!shore && (!meadow || town)) return [];
     const heading = shore ? Math.atan2(geo.coastDistance(x+40,y)-geo.coastDistance(x-40,y),
       geo.coastDistance(x,y-40)-geo.coastDistance(x,y+40)) : tau*noise(seed);
     if (meadow) {
@@ -153,9 +158,12 @@ export function birds(ground,climate) {
       x=bx; y=by;
     }
     const flock = [];
-    for (let i=0; i<(shore ? 4 : 2); i++) {
-      const px = x+noise(seed,i+12)*11-5.5, py = y+noise(seed,i+16)*11-5.5;
-      const soaring = shore && (i===0 || geo.type(px,py)===0 || geo.waterDepth(px,py)>.025);
+    const colony = shore && !town && (cliff || noise(seed,22)<.34);
+    const count = colony ? 24 : shore ? 6 : 2;
+    for (let i=0; i<count; i++) {
+      const width = i<4 ? 11 : 38;
+      const px = x+(noise(seed,i+12)-.5)*width, py = y+(noise(seed,i+16)-.5)*width;
+      const soaring = shore && (town || i===0 || geo.type(px,py)===0 || geo.waterDepth(px,py)>.025);
       if (!soaring) {
         const hit = roads.nearest(px,py,14);
         if (hit && hit.d<hit.s.half+2.6 || raced(px,py,.7) || geo.waterDepth(px,py)>.025 ||
@@ -164,14 +172,18 @@ export function birds(ground,climate) {
       }
       if (flock.some(b=>Math.hypot(b.x0-px,b.y0-py)<1.5)) continue;
       const kind = meadow ? 'plover' : cliff && i>0 ? 'puffin' : 'gull';
-      const bearing = heading+.14*i;
+      const bearing = heading+.14*(i%5);
       if (!soaring) {
         const x1 = px+.8*Math.cos(bearing), y1 = py+.8*Math.sin(bearing);
         if (geo.waterDepth(x1,y1)>.025 || solidRocks(x1,y1,.38).length ||
             Math.abs(ground.height(x1,y1)-ground.height(px,py))>.19) continue;
       }
       const a = nest(ground,kind,px,py,bearing,noise(seed,i+5),soaring);
-      if (a) flock.push(a);
+      if (a) {
+        if (town) a.altitude += 15;
+        a.colony = colony;
+        flock.push(a);
+      }
     }
     return flock;
   }
@@ -195,7 +207,16 @@ export function birds(ground,climate) {
       }
     }
     const wind = climate.u.wind?.value ?? .22, day = climate.u.daylight?.value ?? 1;
-    for (const a of list) fly(a,car,ground,Math.min(dt,.25),wind,day);
+    for (const group of flocks.values()) {
+      let flush = false;
+      for (const a of group) {
+        if (!a.airborne && a.colony && Math.hypot(a.x-car.x,a.y-car.y)<23) flush = true;
+      }
+      for (const a of group) {
+        if (flush && !a.airborne && day>.22) a.wait = Math.min(a.wait,.03+.36*a.seed);
+        fly(a,car,ground,Math.min(dt,.25),wind,day);
+      }
+    }
   }
   return { list, update };
 }

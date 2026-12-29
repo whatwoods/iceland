@@ -143,6 +143,7 @@ export function controls(canvas, { settings, act, driving, engage }) {
     if (typing(e) || !enabled()) return;
     const name = action(e.code);
     if (!name) {
+      if (e.code==='KeyH' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) act('horn');
       if (e.code === 'Enter' && !e.repeat && engage?.()) e.preventDefault();
       return;
     }
@@ -253,6 +254,7 @@ export function controls(canvas, { settings, act, driving, engage }) {
       state.tilt = clamp(f.tilt + dy * 0.005 * k * (settings().lookFlip ? -1 : 1), -0.6, 0.6);
     }
   }
+  let tapAt = -Infinity;
   function up(e, cancel = false) {
     const f = fingers.get(e.pointerId);
     if (!f) return;
@@ -265,6 +267,11 @@ export function controls(canvas, { settings, act, driving, engage }) {
       touch.held = false;
       steer.hidden = true;
     } else {
+      if (!cancel && enabled() && e.pointerType==='touch' && !f.moved) {
+        const t = eventTime(e);
+        if (t-tapAt<320) { act('horn'); tapAt = -Infinity; }
+        else tapAt = t;
+      }
       state.drag = [...fingers.values()].some((o) => o.look);
       if (!state.drag) state.orbit = state.tilt = 0;
     }
@@ -354,6 +361,7 @@ export function controls(canvas, { settings, act, driving, engage }) {
       hud.classList.toggle('pad', padUsed);
       if (has(PAD.START)) { shift = 0; return act('pause'); }
       if (has(PAD.UP) && engage?.()) return;
+      if (has(PAD.LS)) act('horn');
       if (has(PAD.X)) act('camera');
       if (has(PAD.BACK)) holdPad = now;
       if (holdPad !== null && (now - holdPad >= HOLD || !pad?.buttons[PAD.BACK]?.pressed)) {

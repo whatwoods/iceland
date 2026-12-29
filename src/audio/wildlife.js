@@ -30,9 +30,20 @@ function call(ctx, kind) {
 }
 
 export function wildlife(ctx, room) {
-  let next = 0, caller = null;
+  let next = 0, caller = null, horn = false, alarm = false;
+  const honk = ctx.createBuffer(1, 5760, 16000);
+  const samples = honk.getChannelData(0);
+  for (let i=0; i<samples.length; i++) {
+    const t = i/16000, phase = 2*Math.PI*t;
+    const wave = Math.sin(phase*406)+.8*Math.sin(phase*508)+.4*Math.sin(phase*812)+.16*Math.sin(phase*1524);
+    samples[i] = Math.tanh(wave)*unit(t*64)*unit((.36-t)*18);
+  }
   const pulses = [];
   return (f, dt, level) => {
+    if (f.horn>0 && !horn && f.mode==='drive') note(ctx,room,honk,.21,1);
+    horn = f.horn>0;
+    if (f.animalKick>0 && !alarm) next = 0;
+    alarm = f.animalKick>0;
     if (caller) {
       caller.call = 0;
       for (const pulse of pulses) {
@@ -44,10 +55,10 @@ export function wildlife(ctx, room) {
         caller = null;
       }
     }
-    if ((next -= dt) > 0 || level < .03) return;
+    if ((next -= dt) > 0 || level < .03 || caller) return;
     const closest = {};
     for (const a of f.animals || []) {
-      if (a.horse) continue;
+      if (a.horse || a.kind) continue;
       const dx = a.x-f.x, dy = a.y-f.y, d = Math.hypot(dx,dy);
       const kind = a.bird || 'sheep';
       if (d < 90 && (!closest[kind] || closest[kind].d > d)) {

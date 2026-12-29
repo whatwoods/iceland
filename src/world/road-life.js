@@ -8,6 +8,7 @@ import { farGeometry, loadCar } from '../fleet.js';
 import { finishBatch, dropBatch } from '../render/instance-batch.js';
 import { rivalMaterial, signalGeometry, signals } from '../game/rival-material.js';
 import { SiteMesh, noise } from './site-mesh.js';
+import { waterAnimals } from './water-animals.js';
 import { birds } from './birds.js';
 import { pasture } from './pasture.js';
 import { animalDraw } from './animal-draw.js';
@@ -158,7 +159,7 @@ export function roadLife(scene, ground, climate, jobs) {
     return mesh;
   }
   const animals = animalDraw(scene, ground, climate, jobs);
-  const fields = pasture(ground), sky = birds(ground, climate);
+  const fields = pasture(ground), sky = birds(ground, climate), water = waterAnimals(ground);
   const fenceGeo = new SiteMesh();
   fenceGeo.box(0, 0, 0, 1, 1, 1, 0x937458);
   const fence = instance(root, fenceGeo.geometry(), mat, 240);
@@ -556,6 +557,8 @@ export function roadLife(scene, ground, climate, jobs) {
     for (const a of fields.herd) animals.draw(a);
     sky.update(car, season, simulatedTime);
     for (const a of sky.list) animals.draw(a);
+    water.update(car,season,simulatedTime);
+    for (const a of water.list) if (a.dive<.94 || a.kind==='swan') animals.draw(a);
     for (const row of pens) {
       const vertical = row[0].x === row[1].x;
       for (let i = 0; i < row.length; i++) {
@@ -600,6 +603,11 @@ export function roadLife(scene, ground, climate, jobs) {
     nearby,
     list: visibleTraffic,
     animals,
+    wildlifeStep(car,season,dt) {
+      fields.update(car,season,dt,car.last,traffic);
+      sky.update(car,season,dt);
+      water.update(car,season,dt);
+    },
     herd: fields.herd,
     birds: sky.list,
     closePass(c) {

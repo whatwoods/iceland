@@ -200,3 +200,14 @@ export function birdPose(a) {
   joint(13,2,0,b.eye,b.face,0,0,0,1,1-.97*Math.pow(Math.max(0,cos(2.4*t)),157));
   return bones;
 }
+
+export function swimPose(a) {
+  const p = a.time*(a.kind==='whale' ? 1.36 : 2.1)+tau*a.seed;
+  const swan = a.kind==='swan';
+  joint(0,0,0,0,0,.029*sin(p),0,.042*cos(p));
+  joint(1,0,0,.21,.3,swan ? .14*sin(.43*p) : 0,.23*cos(.75*p));
+  joint(2,swan ? 1 : 0,0,swan ? .86 : .23,swan ? .39 : .53,.11*sin(p),.34*cos(.82*p));
+  for (const s of [-1,1]) joint(s<0 ? 3 : 4,0,s*.18,.12,0,.09*sin(p),s*.09*cos(p),s*.11*sin(p));
+  joint(5,0,0,0,a.kind==='whale' ? -1.72 : -.77,.34*sin(p-.5));
+  return bones;
+}

@@ -1,3 +1,4 @@
+import { clearVehicle } from '../world/animal-contact.js';
 import { coursePoint } from './course.js';
 
 const clamp = x => Math.max(0,Math.min(1,x));
@@ -48,6 +49,12 @@ export function raceHorse(race, i, car, a) {
   const dodge = 3.8*clamp(1-Math.abs(lead-2)/17)**2*clamp(1-Math.abs(side)/9);
   q.x += dodge*q.uy;
   q.y -= dodge*q.ux;
+  const offset = race.horseOffsets?.[i];
+  if (offset) {
+    a.x += offset.x;
+    a.y += offset.y;
+    a.jump = offset.jump;
+  }
   a.angle = Math.atan2(q.ux,q.uy)+.023*Math.sin(i+time*.98);
   a.time = time - (pre ? race.count : 0);
   a.seed = seed;
@@ -60,4 +67,32 @@ export function raceHorse(race, i, car, a) {
   a.watch = .85-.39*clamp(gait/horseStartSpeed);
   a.look = .19*Math.sin(i+time*.78) - .53*clamp(1-Math.hypot(dx,dy)/29)*Math.tanh(side/4);
   return a;
+}
+
+// 受惊的横移单独保存，避车不改赛程和名次。倒带还原偏移后继续朝队形收拢。
+export function horseContacts(race,car,ground,dt) {
+  const offsets = race.horseOffsets ||= gap.map(()=>({x:0,y:0,jump:0}));
+  const runners = race.runners ||= gap.map(()=>({}));
+  const height = (x,y)=>ground.height(x,y);
+  for (let i=0; i<gap.length; i++) {
+    const o = offsets[i], a = runners[i];
+    o.jump = Math.max(0,o.jump-dt);
+    a.contact = o.jump;
+    if (!o.jump) {
+      o.x *= 1-dt*2;
+      o.y *= 1-dt*2;
+    }
+    a.previousX = a.x;
+    a.previousY = a.y;
+    raceHorse(race,i,car,a);
+    const x = a.x, y = a.y;
+    if (Math.hypot(a.previousX-x,a.previousY-y)>4) {
+      a.previousX = x;
+      a.previousY = y;
+    }
+    clearVehicle(a,car,car.last,height);
+    o.x += a.x-x;
+    o.y += a.y-y;
+    o.jump = a.jump;
+  }
 }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Scene, Vector3 } from 'three';
 import { world, events, buildCourse, coursePoint, Race } from '../drive/island.mjs';
 import { hoofTarget, strideLength, stockPose, birdPose, boneCount } from '../../src/world/animal-pose.js';
-import { raceHorse, horseStartSpeed } from '../../src/game/animal-path.js';
+import { raceHorse, horseContacts, horseStartSpeed } from '../../src/game/animal-path.js';
 import { animalSteps } from '../../src/audio/animal-steps.js';
 const { animalDetail, animalDraw } = await import('../../src/world/animal-draw.js');
 const { pasture } = await import('../../src/world/pasture.js');
@@ -12,7 +12,7 @@ const { birds } = await import('../../src/world/birds.js');
 
 const metrics = { vertices:0, lowest:1, grazing:0, horseGap:100, turn:0, lifted:0, landed:0 };
 const v = new Vector3(), w = new Vector3();
-for (const name of ['horse','sheep','gull','puffin','plover']) {
+for (const name of ['horse','sheep','gull','puffin','plover','deer','fox','swan','whale','seal']) {
   const bytes = readFileSync(new URL('../../public/animals/'+name+'.bin',import.meta.url));
   const job = animalDetail(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
   let step;
@@ -26,6 +26,7 @@ for (const name of ['horse','sheep','gull','puffin','plover']) {
     for (let i=0; i<n; i++) assert(skin.getX(i)<boneCount && skin.getY(i)<boneCount);
     metrics.vertices += n;
   }
+  if (['deer','fox','swan','whale','seal'].includes(name)) continue;
   const horse = name==='horse', bird = !horse && name!=='sheep';
   const { position, animalSkin:skin } = high.attributes;
   const a = { horse, bird:name, time:0, seed:.17, gait:0, cycle:0, watch:0, look:0, horns:1, size:1, fly:0, bank:0, fold:1 };
@@ -115,6 +116,21 @@ for (let m=23; m<course.length; m+=1/3) {
 }
 assert(metrics.horseGap>2 && metrics.turn<.01);
 
+{
+  const runner = raceHorse(race,0,coursePoint(course,race.rival),{});
+  const car = { x:runner.x, y:runner.y, heading:runner.angle, vx:0, vy:80, h:0 };
+  car.last = {x:car.x-6*Math.sin(car.heading),y:car.y-6*Math.cos(car.heading)};
+  // 初次闪避后从外侧追上领头马。
+  for (let i=0;i<8;i++) {
+    const a = raceHorse(race,0,car,{});
+    car.x = a.x; car.y = a.y;
+  }
+  horseContacts(race,car,{height:()=>0},1/60);
+  assert(race.horseOffsets[0].jump>0 && car.vy===80*.86);
+  const a = raceHorse(race,0,car,{});
+  assert(Math.hypot(a.x-car.x,a.y-car.y)>1.3);
+}
+
 // 强制模拟近距离下载延迟。相同网格只下载一次，过渡期各档覆盖率之和为一。
 {
   const original = globalThis.fetch;
@@ -192,7 +208,7 @@ assert(metrics.horseGap>2 && metrics.turn<.01);
 }
 
 const field = pasture(ground);
-for (const [horse,x,y] of [[false,325110,391985],[true,290994,489620]]) {
+for (const [horse,x,y] of [[false,325042,392248],[true,290994,489620]]) {
   await focus(x,y);
   const q = roads.nearest(x,y,125), car = { x:q.x, y:q.y, speed:0 };
   field.update(car,'summer',0);
@@ -214,7 +230,7 @@ for (const [horse,x,y] of [[false,325110,391985],[true,290994,489620]]) {
   field.update(car,'summer',0);
   assert.deepEqual([a.x,a.y,a.time,a.cycle],before);
   field.update(car,'winter',0);
-  assert(field.herd.every(a=>a.horse));
+  assert(field.herd.every(a=>a.horse || a.kind==='fox'));
 }
 
 const sky = birds(ground,{u:{wind:{value:.55}}});
@@ -249,4 +265,29 @@ for (const [kind,x,y] of [['gull',497712,322098],['puffin',498201,321946],['plov
   assert(sky.list.every(b=>b.bird==='gull'));
 }
 assert.equal(metrics.landed,3);
+
+const { waterAnimals } = await import('../../src/world/water-animals.js');
+const sea = waterAnimals(ground);
+for (const [x,y,kind] of [[548743,368220,'swan'],[296628,498650,'seal'],[361430,450958,'whale']]) {
+  await focus(x,y);
+  for (let i=0; i<450; i++) {
+    sea.update({x,y},'summer',.2);
+    const group = sea.list.filter(a=>a.kind===kind);
+    assert(group.length);
+    for (const a of group) {
+      assert.equal(geo.type(a.x,a.y),kind==='swan'?1:0);
+      assert(geo.waterDepth(a.x,a.y)>.1);
+    }
+  }
+}
+{
+  const car = {x:498216,y:327133,speed:0,vx:0,vy:0,heading:0,horn:.45};
+  await focus(car.x,car.y);
+  field.update(car,'summer',1/60,car);
+  assert(field.herd.filter(a=>a.horse && a.fear>.9).length>=3);
+  Object.assign(car,{x:468544,y:337664,horn:0});
+  await focus(car.x,car.y);
+  for (let i=0; i<35*60; i++) field.update(car,'summer',1/60,car);
+  assert(field.herd.some(a=>a.cross?.side===-1 && !a.cross.go));
+}
 console.log(metrics);

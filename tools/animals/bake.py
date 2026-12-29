@@ -3,6 +3,7 @@ import base64
 import struct
 import zlib
 from pathlib import Path
+from wild import land, water
 from stock import stock
 from birds import bird
 
@@ -29,4 +30,5 @@ def pack(models):
 
 
 if __name__ == '__main__':
-    pack(dict(horse=stock(True),sheep=stock(False), gull=bird('gull'), puffin=bird('puffin'), plover=bird('plover')))
+    pack(dict(horse=stock(True),sheep=stock(False), gull=bird('gull'), puffin=bird('puffin'), plover=bird('plover'),
+              deer=land(True), fox=land(False), swan=water('swan'), seal=water('seal'), whale=water('whale')))

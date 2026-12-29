@@ -189,6 +189,7 @@ export function rewinder() {
     if (!race && combo.challenges) f.challenge = combo.challenges.capture();
     if (race) {
       f.race = pick(race, raceKeys);
+      if (race.horseOffsets) f.race.horseOffsets = race.horseOffsets.map(o=>({...o}));
       f.trace = race.trace.points.length;
       f.route = [race.course.progress, race.course.index];
       f.ai = race.ai.map(saveDriver);
@@ -218,6 +219,13 @@ export function rewinder() {
       // 检查点和名次沿用已经过的整格。连续量取播放头位置，松手时不再退回上一格。
       const gate = race.next;
       Object.assign(race, a.race);
+      if (race.event.special==='horses') {
+        race.runners = null;
+        race.horseOffsets = a.race.horseOffsets?.map((p,i)=>{
+          const q = b.race.horseOffsets?.[i] || p;
+          return {x:mix(p.x,q.x,k),y:mix(p.y,q.y,k),jump:mix(p.jump,q.jump,k)};
+        });
+      }
       for (const key of raceReadings) race[key] = mix(a.race[key], b.race[key], k);
       if (a.race.barrier === b.race.barrier) {
         race.lavaFill = mix(a.race.lavaFill, b.race.lavaFill, k);

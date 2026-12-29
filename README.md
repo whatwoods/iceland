@@ -33,7 +33,9 @@ pnpm dev
 
 [路边连续性验收](docs/路边连续性验收.md)列出岩石、地形、路灯、倒带和冰湖的复现方法，以及逐帧录像和自动检查命令。
 
-五种动物的网格随仓库提供。修改造型时，在单独的 Python 环境安装 `numpy`、`scipy`、`scikit-image` 和 `fast-simplification`，运行 `python3 tools/animals/bake.py` 生成 `public/animals/` 的近、中模和 `src/generated/animals.js` 的远模。骨骼关节和材质分区分别见 `src/world/animal-pose.js` 和 `src/world/animal-draw.js`。
+鸣笛用键盘 H、手柄按下左摇杆，或双击触屏的视角区。夏季南岸多马群，东峡湾可找驯鹿，沿海可找海豹和鲸。
+
+十种动物的网格随仓库提供。修改造型时，在单独的 Python 环境安装 `numpy`、`scipy`、`scikit-image` 和 `fast-simplification`，运行 `python3 tools/animals/bake.py` 生成 `public/animals/` 的近、中模和 `src/generated/animals.js` 的远模。骨骼关节和材质分区分别见 `src/world/animal-pose.js` 和 `src/world/animal-draw.js`。
 
 ```sh
 node tools/garage-list.mjs --check               # 车库、原作署名和清单
@@ -47,6 +49,8 @@ node tools/drive/tree-solids.mjs                # 树干与各档模型、擦边
 node tools/drive/street-solids.mjs              # 街灯、院墙、牧场和站台
 node tools/drive/site-solids.mjs                # 地标、赛事和路遇
 node tools/animals/check.mjs                    # 网格、触地、模型切换、马群起跑和野鸟复飞
+node tools/animals/contact.mjs                  # 各车型高速接触、倒车和高度差
+node tools/animals/distribution.mjs             # 夏季沿赛事路线每百米抽样，按区域统计
 node tools/town-animals.mjs                     # 全岛沿线检查牧场、围栏和路面间距
 node tools/roam-check.mjs                       # 路遇、羊群过门和计数
 node tools/sound-check.mjs                     # 音效解码、材质撞击和配乐切换

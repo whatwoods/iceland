@@ -35,7 +35,7 @@ export function animalSteps(ctx, read, play) {
           nearest = d;
           hoof = { pan, speed:a.gait, seed:a.seed };
         }
-        if (continuous && a.watch>.55 && before.watch<=.55 && a.gait<2.6 && now>=snortAt && d<26) {
+        if (continuous && ((a.watch>.55 && before.watch<=.55 && a.gait<2.6) || a.jump>.33) && now>=snortAt && d<26) {
           if (play('snort',air*.27*(1-d/30),.93+.16*a.seed,pan)) {
             before.snort = now;
             snortAt = now+5.7;

@@ -5,6 +5,7 @@
 import { arrived } from './arrive.js';
 import { coursePoint } from './course.js';
 import { animalPath } from './animal-path.js';
+import { clearVehicle } from '../world/animal-contact.js';
 import { strideLength } from '../world/animal-pose.js';
 import { cut, drive, giveWay, hold, landmarkOn, others, parking, plain, pose, shoulder, sizeOf, vehicle } from './roam-road.js';
 import { driveOf } from './locals.js';
@@ -265,7 +266,7 @@ export function herd(w, way, rare) {
     const lamb = a.tone !== 1 && i % 5 === 3;
     Object.assign(a, { horse:false, seed, time:0, cycle:seed, graze:seed<.58 ? 1 : 0, watch:0, look:0,
       size:a.tone === 1 ? 1.12 : lamb ? .74 : .94+seed*.105,
-      horns:a.tone === 1 ? 1 : !lamb && seed>.74 ? .79 : 0, call:0, seat:0, jump:0, entered:false, previousX:0, previousY:0 });
+      horns:a.tone === 1 ? 1 : !lamb && seed>.74 ? .79 : 0, call:0, seat:0, jump:0, contact:0, entered:false, previousX:0, previousY:0 });
     // 初次从远处看到时也要保持个体间距；不能为了调站位多消耗一次事件随机数。
     while (sheep.some(b => Math.hypot(a.m-b.m,a.o-b.o)<1.52)) a.m -= 1.62;
     sheep.push(a);
@@ -318,6 +319,7 @@ export function herd(w, way, rare) {
         a.previousY = a.y;
         a.time += dt;
         a.jump = Math.max(0,a.jump-dt);
+        a.contact = Math.max(0,(a.contact || 0)-dt);
       }
       for (const a of live) {
         const dm = a.m - me.m, side = a.o - me.lane, d = Math.hypot(dm, side) || 1;
@@ -335,7 +337,7 @@ export function herd(w, way, rare) {
         gm += 0.25 * Math.sin(a.phase * 0.31 + a.tone) + clamp((mid - a.m) * 0.06, -1.1, 1.1);
         go += 0.3 * Math.sin(a.phase * 0.23 + a.m) - Math.sign(a.o) * Math.max(0, Math.abs(a.o) - half - 1.5) * 0.7;
         if (me.off < 30) {
-          if (v > 11 && d < warn && dm > -3) {
+          if ((v > 11 && d < warn && dm > -3) || (car.horn>0 && d<52)) {
             // 车冲过来：往路边让，离得近的那一侧。
             go += (Math.sign(a.o - me.lane) || 1) * 5.5 * (Math.abs(a.o) < half + 3 ? 1 : 0);
             top = 6.4;
@@ -344,7 +346,7 @@ export function herd(w, way, rare) {
             gm += (dm / d) * k * 1.55;
             go += (side / d) * k * 0.62;
           }
-          if ((v > t.calm && d < 15) || (d < 3.3 && v > 2.2)) {
+          if ((car.horn>0 && d<52) || (v > t.calm && d < 15) || (d < 3.3 && v > 2.2)) {
             if (a.fear < 0.3 && s.phase === 'go' && s.warn <= 0) {
               s.warn = 5;
               s.scares = (s.scares || 0) + 1;
@@ -445,17 +447,16 @@ export function herd(w, way, rare) {
         a.look += (clamp(look,-.72,.72)*attention-a.look)*Math.min(1,dt*5);
         const feeding = a.gait<.43 && attention<.34 && Math.sin(a.time*.63+a.phase)<.49;
         a.graze += clamp(Number(feeding)-a.graze,-dt*3.6,dt*.97);
-        if (!a.home && !a.jump && s.phase !== 'after' && v > 1.5) {
-          const dx = a.x - car.x, dy = a.y - car.y, sn = Math.sin(car.heading), cs = Math.cos(car.heading), z = sizeOf(car.id);
-          if (Math.abs(dx * sn + dy * cs) < z.length + 0.45 && Math.abs(dx * cs - dy * sn) < z.width + 0.3) {
-            // 碰到了：羊往外一跳跑开，车顿一下，这回就不算了。
-            a.vo = Math.sign(a.o - me.lane || 1) * 5.8;
-            a.jump = .46;
-            a.fear = 1;
-            car.vx *= 0.86;
-            car.vy *= 0.86;
-            s.hit++;
+        if (!a.home) {
+          const x = a.x, y = a.y;
+          const hit = clearVehicle(a,car,car.last,w.land.height);
+          if (a.x!==x || a.y!==y) {
+            const q = scene.q;
+            a.o += (a.x-x)*q.uy-(a.y-y)*q.ux;
+            a.m += (a.x-x)*q.ux+(a.y-y)*q.uy;
+            a.vo = Math.sign(a.o-me.lane || 1)*5.8;
           }
+          if (hit && s.phase!=='after' && v>1.5) s.hit++;
         }
       }
       s.warn = Math.max(0, s.warn - dt);

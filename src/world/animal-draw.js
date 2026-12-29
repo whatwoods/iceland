@@ -6,7 +6,7 @@ import { finishBatch } from '../render/instance-batch.js';
 import { fadeScenery } from './camera-fade.js';
 import { sunlitMaterial } from './sunlit-material.js';
 import { plantingHeight } from './near-ground.js';
-import { boneCount, stockPose, birdPose } from './animal-pose.js';
+import { boneCount, stockPose, birdPose, swimPose } from './animal-pose.js';
 
 // 数据按 position / index / normal / color / skin 排列。三个精度的绑定坐标完全相同。
 function geometry(data, at) {
@@ -120,10 +120,10 @@ function contactShadows(root) {
       diffuseColor=vec4(0.,0.,0.,vColor.r*(1.-smoothstep(.025,1.,dot(q,q))));
     `);
   };
-  const mesh = new T.InstancedMesh(g,fadeScenery(material),512);
+  const mesh = new T.InstancedMesh(g,fadeScenery(material),768);
   const dark = new T.Color(), local = new T.Matrix4();
   mesh.name = 'animalContact';
-  mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(512*3),3);
+  mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(768*3),3);
   mesh.frustumCulled = false;
   mesh.visible = false;
   root.add(mesh);
@@ -178,7 +178,8 @@ export function animalDraw(scene, ground, climate, jobs) {
   function batch(name, lod, geometry) {
     const key = name + lod;
     if (batches.has(key)) return batches.get(key);
-    const cap = name === 'sheep' ? 64 : name === 'horse' ? 16 : 36;
+    const cap = name==='gull' || name==='puffin' ? 9*24
+      : name==='horse' || name==='sheep' ? 128 : name==='deer' ? 108 : 36;
     const data = new Float32Array(cap * stride * 4);
     const poses = new T.DataTexture(data, stride, cap, T.RGBAFormat, T.FloatType);
     const material = skin(new T.MeshLambertMaterial({ vertexColors: true }), poses, false);
@@ -202,15 +203,15 @@ export function animalDraw(scene, ground, climate, jobs) {
   }
   function stamp(a, road) {
     const horizontal = Math.hypot(a.x-eyeX,a.y-eyeY);
-    const limit = a.bird ? 168 : a.horse || road ? 335 : 218;
+    const limit = a.kind==='whale' ? 420 : a.bird ? 168 : road || a.pen || (a.horse && a.homeX===undefined) ? 335 : 218;
     if (horizontal >= limit) return;
-    const scale = a.bird ? .57 : a.horse ? 1.42 : 1;
+    const scale = a.kind==='whale' ? 4 : a.bird ? .57 : a.horse ? 1.42 : 1;
     const size = a.size, yaw = Math.PI - a.angle;
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     let h, pitch = 0, roll = 0;
     const height = (x, y) => road ? ground.contact(x, y, Infinity, touch).h
       : plantingHeight(ground, x, y, car.x, car.y, tier ? 32 : 12, up);
-    if (a.bird && a.airborne) {
+    if (a.swim || (a.bird && a.airborne)) {
       h = a.h;
       pitch = a.pitch;
       roll = a.bank;
@@ -226,7 +227,8 @@ export function animalDraw(scene, ground, climate, jobs) {
     } else h = ground.height(a.x, a.y);
     const d = Math.hypot(horizontal,eyeH-h);
     if (d >= limit) return;
-    const name = a.bird || (a.horse ? 'horse' : 'sheep');
+    if (a.jump) a.footH = h;
+    const name = a.kind || a.bird || (a.horse ? 'horse' : 'sheep');
     const range = d/scale;
     const levels = model(name, d);
     // 贴近时才加载完也要依次交接远、中、近模。每种动物共用一次计时，不受同屏数量影响。
@@ -245,11 +247,11 @@ export function animalDraw(scene, ground, climate, jobs) {
     frame.rotation.set(pitch, yaw, roll, 'YXZ');
     frame.scale.setScalar(size);
     frame.updateMatrix();
-    if (!a.airborne && shade) {
+    if (!a.airborne && !a.swim && shade) {
       const radius = a.bird ? (a.bird==='gull' ? .125 : .092) : a.horse ? .61 : .37;
       contact.add(frame.matrix,0,-hop/size,0,radius,radius*1.96,shade*(a.bird ? .46 : .29));
     }
-    const bones = a.bird ? birdPose(a) : stockPose(a, near < 1 ? terrain : null);
+    const bones = a.swim ? swimPose(a) : a.bird ? birdPose(a) : stockPose(a, near < 1 ? terrain : null);
     // 同一次骨骼求解交给两个网格，交接像素取互补的抖动区域。
     if (near < 1) write(batch(name,0,levels.near[0]),a,bones,1-near);
     if (near > 0 && far < 1) write(batch(name,1,levels.near[1]),a,bones,near < 1 ? -near : 1-far);
@@ -259,7 +261,7 @@ export function animalDraw(scene, ground, climate, jobs) {
   function write(mesh,a,bones,cover) {
     const i = mesh.count++;
     mesh.setMatrixAt(i, frame.matrix);
-    const palette = a.bird ? colors[0][0] : colors[+a.horse][a.tone];
+    const palette = a.bird || a.kind ? colors[0][0] : colors[+a.horse][a.tone];
     mesh.setColorAt(i, palette.wool);
     const data = mesh.userData.poses.image.data;
     let at = i * stride * 4;
