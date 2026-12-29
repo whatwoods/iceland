@@ -340,12 +340,27 @@ if (process.argv.includes('--rebuild')) {
 }
 visual.sort((a, b) => a - b);
 stats.terrain = { min: visual[0], max: visual.at(-1), p50: visual[Math.floor(.5*visual.length)], p90: visual[Math.floor(.90*visual.length)], abs15: visual.filter(a=>Math.abs(a)>.15).length };
-// 旧版这里的护栏只在渲染时伸进邻路，驾驶员看到护栏却能从中穿过。
-const clearanceChecks = [[11616, 0, 2, 1], [2344, 0, 2, 1], [2342, 1, 0, 1], [19656, 0, 2, -1], [11618, 0, 1, -1]];
+// 同层分岔给旁路让行，跨线桥的护栏则应留在上层。
+const clearanceChecks = [[2344, 0, 2, 1], [2342, 1, 0, 1], [19656, 0, 2, -1]];
 for (const [id, index, piece, side] of clearanceChecks) {
   const s = roads.edges[id].segs[index], t = (piece + .5) / Math.ceil(s.len / 12);
   await focus(s.x + t * s.dx, s.y + t * s.dy);
   check(!objects.rail(ground, s, t, side) && !objects.railSpan(ground, s, t, side), id + ' 护栏伸到旁路');
+}
+for (const [id, piece, side] of [[11616, 2, 1], [11618, 1, -1]]) {
+  const s = roads.edges[id].segs[0], t = (piece + .5) / Math.ceil(s.len / 12);
+  await focus(s.x + t * s.dx, s.y + t * s.dy);
+  const rail = objects.railSpan(ground, s, t, side);
+  check(rail && objects.rail(ground, s, t, side), id + ' 跨线桥缺护栏');
+  let samples = 0;
+  for (const part of rail.parts) for (let i = 0; i <= 24; i++) {
+    const x = part.ax + (part.bx - part.ax) * i / 24, y = part.ay + (part.by - part.ay) * i / 24;
+    const q = roads.nearest(x, y, 12, {}, s.otherLevel);
+    if (!q || q.d > q.s.half + 1) continue;
+    check(part.bottom - ground.roadHeight(q.s, q.t) > 4.5, id + ' 护栏侵入下层净空');
+    samples++;
+  }
+  check(samples, id + ' 未检测到下穿车道');
 }
 // 阿库雷里这座 8.54 米的短桥下面只有河水。原先桥拱陡，程序把桥头两侧的引道
 // 当成了下穿车道。缓和桥面后，两侧都应该恢复护栏。

@@ -1,36 +1,107 @@
-// 短桥只有几米到几十米。先排除桥下另有道路的跨线桥，保留其既有净空。
-// 路网不随地形分块加载改变，同一座桥只查一次。
-const lowArches = new WeakMap();
-export function lowArch(roads, edge) {
-  // 130 米时平缓桥拱的拱高已接近长桥的 1.6 米。
-  if (!edge.attr[4] || edge.length >= 130) return false;
-  if (!lowArches.has(edge)) lowArches.set(edge, !crossesRoad(roads, edge));
-  return lowArches.get(edge);
-}
-function crossesRoad(roads, edge) {
-  for (const s of edge.segs) {
-    const n = Math.ceil(s.len / 4);
-    for (const q of roads.segments(s.x + s.dx * .5, s.y + s.dy * .5, s.len * .5 + 32)) {
-      const e = q.edge;
-      if (e === edge) continue;
-      const nearA = e.a === edge.a || e.b === edge.a, nearB = e.a === edge.b || e.b === edge.b;
-      // 接近桥头的岔路可能离桥很近，但路幅投影完全在桥头以外。
-      const a = (q.x - s.x) * s.dx + (q.y - s.y) * s.dy;
-      const b = a + q.dx * s.dx + q.dy * s.dy;
-      const pad = (q.half + .5) * s.len;
-      if (Math.max(a, b) < -pad || Math.min(a, b) > s.len * s.len + pad) continue;
-      const room = q.half + s.half + 2;
-      for (let i = 0; i <= n; i++) {
-        // 桥头接线本身不算下穿，绕回桥下的环形匝道仍需保留净空。
-        const along = s.along + s.len * i / n;
-        if ((nearA && along < room) || (nearB && edge.length - along < room)) continue;
-        const x = s.x + s.dx * i / n - q.x, y = s.y + s.dy * i / n - q.y;
-        const u = Math.max(0, Math.min(1, (x * q.dx + y * q.dy) / (q.len * q.len)));
-        if ((x - q.dx * u) ** 2 + (y - q.dy * u) ** 2 < room * room) return true;
-      }
+// 同一高程格里的桥、地面路和短下穿需要分层。沿连通路网放坡，
+// 从不同方向进入同一节点时必须取得相同的高差。
+const reach = 128;
+function ramps(roads, starts, key) {
+  const nodes = new Map(), queue = [];
+  function visit(node, d) {
+    if (d >= reach || d >= (nodes.get(node) ?? Infinity)) return;
+    nodes.set(node, d);
+    queue.push(node);
+  }
+  for (const node of starts) visit(node, 0);
+  while (queue.length) {
+    const node = queue.pop(), d = nodes.get(node);
+    for (const [edge, dir] of roads.links[node]) {
+      const ramp = edge[key] ??= [Infinity, Infinity];
+      ramp[dir > 0 ? 0 : 1] = d;
+      if (!edge.spiral) visit(dir > 0 ? edge.b : edge.a, d + edge.length);
     }
   }
-  return false;
+}
+
+function rampWeight(ramp, length, at) {
+  if (!ramp) return 0;
+  const [a, b] = ramp;
+  if (a === 0 && b === 0) return 1;
+  let d = Math.min(a + at, b + length - at);
+  // 两侧引道相遇时在相交点两边接一段抛物线，保留端点高度和坡度。
+  const peak = (a + b + length) / 2, start = Math.max(a, b);
+  if (d > start && peak < reach) d -= (d - start) ** 2 / (2 * (peak - start));
+  if (d >= reach) return 0;
+  const t = 1 - d / reach;
+  return t * t * (3 - 2 * t);
+}
+
+export function roadOffset(edge, at) {
+  if (edge.spiral) {
+    const t = edge.spiral > 0 ? at / edge.length : 1 - at / edge.length;
+    return 5.9 * t * t * (3 - 2 * t);
+  }
+  return 5.9 * rampWeight(edge.lift, edge.length, at) - 6.5 * rampWeight(edge.cut, edge.length, at);
+}
+
+export function* separateLevels(roads) {
+  const high = new Set(), low = new Set();
+  for (const edge of roads.edges) {
+    const bridge = edge.attr[4];
+    if (!bridge && (!edge.attr[5] || edge.length > 200)) continue;
+    for (const s of edge.segs) {
+      for (const q of roads.segments(s.x + .5 * s.dx, s.y + .5 * s.dy, s.len / 2)) {
+        const other = q.edge;
+        if (other.attr[5] || (bridge && other.attr[4])) continue;
+        const det = q.dx * s.dy - q.dy * s.dx;
+        if (Math.abs(det) < .01) continue;
+        const dx = s.x - q.x, dy = s.y - q.y;
+        const t = (dx * q.dy - dy * q.dx) / det, u = (dx * s.dy - dy * s.dx) / det;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        const a = edge.a === other.a || edge.a === other.b, b = edge.b === other.a || edge.b === other.b;
+        if (a || b) {
+          // 停车楼的螺旋引桥与底层共用一端，绕回入口上方后才进入上层。
+          if (bridge && a !== b && t > 1e-5 && t < 1 - 1e-5 && u > 1e-5 && u < 1 - 1e-5) {
+            edge.spiral = a ? 1 : -1;
+            high.add(a ? edge.b : edge.a);
+          }
+          continue;
+        }
+        const starts = bridge ? high : low;
+        starts.add(edge.a);
+        starts.add(edge.b);
+      }
+      yield;
+    }
+  }
+  ramps(roads, high, 'lift');
+  ramps(roads, low, 'cut');
+  // 只给交叠的路段存候选。桥头和跨路处可能分别处在节点两边。
+  const layered = e => e.lift || e.cut || e.attr[5];
+  for (const edge of roads.edges) if (layered(edge)) {
+    for (const s of edge.segs) {
+      const x = s.x + s.dx * .5, y = s.y + s.dy * .5;
+      for (const q of roads.segments(x, y, s.len / 2 + 18)) {
+        if (q.edge === edge || (layered(q.edge) && q.edge.id < edge.id)) continue;
+        const r = s.half + q.half + 2;
+        if (Math.abs(x - q.x - q.dx * .5) > .5 * (Math.abs(s.dx) + Math.abs(q.dx)) + r ||
+            Math.abs(y - q.y - q.dy * .5) > .5 * (Math.abs(s.dy) + Math.abs(q.dy)) + r) continue;
+        const t = Math.max(0, Math.min(1, ((q.x + q.dx * .5 - s.x) * s.dx + (q.y + q.dy * .5 - s.y) * s.dy) / (s.len * s.len)));
+        const u = Math.max(0, Math.min(1, ((x - q.x) * q.dx + (y - q.y) * q.dy) / (q.len * q.len)));
+        if (edge.attr[5] === q.edge.attr[5] &&
+            Math.abs(roadOffset(edge, s.along + t * s.len) - roadOffset(q.edge, q.along + u * q.len)) < 2) continue;
+        (s.otherLevel ??= []).push(q);
+        (q.otherLevel ??= []).push(s);
+      }
+      yield;
+    }
+  }
+}
+
+// 桥拱只负责排水。桥下净空由引道和下穿分别提供，不能让每一小节桥都拱高 1.6 米。
+function smoothDeck(edge) {
+  return edge.attr[4] && edge.length < 130;
+}
+
+// 跨线桥不能把地形抬到桥面，水面上的短桥仍需削低河岸。
+export function lowArch(edge) {
+  return smoothDeck(edge) && !edge.lift && !edge.segs.some(s => s.otherLevel);
 }
 
 function intervals(edge) {
@@ -65,12 +136,12 @@ function endGrade(ground, edge, dir, height, grade) {
   if (next.attr[4] || next.attr[5]) {
     const ends = {};
     deckEnds(ground.geo, next, ends);
-    if (lowArch(ground.roads, next)) {
+    if (smoothDeck(next)) {
       const other = -dir * face * (ends.h1 - ends.h0) / next.length;
       return jointSlope(grade, other);
     }
     const rise = face * (ends.h1 - ends.h0) + (next.attr[4] ? Math.PI * 1.6 : 0);
-    // 长桥和跨线桥仍需保留原桥拱和桥下道路净空。
+    // 长桥保留原桥拱。
     const deckGrade = -dir * rise / next.length;
     return grade * deckGrade > 0 ? Math.sign(grade) * Math.min(2 * Math.abs(grade), Math.abs(deckGrade)) : 0;
   }
@@ -95,7 +166,7 @@ export function roadElevation(ground, s, t) {
     if (span) {
       deckEnds(geo, edge, pair);
       pair.arch = 0;
-      if (lowArch(ground.roads, edge)) {
+      if (smoothDeck(edge)) {
         // 桥面和引道共享坡度。四次拱在两端的切线为零，拱高和跨度平方成正比，
         // 限制坡顶曲率，避免短桥一律抬高 1.6 米，把正常行驶的车弹飞。
         const rise = pair.h1 - pair.h0;

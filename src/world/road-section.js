@@ -1,18 +1,6 @@
-import { junctionEnd } from './road-junction.js';
-
 export function profiledRoad(s) {
   const edge = s.edge;
   return !(edge.street || edge.access || edge.village || edge.attr[4] || edge.attr[5]);
-}
-
-// 同一弯道两侧的平行线在这个截面相交，路面、护栏和导航条共用接点。
-export function roadJoinNormal(roads, s, end, left) {
-  const other = s.edge.segs[s.i + (end ? 1 : -1)];
-  if (!other) return junctionEnd(roads, s.edge, end ? -1 : 1)?.normal || left;
-  const nx = left[0] - other.dy / other.len;
-  const ny = left[1] + other.dx / other.len;
-  const scale = nx * left[0] + ny * left[1];
-  return scale > .5 ? [nx / scale, ny / scale] : left;
 }
 
 export function smoothFraction(t) {
@@ -20,7 +8,7 @@ export function smoothFraction(t) {
   return t * t * (3 - 2 * t);
 }
 
-export function setRoadSection(out, s, center, grade, bank, fade) {
+export function setRoadSection(out, s, center, grade, bank, fade, tilt) {
   const edge = s.edge,
     unpaved = !!edge.attr[2];
   const shoulder = edge.street || edge.access ? 0 : 0.85;
@@ -29,16 +17,16 @@ export function setRoadSection(out, s, center, grade, bank, fade) {
   out.shaped = fade > 0;
   out.shapeWeight = fade;
   out.grade = grade;
-  out.crossfall = fade * ((unpaved ? 0.036 : 0.022) - bank);
-  out.shoulderFall = fade * (unpaved ? 0.052 : 0.064);
+  out.crossfall = fade * ((unpaved ? 0.036 : 0.022) - bank) - tilt;
+  out.shoulderFall = fade * (unpaved ? 0.052 : 0.064) - tilt;
   // 冰岛的柏油边几乎没有路肩，只有窄窄一条碎石就落到草里。
   const width = edge.highland ? 0.47 : unpaved ? 0.66 : edge.attr[0] === '1' ? 0.62 : 0.55;
   out.shoulder = shoulder + (width - shoulder) * fade;
   const uphill = smoothFraction((grade + 0.055) / 0.245);
-  const drain = smoothFraction((grade + 0.072) / 0.115);
+  const drain = smoothFraction((grade + 0.072) / 0.115) * smoothFraction((.23 - grade) / .17);
   out.ditchDepth = (0.17 + 0.45 * uphill) * (edge.highland ? 0.62 : 1) * drain * fade;
   out.ditchWidth = (2.55 + 1.35 * uphill) * drain * fade;
-  out.fillWidth = (4.0 + 2.25 * uphill + Math.min(4.6, Math.abs(grade) * 12)) * fade;
+  out.fillWidth = (4.0 + 2.25 * uphill + Math.min(4.75, Math.abs(grade) * (grade > 0 ? 21 : 12))) * fade;
   return out;
 }
 
@@ -61,6 +49,11 @@ export function vergeHeight(section, offset, naturalZ) {
     lip = Math.max(0, section.grade) * ditchWidth * 0.23;
   if (u < bottom) return shoulderZ - (ditchDepth * u) / bottom;
   if (u < ditchWidth) return shoulderZ - ditchDepth + ((ditchDepth + lip) * (u - bottom)) / (ditchWidth - bottom);
-  const w = smoothFraction((u - ditchWidth) / (fillWidth - ditchWidth));
-  return shoulderZ + lip + (naturalZ - shoulderZ - lip) * w;
+  const t = (u - ditchWidth) / (fillWidth - ditchWidth);
+  const edgeZ = shoulderZ + lip;
+  const h = edgeZ + (naturalZ - edgeZ) * smoothFraction(t);
+  // 陡坡侧给驶离路肩的车辆留出缓坡，再在坡脚接回山体。
+  if (section.grade <= .07) return h;
+  const ramp = Math.min(naturalZ, edgeZ + .35 * (u - ditchWidth));
+  return h + (ramp - h) * smoothFraction((section.grade - .07) / .12) * smoothFraction((1 - t) * 4);
 }

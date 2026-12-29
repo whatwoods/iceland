@@ -1,7 +1,8 @@
 // 隧道里的光：顶灯每 12 米一盏，路面和洞壁在材质里按里程直接算；
 // 这里把车旁的四盏灯写进近处灯表，并压低洞里的天光和日光，让车身也落在淡暖白的灯下。
-import { junctionEnd } from './road-junction.js';
-import { roadJoinNormal } from './road-section.js';
+import { roadJoinNormal, junctionEnd } from './road-junction.js';
+import { arcFrame, roadArcs } from './road-arc.js';
+import { foot } from './roads.js';
 import { MathUtils } from 'three';
 import { lightSlots } from './light-slots.js';
 
@@ -38,14 +39,34 @@ export function tunnelSpan(roads, edge) {
   return span;
 }
 
+// 并排下穿的两个洞筒之间只有一道隔墙。整条内侧都不能再向外放坡。
+const paired = new WeakMap();
+export function tunnelSides(roads, edge) {
+  let sides = paired.get(edge);
+  if (sides) return sides;
+  sides = new Set();
+  for (const s of edge.segs) {
+    for (const q of roads.segments(s.x, s.y, 26)) {
+      if (!q.edge.attr[5] || q.edge === edge || Math.abs(s.dx * q.dx + s.dy * q.dy) < .8 * s.len * q.len) continue;
+      const p = foot(q, s.x, s.y);
+      if (p.d > s.half + q.half + 12) continue;
+      const cross = (s.dx * (p.y - s.y) - s.dy * (p.x - s.x)) / s.len;
+      if (Math.abs(cross) > s.half + q.half) sides.add(Math.sign(cross));
+    }
+  }
+  paired.set(edge, sides);
+  return sides;
+}
+
 const wings = [[0, .7, 5.55, 1], [2.7, 1.15, 3.72, .65], [5.7, 1.96, 1.80, .33], [9, 3, .12, 0]];
 
 // 洞外有弯道和匝道。翼墙顺着本侧最外一条来路展开，拱口、翼墙和驾驶共用同一截面。
 export function portalProfile(ground, s, exit) {
   const e = s.edge, out = exit ? 1 : -1, roads = ground.roads;
   const ux = s.dx/s.len, uy = s.dy/s.len, left = [-uy, ux];
-  const normal = junctionEnd(roads, e, -out)?.cut ? left : roadJoinNormal(roads, s, exit, left);
-  const x = s.x + s.dx * exit, y = s.y + s.dy * exit, z = ground.roadHeight(s, exit);
+  const join = junctionEnd(roads, e, -out)?.cut ? left : roadJoinNormal(roads, s, exit, left);
+  const { x, y, nx, ny } = arcFrame(s, exit, roadArcs(roads, s), {}, join);
+  const normal = [nx, ny], z = ground.roadHeight(s, exit), slope = ground.crossSlope(s, exit, nx, ny);
   const width = s.half + (e.street || e.access ? 0 : .85);
   function approach(sign) {
     let tx = ux, ty = uy, bend = -Infinity;
@@ -60,16 +81,37 @@ export function portalProfile(ground, s, exit) {
       }
     }
     const dx = normal[0] * sign, dy = normal[1] * sign;
+    // 洞口有转角时，外拱顺着翼墙张开，给弯外的车身留足侧向净空。
+    const splay = .2 * Math.abs(ux * ty - uy * tx);
+    tx += dx * out * splay;
+    ty += dy * out * splay;
+    // 检查完整的来路，第二个弯有时就在外拱旁。窄侧的翼墙收成门柱。
+    let tight = tunnelSides(roads, e).has(sign);
+    for (const [road, dir] of roads.links[exit ? e.b : e.a]) {
+      if (tight || road === e) continue;
+      for (let i = 0; i < road.segs.length; i++) {
+        const q = road.segs[dir > 0 ? i : road.segs.length - 1 - i];
+        if ((dir > 0 ? q.along : road.length - q.along - q.len) > 30) break;
+        for (const [d, flare] of wings) {
+          const px = x + tx * out * d + dx * (width + flare);
+          const py = y + ty * out * d + dy * (width + flare);
+          if (foot(q, px, py).d < 2.9) tight = true;
+        }
+      }
+    }
+    if (tight) { tx *= .08; ty *= .08; }
+    const base = z + slope * sign * width;
     const points = wings.map(([distance, flare, cap, rise]) => {
-      const px = x + tx * out * distance + dx * (width + flare);
-      const py = y + ty * out * distance + dy * (width + flare);
+      const offset = width + (tight ? .14 + flare * .04 : flare);
+      const px = x + tx * out * distance + dx * offset;
+      const py = y + ty * out * distance + dy * offset;
       const grade = ground.natural(px, py);
-      return { x:px, y:py, top:(z-grade)*rise + grade + cap, foot:Math.min(z, grade)-1.24,
-        distance, reach:2.5 + 5.8 * rise };
+      return { x:px, y:py, top:(base-grade)*rise + grade + cap, foot:Math.min(base, grade)-1.24,
+        distance, reach:tight ? .08 : 2.5 + 5.8 * rise };
     });
-    return { tx, ty, dx, dy, points };
+    return { tx, ty, dx, dy, points, tight, base };
   }
-  return { x, y, z, out, normal, width, negative:approach(-1), positive:approach(1) };
+  return { x, y, z, slope, out, normal, width, negative:approach(-1), positive:approach(1) };
 }
 
 // 只给真正的洞口加外拱和翼墙。下坡墙顶分成短段，车在墙尾可以越过压顶。
@@ -80,9 +122,9 @@ export function portalWalls(ground, s, x, y, range, wall) {
     if (exit ? !span.portalB || s.i !== s.edge.segs.length - 1 : !span.portalA || s.i !== 0) continue;
     if (Math.max(Math.abs(s.x + s.dx * exit - x), Math.abs(s.y + s.dy * exit - y)) > range + 18) continue;
     const p = portalProfile(ground, s, exit);
-    for (const { dx, dy, tx, ty, points } of [p.negative, p.positive]) {
+    for (const { dx, dy, tx, ty, points, base } of [p.negative, p.positive]) {
       const ax = p.x + dx * (p.width + .25), ay = p.y + dy * (p.width + .25);
-      wall(ax, ay, ax + tx * p.out * 2.8, ay + ty * p.out * 2.8, p.z - .1, p.z + 3.35, 'concrete', .25);
+      wall(ax, ay, ax + tx * p.out * 2.8, ay + ty * p.out * 2.8, base - .1, base + 3.35, 'concrete', .25);
       for (let j = 1; j < points.length; j++) {
         const a = points[j-1], b = points[j];
         const n = Math.max(1, Math.ceil(Math.abs(b.top - a.top)/.45));
@@ -127,7 +169,7 @@ function neighbors(near, roads, edge, node, distance) {
 }
 
 export function tunnelLighting(climate, light, ambient) {
-  const u = climate.u, near = lightSlots(4, reach);
+  const u = climate.u, near = lightSlots(4, reach), frame = {};
   // 天气每帧重写灯的强度；暂停时不重写，记下原值免得连乘。
   const kept = [light, ambient].map((of) => ({ of, base: of.intensity, wrote: NaN }));
   return (car, ox, oy) => {
@@ -164,7 +206,8 @@ export function tunnelLighting(climate, light, ambient) {
     for (; n<4 && near.list[n].d<reach; n++) {
       const { s: seg, t } = near.list[n], weight = gain * near.weight(n);
       const h = car.ground.roadHeight(seg,t);
-      u.lampP.value[n].set(seg.x + seg.dx*t - ox, h + 4.66, oy - seg.y - seg.dy*t, 1 / 196);
+      const p = arcFrame(seg, t, roadArcs(roads, seg), frame);
+      u.lampP.value[n].set(p.x - ox, h + 4.66, oy - p.y, 1 / 196);
       u.lampC.value[n].set(14.5 * weight, 12.6 * weight, 9.6 * weight, 0);
     }
     u.lampN.value = n;

@@ -1,4 +1,7 @@
 // 冰岛的 ground.contact → 内核的 ground.sample。x 东 = kx + OX，y 北 = OY − kz。
+import { laneCount } from '../world/road-markings.js';
+import { wheelGap } from '../world/road-state.js';
+
 export const OX = 500000, OY = 492000;
 const lim = (g) => (g > 1.6 ? 1.6 : g < -1.6 ? -1.6 : g);
 const minmod = (a, b) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
@@ -6,7 +9,7 @@ export function createTerrain(ground, landSurface, climate, roadAt) {
   const state = {};
   const b = { nearest: {} }, planes = [], last = [], shift = [0, 0, 0, 0];
   let used = 0, top = Infinity, dt = 1 / 60, had = 0, fx = 0, fz = 1;
-  // 不高于车身的最高一层：contact 只认平面上最近的一条路，桥面会被桥下那条路挖出 2 m 的坑
+  // 离开有上下层关系的车道后，仍需检查悬在地表上方的桥缘。
   function height(x, y, out) {
     const c = ground.contact(x, y, top, out); 
     c.deck = null;
@@ -20,6 +23,8 @@ export function createTerrain(ground, landSurface, climate, roadAt) {
       const h = best ? ground.roadHeight(best[0], Math.max(0, Math.min(1, best[1]))) : ground.height(x, y);
       if (h > c.h && h < top + 1.4) { c.h = h; c.hit = null; c.deck = best?.[0] ?? null; }
     }
+    // 跨线桥及引道已按车高选层，相邻的另一幅桥不能再把车轮托起。
+    if (c.hit?.s.edge.lift) return c;
     for (const s of t.decks) {
       const u = ((x - s.x) * s.dx + (y - s.y) * s.dy) / (s.len * s.len);
       if (u < -.02 || u > 1.02 || Math.abs((x - s.x) * s.dy - (y - s.y) * s.dx) / s.len > s.half + .85) continue;
@@ -83,7 +88,12 @@ export function createTerrain(ground, landSurface, climate, roadAt) {
     }
     p.surface = (c.deck ? road.edge.attr[2] : c.gravelFraction > .5) ? 1 : 0;
     if (!roadAt || !climate.cold()) return;
-    roadAt(state, x, y, c.h, c.deck ? .5 : c.hit.d / road.half, road.edge.attr[2] ? .45 : 1, road.edge.attr[4] ? 1 : 0, road.edge.attr[5] ? 1 : 0);
+    const { edge, half } = road;
+    const lat = c.deck
+      ? Math.abs((x - road.x) * road.dy - (y - road.y) * road.dx) / (road.len * half)
+      : c.hit.d / half;
+    roadAt(state, x, y, c.h, lat, edge.attr[2] ? .45 : 1, edge.attr[4] ? 1 : 0,
+      edge.attr[5] ? 1 : 0, wheelGap(lat, half, laneCount(edge)));
     const share = Math.min(1, state.snow + state.ice);
     if (share < .02) return;
     p.other = state.snow >= state.ice ? 5 : 6;

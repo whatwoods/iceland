@@ -101,13 +101,19 @@ let network = null;
 // 在世界坐标里最多伸出对角线长度。房屋只会向内缩小，首轮包围盒始终覆盖后续轮廓。
 function streetSegments(x, y, radius) {
   const result = [];
-  for (const s of network.segments(x, y, radius)) {
-    if (s.edge.attr[5]) continue;
-    const { x, y, dx, dy } = s, gap = s.half + .6, margin = gap * Math.SQRT2;
+  function add({ x, y, dx, dy }, gap) {
+    const margin = gap * Math.SQRT2;
     result.push({ x, y, dx, dy, gap,
       left: x + Math.min(0, dx) - margin, right: x + Math.max(0, dx) + margin,
       bottom: y + Math.min(0, dy) - margin, top: y + Math.max(0, dy) + margin });
   }
+  for (const s of network.segments(x, y, radius)) {
+    // 城市短通道的门洞与房屋处于同一高度，楼体和碰撞一起退到净空以外。
+    if (s.edge.attr[5] && (s.edge.cut || s.edge.length > 35)) continue;
+    add(s, s.half + .6);
+  }
+  // 越野线留出左右各五米的通行范围，再加房屋碰撞的外扩量。
+  for (const s of network.segments(x, y, radius, network.trails)) add(s, 5.7);
   return result;
 }
 function offRoad(row, segs) {

@@ -1,4 +1,6 @@
 import { createObstacles } from '../core/collide.js';
+import { addArcRows, arcFrame, roadArcs } from '../world/road-arc.js';
+import { roadJoinNormal } from '../world/road-junction.js';
 import { portalWalls } from '../world/road-tunnel.js';
 import { streetSolids } from '../world/street-solids.js';
 import { OX, OY } from './terrain.js';
@@ -73,13 +75,26 @@ export function buildSolids(ground, objects, x, y, R = 90) {
     if (s.edge.attr[4]) o.decks.push(s); else if (!s.edge.attr[5]) o.over.push(s);
     const tunnel = s.edge.attr[5], count = Math.ceil(s.len / 12);
     if (!tunnel && o.fixtures) continue;
-    if (tunnel) portalWalls(ground, s, x, y, R, wall);
+    if (tunnel) {
+      portalWalls(ground, s, x, y, R, wall);
+      const arcs = roadArcs(ground.roads, s), rows = [];
+      for (let i = 0; i <= count; i++) rows.push(i / count);
+      addArcRows(rows, s, arcs);
+      const left = [-s.dy / s.len, s.dx / s.len];
+      let prev;
+      for (const t of rows) {
+        const normal = t === 0 || t === 1 ? roadJoinNormal(ground.roads, s, t === 1, left) : left;
+        const p = arcFrame(s, t, arcs, { t }, normal);
+        if (prev && Math.abs((p.x + prev.x) * .5 - x) <= R && Math.abs((p.y + prev.y) * .5 - y) <= R)
+          tubes.push([s, prev, p]);
+        prev = p;
+      }
+      continue;
+    }
     for (const sign of [-1, 1]) {
-      const off = (s.half + (tunnel ? .6 : .85)) * sign;
       for (let i = 0; i < count; i++) {
         const t = (i + .5) / count, mx = s.x + s.dx * t, my = s.y + s.dy * t;
         if (Math.abs(mx - x) > R || Math.abs(my - y) > R) continue;
-        if (tunnel) { tubes.push([s, i / count, (i + 1) / count, off]); continue; }
         const span = objects.railSpan(ground, s, t, sign);
         if (span) for (const beam of span.parts || [span])
           wall(beam.ax, beam.ay, beam.bx, beam.by, beam.bottom ?? span.bottom, beam.top ?? span.top, 'rail', .08);
@@ -87,15 +102,18 @@ export function buildSolids(ground, objects, x, y, R = 90) {
     }
   }
   // 隧道壁：上面有路横过时墙顶压到那条路面以下，否则会拦住上面的车
-  for (const [s, t0, t1, off] of tubes) {
-    const t = (t0 + t1) / 2, h = ground.roadHeight(s, t), mx = s.x + s.dx * t, my = s.y + s.dy * t; let roof = h + 4.6;
+  for (const [s, a, b] of tubes) {
+    const h = ground.roadHeight(s, (a.t + b.t) / 2), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    let roof = h + 4.6;
     for (const q of [...o.decks, ...o.over]) {
       const u = Math.max(0, Math.min(1, ((mx - q.x) * q.dx + (my - q.y) * q.dy) / (q.len * q.len)));
       if (Math.hypot(q.x + q.dx * u - mx, q.y + q.dy * u - my) < 16) { const z = ground.roadHeight(q, u); roof = z > h + 1 ? Math.min(roof, z - .5) : -1e9; if (roof < h) break; }
     }
     if (roof < h) continue;
-    const nx = -s.dy / s.len * off, ny = s.dx / s.len * off;
-    wall(s.x + s.dx * t0 + nx, s.y + s.dy * t0 + ny, s.x + s.dx * t1 + nx, s.y + s.dy * t1 + ny, h - 1, roof, 'concrete');
+    for (const sign of [-1, 1]) {
+      const off = (s.half + .6) * sign;
+      wall(a.x + a.nx * off, a.y + a.ny * off, b.x + b.nx * off, b.y + b.ny * off, h - 1, roof, 'concrete');
+    }
   }
   o.count = o.walls.length + o.posts.length + o.props.length; o.cx = x; o.cy = y; o.version = ground.geo.version;
   return o;

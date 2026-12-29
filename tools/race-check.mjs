@@ -64,9 +64,10 @@ ok('追尾和横撞仍断连段', touch(-3, 0, 22, 0) > 0.48 && touch(0, 1, 2, -
 ok('同帧轻擦不能冲掉之前的重撞', touch(0, 1, 20, 0, 0.9) >= 0.9);
 
 // ===== 越野线 =====
-const lines = spawnSync(process.execPath, [new URL('./race-lines.mjs', import.meta.url).pathname, '--check'], { encoding: 'utf8' });
-ok('五场越野的线是干的、离房子够远', lines.status === 0, lines.stdout.trim());
-for (const e of all.filter((e) => e.points)) ok('发车点在线头上 ' + e.id, Math.hypot(e.start[0] - e.points[0][0], e.start[1] - e.points[0][1]) < 2);
+const wild = all.filter(e => e.points);
+const lines = spawnSync(process.execPath, [new URL('./race-lines.mjs', import.meta.url).pathname, '--check', wild.map(e => e.id).join(',')], { encoding: 'utf8' });
+ok('所有越野线无深水、房屋和过陡横坡', lines.status === 0, lines.stdout.trim());
+for (const e of wild) ok('发车点在线头上 ' + e.id, Math.hypot(e.start[0] - e.points[0][0], e.start[1] - e.points[0][1]) < 2);
 
 // ===== 熔岩：Jimny、水平 0.6、路中间 =====
 ok('第一道封口在三百米以后', make(by('lava')).closures[0] >= 300);

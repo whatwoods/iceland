@@ -26,14 +26,14 @@ float groundDrift(vec2 q,vec2 anchor,float dist){
 }`;
 export const roadStateGLSL = `
 uniform vec4 roadWx;   // 海平面气温 ℃、积雪量、水量、吹雪
-vec4 roadState(vec2 q,vec2 anchor,float altitude,float lat,float tended,float deck,float shelter){
+vec4 roadState(vec2 q,vec2 anchor,float altitude,float lat,float tended,float deck,float shelter,float wheelGap){
  vec4 a=textureLod(field,q*.00048828125+fract(anchor*.00048828125),0.);
  vec4 b=textureLod(field,q*.0078125+fract(anchor*.0078125),0.);
  float broad=a.a,fine=b.a;
  float T=roadWx.x-.0065*altitude-1.5*deck+(broad-.5)*1.6;
  float cold=1.-smoothstep(-1.2,1.2,T);
- float u=(lat-.29)*11.,v=(lat-.73)*11.;
- float rut=exp(-u*u)+exp(-v*v),edge=smoothstep(.84,1.04,lat);
+ float u=wheelGap*11.;
+ float rut=exp(-u*u),edge=smoothstep(.84,1.04,lat);
  float s=cold*(roadWx.y*1.22+(broad-.5)*.62+(fine-.5)*.34+edge*.40+roadWx.w*.16)-tended*.30-rut*(.40-.22*roadWx.y);
  float snow=smoothstep(.34,.66,s)*(1.-shelter);
  float i=cold*(roadWx.z*(.34+.85*broad)+roadWx.y*(.10+.34*broad)+.16*rut+.30*deck*roadWx.z)+.05*fine-.06;
@@ -44,6 +44,13 @@ vec4 roadState(vec2 q,vec2 anchor,float altitude,float lat,float tended,float de
 }`;
 
 const smooth = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+// 和铺装着色器共用同一套车道中心、轮距与肩宽。以米算轮印，换算到标准半幅计算压雪量。
+export function wheelGap(lat, half, lanes) {
+  const lane = Math.min(lanes - 1, Math.floor((lat + 1) * .5 * lanes));
+  const center = (lane * 2 + 1) / lanes - 1;
+  return Math.abs(Math.abs(lat - center) * half - .76) / 3.3;
+}
+
 export function roadStateReader(texture, wx) {
   const { data, width: n } = texture.image;
   const alpha = (u, v) => {
@@ -52,11 +59,11 @@ export function roadStateReader(texture, wx) {
     const at = (x, y) => data[((y & m) * n + (x & m)) * 4 + 3];
     return ((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b) / 255;
   };
-  return (out, x, y, altitude, lat, tended, deck, shelter) => {
+  return (out, x, y, altitude, lat, tended, deck, shelter, gap) => {
     x -= 500000; y -= 400000;
     const broad = alpha(x * .00048828125, y * .00048828125), fine = alpha(x * .0078125, y * .0078125);
     const cold = 1 - smooth(-1.2, 1.2, wx.x - .0065 * altitude - 1.5 * deck + (broad - .5) * 1.6);
-    const rut = Math.exp(-(((lat - .29) * 11) ** 2)) + Math.exp(-(((lat - .73) * 11) ** 2)), edge = smooth(.84, 1.04, lat), open = 1 - shelter;
+    const rut = Math.exp(-((gap * 11) ** 2)), edge = smooth(.84, 1.04, lat), open = 1 - shelter;
     const snow = smooth(.34, .66, cold * (wx.y * 1.22 + (broad - .5) * .62 + (fine - .5) * .34 + edge * .40 + wx.w * .16) - tended * .30 - rut * (.40 - .22 * wx.y)) * open;
     const ice = smooth(.40, .60, cold * (wx.z * (.34 + .85 * broad) + wx.y * (.10 + .34 * broad) + .16 * rut + .30 * deck * wx.z) + .05 * fine - .06) * (1 - .8 * edge) * open;
     const wet = smooth(.34, .76, wx.z * (.62 + .55 * fine) + (1 - cold) * wx.y * .55 * (.6 + .8 * broad)) * (1 - .85 * cold) * open;

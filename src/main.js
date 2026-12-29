@@ -54,6 +54,7 @@ import { surfaces } from './world/classes.js';
 
 import manifest from './generated/manifest.js';
 import graph from './generated/roads.js';
+import events from './generated/events.js';
 
 import { cars, carId } from './drivetrain.js';
 import { objects, nearBuildings, buildingHit } from './world/objects.js';
@@ -137,7 +138,7 @@ async function startGame() {
     geo.start((p) => {
       drawProgress(0.05 + 0.78 * p);
     }, focus),
-    jobs.add(roads.build(graph), 0, 'roads'),
+    jobs.add(roads.build(graph, events.events), 0, 'roads'),
     initialModel(),
     jobs.add(surfaceField(), 0, 'surfaceField'),
     photoTextures(),

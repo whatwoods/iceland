@@ -1,7 +1,9 @@
 import { TUNNEL_SPACING, tunnelSpan } from './road-tunnel.js';
-import { junctionClearance, junctionEnd } from './road-junction.js';
-import { roadJoinNormal, vergeHeight } from './road-section.js';
-import { roadArcs, arcFrame, arcHit, addArcRows } from './road-arc.js';
+import { warningBend } from './road-markings.js';
+import { roadJoinNormal, junctionClearance, junctionEnd } from './road-junction.js';
+import { vergeHeight } from './road-section.js';
+import { roadOffset } from './road-grade.js';
+import { roadArcs, arcFrame, arcHit, addArcRows, innerLimit } from './road-arc.js';
 import { treeStands } from './tree-stands.js';
 import { streetRangeAt, uploadInstances, windowReach } from './planting-window.js';
 import { buildingMaterial, fittingMaterial } from './building-material.js';
@@ -133,8 +135,10 @@ export function railSpan(ground, s, t, side) {
   const { x, y, nx, ny } = arcFrame(s, mid, arcs, railCenter);
   const off = (s.half + .85) * side;
   const height = ground.roadHeight(s, mid), bridge = edge.attr[4];
-  if (!bridge && height - ground.geo.base(x + nx * side * (s.half + 4.5), y + ny * side * (s.half + 4.5)) <= 2.4) return null;
-  if (junctionClearance(ground.roads, s, x + nx * off, y + ny * off) <= .18 + .5 * s.len / count) return null;
+  const wall = s.retaining === side && roadOffset(edge, s.along + mid * s.len) > 1.1;
+  if (!bridge && !wall && height - ground.geo.base(x + nx * side * (s.half + 4.5), y + ny * side * (s.half + 4.5)) <= 2.4) return null;
+  // 跨线桥的分岔口只在有车道穿过护栏时让行，避免整个桥头都没有护栏。
+  if (!(bridge && edge.lift) && junctionClearance(ground.roads, s, x + nx * off, y + ny * off) <= .18 + .5 * s.len / count) return null;
   const t0 = i / count, t1 = (i + 1) / count, left = [-s.dy / s.len, s.dx / s.len];
   const a = i === 0 ? roadJoinNormal(ground.roads, s, false, left) : left;
   const b = i + 1 === count ? roadJoinNormal(ground.roads, s, true, left) : left;
@@ -161,13 +165,20 @@ export function railSpan(ground, s, t, side) {
   const span = { ax, ay, bx, by, t0, t1, bottom, top: height + .95, parts: [] };
   const rows = [t0, t1];
   addArcRows(rows, s, arcs);
+  if ((arcs?.start?.tight || arcs?.end?.tight) && rows.some(t => innerLimit(arcs, s, t, side) < Math.abs(off))) return null;
   let px = ax, py = ay, pz = vergeAt(ground, s, t0, off, ax, ay);
   for (let j = 1; j < rows.length; j++) {
     const p = j + 1 === rows.length ? end : arcFrame(s, rows[j], arcs, {});
     const qx = p.x + p.nx * off, qy = p.y + p.ny * off;
     const qz = vergeAt(ground, s, rows[j], off, qx, qy);
-    const low = Math.max(floor, Math.min(pz,qz) + (bridge ? .45 : 0)), high = Math.max(pz,qz) + .78;
+    const low = Math.max(floor, Math.min(pz,qz) + (bridge ? .45 : wall ? -8 : 0));
+    const high = Math.max(pz,qz) + .78;
     if (low >= high) return null;
+    if (bridge && edge.lift) {
+      const n = Math.max(1, Math.ceil(Math.hypot(qx - px, qy - py) / 1.4));
+      for (let k = 0; k <= n; k++)
+        if (blocksLane(ground, px + (qx - px) * k / n, py + (qy - py) * k / n, low, high)) return null;
+    }
     span.parts.push({ ax: px, ay: py, az: pz, bx: qx, by: qy, bz: qz, t0: rows[j - 1], t1: rows[j],
       bottom: low, top: high, material: 'rail', radius: .08 });
     px = qx;
@@ -189,12 +200,6 @@ function stika() {
   for (let i = 0; i < p.count; i++) if (p.getY(i) > .99) p.setY(i, 1 + p.getX(i) * .09);
   g.computeVertexNormals();
   return g;
-}
-function bends(s) {
-  const segs = s.edge.segs;
-  const a = segs[Math.max(0, s.i - 3)], b = segs[Math.min(segs.length - 1, s.i + 3)];
-  const turn = Math.abs(Math.atan2(a.dx * b.dy - a.dy * b.dx, a.dx * b.dx + a.dy * b.dy));
-  return turn / Math.max(60, b.along + b.len - a.along) > 1 / 420;
 }
 export function signTexture() {
   const c = document.createElement('canvas');
@@ -601,18 +606,20 @@ export function objects(scene, ground, jobs, climate) {
           const k = Math.round((s.along + along) / 16),
             t = along / s.len,
             sign = k % 2 ? 1 : -1;
-          const off = sign * (s.half + 1.16),
-            px = s.x + s.dx * t - uy * off,
-            py = s.y + s.dy * t + ux * off;
+          const arcs = roadArcs(ground.roads, s);
+          const off = sign * (s.half + 1.16);
+          if (innerLimit(arcs, s, t, sign) < Math.abs(off)) continue;
+          const p = arcFrame(s, t, arcs, roadFrame);
+          const px = p.x + p.nx * off, py = p.y + p.ny * off;
           const distance = Math.hypot(px - x, py - y);
           if (distance > streetRange) continue;
           // 横向街道的路肩有时穿过主街车道，交叉口内不放树、灯和停放车辆。
-          const nearest = ground.roads.nearest(px, py, 8);
+          const nearest = ground.roadHit(px, py, 8, {});
           if ((nearest && nearest.d < nearest.s.half + 0.35) || junctionClearance(ground.roads,s,px,py)<.65) continue;
           const z = ground.roadHeight(s, t) + 0.15;
           if (k % 3 === 0) {
             if (counts.box + 2 > batches.box.instanceMatrix.count || blocksLane(ground, px, py, z, z+4.6)) continue;
-            const lx = px + uy*sign*.18, ly = py - ux*sign*.18;
+            const lx = px - p.nx*sign*.18, ly = py - p.ny*sign*.18;
             const lamp = [lx, ly, z + 4.62];
             lampsNext.push(lamp);
             fixtures.lamp(px, py, lamp, counts.box);
@@ -635,7 +642,7 @@ export function objects(scene, ground, jobs, climate) {
         }
       }
       if (attr[0] && !attr[4] && !attr[5] && !s.edge.street) {
-        const gap = bends(s) ? 25 : 50;
+        const gap = warningBend(s) ? 25 : 50;
         for (let d = (gap - (s.along % gap)) % gap; d < s.len; d += gap) {
           const t = d / s.len, p = arcFrame(s, t, roadArcs(ground.roads, s), roadFrame);
           const ends = ground.sectionJoins(s.edge), station = s.along + d;
@@ -643,6 +650,7 @@ export function objects(scene, ground, jobs, climate) {
           for (const side of [-1, 1]) {
             // 两幅路肩分开前，干线内侧的桩会立在匝道上。
             if (fork?.sign === side && (ends[0].fork ? station : s.edge.length - station) < fork.split) continue;
+            if (innerLimit(roadArcs(ground.roads, s), s, t, side) < s.half + .95) continue;
             const off = side * (s.half + .95),
               px = p.x + p.nx * off,
               py = p.y + p.ny * off;
@@ -689,10 +697,14 @@ export function objects(scene, ground, jobs, climate) {
                 yaw,0xb3b9b7,Math.atan2(rise,span))) continue;
               solids.walls.push(beam);
               // 立柱按公路里程等距布置，弯道的几何细分不会把一排立柱挤在一起。
-              const station = s.along+t0*s.len, length = (t1-t0)*s.len;
-              for (let d = (6-(station%6))%6; d < length; d += 6) {
-                const u=d/length;
-                add('box',ax+u*dx,ay+u*dy,az+u*rise+.32,.13,.65,.15,yaw,0x828781);
+              const spacing = attr[4] && s.edge.lift ? 3 : 6;
+              const station = s.along + t0 * s.len, length = (t1 - t0) * s.len;
+              const post = u => add('box', ax + u * dx, ay + u * dy, az + u * rise + .32, .13, .65, .15, yaw, 0x828781);
+              const start = (spacing - station % spacing) % spacing;
+              for (let d = start; d < length; d += spacing) post(d / length);
+              if (attr[4] && s.edge.lift) {
+                if (t0 === 0 && s.i === 0 && start > .5) post(0);
+                if (t1 === 1 && s.i === s.edge.segs.length - 1 && (station + length) % spacing > .5) post(1);
               }
               fixtures.road('box', (ax+bx)*.5, (ay+by)*.5, first, -1, counts.box-first);
             }
@@ -701,22 +713,39 @@ export function objects(scene, ground, jobs, climate) {
         if (clear) clearNext.add(s);
       }
       roadSigns(s);
+      if (attr[4] && s.edge.lift) {
+        // 桥面在路口也有厚度。窄一圈的箱梁跨过节点，和桥墩一起向桥下投影。
+        const arcs = roadArcs(ground.roads, s), n = Math.ceil(s.len / 8);
+        const rows = Array.from({ length: n + 1 }, (_, i) => i / n);
+        addArcRows(rows, s, arcs, .055);
+        let last;
+        for (const t of rows) {
+          const p = arcFrame(s, t, arcs, { h: ground.roadHeight(s, t) });
+          if (last) {
+            const dx = p.x - last.x, dy = p.y - last.y, dz = p.h - last.h, len = Math.hypot(dx, dy);
+            const width = s.half * 2 + (s.edge.street ? -.8 : .9);
+            add('box', (last.x + p.x) / 2, (last.y + p.y) / 2, (last.h + p.h) / 2 - .43,
+              width, .58, Math.hypot(len, dz) + .05, -Math.atan2(dx, dy), 0x858681, Math.atan2(dz, len));
+          }
+          last = p;
+        }
+      }
       const spacing = attr[5] ? TUNNEL_SPACING : 24;
       const tube = attr[5] && tunnelSpan(ground.roads, s.edge);
       if (attr[4] || attr[5])
         for (let d = (spacing - ((s.along + (tube?.phase || 0)) % spacing)) % spacing; d < s.len; d += spacing) {
           if (tube && tube.skipStart && !s.i && !d) continue;
-          const t = d / s.len,
-            px = s.x + s.dx * t,
-            py = s.y + s.dy * t,
-            z = ground.roadHeight(s, t);
+          const t = d / s.len, frame = arcFrame(s, t, roadArcs(ground.roads, s), roadFrame);
+          const { x: px, y: py, nx, ny } = frame, yaw = -Math.atan2(ny, -nx);
+          const z = ground.roadHeight(s, t);
           // 只放附近的：长隧道按整个查询范围放会超过实例上限，反而漏掉头顶的。
-          if (attr[5]) { if (Math.hypot(px - x, py - y) < 560) add('tunnelLamp', px, py, z + 4.76, 0.55, 0.18, 1.8, -a); }
+          if (attr[5]) { if (Math.hypot(px - x, py - y) < 560) add('tunnelLamp', px, py, z + 4.76, 0.55, 0.18, 1.8, yaw); }
           else {
-            const half = s.half*.7, top = z-.4, bottom = Math.min(z-2, ground.geo.base(px, py)-1.5);
+            const half = s.half * .7, top = z - .4, bottom = Math.min(z - 2, ground.geo.base(px, py) - 1.5);
             if (!pierClear(ground,s,px,py,half,bottom,top)) continue;
-            if (add('box', px, py, (top+bottom)*.5, half*2, top-bottom, .9, -a, 0x8b8881)) {
-              const dx = uy*(half-.45), dy = -ux*(half-.45);
+            if (add('box', px, py, (top+bottom)*.5, half*2, top-bottom, .9, yaw, 0x8b8881)) {
+              if (s.edge.lift) add('box', px, py, top - .43, 2 * half + 1.45, .66, 1.35, yaw, 0x98978e);
+              const dx = nx*(half-.45), dy = ny*(half-.45);
               solids.walls.push({ ax:px-dx, ay:py-dy, bx:px+dx, by:py+dy, bottom, top, material:'concrete', radius:.45 });
             }
           }

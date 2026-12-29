@@ -1,4 +1,6 @@
-import { roadJoinNormal, smoothFraction } from './road-section.js';
+import { roadJoinNormal } from './road-junction.js';
+import { addArcRows, arcFrame, roadArcs } from './road-arc.js';
+import { smoothFraction } from './road-section.js';
 
 // 路床是单值高程场，隧道内要低于车轮，山坡却需要保留开挖前的高程。
 // 只对覆土段生成第二层朝上的地表，跟外圈路床同时换入。背面剔除，洞内仍看原拱顶。
@@ -13,6 +15,7 @@ export function* tunnelCover(ground, segments, bx = 0, by = 0, span = Infinity) 
   }
   for (const s of segments) {
     const e = s.edge, left = [-s.dy / s.len, s.dx / s.len];
+    if (e.cut) continue;
     const portalA = !roads.links[e.a].some(([other]) => other !== e && other.attr[5]);
     const portalB = !roads.links[e.b].some(([other]) => other !== e && other.attr[5]);
     const side = s.half + (e.street || e.access ? 0 : .85), wall = side * .96, toe = side + 9;
@@ -30,14 +33,18 @@ export function* tunnelCover(ground, segments, bx = 0, by = 0, span = Infinity) 
       }
       return first;
     }
-    for (let j = 0; j <= n; j++) {
-      const t = j / n, at = s.along + t * s.len;
-      const x = s.x + t * s.dx, y = s.y + t * s.dy;
+    const arcs = roadArcs(roads, s), rows = [], frame = {};
+    for (let j = 0; j <= n; j++) rows.push(j / n);
+    addArcRows(rows, s, arcs, .055);
+    for (let j = 0; j < rows.length; j++) {
+      const t = rows[j], at = s.along + t * s.len;
+      const norm = t === 0 || t === 1 ? roadJoinNormal(roads, s, t === 1, left) : left;
+      const { x, y, nx, ny } = arcFrame(s, t, arcs, frame, norm);
       // 路网索引可能返回几公里的长直段，截到路床外两三格即止。
       if (x < bx - 48 || x > bx + span + 48 || y < by - 48 || y > by + span + 48) continue;
       const z = ground.roadHeight(s, t), type = ground.geo.type(x, y);
       const depth = Math.min(portalA ? at : 25, portalB ? e.length - at : 25);
-      const normal = !j || j === n ? roadJoinNormal(roads, s, !!j, left) : left;
+      const normal = [nx, ny];
       const cur = { x, y, z, normal, blend: smoothFraction(depth / 25), buried: type > 0 && ground.natural(x, y, type) > z + 4 };
       // 水下隧道、城区下穿和本来就露出混凝土的引道不加山体。
       if (prev && (prev.buried || cur.buried)) {

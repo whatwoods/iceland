@@ -74,7 +74,7 @@ export async function world() {
   const drain = () => { while (jobs.queue.length) jobs.run(1e9); };
   jobs.wake = () => queueMicrotask(drain);
   await geo.start(() => {}, null);
-  for (const _ of roads.build(graph));
+  for (const _ of roads.build(graph, events.events));
   const ground = new Ground(geo, roads, jobs);
   const { prepareSettlements } = await at('world/settlement-data.js');
   for (const _ of prepareSettlements(ground));

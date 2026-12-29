@@ -7,7 +7,7 @@ import { lowArch } from '../src/world/road-grade.js';
 const { geo, ground, roads, focus } = await world();
 const detail = process.argv.includes('--measure'), all = process.argv.includes('--all');
 const check = (ok, why) => { if (!ok) { if (detail) console.warn(why); else assert.fail(why); } };
-const stats = { jump: 0, short: 0, kept: 0, crown: 0, wet: 0, gap: Infinity, samples: 0, low: Infinity, high: -Infinity, driving: [] };
+const stats = { jump: 0, short: 0, lifted: 0, kept: 0, crown: 0, wet: 0, gap: Infinity, samples: 0, low: Infinity, high: -Infinity, driving: [] };
 const bridges = roads.edges.filter((e) => e.attr[4]);
 const at = (e, d) => {
   const s = e.segs.find((p) => p.along + p.len >= d) || e.segs.at(-1);
@@ -20,8 +20,9 @@ const slope = (e, dir) => {
 };
 for (const e of bridges) {
   const h0 = ground.roadHeight(...at(e, 0)), h1 = ground.roadHeight(...at(e, e.length));
-  if (lowArch(roads, e)) {
-    stats.short++;
+  if (e.length < 130) {
+    if (lowArch(e)) stats.short++;
+    else stats.lifted++;
     for (const [node, dir] of [[e.a, 1], [e.b, -1]]) {
       const h = dir > 0 ? h0 : h1;
       for (const [other, face] of roads.links[node]) {
@@ -46,10 +47,10 @@ for (const e of bridges) {
     }
   }
 }
-// 首赛的跨线桥，与桥头相连又绕回桥下的停车匝道，两者都必须保留原净空。
-for (const id of [18550, 22126]) check(!lowArch(roads, roads.edges[id]), id + ' 下穿道路误作低拱桥');
-check(stats.short > 800 && stats.kept > 100, '桥梁分类异常');
-console.log('桥梁', stats.short, stats.kept, stats.crown);
+// 跨线桥和停车楼引桥都要与单层路床分开。
+for (const id of [18550, 22126]) check(!lowArch(roads.edges[id]), id + ' 下穿道路误作低拱桥');
+check(stats.short > 800 && stats.lifted > 90 && stats.kept >= 40 && stats.short + stats.lifted + stats.kept === bridges.length, '桥梁分类异常');
+console.log('普通短桥、跨线短桥、长桥、最大拱高', stats.short, stats.lifted, stats.kept, stats.crown);
 
 function ribbon(course, start, end) {
   const height = roadMesh(ground, course, start, end);
@@ -100,7 +101,7 @@ for (const e of events.events) {
   const course = buildCourse(roads, e);
   for (const { s, start } of course.parts) {
     const edge = s.edge;
-    if (!lowArch(roads, edge) || tested.has(edge.id)) continue;
+    if (!lowArch(edge) || tested.has(edge.id)) continue;
     tested.add(edge.id);
     await focus(s.x, s.y);
     for (const p of edge.segs) {

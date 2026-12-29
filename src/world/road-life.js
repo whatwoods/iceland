@@ -16,6 +16,7 @@ import { bridgeTraffic } from './single-bridge.js';
 import { roundaboutTraffic } from './roundabout.js';
 import { arcFrame, roadArcs } from './road-arc.js';
 import { smoothFraction } from './road-section.js';
+import { laneCount } from './road-markings.js';
 import { canMerge, canPass, crossing, deadEnd, shoulder, sight } from './traffic-driver.js';
 import { roadDirection, roundabouts, singleLane } from './directions.js';
 import { project } from './projection.js';
@@ -60,7 +61,9 @@ function instance(root, geo, material, n) {
 // 分流点两侧保持会车间距，再用一小段道路逐渐回到各自的车道中央。
 function laneOffset(s, t, width, roads) {
   const edge = s.edge, single = singleLane(edge);
-  const base = single ? 0 : Math.max(.42, Math.min(s.half - width * .51, s.half * .56));
+  const lanes = edge.attr[3] > 2 ? laneCount(edge) : 2;
+  const right = lanes > 2 ? s.half * (1 - 1 / lanes) : s.half * .56;
+  const base = single ? 0 : Math.max(.42, Math.min(s.half - width * .51, right));
   if (roundabouts.has(edge.id)) return base;
   const m = s.along + s.len * t, d = Math.min(m, edge.length - m);
   if (d >= 18) return base;

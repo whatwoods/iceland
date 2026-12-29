@@ -64,7 +64,7 @@ export class Motion {
   }
   settle(x, y, heading, speed = 0) {
     this.terrain.forget();
-    this.terrain.begin(Infinity, STEP, heading);
+    this.terrain.begin(this.ground.spawnHeight?.(x, y, heading) ?? Infinity, STEP, heading);
     this.core.reset({ x: x - OX, z: OY - y, heading: Math.PI - heading, speed, alongGround: true });
     this.terrain.forget();
     this.driver.reset();

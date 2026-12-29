@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import * as T from 'three';
 import { world, objects } from './drive/island.mjs';
 const { streetSlots } = await import('../src/world/streets.js');
+import { arcFrame, roadArcs } from '../src/world/road-arc.js';
+import { junctionStation } from '../src/world/road-junction.js';
 const { portalWalls } = await import('../src/world/road-tunnel.js');
 const { pavement } = await import('../src/world/pavement.js');
 const { parkedCars } = await import('../src/world/settlement-parking.js');
@@ -180,15 +182,15 @@ for (const tier of [0, 2]) for (const delta of [-.4, .4]) {
 if (wide) {
   climate.u.detailLevel.value = 0;
   const local = Object.create(ground), subset = Object.create(roads);
-  let segment;
-  subset.segments = (x, y, r) => r >= 1250 ? [segment] : roads.segments(x, y, r);
+  let selection;
+  subset.segments = (x, y, r) => r >= 1250 ? selection : roads.segments(x, y, r);
   local.roads = subset;
   const fixture = pavement(new T.Scene(), local, jobs, climate);
   const point = new T.Vector3(), contact = new T.Vector3(), tri = new T.Triangle();
   let mouths = 0, internal = 0, shared = 0, probes = 0, clearance = Infinity, wallGap = Infinity;
   for (const e of roads.edges) if (e.attr[5]) {
     for (const s of new Set([e.segs[0], e.segs.at(-1)])) {
-      segment = s;
+      selection = [s];
       fixture.navigate(null);
       fixture.update(s.x, s.y, s.x, s.y, 0, 0);
       const { index, attributes } = fixture.mesh.geometry;
@@ -198,7 +200,7 @@ if (wide) {
         if (node === false) continue;
         const links = roads.links[node].filter(([other]) => other !== e);
         if (links.some(([other]) => other.attr[5])) internal++;
-        else edges.push(links);
+        else edges.push(roads.links[node]);
       }
       const key = i => p.getX(i) + ',' + p.getY(i) + ',' + p.getZ(i);
       let corners = 0, joins = 0;
@@ -212,7 +214,6 @@ if (wide) {
       assert.equal(joins, 11 * edges.length, '外拱与衬砌 ' + e.id);
       mouths += edges.length;
       shared += joins;
-      // 12871 号岔口和 23727 号急弯的洞翼曾切入来路，沿道路中心线检查低处净空。
       const ox = Math.round(s.x / 256) * 256, oy = Math.round(s.y / 256) * 256;
       const walls = [];
       portalWalls(local, s, s.x, s.y, s.len, (x, y, bx, by, foot, top, material, r = .1) => {
@@ -226,14 +227,26 @@ if (wide) {
         assert(walls.some(w => Math.min(Math.hypot(wx-w.x, wy-w.y), Math.hypot(wx-w.x-w.dx, wy-w.y-w.dy)) < .005 &&
           Math.abs(w.top - (p.getY(i)+.215)) < .25), '翼墙碰撞偏离模型 ' + e.id);
       }
-      for (const [road, dir] of edges.flat()) {
-        const arm = dir > 0 ? road.segs[0] : road.segs.at(-1);
-        for (let d = 0; d <= Math.min(14, arm.len); d += .4) {
-          const t = dir > 0 ? d / arm.len : 1 - d / arm.len;
+      // 并排下穿时，相邻洞口的翼墙或覆土也可能横穿车道。沿弯道跨过短段继续查到翼墙以外。
+      for (const links of edges) {
+        const center = junctionStation({ edge: links[0][0], dir: links[0][1] }, 0);
+        const { x, y } = center;
+        selection = [...roads.segments(x, y, 40)].filter(q =>
+          q.edge.attr[5] && Math.hypot(q.x - x, q.y - y) <= q.len + 40);
+        fixture.navigate(null);
+        fixture.update(x, y, x, y, 0, 0);
+        const { index, attributes: { position: p, section } } = fixture.mesh.geometry;
+        const ox = x + fixture.mesh.position.x, oy = y - fixture.mesh.position.z;
+        const walls = [];
+        for (const q of selection) portalWalls(local, q, x, y, 32, (ax, ay, bx, by, foot, top, material, r = .1) =>
+          walls.push({ x: ax, y: ay, dx: bx-ax, dy: by-ay, foot, top, r }));
+        for (const [road, dir] of links) for (let d = 0; d < Math.min(19, road.length); d += .32) {
+          const { s: arm, t } = junctionStation({ edge: road, dir }, d);
+          const loc = arcFrame(arm, t, roadArcs(roads, arm), {});
           const h = ground.roadHeight(arm, t);
-          for (const y of [.45, 1.4, 2.1]) {
+          for (const lift of [.36, 1.3, 2.1]) {
             probes++;
-            point.set(arm.x + t * arm.dx - ox, h + y, oy - (arm.y + t * arm.dy));
+            point.set(loc.x - ox, h + lift, oy - loc.y);
             for (let i = 0; i < index.count; i += 3) {
               const a = index.getX(i);
               if (section.getZ(a) < 2) continue;

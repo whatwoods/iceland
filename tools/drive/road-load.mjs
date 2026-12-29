@@ -78,12 +78,27 @@ async function firstFrame() {
 await firstFrame();
 await focus(ox, oy);
 
-function windowAt() {
-  const jobs = new Jobs(), ground = new Ground(geo, roads, jobs);
+function windowAt(network = roads) {
+  const jobs = new Jobs(), ground = new Ground(geo, network, jobs);
   const road = pavement(new T.Scene(), ground, jobs, { u: { detailLevel: { value: 2 } } });
   const car = motion(ground, 'm3');
   road.navigate(route);
   return { jobs, ground, road, car, bed: ground.beds[0], outer: ground.beds[1] };
+}
+// 长直道会在路肩构网中途让出。跨区传送可能先清除导航，下一帧才提交新窗口。
+{
+  const { s } = route.parts.find(({ s }) => s.len > 200 && !s.edge.street && !s.edge.access &&
+    !s.edge.village && !s.edge.attr[4] && !s.edge.attr[5]);
+  const network = Object.create(roads);
+  network.segments = (x, y, r) => r >= 1250 ? [s] : roads.segments(x, y, r);
+  const test = windowAt(network);
+  const before = test.road.mesh.geometry;
+  test.road.update(s.x, s.y, s.x, s.y, 0, 0, null, true, 0, test.car);
+  const [job] = test.jobs.queue;
+  assert(!job.generator.next().done);
+  test.road.navigate(null);
+  assert(job.generator.next().done, '已取消的路段继续读取导航');
+  assert.equal(test.road.mesh.geometry, before, '已取消的导航在传送后发布了旧路面');
 }
 const test = windowAt();
 const { jobs, bed, outer, road } = test;
@@ -132,7 +147,7 @@ function verify(x, y) {
   }
   const ref = full.road.mesh.geometry;
   assert.deepEqual(road.mesh.position, full.road.mesh.position);
-  for (const key of ['position', 'section']) equal(mesh().attributes[key].array, ref.attributes[key].array, key);
+  for (const key of ['position', 'section', 'crossSection']) equal(mesh().attributes[key].array, ref.attributes[key].array, key);
   equal(mesh().index.array, ref.index.array, '铺装索引');
   ref.dispose();
   full.road.mesh.material.dispose();

@@ -34,9 +34,10 @@ function equal(a, b, label) {
 let vertices = 0, indices = 0, builds = 0;
 function compare(label) {
   const a = full.road.mesh.geometry, b = moving.road.mesh.geometry;
-  for (const key of ['position','section']) equal(a.attributes[key].array, b.attributes[key].array, label + ' ' + key);
+  for (const key of ['position','section','crossSection']) equal(a.attributes[key].array, b.attributes[key].array, label + ' ' + key);
   equal(a.index.array, b.index.array, label + ' index');
   assert(a.index.count && a.attributes.position.count === a.attributes.section.count);
+  assert.equal(a.attributes.crossSection.count, a.attributes.position.count);
   assert.deepEqual(full.road.mesh.position, moving.road.mesh.position);
   for (const key of ['routeAt','routeLength','routeSpeed','routeScale','lapLength','origin'])
     assert.deepEqual(full.road.uniforms[key].value, moving.road.uniforms[key].value, label + ' ' + key);

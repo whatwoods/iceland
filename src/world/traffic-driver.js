@@ -123,7 +123,7 @@ export function crossing(v, other, seen, width, length, priority) {
 // 过山脊、窄道、弯道、岔路、桥隧都禁止借对向车道。按预计用时给对向车留出完整制动余量。
 function openRoad(v, length, ground) {
   const edge = v.s.edge;
-  if (remaining(v) < length + 25 || roadDirection(edge.id) || roundabouts.has(edge.id) ||
+  if (remaining(v) < length + 25 || edge.attr[3] > 2 || roadDirection(edge.id) || roundabouts.has(edge.id) ||
       edge.street || edge.village || edge.highland || edge.attr[2] || edge.attr[4] || edge.attr[5] || v.s.half < 3) return false;
   const at = station(v), lane = offset(v, v.s, v.dir);
   let i = v.s.i, prev = v.h, high = -Infinity;

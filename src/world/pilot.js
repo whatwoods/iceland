@@ -1,10 +1,28 @@
 import { singleLane } from './directions.js';
+import { laneCount } from './road-markings.js';
 import { aheadOnRoute, follow } from './navigation.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const angle = (v) => Math.atan2(Math.sin(v), Math.cos(v));
 function turnSpeed(route, distance, dir) {
   const [, , ux, uy] = aheadOnRoute(route, distance);
   return Math.sqrt(80 / Math.max(.04, Math.abs(angle(Math.atan2(ux, uy) - dir)))) + 3;
+}
+// 车道变化时，按预瞄点前后一段行程的占比并线，不能跨过一个节点就横移整条车道。
+function laneAim(route, look) {
+  const { parts, index, progress } = route;
+  const reach = 2 * look;
+  let sum = 0, d = 0;
+  for (let i = index; d < reach; i++) {
+    const p = parts[i], { edge, half } = p.s, lanes = edge.attr[3] > 2 ? laneCount(edge) : 2;
+    const end = i === parts.length - 1 ? reach : clamp(p.start + p.len - progress, d, reach);
+    // 车道数为奇数时居中的车道可能为转向预留，代驾沿右侧第一条完整车道走。
+    const center = lanes > 2 ? half / lanes * (1 + lanes % 2) : Math.min(2, half - 1.25);
+    // 高地的双向土路只有一对车辙，仍需给对向车辆留出会车位置。窄桥才居中驶过。
+    const lane = singleLane(edge) || (edge.attr[4] && half < 2.5) ? 0 : .94 * (lanes > 2 ? Math.min(center, half - 1.85) : center);
+    sum += lane * (end - d);
+    d = end;
+  }
+  return sum / reach;
 }
 // 玩家关掉牵引力控制时，代驾先按功率质量比起步，
 // 再根据驱动轮空转、车尾滑移和转向收油。玩家接管后不走这里。
@@ -51,9 +69,7 @@ export function pilot(car, route) {
   const speed = Math.abs(car.speed),
     look = clamp(3 + speed * 0.52, 3, 20);
   const [x, y, ux, uy] = aheadOnRoute(route, look);
-  const lane = singleLane(current.s.edge)
-    ? 0
-    : Math.min(2, Math.max(0, current.s.half - 1.25)) * (current.s.edge.attr[4] ? 0 : 0.94);
+  const lane = laneAim(route, look);
   const err = angle(Math.atan2(x + uy * lane - car.x, y - ux * lane - car.y) - car.heading);
   const dir = Math.atan2(ux, uy),
     bend = Math.abs(angle(dir - car.heading));
@@ -65,7 +81,7 @@ export function pilot(car, route) {
     const distance = speed * speed / 10 + 5;
     if (distance > look + 26) target = Math.min(target, turnSpeed(route, distance, dir));
   }
-  if (offset > 4 || Math.abs(err) > 1) target = Math.min(target, 4);
+  if (offset > Math.max(4, current.s.half) || Math.abs(err) > 1) target = Math.min(target, 4);
   const steer = clamp(
     Math.atan2(5.5 * Math.sin(err), look) / 0.53 + (Math.abs(err) > 2 ? Math.sign(err) : 0),
     -1,

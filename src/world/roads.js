@@ -1,4 +1,6 @@
-import { roundabouts } from './directions.js';
+import { separateLevels } from './road-grade.js';
+import { connectRuns } from './road-markings.js';
+import { roadDirection, roundabouts } from './directions.js';
 import { project } from './projection.js';
 import { townStreet } from './urban.js';
 import { decodeLine, decodePoints } from './line-codec.js';
@@ -14,6 +16,17 @@ const cell = 256, cellMargin = 14;
 const vik = project(63.419, -19.006);
 const vikChurch = project(63.42052, -19.00291);
 const empty = [];
+function indexSegment(grid, segment, x, y, dx, dy) {
+  const x0 = Math.floor((Math.min(x, x + dx) - cellMargin) / cell), x1 = Math.floor((Math.max(x, x + dx) + cellMargin) / cell);
+  const y0 = Math.floor((Math.min(y, y + dy) - cellMargin) / cell), y1 = Math.floor((Math.max(y, y + dy) + cellMargin) / cell);
+  for (let j = y0; j <= y1; j++)
+    for (let i = x0; i <= x1; i++) {
+      const key = j * 8192 + i;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(segment);
+    }
+}
+
 // 赛事起终点、收藏里程及已保存的探索位图均使用首发道路的桩号。
 function stationing(points) {
   const out = [points[0]];
@@ -78,10 +91,11 @@ class RoadSegment {
 export class Roads {
   constructor() {
     this.grid = new Map();
+    this.trails = new Map();
     this.links = [];
     this.edges = [];
   }
-  *build(graph) {
+  *build(graph, events = []) {
     const nodes = [];
     for (const p of decodePoints(graph.nodes)) {
       nodes.push(p);
@@ -122,9 +136,14 @@ export class Roads {
       for (let i = 1; i < stations.length; i++)
         referenceLength += Math.hypot(stations[i][0]-stations[i-1][0], stations[i][1]-stations[i-1][1]);
       const points = roadCurve(survey, joins[a], joins[b], half, attr[2]);
+      // 单向匝道和小环岛只留一车宽。曲线采样仍使用原宽，避免改变既有赛道和存档的段号。
+      if (street && !village && attr[3] === 1 && roadDirection(e)) half = 2.15;
       const [originX, originY] = points[0];
       const coords = new Float32Array(points.length * 4);
-      const edge = { id: e, a, b, attr, highland, street, village, access, half, originX, originY, referenceLength, coords, segs: new Array(points.length - 1) };
+      // 热路径重复查询端点和里程，跨桥、下穿和普通道路使用相同的字段布局。
+      const edge = { id: e, a, b, attr, highland, street, village, access, half, originX, originY,
+        referenceLength, coords, segs: new Array(points.length - 1), length: 0,
+        ringStart: -1, runStart: 0, runDir: 0, lift: null, cut: null, spiral: 0 };
       if (attr[0] === '1') {
         edge.ringStart = ringStart;
         ringStart += referenceLength;
@@ -147,20 +166,7 @@ export class Roads {
         const s = new RoadSegment(edge, count);
         edge.segs[count++] = s;
         distance += len;
-        for (
-          let j = Math.floor((Math.min(y, y + dy) - cellMargin) / cell);
-          j <= Math.floor((Math.max(y, y + dy) + cellMargin) / cell);
-          j++
-        )
-          for (
-            let h = Math.floor((Math.min(x, x + dx) - cellMargin) / cell);
-            h <= Math.floor((Math.max(x, x + dx) + cellMargin) / cell);
-            h++
-          ) {
-            const key = j * 8192 + h;
-            if (!this.grid.has(key)) this.grid.set(key, []);
-            this.grid.get(key).push(s);
-          }
+        indexSegment(this.grid, s, x, y, dx, dy);
       }
       const end = points[points.length - 1];
       coords[count * 4] = end[0] - originX;
@@ -173,16 +179,36 @@ export class Roads {
       }
       if (!(e % 8)) yield;
     }
+    yield* connectRuns(this);
+    yield* separateLevels(this);
+    // 越野赛也要给楼房留出退让范围。单独索引，避免把赛道加入导航、铺装和轮胎接触。
+    for (const { points } of events) if (points) {
+      for (let i = 1; i < points.length; i++) {
+        const [x, y] = points[i - 1], [bx, by] = points[i], dx = bx - x, dy = by - y;
+        const trail = { x, y, dx, dy };
+        indexSegment(this.trails, trail, x, y, dx, dy);
+        // 高架引道和越野线平行时，用挡墙接替贴线一侧的宽路堤。
+        const hit = this.nearest(bx, by, 14);
+        if (!hit || !hit.s.edge.lift || hit.s.edge.attr[4]) continue;
+        const { s } = hit;
+        if (Math.abs(dx * s.dx + dy * s.dy) > .9 * Math.hypot(dx, dy) * s.len)
+          s.retaining = Math.sign(s.dx * (by - hit.y) - s.dy * (bx - hit.x));
+      }
+      yield;
+    }
   }
-  *segments(x, y, r) {
+  segments(x, y, r, grid = this.grid) {
     const x0 = Math.floor((x - r) / cell),
       x1 = Math.floor((x + r) / cell);
     const y0 = Math.floor((y - r) / cell),
       y1 = Math.floor((y + r) / cell);
+    return x0 === x1 && y0 === y1 ? grid.get(y0 * 8192 + x0) || empty : this.segmentsInCells(grid, x0, y0, x1, y1);
+  }
+  *segmentsInCells(grid, x0, y0, x1, y1) {
     // 路段横跨多个格子时，只从查询范围与其包围盒相交的首格返回。
     for (let j = y0; j <= y1; j++) {
       for (let i = x0; i <= x1; i++) {
-        const bucket = this.grid.get(j * 8192 + i);
+        const bucket = grid.get(j * 8192 + i);
         if (!bucket) continue;
         for (const s of bucket) {
           const firstX = Math.floor((s.x + Math.min(0, s.dx) - cellMargin) / cell);

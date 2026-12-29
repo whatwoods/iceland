@@ -45,7 +45,7 @@ function wheelGround(ground, x, y) {
     const r = s.half + 18;
     if (x < s.x + Math.min(0, s.dx) - r || x > s.x + Math.max(0, s.dx) + r ||
         y < s.y + Math.min(0, s.dy) - r || y > s.y + Math.max(0, s.dy) + r) continue;
-    if (!s.edge.attr[4] || lowArch(ground.roads, s.edge)) group.push(s);
+    if (!s.edge.attr[4] || lowArch(s.edge)) group.push(s);
   }
   for (const _ of ground.gradeSegments(bed, group, bx, by, null, null, {}, () => false));
   const local = Object.create(ground);
