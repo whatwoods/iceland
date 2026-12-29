@@ -65,6 +65,12 @@ export function fixtureSolids(batches, clock, fallen, bx, by) {
       topple(f, hit);
     }
   }
+  function wires(x, y, r, visit) {
+    for (const f of props) {
+      if (f.wire && Math.abs(f.x-x) < r && Math.abs(f.y-y) < r)
+        visit(f.x, f.y, f.wire[0], f.wire[1], () => fallen.has(f.key));
+    }
+  }
   function add(o, x, y, r) {
     for (const { ax, ay, bx, by, bottom, top, radius, material } of walls) {
       if (Math.min(ax,bx) > x+r || Math.max(ax,bx) < x-r || Math.min(ay,by) > y+r || Math.max(ay,by) < y-r) continue;
@@ -119,7 +125,7 @@ export function fixtureSolids(batches, clock, fallen, bx, by) {
         for (const f of props) if (fallen.has(f.key)) topple(f, fallen.get(f.key));
         update();
       }
-      return { add, release, update };
+      return { add, release, update, wires };
     },
   };
 }

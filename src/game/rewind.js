@@ -4,7 +4,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const mix = (a, b, k) => a + (b - a) * k;
 const carKeys = ['x', 'y', 'h', 'pitch', 'roll', 'steer', 'speed', 'vx', 'vy', 'vz'];
 const comboKeys = ['points', 'multiplier', 'timer', 'kind', 'interval', 'epoch', 'saved', 'shield', 'smashes', 'smashTime', 'grazeWait'];
-const raceReadings = ['elapsed', 'brightness', 'score', 'rival', 'stormWidth', 'stormDensity', 'sunAltitude', 'lastProgress'];
+const raceReadings = ['elapsed', 'brightness', 'score', 'rival', 'horseSpeed', 'horseFrequency', 'gallop', 'stormWidth', 'stormDensity', 'sunAltitude', 'lastProgress'];
 const raceKeys = [...raceReadings, 'next', 'missed', 'rank', 'barrier', 'closesAt', 'flow', 'lavaFill', 'lavaFront', 'closing', 'cut'];
 const rivalKeys = ['meters', 'speed', 'lane', 'targetLane', 'finish', 'stopped', 'loose', 'yield', 'maxStopped', 'blocked', 'out', 'brake', 'brakeHold', 'viewYaw', 'parkedAt'];
 const pick = (from, keys) => { const o = {}; for (const k of keys) o[k] = from[k]; return o; };

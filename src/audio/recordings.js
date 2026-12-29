@@ -1,3 +1,4 @@
+import { animalSteps } from './animal-steps.js';
 import { blowOff } from '../core/kit/sound-pack/feedback.js';
 import { surfaceShares } from '../drive/surfaces.js';
 import { loops } from '../generated/audio.js';
@@ -60,6 +61,7 @@ export function recordings(ctx, n) {
     v.src.start(ctx.currentTime);
     return true;
   }
+  const wildlife = animalSteps(ctx, get, (name, volume, rate, pan) => shots.size<2 && hit(n.wildDrive, name, volume, rate, pan));
   function play(to, name, amount, rate = 1, fade = .09) {
     const t = ctx.currentTime;
     let v = active.get(name);
@@ -121,6 +123,7 @@ export function recordings(ctx, n) {
       play(n.wild, 'wind', .135 * wind, .83 + .26 * wind, .32);
       play(n.wild, 'coast', .21 * air * (f.surf || 0) * (1 + .42 * (f.black || 0)), .98, .28);
       play(n.wild, 'falls', .255 * air * (f.fall || 0) ** 1.8, 1, .18);
+      if (drive && air && f.animals) wildlife(f, air);
       const close = air * (1 - .72 * v);
       play(n.wild, 'glacier', .16 * close * (f.ice || 0), .94, .26);
       play(n.wild, 'steamfield', .19 * close * Math.max(f.pot || 0, .36 * (f.steam || 0)), 1, .25);

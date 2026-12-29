@@ -1,5 +1,7 @@
 import garage from '../generated/garage.js';
 import { coursePoint } from './course.js';
+import { strideLength } from '../world/animal-pose.js';
+import { horseStartSpeed } from './animal-path.js';
 import { feedback, rivalView, vehicleHit } from './rival-motion.js';
 import { follow } from '../world/navigation.js';
 import { COUNT, crew, cutLine, lead, push, wish } from './elite.js';
@@ -365,6 +367,7 @@ export class Race {
     }
     this.gate = coursePoint(course, this.checks[0]);
     this.limit = event.special === 'sunset' ? 342 : event.medals[0];
+    this.horseSpeed = this.horseFrequency = this.gallop = 0;
     this.rival = this.chase ? (event.special === 'plane' ? 99 : 23) : 0;
     this.radius = event.points ? 45 : 17;
     this.barrier = 0;
@@ -378,12 +381,20 @@ export class Race {
     this.stormDensity = 0;
     this.sunAltitude = 13;
   }
+  horseStep(dt, pace) {
+    this.horseSpeed = pace;
+    this.horseFrequency = pace / strideLength(true, pace);
+    this.gallop += dt * this.horseFrequency;
+  }
   step(dt, car, { autopilot = false, field, combo = 0 } = {}) {
     if (this.phase === 'result' || this.phase === 'grid') return;
     if (this.phase === 'countdown') {
       this.count -= dt;
       if (this.event.rule === 'catch') this.head(-Math.max(0, this.count));
-      if (this.count > 0) return;
+      if (this.count > 0) {
+        if (this.event.special === 'horses' && this.count < 1) this.horseStep(dt,horseStartSpeed*(1-this.count));
+        return;
+      }
       this.phase = 'running';
     }
     const route = this.course,
@@ -505,12 +516,14 @@ export class Race {
           : 72 + 78 * Math.cos(this.elapsed * 0.085);
       const speed = clamp(
         this.auto.speed + (desired - lead) * 0.5,
-        cruise * 0.62,
+        e.special === 'horses' ? horseStartSpeed : cruise * 0.62,
         e.special === 'horses' ? 40 : cruise * 1.65,
       );
       const sprint = e.special === 'horses' ? 0.955 : 0.85;
       const finishRun = clamp((progress / route.length - sprint) / 0.025, 0, 1);
-      this.rival = Math.min(route.length, this.rival + dt * (speed + (cruise - speed) * finishRun));
+      const pace = speed + (cruise - speed) * finishRun;
+      this.rival = Math.min(route.length, this.rival + dt * pace);
+      if (e.special === 'horses') this.horseStep(dt,pace);
       this.rank = progress < this.rival ? 2 : 1;
     }
     if (e.special === 'aurora') {

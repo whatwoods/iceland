@@ -8,11 +8,12 @@ import { eventFixtures } from './event-fixtures.js';
 import { raceGates } from './race-gates.js';
 import { coursePoint } from './course.js';
 import { rivalMaterial, signalGeometry, signals } from './rival-material.js';
-import { aircraft, pony, horseLeg, lavaFlow, magmaMaterial } from './showcase-mesh.js';
+import { raceHorse } from './animal-path.js';
+import { aircraft, lavaFlow, magmaMaterial } from './showcase-mesh.js';
 
 const paints = [0xb85738, 0x9bb9c7, 0xe4c178, 0x39736e, 0xe6dacf, 0x835665];
 
-export function raceWorld(scene, ground, jobs, env) {
+export function raceWorld(scene, ground, jobs, env, animals) {
   const mat = sunlitMaterial(fadeScenery(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })), env);
   const all = [];
   function batch(geo, max, material = mat) {
@@ -50,8 +51,7 @@ export function raceWorld(scene, ground, jobs, env) {
   blades.ellipsoid(0, 0, 0, 0.14, 1.8, 0.08, 0x4a4840);
   blades.ellipsoid(0, 0, 0, 0.28, 0.28, 0.3, 0xdcd2aa);
   const prop = batch(blades.geometry(), 1);
-  const horses = batch(pony(), 7),
-    legs = batch(horseLeg(), 28);
+  const horses = Array.from({ length: 7 }, () => ({}));
   const magma = magmaMaterial(),
     lava = batch(lavaFlow(), 1, magma);
   const lavaHeights = lava.geometry.attributes.position.array.slice();
@@ -192,20 +192,7 @@ export function raceWorld(scene, ground, jobs, env) {
         child(prop, 0, 0, 4.55, 0, t * 63);
       }
       if (event.special === 'horses')
-        for (let i = 0; i < 7; i++) {
-          const q = coursePoint(course, Math.max(0, race.rival - [0, 5, 8, 12, 4, 9, 14][i]));
-          const phase = t * 10.8 + i * 1.71;
-          pose(q, 21 + (i % 3) * 2.3 + 0.65 * Math.sin(t * 0.42 + i), 0.12 + 0.09 * Math.sin(phase));
-          root.rotateX(0.06 * Math.cos(phase));
-          root.updateMatrix();
-          const coat = [0xf2ddaf, 0x98684c, 0xbe8d67, 0x777270, 0xf7e5cd, 0xad856d, 0xa89b86][i];
-          stamp(horses, root.matrix, coat);
-          for (const fore of [-1, 1])
-            for (const side of [-1, 1]) {
-              const beat = phase + (fore > 0 ? 2.8 : 0) + side * 0.67;
-              child(legs, side * 0.24, 0.99, fore * 0.58, 0.66 * Math.sin(beat), 0, coat);
-            }
-        }
+        for (let i=0; i<horses.length; i++) animals.draw(raceHorse(race, i, car, horses[i]));
       if (event.special === 'lava' && race.barrier < race.closures.length) {
         const front = race.closures[race.barrier],
           q = coursePoint(course, front);

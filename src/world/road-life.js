@@ -8,11 +8,11 @@ import { farGeometry, loadCar } from '../fleet.js';
 import { finishBatch, dropBatch } from '../render/instance-batch.js';
 import { rivalMaterial, signalGeometry, signals } from '../game/rival-material.js';
 import { SiteMesh, noise } from './site-mesh.js';
-import { nearbyFarms } from './settlement-data.js';
-import { raced } from './rocks.js';
+import { birds } from './birds.js';
+import { pasture } from './pasture.js';
+import { animalDraw } from './animal-draw.js';
 import { bridgeTraffic } from './single-bridge.js';
 import { roundaboutTraffic } from './roundabout.js';
-import { junctionClearance } from './road-junction.js';
 import { arcFrame, roadArcs } from './road-arc.js';
 import { smoothFraction } from './road-section.js';
 import { canMerge, canPass, crossing, deadEnd, shoulder, sight } from './traffic-driver.js';
@@ -46,33 +46,6 @@ function pick(seed, highland) {
 }
 const shade = (type, seed) => ({ bus: 0xf0b310, truck: 0xf2f2ee, camper: 0xf2f2ee, tractor: noise(seed, 4) > .5 ? 0xb3271e : 0xeef0ef })[fleet[type].id] ?? everyday[Math.floor(noise(seed, 4) * everyday.length)];
 const capital = project(64.13, -21.87);
-export function animalShape(horse, head) {
-  const m = new SiteMesh(),
-    h = horse ? 1.34 : 0.66,
-    w = horse ? 0.44 : 0.31,
-    l = horse ? 0.94 : 0.56;
-  const wool = horse ? 0x9f653c : 0xece6d4,
-    dark = horse ? 0x4a3021 : 0x51483a;
-  if (!head) {
-    for (const x of [-0.68, 0.68])
-      for (const z of [-0.63, 0.63]) {
-        m.box(x * w, 0, z * l, horse ? 0.105 : 0.075, h * 0.77, horse ? 0.14 : 0.08, dark);
-      }
-    m.ellipsoid(0, h * 0.78, 0, w, h * 0.37, l, wool);
-    if (horse) m.ellipsoid(0, h * 0.64, -l * 0.9, 0.12, h * 0.42, 0.17, dark);
-    return m.geometry();
-  }
-  m.ellipsoid(0, h * (horse ? 1.07 : 0.72), l * 0.77, w * 0.64, h * 0.38, l * 0.36, wool);
-  m.ellipsoid(0, h * (horse ? 1.3 : 0.52), l * 1.02, w * 0.58, h * 0.2, l * 0.36, dark);
-  for (const side of [-1, 1])
-    m.ellipsoid(side * w * 0.42, h * (horse ? 1.53 : 0.7), l * 0.98, w * 0.16, h * 0.12, l * 0.12, dark);
-  if (horse) {
-    m.ellipsoid(0, h * 1.2, l * 0.68, 0.13, h * 0.31, 0.2, dark);
-  }
-  const g = m.geometry();
-  g.translate(0, -h * 0.8, -l * 0.55);
-  return g;
-}
 function instance(root, geo, material, n) {
   const mesh = new T.InstancedMesh(geo, material, n);
   mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3);
@@ -184,17 +157,15 @@ export function roadLife(scene, ground, climate, jobs) {
     }
     return mesh;
   }
-  const animals = [false, true].map((h) => instance(root, animalShape(h), mat, 48));
-  const heads = [false, true].map((h) => instance(root, animalShape(h, true), mat, 48));
+  const animals = animalDraw(scene, ground, climate, jobs);
+  const fields = pasture(ground), sky = birds(ground, climate);
   const fenceGeo = new SiteMesh();
   fenceGeo.box(0, 0, 0, 1, 1, 1, 0x937458);
   const fence = instance(root, fenceGeo.geometry(), mat, 240);
+  fence.name = 'pastureFence';
   let traffic = [],
-    herd = [],
-    pens = [],
     tier = 2,
     stamp = '',
-    animalKey = '',
     timer = 0,
     sequence = 0;
   const metrics = { collisions: 0, penetrations: 0, npcYields: 0, spawned: 0, peak: 0 };
@@ -528,93 +499,6 @@ export function roadLife(scene, ground, climate, jobs) {
     }
     for (const v of traffic) if (v.cover !== 0 && (contact(car, v)?.depth ?? 0) > 0.12) metrics.penetrations++;
   }
-  const grazingHit = {};
-  // 穿越赛道没有道路边线，羊群和马场也要避开，不能只查路网。
-  const usable = (x, y) => !raced(x, y, 1.25) && ground.geo.waterDepth(x, y) <= .03;
-  const fieldOffsets = [[0, 0], [9, 5], [9, -5], [17, 11], [17, -11]];
-  const penOffsets = [[0, 0], [0, 4], [0, -4], [-4, 0]];
-  function pastureGap(x, y) {
-    const hit = roads.nearest(x, y, 22, grazingHit);
-    if (!hit) return Infinity;
-    return Math.min(hit.d - hit.s.half - 2, junctionClearance(roads, hit.s, x, y));
-  }
-  function graze(x, y, nx, ny, angle, horse) {
-    // 草场靠近交叉路时，沿田内和田侧再找位置，让整群留在同一片空地。
-    for (const [away, along] of horse ? penOffsets : fieldOffsets) {
-      const px = x + nx * away - ny * along, py = y + ny * away + nx * along;
-      const type = ground.geo.type(px, py);
-      if ((horse ? type < 2 : type < 5 || type > 7) || pastureGap(px, py) < 1.8 || !usable(px, py)) continue;
-      herd.push({ x: px, y: py, angle, horse });
-      return;
-    }
-  }
-  function fields(car, season) {
-    const gx = Math.floor(car.x / 300),
-      gy = Math.floor(car.y / 300),
-      key = [gx, gy, season, tier].join(',');
-    if (key === animalKey) return;
-    animalKey = key;
-    herd = [];
-    const previous = ground.pens;
-    pens = [];
-    const count = tier === 0 ? 1 : 3;
-    for (const [x, y] of nearbyFarms(car.x, car.y, 650)) {
-      const q = roads.nearest(x, y, 75);
-      const dx = q ? x - q.x : 1,
-        dy = q ? y - q.y : 0,
-        d = Math.hypot(dx, dy) || 1;
-      const fx = x + (dx / d) * 49,
-        fy = y + (dy / d) * 49;
-      if (ground.geo.type(fx, fy) < 2 || roads.nearest(fx, fy, 31) || !usable(fx, fy)) continue;
-      // 围栏边长 36 米，四角离中心超过 25 米。
-      // 换格或切画质时，不能给已经开进空地的车套上新围栏。
-      if (Math.max(Math.abs(fx - car.x), Math.abs(fy - car.y)) < 22 &&
-          !previous?.some(row => row[0].x === fx - 18 && row[0].y === fy - 18)) continue;
-      let free = true;
-      for (let i = -3; i <= 3 && free; i++) for (const side of [-18, 18])
-        if (!usable(fx + side, fy + i * 6) || !usable(fx + i * 6, fy + side)) free = false;
-      if (!free) continue;
-      for (const side of [-18, 18]) {
-        const across = [], along = [];
-        for (let i = -18; i <= 18; i += 6) {
-          across.push({ x: fx + i, y: fy + side });
-          along.push({ x: fx + side, y: fy + i });
-        }
-        pens.push(across, along);
-      }
-      for (let i = 0; i < count; i++) {
-        const px = fx + noise(i, x) * 18 - 9, py = fy + noise(i, y) * 14 - 7;
-        graze(px, py, dx / d, dy / d, i * 2.3, true);
-      }
-      if (pens.length >= count * 4) break;
-    }
-    if (season !== 'summer' && season !== 'autumn') return;
-    for (let j = gy - 1; j <= gy + 1; j++)
-      for (let i = gx - 1; i <= gx + 1; i++) {
-        const seed = i * 71 + j * 349,
-          px = (i + 0.5) * 300,
-          py = (j + 0.5) * 300,
-          q = roads.nearest(px, py, 145);
-        if (!q || q.s.edge.attr[4] || q.s.edge.attr[5] || q.s.edge.highland) continue;
-        const side = noise(seed) > 0.5 ? 1 : -1,
-          off = q.s.half + 7 + noise(seed, 1) * 31;
-        const ex = q.s.dy / q.s.len,
-          ey = -q.s.dx / q.s.len;
-        const x = q.x + side * ex * off,
-          y = q.y + side * ey * off;
-        if (![5, 6, 7].includes(ground.geo.type(x, y))) continue;
-        for (let a = 0; a < 2 + count; a++) {
-          const angle = noise(seed, a) * 6;
-          if (a === 0 && noise(seed, 9) > 0.92) {
-            // 离群的羊靠近路缘吃草，车靠近时仍会往田里跑。
-            const edge = side * (q.s.half + 4.5);
-            graze(q.x + ex * edge, q.y + ey * edge, side * ex, side * ey, angle, false);
-          } else {
-            graze(x + noise(seed, a + 2) * 7, y + noise(seed, a + 5) * 7, side * ex, side * ey, angle, false);
-          }
-        }
-      }
-  }
   function draw(mesh, x, y, h, angle, tint, w = 1, ht = 1, d = 1, pitch = 0) {
     if (mesh.count >= mesh.instanceMatrix.count) return;
     tmp.position.set(x, h, y);
@@ -630,16 +514,17 @@ export function roadLife(scene, ground, climate, jobs) {
     signals(mesh, v.brake, cover);
     draw(mesh, v.x - ox, oy - v.y, v.h, Math.PI - (v.viewYaw ?? Math.atan2(v.ux, v.uy)), v.shade, 1, 1, 1, v.pitch);
   }
-  function render(car, ox, oy, dt, quality, active, season) {
+  function render(car, ox, oy, dt, quality, active, season, simulatedTime = dt) {
+    animals.start(car, ox, oy, quality, dt);
     root.visible = active;
     for (const mesh of root.children) mesh.count = 0;
     if (!active) {
       ground.pens = null;
-      animalKey = '';
+      fields.clear();
       return;
     }
     tier = quality;
-    fields(car, season);
+    const pens = fields.update(car, season, simulatedTime);
     for (const v of traffic) {
       const d = Math.hypot(v.x - car.x, v.y - car.y);
       if (d >= 1800) { v.cover = 0; continue; }
@@ -668,55 +553,9 @@ export function roadLife(scene, ground, climate, jobs) {
       const share = v.detail * v.cover;
       if (share > 0) drawVehicle(near, v, ox, oy, share === 1 ? 1 : share - 1);
     }
-    for (const a of herd) {
-      const dist = Math.hypot(a.x - car.x, a.y - car.y);
-      if (dist > 720) continue;
-      let run = 0;
-      if (!a.horse && dist < 24) {
-        a.angle = Math.atan2(a.x - car.x, car.y - a.y);
-        run = 4.1 * (1 - dist / 27);
-        if (dt > 0) {
-          const step = run * dt;
-          let px = a.x + Math.sin(a.angle) * step, py = a.y - Math.cos(a.angle) * step;
-          if (pastureGap(px, py) < 1.8) {
-            const dx = a.x - grazingHit.x, dy = a.y - grazingHit.y, distance = Math.hypot(dx, dy);
-            if (distance > 0.05) {
-              a.angle = Math.atan2(dx, -dy);
-              px = a.x + dx / distance * step;
-              py = a.y + dy / distance * step;
-            }
-            if (distance <= 0.05 || pastureGap(px, py) < 1.8) {
-              px = a.x;
-              py = a.y;
-              run = 0;
-            }
-          }
-          if (usable(px, py)) {
-            a.x = px;
-            a.y = py;
-          } else run = 0;
-        }
-      }
-      const bob = Math.sin(climate.u.seconds.value * (run > 0 ? 10 : 1.5) + a.x) * (0.012 + run * 0.019);
-      const surface = ground.height(a.x, a.y);
-      const base = surface + bob,
-        axle = a.horse ? 0.94 : 0.56,
-        h = a.horse ? 1.34 : 0.66;
-      draw(animals[+a.horse], a.x - ox, oy - a.y, base, a.angle, 0xfff9ec);
-      const graze = run > 0.2 ? -0.38 : 0.33 + 0.27 * Math.sin(climate.u.seconds.value * 1.2 + a.y * 0.13);
-      draw(
-        heads[+a.horse],
-        a.x - ox + Math.sin(a.angle) * axle * 0.55,
-        oy - a.y + Math.cos(a.angle) * axle * 0.55,
-        base + h * 0.8,
-        a.angle,
-        0xfff9ec,
-        1,
-        1,
-        1,
-        graze,
-      );
-    }
+    for (const a of fields.herd) animals.draw(a);
+    sky.update(car, season, simulatedTime);
+    for (const a of sky.list) animals.draw(a);
     for (const row of pens) {
       const vertical = row[0].x === row[1].x;
       for (let i = 0; i < row.length; i++) {
@@ -760,6 +599,9 @@ export function roadLife(scene, ground, climate, jobs) {
     metrics,
     nearby,
     list: visibleTraffic,
+    animals,
+    herd: fields.herd,
+    birds: sky.list,
     closePass(c) {
       for (const v of traffic) {
         if (v.cover === 0 || Math.abs(c.h - v.h) > 2.4) continue;

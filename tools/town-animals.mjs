@@ -7,7 +7,7 @@ const { raced } = await import('../src/world/rocks.js');
 const { ground, roads } = await world();
 const scene = new T.Scene();
 const life = roadLife(scene, ground, { u: { seconds: { value: 7 } } }, {});
-const [sheep, horses, , , fence] = scene.children[0].children;
+const fence = scene.getObjectByName('pastureFence');
 const counts = { cells: 0, sheep: 0, horses: 0, pens: 0, onRoad: 0, onCourse: 0, wet: 0, fenceAcross: 0 };
 const cells = new Set(), seen = new Set();
 for (const e of events.events) {
@@ -19,7 +19,9 @@ for (const e of events.events) {
     cells.add(k);
     counts.cells++;
     life.render(car, x, y, 0, 2, true, 'summer');
-    for (const mesh of [sheep, horses, fence]) {
+    life.animals.finish();
+    for (const mesh of [...life.animals.root.children, fence]) {
+      if (mesh !== fence && mesh.name !== 'horse' && mesh.name !== 'sheep') continue;
       const m = mesh.instanceMatrix.array;
       for (let i = 0; i < mesh.count; i++) {
         const j = i * 16;
@@ -36,7 +38,7 @@ for (const e of events.events) {
           if (lane || wild) counts.fenceAcross++;
           continue;
         }
-        counts[mesh === sheep ? 'sheep' : 'horses']++;
+        counts[mesh.name === 'sheep' ? 'sheep' : 'horses']++;
         if (lane) counts.onRoad++;
         if (wild) counts.onCourse++;
         if (ground.geo.waterDepth(px, py) > .03) counts.wet++;

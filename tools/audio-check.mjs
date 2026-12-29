@@ -31,7 +31,7 @@ const cases = {
   outside: { ...rolling, engine: true }, inside: { ...rolling, engine: true, cabin: true },
   tunnel: { ...rolling, cover: 1 }, canyon: { ...rolling, canyon: 1 }, rail: { ...rolling, rail: 1, side: -1 },
   wall: { ...rolling, wall: 1, side: 1 }, passing: { pass: true }, plane: { plane: true },
-  gull: { cliff: 1 }, puffin: { puffin: 1 }, plover: { meadow: 1 }, sheep: { sheep: 1 },
+  gull: { cliff: 1 }, puffin: { puffin: 1 }, plover: { meadow: 1 }, sheep: { heading: 0, animals: [{ x: 500006, y: 492008 }] },
   geyser: { jet: 1 }, bubbles: { pot: 1 }, steam: { steam: 1 },
   mixed: { speed: 45, wind: 1, rain: .9, wet: 1, engine: true, surf: 1, black: 1, pass: true, wall: 1, slip: 1.6 },
   speed: { sweep: true }, distance: { ramp: 'fall' }, riverDistance: { ramp: 'stream' },

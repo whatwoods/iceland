@@ -2,28 +2,10 @@
 import { sites } from '../world/landmarks.js';
 import { geysers } from '../world/geyser.js';
 import { lagoon } from '../world/ice.js';
-import { noise } from '../world/site-mesh.js';
 import { rail } from '../world/objects.js';
 
 const sat = x => Math.max(0, Math.min(1, x));
 const points = sites.filter(s => ['waterfall', 'hotspring', 'beach', 'arch', 'columns', 'sea_stack', 'geothermal', 'rift', 'canyon'].includes(s.type));
-
-// road-life 不公开羊的位置。用同一格网和种子估计路旁羊群的中心，不追踪跑动的个体。
-function pasture(ground, x, y) {
-  const i = Math.floor(x / 300), j = Math.floor(y / 300);
-  let level = 0;
-  for (let gx = i - 1; gx <= i + 1; gx++) for (let gy = j - 1; gy <= j + 1; gy++) {
-    const px = (gx + .5) * 300, py = (gy + .5) * 300;
-    if (Math.abs(px - x) > 280 || Math.abs(py - y) > 280) continue;
-    const q = ground.roads.nearest(px, py, 145);
-    if (!q || q.s.edge.attr[4] || q.s.edge.attr[5] || q.s.edge.highland) continue;
-    const seed = gx * 71 + gy * 349;
-    const k = (noise(seed) > .5 ? 1 : -1) * (q.s.half + 7 + noise(seed, 1) * 31) / q.s.len;
-    const ax = q.x + q.s.dy * k, ay = q.y - q.s.dx * k;
-    if ([5, 6, 7].includes(ground.geo.type(ax, ay))) level = Math.max(level, sat(1 - Math.hypot(ax - x, ay - y) / 90));
-  }
-  return level;
-}
 
 export function surroundings(f, car, ground, season) {
   const { x, y, hit, heading } = car, geo = ground.geo, type = geo.type(x, y);
@@ -76,7 +58,6 @@ export function surroundings(f, car, ground, season) {
   f.cliff = Math.max(f.cliff, sat((z - 7) / 30) * f.surf);
   f.puffin = season === 'summer' ? f.cliff : 0;
   f.meadow = season === 'summer' && [5, 6, 7].includes(type) ? 1 : 0;
-  f.sheep = season === 'summer' || season === 'autumn' ? pasture(ground, x, y) : 0;
 }
 
 // 路肩只比胎宽大一点，随车更新，不能等下一轮地形采样。

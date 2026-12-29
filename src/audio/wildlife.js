@@ -30,22 +30,50 @@ function call(ctx, kind) {
 }
 
 export function wildlife(ctx, room) {
-  let next = 0;
+  let next = 0, caller = null;
+  const pulses = [];
   return (f, dt, level) => {
+    if (caller) {
+      caller.call = 0;
+      for (const pulse of pulses) {
+        const progress = (ctx.currentTime-pulse.start)/pulse.duration;
+        if (progress > 0 && progress < 1) caller.call = Math.sin(Math.PI*progress);
+      }
+      if (ctx.currentTime > pulses[pulses.length-1].end) {
+        pulses.length = 0;
+        caller = null;
+      }
+    }
     if ((next -= dt) > 0 || level < .03) return;
+    const closest = {};
+    for (const a of f.animals || []) {
+      if (a.horse) continue;
+      const dx = a.x-f.x, dy = a.y-f.y, d = Math.hypot(dx,dy);
+      const kind = a.bird || 'sheep';
+      if (d < 90 && (!closest[kind] || closest[kind].d > d)) {
+        const side = (dx*Math.cos(f.heading)-dy*Math.sin(f.heading))/Math.max(d,1);
+        closest[kind] = { d, actor:a, side:side*.86 };
+      }
+    }
     const choice = [];
-    if (f.cliff > .08) choice.push(['gull', f.cliff]);
-    if (f.puffin > .08) choice.push(['puffin', f.puffin]);
-    if (f.sheep > .12) choice.push(['sheep', f.sheep]);
-    if (f.meadow) choice.push(['plover', f.meadow]);
+    // 听得见的个体优先。远处海崖和草地仍可传来视野之外的鸟鸣。
+    for (const kind of Object.keys(closest)) choice.push([kind,1-closest[kind].d/105]);
+    if (!choice.length) {
+      if (f.cliff > .08) choice.push(['gull', f.cliff]);
+      if (f.puffin > .08) choice.push(['puffin', f.puffin]);
+      if (f.meadow) choice.push(['plover', f.meadow]);
+    }
     if (!choice.length) return;
     next = 8 + rand() * 31;
-    const [kind, strength] = choice[Math.floor(rand() * choice.length)], side = rand() * 1.6 - .8;
+    const [kind, strength] = choice[Math.floor(rand() * choice.length)];
+    caller = closest[kind]?.actor;
+    const side = closest[kind]?.side ?? rand() * 1.6 - .8;
     const count = kind === 'gull' ? 1 + Math.floor(rand() * 3) : rand() > .78 ? 2 : 1;
     let delay = rand() * .25;
     for (let i = 0; i < count; i++) {
       const b = call(ctx, kind);
       note(ctx, room, b, (.083 + rand() * .05) * strength * level, 1, side, delay);
+      if (caller) pulses.push({ start:ctx.currentTime+delay, duration:b.duration, end:ctx.currentTime+delay+b.duration });
       delay += b.duration + .08 + rand() * .26;
     }
   };

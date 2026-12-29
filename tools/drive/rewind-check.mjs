@@ -155,6 +155,27 @@ car.step(STEP, { gas: .44, brake: 0, steer: 0 });
 race.step(STEP, car);
 check(Math.abs(race.elapsed - elapsed - STEP) < .0001 && race.ai.every(d => Number.isFinite(d.pose.x + d.pose.y + d.meters)), '恢复赛事后计时连续');
 
+// 预览和松开倒带时，马群位置、步频、蹄子相位共同回退。
+const derby = { ...events.events.find(e=>e.special==='horses'), points:event.points };
+const horses = new Race(derby,buildCourse(null,derby)), ride = rewinder();
+horses.phase = 'running';
+car.reset(OX,OY,0);
+car.settle(OX,OY,0,18);
+for (let i=0; i<360; i++) {
+  car.step(STEP,{ gas:.54,brake:0,steer:0 });
+  horses.step(STEP,car);
+  ride.record(STEP,car,horses,combo);
+}
+const gallop = horses.gallop;
+check(ride.start(car,horses,combo),'马群赛允许倒带');
+ride.play(.15,true,car,horses);
+const stride = horses.gallop, paceAt = horses.horseFrequency, position = horses.rival;
+check(gallop>stride && stride>0 && paceAt>0,'马群赛倒带预览需要回退蹄相');
+ride.finish(car,horses,combo);
+check(horses.gallop===stride && horses.horseFrequency===paceAt && horses.rival===position,'倒带松开时马群跳帧');
+horses.step(STEP,car);
+check(Math.abs(horses.gallop-stride-STEP*horses.horseFrequency)<1e-6,'倒带后步频不连续');
+
 // 连续短门让一次倒带跨过多个检查点。按着倒带时检查点、提示箭头、对手和进度要一致。
 const gates = { ...event, points: Array.from({ length: 41 }, (_, i) => [OX, OY + i * 50]) };
 const turn = { ...event, points: Array.from({ length: 41 }, (_, i) => [OX + 10 * Math.max(0, i - 1), OY + i * 25]) };

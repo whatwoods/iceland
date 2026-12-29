@@ -6,6 +6,7 @@ import { lineup } from './game/showroom.js';
 import * as shellUI from './shell/index.js';
 import { on } from './game/bus.js';
 import { journey } from './game/journey.js';
+import { animalPath } from './game/animal-path.js';
 import { coursePoint } from './game/course.js';
 import { raceWorld } from './game/race-world.js';
 import { roadLife } from './world/road-life.js';
@@ -285,7 +286,7 @@ async function startGame() {
     cloudShadows: true,
   };
   let convoy, game, roadside = null, drawRoam = null;
-  let drawRace = profile === 'low' ? null : raceWorld(scene, ground, jobs, env);
+  let drawRace = profile === 'low' ? null : raceWorld(scene, ground, jobs, env, life.animals);
   let car = new Vehicle(ground, model, id, env);
   car.setLowDetail(profile === 'low');
   car.settings = settings;
@@ -496,7 +497,7 @@ async function startGame() {
     );
     env.u.movingClouds.value = +(effects.cloudShadows && tier > 0);
     detail.update(car.x, car.y, ox, oy, tier, active, effects.groundCover);
-    life.render(car, ox, oy, postcardSession ? 0 : dt, tier, active, env.season());
+    life.render(car, ox, oy, postcardSession ? 0 : dt, tier, active, env.season(), simulatedTime);
 
     // 流畅档先交付车辆和道路，再把附近地标加入分帧生成队列。
     if (!boot || profile !== 'low') sites.update(car.x, car.y, ox, oy, tier, active);
@@ -572,8 +573,8 @@ async function startGame() {
       const race = game?.race, special = race?.event.special;
       let turn = 0;
       if (special === 'horses') {
-        const q = coursePoint(race.course, race.rival - 7, herdCenter);
-        const target = Math.atan2(q.x + 23 * q.uy - car.x, q.y - 23 * q.ux - car.y);
+        const q = animalPath(race.course, race.rival + race.coastTime * race.horseSpeed - 7, 23, 24, herdCenter);
+        const target = Math.atan2(q.x - car.x, q.y - car.y);
         turn = Math.max(-1.1, Math.min(1.1, Math.atan2(Math.sin(target - car.heading), Math.cos(target - car.heading))));
       }
       driveFov = film.blend(camera, chase.update(camera, car, ox, oy, filmTime, {
@@ -592,9 +593,10 @@ async function startGame() {
     }
     title.update(camera, car, ox, oy, dt);
     cameraRange.value = cinema || ['near','chase'].includes(mode) ? Math.max(3,Math.hypot(camera.position.x-x,camera.position.z-z)-1.5) : mode === 'hood' || mode === 'cockpit' ? 2 : 0;
-    if (!drawRace && (game?.race || game?.beacon)) drawRace = raceWorld(scene, ground, jobs, env);
+    if (!drawRace && (game?.race || game?.beacon)) drawRace = raceWorld(scene, ground, jobs, env, life.animals);
     drawRace?.(game?.race, car, ox, oy, game?.beacon, camera);
-    if (roadside?.scene || drawRoam) (drawRoam ||= roamWorld(scene, ground, jobs, env, renderer))(roadside.scene, car, ox, oy, dt, camera, active);
+    if (roadside?.scene || drawRoam) (drawRoam ||= roamWorld(scene, ground, jobs, env, renderer, life.animals))(roadside.scene, car, ox, oy, dt, camera, active);
+    life.animals.finish(camera);
     weatherParticles(camera, car, tier, active && effects.precipitation, ox, oy, dt, snap);
     snap = false;
   }
@@ -1887,6 +1889,7 @@ async function startGame() {
     Object.assign(sound, {
       mode: rewind.on ? 'quiet' : ui.screen !== 'drive' ? (ui.screen === 'pause' || ui.screen === 'map' ? 'quiet' : 'menu') : transferring || postcardSession ? 'quiet' : 'drive',
       car: car.core, x: car.x, y: car.y, race: game.race, roads: ground.roads, traffic: game.race ? life.list() : nearCars(), splashes: car.splashes,
+      animals: life.animals.nearby, heading: car.heading,
       stalled: !!car.stall, cabin: mode === 'cockpit', wiper: car.wiperSound, seconds: env.u.seconds.value,
       wet: env.u.wetness.value, flakes: env.u.flakes.value, snow: env.u.roadWx.value.y,
       wind: env.u.wind.value, rain: env.u.rain.value, sand: env.u.sand.value,

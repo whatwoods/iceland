@@ -91,7 +91,7 @@ export function* inflateSteps(raw, size, step = 3072) {
     stream.push(raw.subarray(i, i + step), i + step >= raw.length);
     yield;
   }
-  if (at !== size) throw Error('车身解压长度不一致');
+  if (at !== size) throw Error('网格解压长度不一致');
   return out;
 }
 export function geometry({ position, normal, color, finish, index, inside = 0 }) {

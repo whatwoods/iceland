@@ -4,6 +4,8 @@
 // s.engaged 玩家搭理了；s.result 有结果（{ success, line, who, title, score, data, pay }）；s.gone 可以收走。
 import { arrived } from './arrive.js';
 import { coursePoint } from './course.js';
+import { animalPath } from './animal-path.js';
+import { strideLength } from '../world/animal-pose.js';
 import { cut, drive, giveWay, hold, landmarkOn, others, parking, plain, pose, shoulder, sizeOf, vehicle } from './roam-road.js';
 import { driveOf } from './locals.js';
 import { entrants } from './race.js';
@@ -258,7 +260,15 @@ export function herd(w, way, rare) {
   const n = rare ? t.big : t.flock, start = gate.m - t.back - (rare ? 30 : 0), sheep = [];
   for (let i = 0; i < n; i++) {
     const wild = rare ? 3.2 : 2.2;
-    sheep.push({ m: start + (w.rnd() - 0.5) * (rare ? 26 : 18), o: (w.rnd() - 0.5) * 2 * wild, vm: 0, vo: 0, angle: w.rnd() * 6, fear: 0, home: 0, gait: 0, phase: w.rnd() * 9, x: 0, y: 0, tone: rare && i === 0 ? 1 : w.rnd() < 0.16 ? 2 : 0 });
+    const a = { m: start + (w.rnd() - 0.5) * (rare ? 26 : 18), o: (w.rnd() - 0.5) * 2 * wild, vm: 0, vo: 0, angle: w.rnd() * 6, fear: 0, home: 0, gait: 0, phase: w.rnd() * 9, x: 0, y: 0, tone: rare && i === 0 ? 1 : w.rnd() < 0.16 ? 2 : 0 };
+    const seed = a.phase / 9;
+    const lamb = a.tone !== 1 && i % 5 === 3;
+    Object.assign(a, { horse:false, seed, time:0, cycle:seed, graze:seed<.58 ? 1 : 0, watch:0, look:0,
+      size:a.tone === 1 ? 1.12 : lamb ? .74 : .94+seed*.105,
+      horns:a.tone === 1 ? 1 : !lamb && seed>.74 ? .79 : 0, call:0, seat:0, jump:0, entered:false, previousX:0, previousY:0 });
+    // 初次从远处看到时也要保持个体间距；不能为了调站位多消耗一次事件随机数。
+    while (sheep.some(b => Math.hypot(a.m-b.m,a.o-b.o)<1.52)) a.m -= 1.62;
+    sheep.push(a);
   }
   const actors = [], truck = shoulder(way, gate.m + 24, gate.side, sizeOf('pickup'), w.land) || shoulder(way, gate.m + 24, -gate.side, sizeOf('pickup'), w.land);
   if (truck) {
@@ -269,9 +279,13 @@ export function herd(w, way, rare) {
   }
   const s = { phase: 'wait', t: 0, calm: 0, home: 0, warn: 0, hit: 0 };
   const settle = (a) => {
-    const q = coursePoint(way, a.m, scene.q);
-    a.x = q.x + q.uy * a.o;
-    a.y = q.y - q.ux * a.o;
+    const q = animalPath(way, a.m, a.o, 6, scene.q);
+    // 漏斗和栏杆是笔直的，进门的最后一段用同一个局部坐标系。
+    const u = gate.ux*gate.side, v = gate.uy*gate.side;
+    const along = a.m-gate.m, across = a.o-gate.off;
+    const weight = 1-smooth(10,22,Math.abs(along));
+    a.x = q.x+(gate.x-v*along+u*across-q.x)*weight;
+    a.y = q.y+(gate.y+u*along+v*across-q.y)*weight;
     return q;
   };
   const scene = {
@@ -297,6 +311,14 @@ export function herd(w, way, rare) {
         } else if (me.m > mid + 70 || (s.seen && away(w, live[0].x, live[0].y) > 500)) s.phase = 'ignored';
       }
       const reach = 11 + v * 1.15, warn = 8 + v * 3;
+      const mouth = gate.side*gate.off - R, width = R*Math.tan(Math.PI/14);
+      for (const a of sheep) {
+        a.entered = false;
+        a.previousX = a.x;
+        a.previousY = a.y;
+        a.time += dt;
+        a.jump = Math.max(0,a.jump-dt);
+      }
       for (const a of live) {
         const dm = a.m - me.m, side = a.o - me.lane, d = Math.hypot(dm, side) || 1;
         let gm = 0, go = 0, top = 3.4;
@@ -345,60 +367,97 @@ export function herd(w, way, rare) {
           go = clamp(to * 1.4, -4.5, 4.5);
           top = Math.max(top, 4.8);
         }
-        for (const b of live) {
+        const to = gate.m-a.m, edge = gate.side*a.o;
+        const enter = s.phase !== 'wait' && a.fear < .4 && to < 15 && to > -90;
+        if (enter) {
+          const ready = Math.abs(to)<width+.26 || edge > gate.road+.38;
+          const door = ready ? mouth+1.4 : gate.road-.46;
+          const away = Math.hypot(to,door-edge) || 1;
+          const pull = to > -14 ? 2.87 : 2.26;
+          gm = gm*.13 + to/away*pull;
+          go = go*.13 + gate.side*(door-edge)/away*pull;
+          top = Math.max(top,3.3);
+        }
+        for (const b of sheep) {
           if (a === b) continue;
           const x = a.m - b.m, y = a.o - b.o, r = Math.hypot(x, y);
           if (r < 1.7) {
-            gm += (x / (r || 1)) * (1.7 - r) * 2.4;
-            go += (y / (r || 1)) * (1.7 - r) * 2.4;
+            const push = ((1.7-r)*2.4 + Math.max(0,1.03-r)*12) / (r || 1);
+            gm += x*push;
+            go += y*push;
+            if (enter && edge>gate.road-1 && y*gate.side<0 && Math.abs(x)<.88) {
+              // 前一只刚过门线时给它留出转身的距离。
+              const limit = Math.max(0,(-y*gate.side-.93)*4);
+              go = gate.side*Math.min(go*gate.side,limit);
+            }
           }
         }
-        // 到了圈门口自己会拐进去；走过了头就往回走。
-        const to = gate.m - a.m, door = gate.side * (gate.road + 1.4);
-        if (s.phase !== 'wait' && a.fear < 0.4 && to < 15 && to > -90) {
-          const away = Math.hypot(to, door - a.o) || 1, pull = to > -14 ? 2.7 : 2.1;
-          gm = gm * 0.25 + (to / away) * pull;
-          go = go * 0.25 + ((door - a.o) / away) * pull;
-          if (away < 1.8) {
-            a.home = 1;
-            s.home++;
-            if (s.phase === 'go') w.chime('gate');
-          }
+        // 翼栏外先贴回路肩，翼栏内顺着开口收窄。只有身体穿过真实门线才结算。
+        if (Math.abs(to)<10 && edge>gate.road-.3) {
+          const halfDoor = width-.37 + Math.max(0,mouth-edge)*.55*width/(mouth-gate.road-.4);
+          if (Math.abs(to)>halfDoor) go = gate.side*Math.min(go*gate.side, (gate.road-edge)*2);
+          else if (edge>gate.road+.2) gm += clamp(to,-1,1)*.96;
         }
         const n = Math.hypot(gm, go), k = n > top ? top / n : 1, lag = Math.min(1, dt * 3.4);
         a.vm += (gm * k - a.vm) * lag;
         a.vo += (go * k - a.vo) * lag;
+        if (a.jump > 0) a.vo += Math.sign(side || 1)*dt*5;
         a.m += a.vm * dt;
         a.o += a.vo * dt;
+        if (Math.abs(a.m-gate.m)<width-.31 && gate.side*a.o >= mouth+.33 && enter) {
+          a.home = 1;
+          a.entered = true;
+          a.seat = s.home++;
+          if (s.phase === 'go') w.chime('gate');
+        }
       }
-      sheep.forEach((a, i) => {
-        if (a.home) {
-          // 圈里：从门口走到各自的位置。
-          const seat = gate.seats[i % gate.seats.length], x = seat[0] - a.m, y = seat[1] - a.o, r = Math.hypot(x, y), g = Math.min(1.9, r * 1.2);
-          a.vm = r > 0.25 ? (x / r) * g : 0;
-          a.vo = r > 0.25 ? (y / r) * g : 0;
-          a.m += a.vm * dt;
-          a.o += a.vo * dt;
+      for (const a of sheep) {
+        if (a.home && !a.entered) {
+          const seat = gate.seats[a.seat], x = seat[0]-a.m, y = seat[1]-a.o;
+          const r = Math.hypot(x,y), g = Math.min(2.53,r*1.48);
+          a.vm = r>.11 ? x/r*g : 0;
+          a.vo = r>.11 ? y/r*g : 0;
+          for (const b of sheep) {
+            if (a === b) continue;
+            const u = a.m-b.m, v = a.o-b.o, d = Math.hypot(u,v);
+            if (d<1.54 && d>.001) {
+              const avoid = ((1.54-d)*2.8+Math.max(0,1.1-d)*5)/d;
+              a.vm += u*avoid;
+              a.vo += v*avoid;
+            }
+          }
+          const pace = Math.max(1,Math.hypot(a.vm,a.vo)/3.4);
+          a.m += a.vm*dt/pace;
+          a.o += a.vo*dt/pace;
         }
-        const q = settle(a), speed = Math.hypot(a.vm, a.vo);
-        a.gait += (speed - a.gait) * Math.min(1, dt * 5);
-        if (speed > 0.28) {
-          const wx = q.ux * a.vm + q.uy * a.vo, wy = q.uy * a.vm - q.ux * a.vo;
-          a.angle += clamp(wrap(Math.atan2(wx, wy) - a.angle), -dt * 5, dt * 5);
+        settle(a);
+        const dx = a.x-a.previousX, dy = a.y-a.previousY;
+        const travelled = Math.hypot(dx,dy), speed = dt > 0 ? travelled/dt : 0;
+        a.gait += (speed-a.gait)*Math.min(1,dt*9);
+        if (speed>.08) a.cycle += travelled / (a.size*strideLength(false,a.gait/a.size));
+        if (speed>.16) {
+          const rate = Math.min(6,2.1+speed);
+          a.angle += clamp(wrap(Math.atan2(dx,dy)-a.angle),-dt*rate,dt*rate);
         }
-        if (!a.home && s.phase !== 'after' && v > 1.5) {
+        const attention = a.home ? 0 : Math.max(a.fear,1-Math.hypot(a.x-car.x,a.y-car.y)/32);
+        a.watch += (attention-a.watch)*Math.min(1,dt*4);
+        const look = wrap(a.angle-Math.atan2(car.x-a.x,car.y-a.y));
+        a.look += (clamp(look,-.72,.72)*attention-a.look)*Math.min(1,dt*5);
+        const feeding = a.gait<.43 && attention<.34 && Math.sin(a.time*.63+a.phase)<.49;
+        a.graze += clamp(Number(feeding)-a.graze,-dt*3.6,dt*.97);
+        if (!a.home && !a.jump && s.phase !== 'after' && v > 1.5) {
           const dx = a.x - car.x, dy = a.y - car.y, sn = Math.sin(car.heading), cs = Math.cos(car.heading), z = sizeOf(car.id);
           if (Math.abs(dx * sn + dy * cs) < z.length + 0.45 && Math.abs(dx * cs - dy * sn) < z.width + 0.3) {
             // 碰到了：羊往外一跳跑开，车顿一下，这回就不算了。
-            a.o += Math.sign(a.o - me.lane || 1) * 1.6;
+            a.vo = Math.sign(a.o - me.lane || 1) * 5.8;
+            a.jump = .46;
             a.fear = 1;
             car.vx *= 0.86;
             car.vy *= 0.86;
             s.hit++;
-            settle(a);
           }
         }
-      });
+      }
       s.warn = Math.max(0, s.warn - dt);
       if (live.length && s.phase !== 'after') {
         if (s.seen) giveWay(around, me.m, mid);
@@ -441,6 +500,7 @@ function fold(w, way, m, side, R) {
     const a = i * 2.4, r = R * 0.72 * Math.sqrt((i + 0.5) / 16);
     seats.push([m + Math.cos(a) * r, off + Math.sin(a) * r]);
   }
+  seats.sort((a,b) => (b[1]-a[1])*side);
   return { m, side, R, x, y, ux: q.uy * side, uy: -q.ux * side, seats, off };
 }
 

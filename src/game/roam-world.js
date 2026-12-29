@@ -11,46 +11,8 @@ import { coursePoint } from './course.js';
 import { rivalMaterial, signalGeometry, signals } from './rival-material.js';
 import { sizeOf } from './roam-road.js';
 
-const wool = [0xf3ecdb, 0x6a5648, 0xe2d6bf], tau = Math.PI * 2;
+const tau = Math.PI * 2;
 
-// ===== 羊 =====
-/** 毛茸茸的身子：椭球上起一层小疙瘩，肚子暗一点。 */
-function fleece() {
-  const m = new SiteMesh();
-  m.grid(18, 11, (u, v) => {
-    const a = u * tau, b = (v - 0.5) * Math.PI, k = 1 + 0.07 * Math.sin(a * 5 + v * 9) * Math.cos(b) + 0.05 * Math.sin(a * 9 - v * 21) * Math.cos(b);
-    const back = 1 + 0.12 * Math.sin(b); // 臀部比肩宽
-    return [0.33 * k * back * Math.cos(b) * Math.cos(a), 0.66 + 0.30 * k * Math.cos(b) * Math.sin(a), -0.62 * Math.sin(b) * k];
-  }, (u, v) => {
-    const up = Math.sin(u * tau), s = 0.80 + 0.18 * up + 0.07 * Math.sin(u * 31 + v * 23);
-    return [s, s * 0.985, s * 0.95];
-  });
-  m.ellipsoid(0, 0.70, -0.63, 0.075, 0.13, 0.06, 0xe9e2d2, 0, 7);
-  return m.geometry();
-}
-/** 头以脖子根为原点，朝 +z。羊毛脖子、长脸、耳朵、弯角。 */
-function face() {
-  const m = new SiteMesh();
-  m.ellipsoid(0, 0.06, 0.05, 0.15, 0.17, 0.19, 0xeee7d8, 0, 9);
-  m.ellipsoid(0, 0.15, 0.21, 0.095, 0.105, 0.13, 0xd9cdb8, 0, 9);
-  m.ellipsoid(0, 0.09, 0.34, 0.062, 0.062, 0.115, 0xc9b9a2, 0, 8);
-  m.ellipsoid(0, 0.075, 0.435, 0.045, 0.035, 0.028, 0x5a4a44, 0, 6);
-  for (const s of [-1, 1]) {
-    m.ellipsoid(s * 0.155, 0.17, 0.15, 0.085, 0.03, 0.045, 0xcbb9a4, 0, 6);
-    m.ellipsoid(s * 0.083, 0.17, 0.27, 0.016, 0.02, 0.022, 0x1d1916, 0, 5);
-    m.grid(5, 7, (u, v) => {
-      const a = v * 3.6, r = 0.085 + v * 0.02, w = 0.026 * (1 - 0.75 * v), c = u * tau;
-      return [s * (0.055 + v * 0.085 + Math.cos(c) * w), 0.235 + Math.sin(a) * r * 0.75 + Math.sin(c) * w, 0.16 - (1 - Math.cos(a)) * r + Math.cos(c) * w * 0.5];
-    }, 0x9c8b70);
-  }
-  return m.geometry();
-}
-function shank() {
-  const m = new SiteMesh();
-  m.box(0, -0.44, 0, 0.058, 0.46, 0.066, 0x9c8c78);
-  m.box(0, -0.45, 0.008, 0.066, 0.06, 0.088, 0x2d2723);
-  return m.geometry();
-}
 /** 一片木栏杆，长一米，按要的长度拉；第二根桩在另一头的下一片上。 */
 function hurdle() {
   const m = new SiteMesh();
@@ -239,13 +201,13 @@ function wallMesh(env) {
   return { mesh: m, u };
 }
 
-export function roamWorld(scene, ground, jobs, env, renderer) {
+export function roamWorld(scene, ground, jobs, env, renderer, animals) {
   const fixtures = eventFixtures(ground, 'roamProps', env.u.seconds);
   const root = new T.Group(), fleet = new Map(), touch = { nearest: {} };
   root.visible = false;
   scene.add(root);
   let mat = null, paint = null, glow = null, props = null, sky = {}, blink = 0, seen = null, penSpot = null;
-  const at = new T.Object3D(), part = new T.Object3D(), matrix = new T.Matrix4(), tint = new T.Color(), all = [];
+  const at = new T.Object3D(), part = new T.Object3D(), tint = new T.Color(), all = [];
   function batch(geo, max, material) {
     const mesh = new T.InstancedMesh(geo, material, max);
     mesh.setColorAt(0, tint.setHex(0xffffff));
@@ -292,20 +254,13 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
   function stuff() {
     if (props) return props;
     mat = sunlitMaterial(fadeScenery(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })), env);
-    props = { body: batch(fleece(), 16, mat), head: batch(face(), 16, mat), leg: batch(shank(), 64, mat), fence: batch(hurdle(), 24, mat), flag: batch(pennant(), 2, mat), sign: batch(triangle(), 1, mat) };
-    props.body.castShadow = true;
+    props = { fence: batch(hurdle(), 24, mat), flag: batch(pennant(), 2, mat), sign: batch(triangle(), 1, mat) };
     return props;
   }
   function stamp(mesh, transform, color = 0xffffff) {
     if (mesh.count >= mesh.instanceMatrix.count) return;
     mesh.setMatrixAt(mesh.count, transform);
     mesh.setColorAt(mesh.count++, tint.setHex(color));
-  }
-  function child(mesh, x, y, z, rx, ry = 0, color) {
-    part.position.set(x, y, z);
-    part.rotation.set(rx, ry, 0);
-    part.updateMatrix();
-    stamp(mesh, matrix.multiplyMatrices(at.matrix, part.matrix), color);
   }
   const height = (x, y) => ground.contact(x, y, Infinity, touch).h;
   /** 用到才建；先在后台编译，编好了再露面。 */
@@ -344,7 +299,7 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
       if (root.visible || seen) {
         root.visible = false;
         seen = penSpot = null;
-        // 路遇结束后保留车的解码数据和羊。天上道具很少复现，整组回收。
+        // 路遇结束后保留车的解码数据。天上道具很少复现，整组回收。
         for (const { mesh } of fleet.values()) releaseBatch(mesh);
         for (const [k, s] of Object.entries(sky)) {
           root.remove(s.mesh);
@@ -428,23 +383,7 @@ export function roamWorld(scene, ground, jobs, env, renderer) {
       }
       at.scale.set(1, 1, 1);
       at.rotation.order = 'XYZ';
-      event.sheep.forEach((a, i) => {
-        const go = Math.min(1, a.gait / 1.2), run = Math.max(0, Math.min(1, (a.gait - 2.6) / 2.5)), beat = a.phase * 1.9;
-        const h0 = height(a.x + Math.sin(a.angle) * 0.4, a.y + Math.cos(a.angle) * 0.4), h1 = height(a.x - Math.sin(a.angle) * 0.4, a.y - Math.cos(a.angle) * 0.4);
-        at.position.set(a.x - ox, (h0 + h1) / 2 + 0.02 * go * Math.abs(Math.sin(beat)) + 0.10 * run * Math.max(0, Math.sin(beat)), oy - a.y);
-        at.rotation.set(0, Math.PI - a.angle, 0);
-        at.rotateX(-Math.atan2(h0 - h1, 0.8) + 0.10 * run * Math.cos(beat));
-        const size = (a.tone === 1 ? 1.12 : 0.94 + ((i * 7) % 5) * 0.03);
-        at.scale.setScalar(size);
-        at.updateMatrix();
-        const coat = wool[a.tone];
-        stamp(m.body, at.matrix, coat);
-        // 走路时头跟着点，站住了低头吃草。
-        const still = 1 - go, graze = still * smooth(0.1, 0.9, Math.sin(blink * 0.33 + i * 2.4)) * 1.05;
-        child(m.head, 0, 0.80 - graze * 0.16, 0.52, graze - 0.10 * go + 0.06 * go * Math.sin(beat * 2), 0.35 * still * Math.sin(blink * 0.5 + i), coat);
-        for (const f of [1, -1]) for (const k of [-1, 1]) child(m.leg, k * 0.17, 0.45, f * 0.36, (0.16 + 0.34 * go * 0.8 + 0.3 * run) * go * Math.sin(beat + (f * k > 0 ? 0 : Math.PI)), 0, coat);
-        at.scale.setScalar(1);
-      });
+      if (active) for (const a of event.sheep) animals.draw(a, true);
     }
     if (event.kind === 'light') {
       const p = event.at;

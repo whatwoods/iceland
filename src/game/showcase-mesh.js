@@ -26,63 +26,6 @@ export function aircraft() {
   return m.geometry();
 }
 
-export function pony() {
-  const m = new SiteMesh();
-  m.ellipsoid(0, 1.11, 0, 0.42, 0.43, 0.92, 0xc68d60);
-  m.rings(
-    0,
-    1.16,
-    0.52,
-    [
-      [0, 0.35, 0.38],
-      [0.37, 0.28, 0.34, 0, 0.18],
-      [0.68, 0.19, 0.28, 0, 0.34],
-    ],
-    12,
-    0xb97d53,
-  );
-  m.ellipsoid(0, 1.73, 1, 0.215, 0.23, 0.39, 0xbe865f);
-  m.ellipsoid(0, 1.65, 1.27, 0.18, 0.165, 0.17, 0x674a3c);
-  for (const side of [-1, 1]) {
-    m.ellipsoid(side * 0.148, 1.99, 0.85, 0.065, 0.17, 0.08, 0x76503e);
-    m.ellipsoid(side * 0.2, 1.8, 1.04, 0.029, 0.036, 0.04, 0x261e19);
-  }
-  for (let i = 0; i < 7; i++)
-    m.ellipsoid(-0.05, 1.4 + i * 0.07, 0.38 + i * 0.077, 0.16, 0.23, 0.14, 0x5b4132);
-  m.ellipsoid(0, 0.88, -0.93, 0.15, 0.48, 0.19, 0x5a4235);
-  return m.geometry();
-}
-
-export function horseLeg() {
-  const m = new SiteMesh();
-  m.rings(
-    0,
-    -0.49,
-    0,
-    [
-      [0, 0.072, 0.083],
-      [0.22, 0.1, 0.14],
-      [0.52, 0.145, 0.18],
-    ],
-    8,
-    0xae7954,
-  );
-  m.rings(
-    0,
-    -0.94,
-    0.035,
-    [
-      [0, 0.075, 0.1],
-      [0.11, 0.054, 0.065],
-      [0.46, 0.071, 0.082, 0, -0.035],
-    ],
-    8,
-    0x6c5141,
-  );
-  m.ellipsoid(0, -0.92, 0.055, 0.079, 0.081, 0.13, 0x382f2a);
-  return m.geometry();
-}
-
 export function lavaFlow() {
   const m = new SiteMesh();
   const spine = (x) => Math.sin(x * 0.16) * 2.5;

@@ -115,7 +115,16 @@ async function raise(t, kind, rare = false) {
 function play(t, play, limit = 420) {
   const e = t.g.scene, from = t.time;
   last = null;
-  while (!last && t.g.scene === e && t.time - from < limit) t.go(play(e, t));
+  while (!last && t.g.scene === e && t.time - from < limit) {
+    t.go(play(e, t));
+    if (e.sheep) {
+      const { off,side,m,R } = e.pen, width = R*Math.tan(Math.PI/14);
+      for (const a of e.sheep) {
+        assert(Math.hypot(a.x-a.previousX,a.y-a.previousY)<.31,'羊单帧跳变');
+        if (a.entered) assert(Math.abs(a.m-m)<width && side*(a.o-off)>-R,'羊未走过门就进圈');
+      }
+    }
+  }
   return { seconds: t.time - from, out: last, e };
 }
 const ends = (t, name) => { for (let i = 0; i < 30 * 900 && t.g.scene; i++) t.go(24); assert(!t.g.scene, name + ' 最后收干净'); assert(t.nav === null, name + ' 借的导航还了'); assert(t.chip === null, name + ' 小条收了'); };
@@ -138,6 +147,10 @@ for (const [kind, set, rare] of [['dash'], ['dash', {}, true], ['help'], ['help'
   const r = play(t, good[kind]), money = t.p.money;
   assert(r.out, kind + ' 没有结局 ' + JSON.stringify(r.e.s));
   assert(r.out.success, kind + ' 该成 ' + JSON.stringify(r.out.data) + JSON.stringify(r.e.s));
+  if (kind==='herd') {
+    assert.equal(r.e.s.home,r.e.sheep.length);
+    assert.equal(new Set(r.e.sheep.map(a=>a.seat)).size,r.e.sheep.length,'圈内站位不能重复');
+  }
   assert.deepEqual(['best', 'car', 'data', 'id', 'kind', 'p', 'region', 'success'], Object.keys(r.out).sort());
   assert(t.saves >= 1 && t.p.roam.kinds[kind].done === 1 && r.out.data.money > 0);
   for (const [a, b] of t.notes) assert(!/null|undefined|NaN|\{/.test(a + b), a + b);
