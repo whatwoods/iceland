@@ -121,6 +121,7 @@ function saveDriver(d) {
   return { ...pick(d, rivalKeys), pose: pick(d.pose, ['x', 'y', 'ux', 'uy', 'half', 'index']) };
 }
 function showDriver(d, p, q, k, finish) {
+  d.viewStep = 0;
   if (finish) {
     for (const key of rivalKeys) d[key] = p[key];
     d.previous = null;
@@ -189,6 +190,7 @@ export function rewinder() {
     if (!race && combo.challenges) f.challenge = combo.challenges.capture();
     if (race) {
       f.race = pick(race, raceKeys);
+      f.pending = race.pendingTime;
       if (race.horseOffsets) f.race.horseOffsets = race.horseOffsets.map(o=>({...o}));
       f.trace = race.trace.points.length;
       f.route = [race.course.progress, race.course.index];
@@ -219,6 +221,11 @@ export function rewinder() {
       // 检查点和名次沿用已经过的整格。连续量取播放头位置，松手时不再退回上一格。
       const gate = race.next;
       Object.assign(race, a.race);
+      // 两格中的车阵可能比玩家早一个物理步。只在画面上补齐，并在可松手前收回。
+      const duration = Math.min(LEAST, head - tape[0].t);
+      race.rewindLead = mix(a.pending, b.pending, k) * Math.max(0, 1 - (head - at) / duration);
+      race.pendingTime = 0;
+      race.viewAt = null;
       if (race.event.special==='horses') {
         race.runners = null;
         race.horseOffsets = a.race.horseOffsets?.map((p,i)=>{
@@ -261,7 +268,10 @@ export function rewinder() {
       recordedCount = tape.length;
       if (car && clock - tape.at(-1).t > 1e-8) capture(car, race, combo, route);
       on = true;
-      head = at = tape[tape.length - 1].t;
+      head = tape[tape.length - 1].t;
+      // 画面在相邻物理步间插值。倒放从上一帧实际显示的时刻开始，短按仍从录制头计满 2.5 秒。
+      const lag = race?.viewAt == null ? 0 : Math.max(0, race.pendingTime - race.viewAt);
+      at = head - lag;
       return true;
     },
     /** 每帧一次。held 松开且至少倒了 2.5 秒就停；返回 true 表示停下来了。 */

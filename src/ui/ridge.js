@@ -26,8 +26,8 @@ function survey(route, geo) {
   return s;
 }
 /** at：走到的里程，null 整条都亮。marks：检查点里程。 */
-export function drawRidge(canvas, route, geo, at = null, marks = []) {
-  const s = survey(route, geo), k = Math.min(2, devicePixelRatio || 1), W = canvas.clientWidth, H = canvas.clientHeight;
+export function drawRidge(canvas, route, geo, at = null, marks = [], size = canvas) {
+  const s = survey(route, geo), k = Math.min(2, devicePixelRatio || 1), W = size.clientWidth, H = size.clientHeight;
   if (!W || !H) return;
   if (canvas.width !== Math.round(W * k)) canvas.width = Math.round(W * k);
   if (canvas.height !== Math.round(H * k)) canvas.height = Math.round(H * k);

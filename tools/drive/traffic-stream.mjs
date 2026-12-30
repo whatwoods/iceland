@@ -128,6 +128,22 @@ const stats = {};
   v.y=car.y-50;
   const far=frame();
   stats.late={late,far:far.size,cover:+([...far.values()][0]??0).toFixed(3)};
+  // 同一批车从后方移到前方，两个镜头按更新后的包围球独立裁剪。
+  const mesh=scene.children[0].children.find(m=>m.visible && m.geometry.attributes.roadSignal);
+  assert.ok(mesh?.frustumCulled);
+  const lens=new T.PerspectiveCamera(60,2,.1,200);
+  lens.position.set(car.x,1,-car.y);
+  function inView(yaw) {
+    lens.rotation.y=yaw;
+    lens.updateMatrixWorld();
+    return mesh.intersectsFrustum(new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse)));
+  }
+  assert.deepEqual([inView(0),inView(Math.PI)],[false,true]);
+  v.y=car.y+50;
+  frame();
+  assert.ok(mesh.visible);
+  assert.deepEqual([inView(0),inView(Math.PI)],[true,false]);
 }
 {
   const { car, add, frame }=start();

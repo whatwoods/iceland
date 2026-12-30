@@ -21,6 +21,25 @@ export function fillTownGround(target, offset) {
 }
 const cityRects = towns.areas.map(([x, y, w, h]) => `ivec4(${x},${y},${w},${h})`).join(',');
 
+// 草根在格内散开，只种在连续绿地内。不让三米格边缘的短草伸到步道和停车位上。
+export function townLawn(cells, x, y) {
+  let offset = 0;
+  for (const [west, south, w, h] of towns.areas) {
+    const i = Math.round((x - west) / towns.step), j = Math.round((y - south) / towns.step);
+    if (i > 0 && j > 0 && i < w - 1 && j < h - 1) {
+      for (let row = j - 1; row <= j + 1; row++) {
+        for (let col = i - 1; col <= i + 1; col++) {
+          const packed = cells[offset + ((row * w + col) >> 2)];
+          if (((packed >> (2 * (col & 3))) & 3) !== 1) return false;
+        }
+      }
+      return true;
+    }
+    offset += w * h / 4;
+  }
+  return false;
+}
+
 // 田埂留长草。CPU 的割茬高度和地面着色按同一地块种子取样。
 export function parcelSeed(row, column) {
   let n = Math.imul(row, 1103515245) ^ Math.imul(column, 12345);
@@ -82,13 +101,13 @@ float heathExposure(float slope,float height,float bend){
 }
 vec3 groundPlants(float colony,float dry,float tuft,float exposed,vec2 habitat,float dist){
  float straw=smoothstep(.23,.84,.61*dry+.39*(1.-colony));
- vec3 grass=mix(vec3(.271,.343,.191),vec3(.545,.529,.352),straw);
+ vec3 grass=mix(vec3(.238,.353,.177),vec3(.605,.560,.317),straw);
  // 低矮灌丛在迎风坡之间露出褐灰色叶垫。低地湿地的泥隙比割过的牧场暗。
- vec3 heath=mix(vec3(.369,.323,.231),vec3(.283,.338,.193),smoothstep(.19,.75,colony+.13*tuft));
+ vec3 heath=mix(vec3(.422,.360,.239),vec3(.298,.362,.182),smoothstep(.19,.75,colony+.13*tuft));
  vec3 field=mix(grass,heath,exposed*(.74+.24*(1.-tuft)));
  if(habitat.g>.003){
    vec3 peat=mix(vec3(.282,.269,.207),vec3(.346,.343,.249),tuft);
-   vec3 sedge=mix(vec3(.305,.363,.233),vec3(.498,.498,.346),.63*straw+.26*tuft);
+   vec3 sedge=mix(vec3(.245,.343,.219),vec3(.541,.527,.313),.63*straw+.26*tuft);
    vec3 fen=mix(peat,sedge,smoothstep(.19,.71,tuft+.38*(colony-.5)));
    field=mix(field,fen,habitat.g);
  }
@@ -123,7 +142,7 @@ vec3 hayField(vec2 p,float footprint){
  return vec3(cut*(1.-margin),lane,margin*(1.-smoothstep(6.,18.,footprint)));
 }
 vec3 pastureColor(vec3 meadow,vec3 fieldInfo,float dry){
- vec3 crop=mix(vec3(.26,.356,.145),vec3(.59,.568,.315),fieldInfo.x*.84+dry*.16);
+ vec3 crop=mix(vec3(.235,.372,.139),vec3(.610,.580,.288),fieldInfo.x*.84+dry*.16);
  crop*=1.+fieldInfo.y*(.026+.113*fieldInfo.x);
  vec3 verge=meadow*vec3(.82,.88,.83);
  return mix(crop,verge,fieldInfo.z*.78);
@@ -179,20 +198,35 @@ vec3 surveyedYard(vec2 point){
  }
  return vec3(0.);
 }
-vec3 townYard(vec2 point,vec3 gravel,vec3 aerial,float grit,float wear,float yardCover,float eyeDistance){
+// 车库入口和步道留一层压实的雪。全雪地不必再采样整套庭院材质。
+void pressTownSnow(inout vec3 base,inout float snow,vec3 mapped,float cover,float grit,float dist){
+ if(snow>0.&&dist<360.){
+   float compact=snow*cover*(.67*mapped.g+.46*mapped.b)*(.72+.36*grit)*(1.-smoothstep(160.,360.,dist));
+   base=mix(base,vec3(.23+.16*mapped.b)*(.83+.34*grit),compact);
+   snow-=compact;
+ }
+}
+vec3 townYard(vec2 point,vec3 mapped,vec3 gravel,vec3 aerial,float grit,float wear,float yardCover,float eyeDistance){
  float green=(aerial.g-aerial.r)/max(.11,aerial.g+aerial.r);
- float lawn=smoothstep(.29,.74,yardCover+green*1.65);
+ float lawn=smoothstep(.19,.72,.29+.43*yardCover+green*1.65);
  float stone=dot(gravel,vec3(.28,.55,.17));
  // 村镇硬地由压实灰砾和细土组成。保留影像中偏绿的院子与空地。
  vec3 aggregate=mix(vec3(.26,.26,.246),vec3(.46,.443,.405),clamp(.73*stone+.64*grit-.12,0.,1.));
  aggregate*=.88+.22*wear;
- vec3 turf=mix(vec3(.237,.289,.153),vec3(.409,.427,.256),yardCover)*(.88+.23*grit);
- vec3 mapped=surveyedYard(point);
+ float tufts=clamp(.64*yardCover+.24*grit+.32*(wear-.24),0.,1.);
+ vec3 turf=mix(vec3(.201,.309,.169),vec3(.369,.419,.242),tufts)*(.85+.23*grit+.14*stone);
+ // 修剪过的草坪仍有顺风的浅纹和枯茬。用地表纹理打散米级航空影像的色块。
+ if(eyeDistance<340. && lawn+mapped.r>.01 && mapped.g+mapped.b<.99){
+   vec4 stems=texture(field,windBed*(point-origin)+fract(windBed*origin)+(gravel.rg-.35)*.091);
+   float stubble=smoothstep(.21,.76,.54*stems.r+.23*wear+.23*grit);
+   turf*=mix(vec3(1.),mix(vec3(.87,.90,.89),vec3(1.09,1.06,1.02),stubble),1.-smoothstep(100.,340.,eyeDistance));
+   turf*=1.+(.26*(stems.g-.5)+.19*(stems.a-.5))*(1.-smoothstep(70.,340.,eyeDistance));
+ }
  vec3 c=mix(aggregate,turf,lawn)*(1.-dot(mapped,vec3(1.)));
- vec3 asphalt=mix(vec3(.228,.236,.234),vec3(.330,.332,.306),grit)*(.83+.24*wear);
- vec3 path=mix(vec3(.42,.414,.389),vec3(.54,.524,.477),grit)*(.87+.27*stone);
+ vec3 asphalt=mix(vec3(.188,.197,.204),vec3(.291,.301,.301),grit)*(.83+.24*wear);
+ vec3 path=mix(vec3(.345,.343,.329),vec3(.465,.453,.416),grit)*(.87+.27*stone);
  c+=turf*mapped.r+asphalt*mapped.g+path*mapped.b;
- return surveyColor(c,aerial,.14+.38*smoothstep(50.,430.,eyeDistance));
+ return surveyColor(c,aerial,.14+.23*smoothstep(60.,450.,eyeDistance));
 }
 `;
 
@@ -220,20 +254,29 @@ export const meadowLowTerrain = `
      dry*=mix(1.,groundLight,undergrowth*growth*(1.-snow));
    }
  }
- if(id==8&&snow<.95&&layer==2&&!parking)
-   dry=mix(dry,townYard(xy,ground,islandColor(xy),grain,grain,texture(field,xy*.022).a,d),1.-snow);
+ vec3 townMap=vec3(0.);
+ if(id==8&&baseLayer==2&&!parking&&(layer==2||d<360.)){
+   townMap=surveyedYard(xy);
+   if(layer==2)dry=mix(dry,townYard(xy,townMap,ground,aerialColor,grain,grain,texture(field,xy*.022).a,d),1.-snow);
+ }
 `;
 
 export const meadowTerrain = `
  float grassyRelief=0.;
  float mossHabitat=0.;
- float urbanCover=weight(ids,w,8)*bare*(1.-steep)*(1.-sandCover)*(1.-carpark);
- if(urbanCover>.008){
-   vec3 grain=textureGrad(photoGround,vec3(baseUV,2.),du,dv).rgb;
-   vec3 yard=townYard(xy,grain,aerialColor,clods.r,stones.a,middle.r,dist);
-   col=mix(col,yard,urbanCover);
-   material.response.rg=mix(material.response.rg,vec2(.5),urbanCover*.42);
-   grassyRelief=urbanCover*.027*(clods.a+stones.r)*(1.-smoothstep(30.,100.,dist));
+ float urbanCover=urban*(1.-steep)*(1.-sandCover)*(1.-carpark);
+ if(urbanCover>.008&&(bare>.008||dist<360.)){
+   vec3 mapped=surveyedYard(xy);
+   float yardCover=urbanCover*bare;
+   if(yardCover>.008){
+     vec3 grain=textureGrad(photoGround,vec3(baseUV,2.),du,dv).rgb;
+     float patchiness=clamp(.5*middle.r+.28*stones.r+.22*clods.a,0.,1.);
+     vec3 yard=townYard(xy,mapped,grain,aerialColor,clods.r,stones.a,patchiness,dist);
+     col=mix(col,yard,yardCover);
+     material.response.rg=mix(material.response.rg,vec2(.5),yardCover*.42);
+     grassyRelief=yardCover*(.035*clods.a+.071*stones.r)*(1.-smoothstep(45.,180.,dist));
+   }
+   pressTownSnow(col,snowCover,mapped,urbanCover,clods.r,dist);
  }
  float wild=weight(ids,w,6),farm=weight(ids,w,7),mossHeath=weight(ids,w,5);
  float grassLand=bare*(1.-steep)*(1.-sandCover)*(1.-max(sea,inland))*(1.-carpark)*(1.-hot);
@@ -246,15 +289,17 @@ export const meadowTerrain = `
  float growth=(grassShare+mossHeath*nativeCover)*grassLand;
  if(growth>.012){
    float worked=farm/max(.001,grassShare+mossHeath*nativeCover)*(1.-nativeCover);
+   float exposed=heathExposure(slope,altitude,terrainBend)*(1.-worked);
+   float rugged=smoothstep(.09,.17,slope)*smoothstep(.42,.75,exposed);
+   // 迎风坡的草从土块间长出，随地表起伏打断顺风的长纹。
    vec2 comb=windBed*uvLocal+fract(windBed*origin)+(middle.ra-.5)*.20+(stones.ra-.5)*.07;
-   vec4 stems=texture(field,comb);
+   vec4 stems=texture(field,comb+(clods.ar-.5)*.11*rugged);
    float thatch=stems.a;
    float dry=smoothstep(.17,.86,.41*macro.r+.33*middle.r+.16*stems.r+.10*clods.a);
    float dampTuft=smoothstep(.44,.73,.48*middle.g+.34*stones.r+.18*macro.a);
    float pasture=dot(aerialColor,vec3(.25,.57,.18));
    float footprint=max(length(du),length(dv))/.29;
    float colony=meadowPatch(xy,footprint);
-   float exposed=heathExposure(slope,altitude,terrainBend)*(1.-worked);
    float tuft=smoothstep(.22,.77,.58*stems.r+.25*thatch+.17*stones.r);
    vec3 canopy=groundPlants(colony,dry,tuft,exposed,habitat,dist);
    vec3 fieldInfo=vec3(0.);
@@ -266,31 +311,33 @@ export const meadowTerrain = `
    canopy*=.92+.14*middle.r+.09*thatch+clamp((pasture-.32)*.54,-.12,.19);
    col=mix(col,canopy,growth*(.93-.41*smoothstep(95.,1150.,dist)));
    float cut=worked*fieldInfo.x;
-   float nearLeaves=1.-smoothstep(38.,115.,dist);
+   float nearLeaves=1.-smoothstep(16.,63.,dist);
    if(nearLeaves*growth>.01){
-     vec2 base=uvLocal*.70+fract(origin*.70)+(stones.ra-.5)*.09+(middle.ra-.5)*.36;
-     float lengthScale=(1.-.75*cut)*(1.-.50*habitat.r)*mix(.78,1.12,tuft);
-     vec2 ray=vec2(V.x,-V.z)*(.115/max(V.y,.19))*.70*lengthScale;
-     vec2 dx=du*(.70*.484375/.29),dy=dv*(.70*.484375/.29);
-     vec3 turf=col*(.60+.17*clods.r+.09*cut+.10*habitat.r);
-     float plantTint=clamp(.48+.24*exposed+.40*nativeCover+.38*cut,0.,.94);
-     float trimmed=max(cut,habitat.r*.78);
-     for(int i=0;i<4;i++){
-       float height=(float(i)+.5)*.25;
-       vec2 offset=vec2(i%2,i/2)*.5;
-       vec2 uv=offset+.0078125+fract(base+height*ray)*.484375;
-       vec3 slice=textureGrad(photoGround,vec3(uv,12.),dx,dy).rgb;
-       vec2 leaf=slice.gb/max(slice.r,.01);
-       float pigment=smoothstep(.21,.86,.42*leaf.x+.53*dry+.19*(thatch-.5)+autumn*.22-dampTuft*.11);
-       vec3 strand=mix(vec3(.270,.340,.178),vec3(.647,.602,.364),pigment);
-       strand=mix(strand,canopy*(.81+.34*leaf.y),plantTint);
-       strand*=.71+.35*leaf.y+.27*height;
-       float coverage=1.-pow(1.-clamp(slice.r,0.,1.),1.4/(.38+.62*clamp(V.y,0.,1.)));
-       turf=mix(turf,strand,coverage*(1.-trimmed*smoothstep(.35,1.,height)*.76));
-     }
-     col=mix(col,turf,growth*nearLeaves);
+     // 跨边界直接用重复采样，避免斜视时较粗的 mip 混到别的叶层。
+     vec2 bed=uvLocal*.43+fract(mod(origin,100.)*.43)+(stones.ra-.5)*.044+(middle.ra-.5)*.16;
+     vec3 leaf=textureGrad(photoGround,vec3(bed,12.),du*(.43/.29),dv*(.43/.29)).rgb;
+     float dryLeaf=leaf.g-.48*leaf.r;
+     float glint=leaf.b-.51*leaf.r;
+     float windrow=(thatch-.5)*.14+(tuft-.5)*.11;
+     float lowSun=(1.-smoothstep(.19,.34,sun.y))*daylight;
+     float hummock=smoothstep(.29,.74,.45*clods.r+.36*stones.a+.19*stems.r);
+     float closeView=1.-smoothstep(4.,13.,dist);
+     float shade=.89+.16*leaf.r+(.75-.23*rugged)*glint+windrow+.13*(clods.r-.5);
+     shade+=closeView*(.11*(leaf.r-.57)+.06*glint+.19*(hummock-.5));
+     vec3 straw=vec3(.164,.095,.029)*dryLeaf*(1.-.72*cut-.26*habitat.g);
+     // 低日角时，草甸朝天的宽叶仍接收天空散射。压低叶根，保留草沟的暗部。
+     vec3 fill=vec3(.22,.31,.42)*lowSun*closeView*(1.-winter);
+     vec3 blades=col*(shade+fill)+straw;
+     // 裸岩坡的薄土上，根丛之间留出褐灰石隙。
+     float gravel=rugged*(1.-smoothstep(.28,.51,.41*clods.a+.27*clods.g+.32*stones.r));
+     vec3 earth=mix(substrate,vec3(.235,.188,.132),.73)*(.54+.64*clods.r);
+     blades=mix(blades,earth,gravel*.88);
+     col=mix(col,blades,growth*nearLeaves);
+     // 掠视时一个像素跨过几簇草，滤掉草根起伏产生的细长亮边。
+     float relief=1.-rugged*smoothstep(.04,.27,footprint);
+     grassyRelief+=growth*nearLeaves*relief*((.033+.084*rugged)*hummock+.026*clods.g-.045*gravel+.003*closeView*glint);
    }
-   col*=1.+growth*(.12*(thatch-.5)+.09*(stones.a-.5))*(1.-smoothstep(65.,240.,dist));
+   col*=1.+growth*(.16*(thatch-.5)+.11*(stones.a-.5))*(1.-smoothstep(65.,240.,dist));
    material.response.rg=mix(material.response.rg,vec2(.5),growth*.66);
    material.response.a=mix(material.response.a,.98,growth*.86);
    material.response.b=mix(material.response.b,.63+.32*tuft,habitat.g*(1.-habitat.r)*growth);

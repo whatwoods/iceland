@@ -32,7 +32,11 @@ function markedBends(roads, s, arcs) {
       if ((s.half + .85) * tangent <= Math.max(a.span, reach)) continue;
       const x = q.x + (dir > 0 ? q.dx : 0), y = q.y + (dir > 0 ? q.dy : 0);
       const vx = dir * 2 * q.dx / q.len + a.dx, vy = dir * 2 * q.dy / q.len + a.dy;
-      (bends ??= []).push({ x, y, vx, vy, sign: Math.sign(a.inside), dir, reach, tangent });
+      // 内侧白线在平分线处相接。用相切的圆弧收口，给外侧砾肩保留至少一截宽度。
+      const inset = Math.min(.25, s.half * .11), sin = a.turn / 2;
+      const radius = Math.min(2.4, .36 / (1 - Math.sqrt(1 - sin * sin)));
+      const begin = (s.half - inset + radius) * tangent, length = radius * sin;
+      (bends ??= []).push({ x, y, vx, vy, sign: Math.sign(a.inside), dir, reach, tangent, begin, length, radius, inset });
     }
   }
   return bends;
@@ -150,6 +154,69 @@ function guidePaths(route) {
 // 隧道内壁的拱形断面：横向按半宽，纵向是米。
 const arch = [[-1, 0], [-1, 2.3], [-.93, 3.35], [-.75, 4.15], [-.45, 4.72], [0, 4.92], [.45, 4.72], [.75, 4.15], [.93, 3.35], [1, 2.3], [1, 0]];
 
+// 原索引已按地图格排列。连续 128 个三角形为一块，不改接缝、路口和引导带的覆盖次序。
+const block = 128 * 3;
+function* roadBounds(geometry, boxes) {
+  const index = geometry.index.array, p = geometry.attributes.position.array;
+  const bounds = new T.Box3();
+  let n = 0;
+  for (let offset = 0; offset < index.length; offset += block) {
+    const end = Math.min(offset + block, index.length);
+    let lo = index[offset], hi = lo;
+    for (let i = offset + 1; i < end; i++) {
+      if (index[i] < lo) lo = index[i];
+      if (index[i] > hi) hi = index[i];
+    }
+    // 断面、护坡和隧道内衬复用相邻顶点。扫连续顶点区间，额外包含的点只会扩大包围盒。
+    const box = boxes[n] ??= new T.Box3();
+    let x = Infinity, y = Infinity, z = Infinity, X = -Infinity, Y = -Infinity, Z = -Infinity;
+    for (let j = lo * 3; j <= hi * 3; j += 3) {
+      const a = p[j], b = p[j+1], c = p[j+2];
+      if (a < x) x = a; if (a > X) X = a;
+      if (b < y) y = b; if (b > Y) Y = b;
+      if (c < z) z = c; if (c > Z) Z = c;
+    }
+    box.min.set(x, y, z);
+    box.max.set(X, Y, Z);
+    bounds.union(box.expandByScalar(.1));
+    if ((++n & 15) === 0) yield;
+  }
+  boxes.length = n;
+  geometry.userData.boxes = boxes;
+  geometry.boundingSphere = bounds.getBoundingSphere(new T.Sphere());
+}
+
+// 主镜头、后视镜、镜面和车漆探针各自裁剪。Three r187 的 BatchedMesh 在
+// WebGL 多段绘制中以字节为起点、以索引数为长度。无扩展的设备由渲染器逐段提交。
+function roadMesh(material) {
+  const mesh = new T.BatchedMesh(64, 0, 0, material);
+  const matrix = new T.Matrix4(), frustum = new T.Frustum();
+  mesh.frustumCulled = false;
+  mesh.onBeforeRender = (renderer, scene, camera, geometry) => {
+    mesh._multiDrawCount = 0;
+    if (!geometry.index) return;
+    const index = geometry.index, boxes = geometry.userData.boxes;
+    const starts = mesh._multiDrawStarts, counts = mesh._multiDrawCounts;
+    const gap = renderer.extensions.has('WEBGL_multi_draw') ? 2 * block : Math.max(3 * block, index.count / 64);
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+    frustum.setFromProjectionMatrix(matrix, camera.coordinateSystem, camera.reversedDepth);
+    let n = 0, start = 0, end = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      if (!frustum.intersectsBox(boxes[i])) continue;
+      const offset = i * block;
+      // 画掉小空隙比增加调用更便宜。超出容量时把余下可见块并入最后一段。
+      if (!n || (offset - end > gap && n < starts.length)) {
+        start = offset;
+        starts[n++] = start * index.array.BYTES_PER_ELEMENT;
+      }
+      end = Math.min(offset + block, index.count);
+      counts[n - 1] = end - start;
+    }
+    mesh._multiDrawCount = n;
+  };
+  return mesh;
+}
+
 // 横断面的外两条带是路肩，纵坐标以米累计，虚线不会跟随浮动原点移动。
 export function pavement(scene, world, jobs, climate) {
   // 引道末段的纵坡还会采样桥隧另一头的高程。长直引道够远时，短桥也可能越过地形混合线。
@@ -187,8 +254,8 @@ export function pavement(scene, world, jobs, climate) {
       }`,
     fragmentShader: pavementGLSL,
   });
-  const mesh = new T.Mesh(new T.BufferGeometry(), material);
-  mesh.frustumCulled = false;
+  const mesh = roadMesh(material);
+  const boxes = [[], []];
   scene.add(mesh);
   let navigation = null, guide = null, paths;
   let tag = '',
@@ -391,6 +458,11 @@ export function pavement(scene, world, jobs, climate) {
       const n = Math.ceil(s.len / (capital && distance > 420 ? 32 : 16)) * (shaped && distance < 220 ? 2 : 1);
       const arcs = roadArcs(ground.roads, s);
       const bends = shaped && highT > lowT && markedBends(ground.roads, s, arcs);
+      // 无后续道路的院内支路，最后六米由柏油过渡到碎石。长直段需要在过渡起点插一行。
+      const yard = attr[6] === 'service' && !attr[2] && !attr[4] && !attr[5] && !e.street &&
+        e.length > 15 + (approachA?.cut || 0) + (approachB?.cut || 0);
+      const apronA = yard && s.along < 6 && ground.roads.links[e.a].length === 1;
+      const apronB = yard && e.length - s.along - s.len < 6 && ground.roads.links[e.b].length === 1;
       rows.length = heights.length = tilts.length = 0;
       if (highT > lowT) {
         rows.push(lowT);
@@ -411,13 +483,26 @@ export function pavement(scene, world, jobs, climate) {
           t0 = t1;
           h0 = h1;
         }
-        if (bends) for (const bend of bends) for (const d of [s.half, s.half + .55, s.half + .85]) {
-          const u = (d * bend.tangent - bend.reach) / s.len;
-          const t = bend.dir > 0 ? 1 - u : u;
-          if (t > lowT && t < highT && !rows.some(q => Math.abs(t - q) * s.len < .05))
-            rows.splice(rows.findIndex(q => q > t), 0, t);
+        if (bends) for (const bend of bends) {
+          const { begin, length, tangent } = bend;
+          for (const d of [s.half * tangent, (s.half + .55) * tangent, (s.half + .85) * tangent,
+            begin, begin - length / 3, begin - 2 * length / 3, begin - length]) {
+            const u = (d - bend.reach) / s.len;
+            const t = bend.dir > 0 ? 1 - u : u;
+            if (t > lowT && t < highT && !rows.some(q => Math.abs(t - q) * s.len < .05))
+              rows.splice(rows.findIndex(q => q > t), 0, t);
+          }
         }
         addArcRows(rows, s, arcs, distance < 350 ? .018 : distance < 800 ? .12 : .45);
+        if (apronA || apronB) {
+          const add = at => {
+            const t = (at - s.along) / s.len;
+            if (t > lowT && t < highT && !rows.some(q => Math.abs(q - t) * s.len < .06))
+              rows.splice(rows.findIndex(q => q > t), 0, t);
+          };
+          if (apronA) add(6);
+          if (apronB) add(e.length - 6);
+        }
       }
       const start=lowT>0?left:roadJoinNormal(ground.roads,s,false,left);
       const end=highT<1?left:roadJoinNormal(ground.roads,s,true,left);
@@ -430,6 +515,10 @@ export function pavement(scene, world, jobs, climate) {
       const to = approachB?.fade ? e.length - approachB.cut : Infinity;
       function fadeAt(station) {
         if (attr[2] || attr[5] || attr[4]) return 0;
+        if ((apronA && station <= 6.001) || (apronB && e.length - station <= 6.001)) {
+          const distance = Math.min(apronA ? station : 6, apronB ? e.length - station : 6);
+          return .06 + .10 * Math.max(0, 1 - distance / 6);
+        }
         return .03 * Math.max(0, 1 - Math.min(station - from, to - station) / 9);
       }
       function ribbon(low, high, y0, y1, materialId) {
@@ -477,7 +566,7 @@ export function pavement(scene, world, jobs, climate) {
             ground.roadSection(s, t, sign, profile, center);
             const rim = s.half + profile.shoulder, reach = profile.fillWidth;
             // 重叠处的内侧路肩仍是通车面，沿用路口柏油的横向范围。分开后再显出边线和砾肩。
-            const paintHalf = fork?.sign === sign ? s.half + (rim / .88 - s.half) * (1 - profile.shapeWeight) : s.half;
+            let paintHalf = fork?.sign === sign ? s.half + (rim / .88 - s.half) * (1 - profile.shapeWeight) : s.half;
             offsets[0] = 0;
             offsets[1] = s.half;
             offsets[2] = offsets[3] = rim;
@@ -505,7 +594,15 @@ export function pavement(scene, world, jobs, climate) {
             if (bends) for (const b of bends) if (b.sign === sign) {
               const cross = sign * (nx * b.vx + ny * b.vy);
               const dist = (b.x - px) * b.vx + (b.y - py) * b.vy;
-              if (cross > .001 && dist > 0) cut = Math.min(cut, dist / cross);
+              if (cross <= .001 || dist <= 0) continue;
+              const width = dist / cross;
+              cut = Math.min(cut, width);
+              // 相邻短段也可能在转弯。用这一行实际到平分线的距离，两支圆弧才在同一点相接。
+              const along = width * b.tangent;
+              if (along >= b.begin) continue;
+              const u = Math.min(b.length, b.begin - along);
+              const offset = b.radius - Math.sqrt(b.radius * b.radius - u * u);
+              paintHalf = Math.max(paintHalf, s.half + offset * s.half / (s.half - b.inset));
             }
             // 两侧重叠几厘米，吸收角平分线两侧的离散采样误差。
             const limit = cut < Infinity ? cut + .025 : innerLimit(arcs, s, t, sign);
@@ -772,19 +869,21 @@ export function pavement(scene, world, jobs, climate) {
     lanes.fill(positions.length / 3, 0);
     // 大城离场时分次归还后台数组，避免把多次大块拷贝挤在提交之前。
     for (const buffer of buffers[staging]) if (buffer.trim()) yield;
-    if (id !== sequence) return;
-    if (world.geo.version !== version || world.spring !== spring || climate.u.detailLevel.value !== tier) {
-      tag = '';
-      return;
-    }
     const g = new T.BufferGeometry();
     g.setAttribute('position', positions.attribute());
     g.setAttribute('section', section.attribute());
     g.setAttribute('crossSection', lanes.attribute());
     g.setIndex(indices.attribute());
+    yield* roadBounds(g, boxes[staging]);
+    if (id !== sequence) return;
+    if (world.geo.version !== version || world.spring !== spring || climate.u.detailLevel.value !== tier) {
+      tag = '';
+      return;
+    }
     staging = 1 - staging;
     mesh.geometry.dispose();
     mesh.geometry = g;
+    mesh.boundingSphere = g.boundingSphere;
     anchor = [x, y];
     last = { version, spring, table, routeVersion };
   }

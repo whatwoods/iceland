@@ -40,6 +40,7 @@ function roof(u) {
   return 2.3;
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const refreshDistance = 48;
 const widths = (s) => s.half + (s.edge.street || s.edge.access ? 0 : .85);
 const across = (s, x, y) => ((x - s.x) * s.dy - (y - s.y) * s.dx) / s.len;
 const along = (s, x, y) => clamp(((x - s.x) * s.dx + (y - s.y) * s.dy) / (s.len * s.len), 0, 1);
@@ -53,10 +54,13 @@ export function clearance(ground, near) {
   let keep = 1, lift = 0, qx = Infinity, qy = 0, houses = [], marks = [];
   const nearest = {};
   return (c, eye, dt, snap = false, halfView = .2) => {
-    if (near && Math.hypot(c.x - qx, c.y - qy) > 48) {
+    if (near && Math.hypot(c.x - qx, c.y - qy) > refreshDistance) {
       qx = c.x;
       qy = c.y;
       [houses, marks] = near(qx, qy);
+      // 下一次取候选前，车最多再走 refreshDistance。保留 boom 的 12 米机位余量。
+      houses = houses.filter(([x,y,w,h]) =>
+        Math.abs(x - qx) <= w + h + 12 + refreshDistance && Math.abs(y - qy) <= w + h + 12 + refreshDistance);
     }
     const dx = eye.x - c.x, dy = eye.y - c.y, length = Math.hypot(dx, dy);
     if (length < .01) return;

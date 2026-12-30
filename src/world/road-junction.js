@@ -777,9 +777,26 @@ export function junctionGuide(ground, s, t, x, y) {
   return Number.isFinite(top) ? Math.max(grade + .056, top + .096) : grade + .056;
 }
 
+// 车辆和轮胎反复查询同一片路口。只给实际接触的网格建包围盒，随网格一起回收。
+function faceBounds(verts, faces) {
+  const bounds = new Float32Array(faces.length * 4);
+  for (let i = 0; i < faces.length; i++) {
+    const face = faces[i], a = verts[face[0]], b = verts[face[1]], c = verts[face[2]];
+    // 路口用局部坐标，外放 1 cm 覆盖重心坐标的边界容差和单精度舍入。
+    bounds[4 * i] = Math.min(a.x, b.x, c.x) - .01;
+    bounds[4 * i + 1] = Math.max(a.x, b.x, c.x) + .01;
+    bounds[4 * i + 2] = Math.min(a.y, b.y, c.y) - .01;
+    bounds[4 * i + 3] = Math.max(a.y, b.y, c.y) + .01;
+  }
+  return bounds;
+}
+
 export function junctionSurface(roads, segment, t, x, y, ground, result) {
   if (!segment) return null;
   const edge = segment.edge, last = edge.segs[edge.segs.length - 1];
+  // 短接线和螺旋引桥会绕回端点附近。超出裁剪里程后已经由独立路面承载。
+  const station = segment.along + t * segment.len;
+  if (Math.min(station, edge.length - station) > maxCut + .05) return null;
   const ax = x - edge.originX, ay = y - edge.originY;
   const bx = x - last.x - last.dx, by = y - last.y - last.dy;
   const nearStart = ax * ax + ay * ay <= bx * bx + by * by;
@@ -787,19 +804,21 @@ export function junctionSurface(roads, segment, t, x, y, ground, result) {
     const start = i === 0 ? nearStart : !nearStart;
     const dx = start ? ax : bx, dy = start ? ay : by;
     if (Math.max(Math.abs(dx), Math.abs(dy)) > maxCut + 12) continue;
-    const plan = outline(roads, start ? edge.a : edge.b,true);
-    if (!plan?.ring.length || Math.hypot(dx, dy) > plan.extent) continue;
-    // 短接线和螺旋引桥会绕回端点附近。超出裁剪里程后已经由独立路面承载。
-    const arm = plan.arms.find(a => a.edge === edge && a.dir === (start ? 1 : -1));
-    const station = segment.along + t * segment.len;
     const d = start ? station : edge.length - station;
+    const arm = ground.sectionJoins(edge)[start ? 0 : 1];
     if (d > arm.cut + .05) continue;
-    const { verts, faces, walkFaces } = layout(plan, ground);
+    const plan = outline(roads, start ? edge.a : edge.b, true);
+    if (!plan?.ring.length || Math.hypot(dx, dy) > plan.extent) continue;
+    const geometry = layout(plan, ground);
+    const { verts, faces, walkFaces } = geometry;
+    const bounds = geometry.bounds ??= faceBounds(verts, faces);
     for (let i = faces.length - 1; i >= 0; i--) {
-      const [ia, ib, ic] = faces[i];
-      const a = verts[ia],
-        b = verts[ib],
-        c = verts[ic],
+      const k = i * 4;
+      if (dx < bounds[k] || dx > bounds[k + 1] || dy < bounds[k + 2] || dy > bounds[k + 3]) continue;
+      const face = faces[i];
+      const a = verts[face[0]],
+        b = verts[face[1]],
+        c = verts[face[2]],
         w = barycentric(a, b, c, dx, dy);
       if (w) {
         if (result) {

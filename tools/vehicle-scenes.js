@@ -112,3 +112,94 @@ window.vehicleTest = async (id,tests) => {
   for (const geo of [...Object.values(model.geo),...Object.values(model.wheelGeo)]) geo.dispose();
   return frames;
 };
+
+// 让实车匀速驶过纯色平面，排除路面纹理本身随里程变化的干扰。
+window.continuity = async () => {
+  const { createPost } = await import('../src/render/index.js');
+  const { shadowGLSL } = await import('../src/world/climate.js');
+  const { alignShadow, townShadow } = await import('../src/world/town-shadow.js');
+  const { wetMirror } = await import('../src/world/wet-mirror.js');
+  const v = new Vehicle(ground,run(carGeometry(await loadCar('D'))),'D',env);
+  v.customize({});
+  v.heading=Math.PI; v.h=0; v.travel.fill(0);
+  v.body.traverse(o => o.layers.enable(4));
+  stage.visible=false;
+  gl.setSize(576,320);
+  gl.shadowMap.autoUpdate=false;
+  Object.assign(light.shadow.camera,{left:-34,right:34,top:34,bottom:-34,near:.25,far:200});
+  light.shadow.camera.updateProjectionMatrix();
+  light.shadow.mapSize.set(768,768);
+  const eye=new T.PerspectiveCamera(54,576/320,.22,62000), post=createPost(gl), ctx=gl.getContext();
+  env.setTime(15); env.setWeather('clear'); env.update(0,411000,401000);
+  const u=env.u, dir=u.keyDir.value.set(.45,.67,.5).normalize();
+  const road=new T.Mesh(new T.PlaneGeometry(80,140).rotateX(-Math.PI/2),new T.ShaderMaterial({
+    uniforms:u,
+    vertexShader:'varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}',
+    fragmentShader:shadowGLSL+'varying vec3 p; void main(){gl_FragColor=vec4(vec3(.06+.14*castVisibility(p)),1.);}',
+  }));
+  scene.add(v.body,road);
+  const draw=townShadow(gl,scene,{root:stage,hasBuildings:true,revision:0},u);
+  const pixels=new Uint8Array(154*69*4), prev=pixels.slice(), results=[];
+  for (const tier of [0,1,2]) {
+    gl.shadowMap.enabled=tier>0;
+    v.setLowDetail(!tier);
+    u.nearShadow.value=+(tier>0);
+    post.setTier({on:tier>0,taa:tier===2,samples:tier===1?4:0,bloom:3,pixels:Infinity});
+    post.carBox(v); post.reset();
+    let changes=0, contrast=255;
+    for (let i=0;i<13;i++) {
+      v.y=-i*29/30;
+      v.draw(0,0,0);
+      const at=v.body.position;
+      alignShadow(light.target.position,at,dir,light.shadow.camera,768);
+      light.position.copy(light.target.position).addScaledVector(dir,90);
+      gl.shadowMap.needsUpdate=!!tier&&i%2===0;
+      u.shadowDepth.value=light.shadow.map?.depthTexture||null;
+      eye.position.set(0,2.83,at.z-7.3);
+      eye.lookAt(0,1.5,at.z+.5); eye.updateMatrixWorld();
+      draw(v,0,0,tier===2&&i>=6);
+      post.render(scene,eye,v.body,{dt:1/30,time:0,daylight:u.daylight.value});
+      ctx.readPixels(225,8,154,69,ctx.RGBA,ctx.UNSIGNED_BYTE,pixels);
+      if (i>=5) {
+        let lo=255,hi=0;
+        for(let k=1;k<pixels.length;k+=4) {
+          lo=Math.min(lo,pixels[k]); hi=Math.max(hi,pixels[k]);
+          if(Math.abs(pixels[k]-prev[k])>14) changes++;
+        }
+        contrast=Math.min(contrast,hi-lo);
+      }
+      prev.set(pixels);
+    }
+    results.push({tier,changes:changes/8,contrast});
+  }
+  Object.assign(u,{ origin:{value:new T.Vector2()}, roadMirror:{value:null}, roadPlane:{value:new T.Vector4()},
+    roadMatrix:{value:new T.Matrix4()}, roadMirrorOn:{value:0}, lakeMirror:{value:null}, reflecting:{value:false}, mirrorHeight:{value:0} });
+  const wet=wetMirror(gl,scene,u,u,road);
+  wet(eye,{h:0,tx:0,tz:1,slope:0},0,v.body.position.z,true,2,420,true);
+  const rt=u.roadMirror.value.renderTarget, values=new Float32Array(rt.width*rt.height*4);
+  gl.setRenderTarget(rt);
+  ctx.readPixels(0,0,rt.width,rt.height,ctx.RGBA,ctx.FLOAT,values);
+  gl.setRenderTarget(null);
+  let visible=0, bad=0;
+  for(let i=0;i<values.length;i+=4) {
+    if(values[i+3]>.5) visible++;
+    if(!Number.isFinite(values[i]+values[i+1]+values[i+2]+values[i+3])||values[i+3]>1.001) bad++;
+  }
+  // 座舱隐藏的雨刷和外壳也必须参与车影。改悬挂时轮轴相对车身改变，缓存要失效。
+  v.setInside({group:new T.Group(),turn(){}});
+  const detail=v.panels.detail, render=gl.renderBufferDirect;
+  const shadows=[];
+  gl.renderBufferDirect=function(camera,scene,g,m,object) {
+    if(object===detail && m.isMeshDepthMaterial) shadows.push(Math.min(g.index.count,g.drawRange.count));
+    return render.apply(this,arguments);
+  };
+  try {
+    for (const lift of [0,0,.11]) {
+      v.lift=lift;
+      v.wiperSound=1;
+      v.draw(0,0,0);
+      draw(v,0,0,true);
+    }
+  } finally { gl.renderBufferDirect=render; }
+  return {results,visible,bad,shadows,full:detail.geometry.index.count,inside:detail.geometry.drawRange.count,error:ctx.getError()};
+};

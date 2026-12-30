@@ -88,16 +88,33 @@ float buildingPCF(sampler2D sm,vec2 size,float intensity,float bias,float radius
 #endif
 `;
 
+// 实例的父节点只作浮动原点平移。BoxGeometry 的 X/Z 负面绕 Y 轴翻转，
+// Y 负面绕 X 轴翻转；和完整模型保持相同的对角线及三角形绕序。
+function boxFaces(shader) {
+  shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `
+    #include <uv_vertex>
+    vec3 facePosition=position,faceNormal=normal;
+    vec3 toEye=cameraPosition-modelMatrix[3].xyz-instanceMatrix[3].xyz;
+    if(!isOrthographic && dot(toEye,mat3(instanceMatrix)*normal)<0.){
+      faceNormal=-normal;
+      facePosition*=normal.y!=0.?vec3(1.,-1.,-1.):vec3(-1.,1.,-1.);
+    }
+    #define position facePosition
+    #define normal faceNormal
+    `);
+}
+
 // 踏步、烟囱、檐沟、栏杆：按米铺一层污渍，朝上的面冬天积雪。
 export function fittingMaterial(climate) {
   const material = new T.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
+    boxFaces(shader);
     for (const name of ['field', 'winter', 'wetness']) shader.uniforms[name] = climate.u[name];
     shader.vertexShader = 'varying vec2 stain;varying float upward;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `
         #include <begin_vertex>
         vec3 metre=position*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-        stain=(abs(normal.y)>.5?metre.xz:vec2(metre.x+metre.z,metre.y*.6))*.52+fract(instanceMatrix[3].xz*vec2(.137,.071));
+        stain=(abs(normal.y)>.5?metre.xz:vec2(metre.x+metre.z,metre.y*.6))*.52+fract(instanceMatrix[3].xz*vec2(27.,14.)/192.);
         upward=normal.y;`);
     shader.fragmentShader = 'varying vec2 stain;varying float upward;uniform sampler2D field;uniform float winter,wetness;\n' +
       shader.fragmentShader.replace('#include <color_fragment>', `
@@ -113,6 +130,7 @@ export function fittingMaterial(climate) {
 export function buildingMaterial(climate, maps) {
   const material = new T.MeshLambertMaterial();
   material.onBeforeCompile = (shader) => {
+    boxFaces(shader);
     for (const name of ['linearOutput','daylight','sun','cloud','skyK','wetness','cloudPhoto','field','carReflection','localReflection','reflectionCenter'])
       shader.uniforms[name] = climate.u[name];
     shader.uniforms.clapboard = { value: maps };

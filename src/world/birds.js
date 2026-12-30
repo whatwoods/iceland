@@ -10,12 +10,14 @@ const beat = { gull:3.35, puffin:6.7, plover:5.25 };
 
 // 以落脚点为椭圆的一端，离巢和归巢共用切线，落地前减速。沿途预采高度，避免绕崖时穿山。
 function arc(a, phase, p) {
-  const u = phase*tau;
-  const x = a.radius*Math.sin(u)+a.offset*(1-ease(phase/.19)), y = a.span*(1-Math.cos(u));
+  const u = phase*tau, sn = Math.sin(u), cs = Math.cos(u);
+  const x = a.radius*sn+a.offset*(1-ease(phase/.19)), y = a.span*(1-cs);
   p.x = a.x0+x*a.cs-y*a.sn;
   p.y = a.y0+x*a.sn+y*a.cs;
-  p.angle = Math.atan2(a.radius*Math.cos(u)*a.cs-a.span*Math.sin(u)*a.sn,
-    a.radius*Math.cos(u)*a.sn+a.span*Math.sin(u)*a.cs);
+  if (p!==a) return; // 预采净空只用位置。
+  const dx = a.radius*cs, dy = a.span*sn;
+  p.angle = Math.atan2(dx*a.cs-dy*a.sn,dx*a.sn+dy*a.cs);
+  p.tangent = Math.hypot(dx,dy);
 }
 function nest(ground, kind, x, y, heading, seed, soaring) {
   const gull = kind === 'gull', plover = kind === 'plover';
@@ -26,7 +28,7 @@ function nest(ground, kind, x, y, heading, seed, soaring) {
     cs:Math.cos(heading), sn:Math.sin(heading), angle:Math.PI/2-heading, pitch:0, bank:0,
     fly:0, fold:soaring ? 0 : 1, cycle:seed, time:0, graze:0, look:0, stride:0, walk:0, offset:0, call:0, phase:soaring ? seed : 0,
     soaring, launching:!soaring, airborne:soaring, wait:6+seed*23, lap:tau*radius/(gull ? 10 : plover ? 8.1 : 14.8),
-    altitude:(gull ? 9 : plover ? 3.8 : 6)+seed*3, clear:0, approach:false, glide:soaring ? 1 : 0, brake:0,
+    altitude:(gull ? 9 : plover ? 3.8 : 6)+seed*3, clear:0, groundZ:base, tangent:0, approach:false, glide:soaring ? 1 : 0, brake:0,
   };
   const p = {};
   for (let i=0; i<16; i++) {
@@ -74,8 +76,7 @@ function fly(a, car, ground, dt, wind, day) {
     forage(a,ground,dt,dx,dy,pass);
     return;
   }
-  const plover = a.bird==='plover', puffin = a.bird==='puffin';
-  const pace = 1+wind*.12*Math.cos(a.angle+.38);
+  const pace = flightPace(a,wind);
   // 已经快落地也要允许复飞，抬高、展翅、解除减速各有自己的时间，不能跳到巡航高度。
   if (dt>0 && a.approach && danger) a.approach = false;
   let phase = a.phase+dt*pace/a.lap;
@@ -108,36 +109,46 @@ function fly(a, car, ground, dt, wind, day) {
   if (a.launching && phase<.11) along *= 1-(1-phase/.11)**2;
   if (phase>.89) along += a.brake*(1-phase)*(1-(1-phase)/.11)**2;
   arc(a,along,a);
-  const flap = puffin ? .97 : plover ? .78 : ease(.46+.82*Math.sin(1.47*a.time+a.seed*tau)-wind*.48);
-  a.fly = Math.max(1-glide,flap);
   a.cycle += beat[a.bird]*dt*(.94+.14*a.seed+.16*(1-glide));
   const spread = Math.min(a.launching ? ease(phase/.032) : 1,a.approach ? ease((1-phase)/.032) : 1);
   a.fold = Math.max(1-spread,a.fold-dt*4.6);
   a.graze *= Math.max(0,1-dt*9);
   a.look *= Math.max(0,1-dt*5);
+  const speed = Math.hypot(vx,vy);
+  const lift = speed>6 && danger ? 3*ease((1.2-Math.hypot(car.x-a.x,car.y-a.y)/speed)/.94) : 0;
+  const last = a.evade || 0;
+  a.evade = Math.max(last-3*dt,Math.min(last+10*dt,lift));
+  a.groundZ = ground.height(a.x,a.y);
+  flightPose(a,pace,wind,dt);
+}
+
+function flightPace(a,wind) {
+  return 1+wind*.12*Math.cos(a.angle+.38);
+}
+
+// 渲染时风速和朝向可能已变。只重算姿态与离地高度，不再推进航迹。
+function flightPose(a,pace,wind,dt) {
+  const plover = a.bird==='plover', puffin = a.bird==='puffin';
+  const glide = a.glide, phase = a.phase, z = a.groundZ;
+  const flap = puffin ? .97 : plover ? .78 : ease(.46+.82*Math.sin(1.47*a.time+a.seed*tau)-wind*.48);
+  a.fly = Math.max(1-glide,flap);
   // 椭圆沿逆时针绕行，内翼下压。按实际向心加速度侧倾，降落前减小俯角、抬头展翼。
-  const u = tau*along;
-  const radius = Math.hypot(a.radius*Math.cos(u),a.span*Math.sin(u));
-  const inward = (tau*pace/a.lap)**2*a.radius*a.span/radius;
+  const inward = (tau*pace/a.lap)**2*a.radius*a.span/a.tangent;
   a.bank = -glide*(Math.atan(inward/9.81)+.063*wind*Math.sin(a.time*2.31));
   const flare = a.approach ? .16*(1-ease(glide/.27)) : 0;
   const pitch = ((a.approach ? .165 : -.28)*Math.sin(Math.PI*glide) - .065*a.fly - flare)*(1-a.fold);
   a.pitch += (pitch-a.pitch)*Math.min(1,dt*9);
   const height = a.altitude+a.clear+1.15*Math.sin(phase*tau*2+a.seed)+wind*.73*Math.cos(a.time*1.74);
-  const z = ground.height(a.x,a.y);
   const rise = 1-a.fold;
   const base = a.h0+(z-a.h0)*(1-ease(glide/.17));
-  const speed = Math.hypot(vx,vy);
-  const lift = speed>6 && danger ? 3*ease((1.2-Math.hypot(car.x-a.x,car.y-a.y)/speed)/.94) : 0;
-  const last = a.evade || 0;
-  a.evade = Math.max(last-3*dt,Math.min(last+10*dt,lift));
   a.h = Math.max(z+a.evade,z+1.7*glide,base+height*glide+(plover || puffin ? .22 : .44)*rise*(1-glide));
 }
 
 export function birds(ground,climate) {
   const { geo,roads } = ground;
   const list = [];
-  let stamp = '', flocks = new Map(), summer = false;
+  let cellX, cellY, lastSeason, flocks = new Map(), summer = false;
+  let terrain, bed, spring, focusX, focusY;
   function spawn(x,y,seed,summer) {
     const coast = geo.coastDistance(x,y), type = geo.type(x,y);
     const shore = Math.abs(coast)<310 && (type===0 || type===4 || type===6 || type===7);
@@ -190,9 +201,11 @@ export function birds(ground,climate) {
   function update(car,season,dt) {
     if (!geo.coastDistance) return;
     const ix = Math.floor(car.x/188), iy = Math.floor(car.y/188);
-    const key = [ix,iy,season].join(',');
-    if (stamp!==key) {
-      stamp = key;
+    const changed = cellX!==ix || cellY!==iy || lastSeason!==season;
+    if (changed) {
+      cellX=ix;
+      cellY=iy;
+      lastSeason=season;
       const previous = flocks;
       if (summer !== (season==='summer')) previous.clear();
       summer = season==='summer';
@@ -206,6 +219,14 @@ export function birds(ground,climate) {
         list.push(...group);
       }
     }
+    // 物理步与随后的零时长绘制共用飞行采样。切格、换地标或路床更新均重新取高。
+    const reuse = dt===0 && !changed && terrain===geo.version && bed===ground.bedTexture.version &&
+      spring===ground.spring && focusX===geo.focusX && focusY===geo.focusY;
+    terrain=geo.version;
+    bed=ground.bedTexture.version;
+    spring=ground.spring;
+    focusX=geo.focusX;
+    focusY=geo.focusY;
     const wind = climate.u.wind?.value ?? .22, day = climate.u.daylight?.value ?? 1;
     for (const group of flocks.values()) {
       let flush = false;
@@ -214,7 +235,8 @@ export function birds(ground,climate) {
       }
       for (const a of group) {
         if (flush && !a.airborne && day>.22) a.wait = Math.min(a.wait,.03+.36*a.seed);
-        fly(a,car,ground,Math.min(dt,.25),wind,day);
+        if (reuse && a.airborne) flightPose(a,flightPace(a,wind),wind,0);
+        else fly(a,car,ground,Math.min(dt,.25),wind,day);
       }
     }
   }

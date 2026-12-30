@@ -132,13 +132,13 @@ function projectAttribute(target, attr, offset, [a, b, c, u, v]) {
 }
 
 // 主体每条棱按 2 → 4 → 8 → 16 / 24 划分，附冰按 0 → 2 → 4 → 8 划分。
+// 碎冰最远用未细分的二十面体，略放宽以补足缺少棱中点损失的投影面积。
 // 顶点落在原三角形内，第一次切入细模时连折线和光照也与粗模贴合。
 export function* iceShapeSteps(kind, lod, parent) {
   const positions = [], cavity = [], index = [], parts = [];
   const lowP = [], lowN = [], lowC = [];
   let seed = 101 + kind * 19;
-  // 最粗一档是碎冰，只取主体那一块。
-  for (const part of lod === 3 ? recipes[kind].slice(0, 1) : recipes[kind]) {
+  for (const part of lod >= 3 ? recipes[kind].slice(0, 1) : recipes[kind]) {
     const { center = [0, 0, 0], size = [1, 1, 1], planes, rough, pit, flute, notch, pitScale = 5.5, sharp } = part;
     const start = positions.length / 3;
     const edges = start ? 8 >> lod : lod === 0 && kind < 5 ? 24 : 16 >> lod;
@@ -203,6 +203,7 @@ export function* iceShapeSteps(kind, lod, parent) {
       const cut = notch * (.65 + .56 * lump) * Math.exp(-lick * lick);
       px *= 1 - cut; pz *= 1 - cut;
       hollow -= cut * 2.2;
+      if (lod === 4) { px *= 1.2; py *= 1.14; pz *= 1.2; }
       positions.push(px * size[0] + center[0], py * size[1] + center[1], pz * size[2] + center[2]);
       cavity.push(Math.max(-1, Math.min(1, hollow * 1.8)));
       if (prev) {
@@ -247,28 +248,37 @@ export function iceShape(kind, lod, parent) {
 // 冰面细节：R、G 是细扇贝坑的坡度，B 是坑的高低，A 是另一套更细的气泡颗粒。
 export function iceDetail(size = 256) {
   const data = new Uint8Array(size * size * 4), height = new Float32Array(size * size);
-  const cells = (x, y, n, seed) => {
-    const u = x * n / size, v = y * n / size, i = Math.floor(u), j = Math.floor(v);
-    let best = 9;
-    for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) {
-      const p = (i + a + n) % n, q = (j + b + n) % n;
-      const dx = i + a + hash3(p, q, 0, seed) - u, dy = j + b + hash3(p, q, 1, seed) - v;
-      best = Math.min(best, dx * dx + dy * dy);
+  // 每格只生成一次胞心，四周多一格周期边界，逐像素只量到九个邻点的距离。
+  function cells(n, seed) {
+    const stride = n + 2, px = new Float64Array(stride * stride), py = new Float64Array(stride * stride);
+    for (let j = -1, k = 0; j <= n; j++) for (let i = -1; i <= n; i++, k++) {
+      const p = (i + n) % n, q = (j + n) % n;
+      px[k] = i + hash3(p, q, 0, seed);
+      py[k] = j + hash3(p, q, 1, seed);
     }
-    return Math.sqrt(best);
-  };
+    return (x, y) => {
+      const u = x * n / size, v = y * n / size, start = Math.floor(v) * stride + Math.floor(u);
+      let best = 9;
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+        const k = start + j * stride + i, dx = px[k] - u, dy = py[k] - v;
+        best = Math.min(best, dx * dx + dy * dy);
+      }
+      return Math.sqrt(best);
+    };
+  }
+  const pits = cells(6, 7), dimples = cells(17, 9), bubbles = cells(47, 13);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     // 大片平整断面夹杂融坑，避免清冰上出现等距的波纹。两套胞元本身首尾可平铺。
-    const basin = cells(x, y, 6, 7), small = cells(x, y, 17, 9);
+    const basin = pits(x, y), small = dimples(x, y);
     height[y * size + x] = basin * .76 + small * (.09 + .30 * Math.max(0, .87 - basin));
   }
+  const at = (a, b) => height[((b + size) % size) * size + ((a + size) % size)];
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const at = (a, b) => height[((b + size) % size) * size + ((a + size) % size)];
     const i = (y * size + x) * 4;
     data[i] = Math.max(0, Math.min(255, 128 + (at(x + 1, y) - at(x - 1, y)) * 900));
     data[i + 1] = Math.max(0, Math.min(255, 128 + (at(x, y + 1) - at(x, y - 1)) * 900));
     data[i + 2] = Math.max(0, Math.min(255, at(x, y) * 330));
-    data[i + 3] = Math.max(0, Math.min(255, cells(x, y, 47, 13) * 300));
+    data[i + 3] = Math.max(0, Math.min(255, bubbles(x, y) * 300));
   }
   const map = new T.DataTexture(data, size, size);
   map.wrapS = map.wrapT = T.RepeatWrapping;

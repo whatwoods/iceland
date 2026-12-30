@@ -83,8 +83,8 @@ function ringFloor(cx,cy,tier) {
     const x=coord(cx,a.getX(i)),y=coord(cy,a.getY(i));
     a.setXYZ(i,x-Math.round(cx),gridHeight(ground,x,y,cx,cy,s,half),Math.round(cy)-y);
   }
-  const end=g.index.array.findIndex(v=>v>=i);
-  g.setIndex(new T.BufferAttribute(g.index.array.slice(0,end),1));
+  g.clearGroups();
+  g.setIndex(new T.BufferAttribute(g.index.array.filter(v=>v<i),1));
   g.setAttribute('position', new T.BufferAttribute(a.array.slice(0,i*3),3));
   g.computeVertexNormals();return g;
 }

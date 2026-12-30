@@ -4,6 +4,7 @@ import { roadMesh } from './drive/road-mesh.mjs';
 import { world, motion, run, nav, events, buildCourse, coursePoint } from './drive/island.mjs';
 import { cellStep, gridHeight } from '../src/world/terrain-grid.js';
 import { lowArch } from '../src/world/road-grade.js';
+import { rivalSurface, rivalView } from '../src/game/rival-motion.js';
 const { geo, ground, roads, focus } = await world();
 const detail = process.argv.includes('--measure'), all = process.argv.includes('--all');
 const check = (ok, why) => { if (!ok) { if (detail) console.warn(why); else assert.fail(why); } };
@@ -96,9 +97,44 @@ function cross(course, id, side) {
   stats.driving.push(row);
   check(course.progress >= 1440 && loose === 0 && !m.collisions && !m.recoveries && yaw < 12 && slip < 2, '直道过桥失稳 ' + JSON.stringify(row));
 }
+// 凯夫拉维克公路赛走桥上，雨夜首都淘汰赛走桥下。两轴取最近中线会让同一辆车跨层。
+const levels = new Set();
+stats.rivals = { samples: 0, step: 0, pitch: 0 };
+async function crossLevel(course, part) {
+  const { s, start, len } = part;
+  if (levels.has(s)) return;
+  levels.add(s);
+  await focus(s.x, s.y);
+  const d = { model: 'C', speed: 20 }, viewer = { ground };
+  const race = { course, viewer, ai: [d], phase: 'running', elapsed: 0 };
+  for (const lane of [-1.7, 0, 1.7]) {
+    let last;
+    for (let at = start; at < start + len; at += .25) {
+      const q = coursePoint(course, at);
+      viewer.x = q.x;
+      viewer.y = q.y;
+      Object.assign(d, { lane, meters: at, pose: q });
+      race.viewAt = null;
+      const p = rivalView(d, race, roads, 0);
+      const ref = ground.roadHeight(s, part.a + part.dir * (at - start) / s.len);
+      const { h, pitch } = p;
+      // 另一辆车留在对层，重画同一辆车的位置和俯仰应保持不变。
+      race.viewContact.nearest.s = s.otherLevel[0];
+      race.viewAt = null;
+      const again = rivalView(d, race, roads, 0);
+      rivalSurface(race, again, ground);
+      check(Math.abs(h - ref) < .5 && h === again.h && pitch === again.pitch, '对手跨层或俯仰受前车影响 ' + s.edge.id + ' ' + at);
+      stats.rivals.samples++;
+      stats.rivals.pitch = Math.max(stats.rivals.pitch, Math.abs(pitch));
+      if (last != null) stats.rivals.step = Math.max(stats.rivals.step, Math.abs(p.h - last));
+      last = p.h;
+    }
+  }
+}
 const tested = new Set();
 for (const e of events.events) {
   const course = buildCourse(roads, e);
+  for (const part of course.parts) if (part.s.otherLevel) await crossLevel(course, part);
   for (const { s, start } of course.parts) {
     const edge = s.edge;
     if (!lowArch(edge) || tested.has(edge.id)) continue;
@@ -125,6 +161,7 @@ for (const e of events.events) {
     if (all || [13596, 1257, 13963, 26287].includes(edge.id)) ribbon(course, start, start + edge.length);
   }
 }
+check(stats.rivals.samples > 1000 && stats.rivals.step < .1 && stats.rivals.pitch < .25, '对手显示高度或俯仰突变');
 check(stats.driving.length === 3 && stats.samples > (all ? 1000 : 150) && stats.wet > 500, '测试覆盖不足');
 // 全岛粗扫中路面和连续地形最接近的位置在 943 号路的桥头。
 // 这里离海面 17 米多，按米格三角形取河水和草岸的高度，海浪不会抬升它们。

@@ -176,10 +176,12 @@ int habitatByte(int offset){
  int w=textureSize(geoMaps,0).x;
  return int(texelFetch(geoMaps,ivec3(offset%w,offset/w,3),0).r*255.+.5);
 }
-vec2 habitatCell(ivec2 p){
- if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,ivec2(${width},${height}))))return vec2(0.);
+int habitatPage(ivec2 p){
+ if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,ivec2(${width},${height}))))return 0;
  int index=(p.x>>4)+(p.y>>4)*${columns}, pointer=habitatOffset+2*index;
- int page=habitatByte(pointer)+256*habitatByte(pointer+1);
+ return habitatByte(pointer)+256*habitatByte(pointer+1);
+}
+vec2 habitatCell(ivec2 p,int page){
  if(page==0)return vec2(0.);
  int k=(p.x&15)+16*(p.y&15);
  int byteValue=habitatByte(habitatOffset+${pages.length * 2}+page*128+(k>>1));
@@ -189,5 +191,12 @@ vec2 habitatCell(ivec2 p){
 vec2 landHabitat(vec2 xy){
  vec2 uv=(xy-vec2(${west}.,${south}.))/${step}.-.5;
  ivec2 p=ivec2(floor(uv)); vec2 f=fract(uv);
- return mix(mix(habitatCell(p),habitatCell(p+ivec2(1,0)),f.x),mix(habitatCell(p+ivec2(0,1)),habitatCell(p+1),f.x),f.y);
+ // 四个相邻采样通常落在同一张 16×16 分页。空页不必再读三次目录。
+ int page=habitatPage(p);
+ bool nextX=(p.x&15)==15||p.x==${width-1}, nextY=(p.y&15)==15||p.y==${height-1};
+ if(page==0&&!nextX&&!nextY)return vec2(0.);
+ ivec2 x=p+ivec2(1,0),y=p+ivec2(0,1);
+ int b=nextX?habitatPage(x):page,c=nextY?habitatPage(y):page;
+ int d=nextX?(nextY?habitatPage(p+1):b):c;
+ return mix(mix(habitatCell(p,page),habitatCell(x,b),f.x),mix(habitatCell(y,c),habitatCell(p+1,d),f.x),f.y);
 }`;

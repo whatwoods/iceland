@@ -52,7 +52,7 @@ const distance = (p, c) => Math.hypot(c.x - p.start[0], c.y - p.start[1]);
 export function journey(api) {
   const { roads, ground, env } = api;
   for (const s of sites) place(roads, s);
-  let raceTime = 0, lastCount = 0;
+  let lastCount = 0;
   let p = api.progress,
     survey,
     challenges,
@@ -286,7 +286,7 @@ export function journey(api) {
     }
     steps.length = 0;
     entry = beacon = ahead = lastRoute = null;
-    raceTime = lastCount = roadTimer = looks = parked = 0;
+    lastCount = roadTimer = looks = parked = 0;
     seconds = photoLock = warmTime = nextAward = nextMeter = 0;
     timing = false;
     lastScan = -10;
@@ -366,7 +366,7 @@ export function journey(api) {
     if (race?.event.leg && !e.leg) api.finaleLeft();
     if (restoreWeather) restoreWeather();
     restoreWeather = env.checkpoint();
-    raceTime = lastCount = 0;
+    lastCount = 0;
     challenges.cancel();
     const course = buildCourse(roads, e), best = p.finishes[e.id];
     // 老物理与倒带成绩保留奖牌，不作为现版本的目标用时或幽灵。
@@ -749,8 +749,8 @@ export function journey(api) {
     api.roam(dt, !!race || api.quiet(), busy || !!challenges.active || (!!beacon && p.intro >= 5) || screen.notices.busy);
     if (race) {
       const r = race;
-      raceTime += dt;
-      if (raceTime + 1e-8 < 1 / 30) return;
+      r.pendingTime += dt;
+      if (r.pendingTime + 1e-8 < 1 / 30) return;
       const next = r.next, phase = r.phase, progress = r.course.progress;
       // 赛前倒数从 3.4 秒起步，和画面同步只报 3、2、1。
       const count = Math.min(3, Math.ceil(r.count));
@@ -759,8 +759,8 @@ export function journey(api) {
         lastCount = count;
       }
       const before = r.auto.meters;
-      r.step(raceTime, car, { autopilot: auto, field: terrain, combo: combo.multiplier });
-      raceTime = 0;
+      r.step(r.pendingTime, car, { autopilot: auto, field: terrain, combo: combo.multiplier });
+      r.pendingTime = 0;
       if (phase === 'countdown' && r.phase === 'running') api.chime('start');
       if (r.phase === 'running') {
         // 当地人：终章路上提一句以前的胜负，互相超过时喊名字。

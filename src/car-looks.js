@@ -15,12 +15,18 @@ export const coatFinish = [
   { roughness: .16, metalness: .6, clearcoat: 1, clearcoatRoughness: .04 },
   { roughness: .83, metalness: .05, clearcoat: .04, clearcoatRoughness: .5 },
 ];
+// 灯光只在 RGB 上叠加。湿路倒影用 alpha 表示覆盖率，时域滤镜也会读取它。
+export const lampBlend = {
+  vertexColors: true, transparent: true, depthWrite: false,
+  blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneFactor,
+  blendSrcAlpha: T.OneFactor, blendDstAlpha: T.OneMinusSrcAlphaFactor,
+};
 /** night：夜里车灯亮多少的 uniform；brake：刹车灯 uniform。 */
 export function carMaterial(part, { color = 0xffffff, finish = 0, opacity = .5, night, brake } = {}) {
   if (part === 'paint') return new T.MeshPhysicalMaterial({ color, vertexColors: true, ...coatFinish[finish] });
   if (part === 'glass') return new T.MeshStandardMaterial({ color: 0x12161b, roughness: .05, metalness: 0, transparent: true, opacity, depthWrite: false });
   if (part === 'brake') {
-    const m = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+    const m = new T.MeshBasicMaterial({ ...lampBlend, polygonOffset: true, polygonOffsetFactor: -1 });
     m.onBeforeCompile = (shader) => {
       shader.uniforms.lampNight = night; shader.uniforms.brakeLamp = brake;
       shader.fragmentShader = 'uniform float lampNight,brakeLamp;\n' + shader.fragmentShader.replace('#include <opaque_fragment>',
@@ -45,20 +51,28 @@ export function carMaterial(part, { color = 0xffffff, finish = 0, opacity = .5, 
   return m;
 }
 // 花纹坐标固定在旋转的轮胎上。角度导数在纹路小于一个像素时衰减，避免远处闪烁。
-export function tyreMaterial(radius, offroad) {
+export function tyreMaterial(radius, offroad, wet = { value: 0 }) {
   const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: .89, metalness: .015 });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.wheelRadius = { value: radius };
+    shader.uniforms.tyreWet = wet;
     shader.vertexShader = 'varying vec3 rubberP;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n rubberP=position;');
-    shader.fragmentShader = 'varying vec3 rubberP;uniform float wheelRadius;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    shader.fragmentShader = 'varying vec3 rubberP;uniform float wheelRadius,tyreWet;\n' + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       vec3 w=rubberP/wheelRadius;
       float r=length(w.yz), coord=atan(w.z,w.y)*.159155;
       float a=coord*${offroad ? '31.' : '61.'}, x=abs(w.x);
       float pitch=a+min(x,.33)*${offroad ? '4.6' : '5.9'}+.19*floor(x*14.);
       float aa=clamp(max(fwidth(w.z),fwidth(w.y))*${offroad ? '5.' : '10.'},.012,.52);
       float cuts=1.-smoothstep(.065,.065+aa,abs(fract(pitch)-.5));
-      float tracks=1.-smoothstep(.055,.055+min(.44,fwidth(x)*12.),abs(fract(x*12.+.3)-.5));
-      diffuseColor.rgb*=1.-.5*max(cuts*(1.-aa),tracks*.72)*smoothstep(.93,.985,r);`);
+      float tracks=1.-smoothstep(.055,.055+clamp(fwidth(x)*12.,.01,.44),abs(fract(x*12.+.3)-.5));
+      float tread=smoothstep(.93,.985,r);
+      float shoulder=smoothstep(.75,.91,r)*(1.-tread);
+      float groove=max(cuts*(1.-aa),tracks*.72)*tread;
+      // 各车橡胶的顶点色中位数只有 1–4/255。补上底色时保留原有的明暗差。
+      diffuseColor.rgb+=vec3(.015,.017,.020);
+      diffuseColor.rgb*=(.78+.54*shoulder+.19*tread)*(1.-.57*groove)*(1.-.24*tyreWet);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor-=.14*shoulder+.29*tyreWet*(1.-groove);`);
   };
   m.customProgramCacheKey = () => 'car-tyre' + (offroad ? '-allterrain' : '');
   return m;

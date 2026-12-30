@@ -49,8 +49,10 @@ function inspect(x, y, tier) {
     const g = mesh.geometry.attributes;
     if (!g.bodyPaint || !mesh.visible) continue;
     assert.ok(mesh.layers.isEnabled(6),'后视镜缺少停车批次');
+    assert.ok(mesh.frustumCulled && mesh.boundingSphere);
     const a = mesh.instanceMatrix.array;
     for (let i = 0; i < mesh.count; i++) {
+      assert.ok(mesh.boundingSphere.containsPoint(new T.Vector3().fromArray(a,i*16+12)), '换批后停车包围球漏车');
       const px = ox + town.root.position.x + a[i*16+12], py = oy - town.root.position.z - a[i*16+14];
       const key = camera(px) + ',' + camera(py);
       let p = m.get(key);

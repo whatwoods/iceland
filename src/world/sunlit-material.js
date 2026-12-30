@@ -1,4 +1,5 @@
 import { Material, ShaderChunk } from 'three';
+import { carShadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 import { lampGLSL } from './lamps.js';
 
@@ -6,7 +7,10 @@ import { lampGLSL } from './lamps.js';
 const projection = ShaderChunk.project_vertex.replace('mvPosition = modelViewMatrix * mvPosition;',
   'vLampWorld=(modelMatrix * mvPosition).xyz;vLocalSunlight = localSunlight(vLampWorld);\n$&');
 const lighting = ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );',
-  '$&\n directLight.color *= vLocalSunlight;');
+  `$&
+  directLight.color *= vLocalSunlight;
+  if (receiveShadow && directLight.visible)
+    directLight.color *= carVisibility(vLampWorld+inverseTransformDirection(normal,viewMatrix)*.055);`);
 
 const lampAdd = `
  #ifndef NO_LAMP
@@ -29,6 +33,8 @@ export function sunlitMaterial(material, climate, lamps = true, retro = '') {
   material.customProgramCacheKey = () => (staticKey ?? key()) + '|localSun' + lamps + retro;
   material.onBeforeCompile = (shader, renderer) => {
     compile(shader, renderer);
+    for (const k of ['carShadowOn', 'carProjection', 'townShadow']) shader.uniforms[k] = climate.u[k];
+    shader.fragmentShader = carShadowGLSL + '\n' + shader.fragmentShader;
     shader.uniforms.sunVisibilityMap = climate.u.sunVisibilityMap;
     shader.uniforms.sunVisibilityGrid = climate.u.sunVisibilityGrid;
     if (lamps) for (const k of ['headP','headF','headR','headU','headK','lampP','lampC','lampN','moon']) shader.uniforms[k] = climate.u[k];

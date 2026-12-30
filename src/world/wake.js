@@ -28,6 +28,8 @@ export function wake(scene, climate) {
   const u = { ...climate.u, clock: { value: 0 }, shift: { value: new T.Vector2() }, gust: { value: new T.Vector3() } };
   const mesh = new T.Mesh(g, new T.ShaderMaterial({
     uniforms: u, transparent: true, depthWrite: false,
+    // 与雨雪一样只累加覆盖率。普通混合会缩放底下的对手车编号，取错上一帧的位置。
+    blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.OneFactor, blendDstAlpha: T.OneFactor,
     vertexShader: lampGLSL + `attribute vec4 born,speed,shape,force,tone;uniform float clock;uniform vec2 shift;uniform vec3 gust;
       varying vec2 st;varying vec4 cloudLife;varying vec3 tint,at;varying float alpha,seed,solid;
       void main(){

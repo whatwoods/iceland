@@ -11,6 +11,7 @@ import { lookTable } from '../src/render/looks.js';
 import { toScene, toDisplay } from '../src/render/scene-color.js';
 import { climate, airGLSL } from '../src/world/climate.js';
 import { snowLightGLSL } from '../src/world/frozen-ground.js';
+import { updateLamps } from '../src/world/lamps.js';
 
 if (process.argv.includes('--views')) {
   const south = '63.523132,-19.538381,104.51', vik = '63.422837,-19.015439,138.5';
@@ -29,6 +30,19 @@ if (process.argv.includes('--views')) {
 
 const sun = new T.Vector3(), key = new T.DirectionalLight(), sky = new T.HemisphereLight();
 const env = climate(null, sun, key, sky), { u } = env;
+// 追车每帧先取灯束，再变换整场。过浮动原点时，旧矩阵会把光束留在千米之外。
+{
+  const car = { body: new T.Group(), wheels: [{ R: .37, z: 1.42 }, { R: .37, z: -1.42 }] };
+  for (const x of [509, 511.7, -510.6, -508.9]) {
+    car.body.position.set(x, 70, 14);
+    car.body.rotation.set(-.04, x * .013, .09, 'YXZ');
+    updateLamps(u, car);
+    const expected = new T.Vector3(0, .70, 2.04).applyQuaternion(car.body.quaternion).add(car.body.position);
+    assert(u.headP.value.distanceTo(expected) < 1e-8, '车灯位置用当前帧');
+    const forward = new T.Vector3(0, -.012, 1).normalize().applyQuaternion(car.body.quaternion);
+    assert(u.headF.value.distanceTo(forward) < 1e-8, '车灯朝向用当前帧');
+  }
+}
 let samples = 0;
 for (const season of ['spring', 'summer', 'autumn', 'winter']) {
   env.setSeason(season);

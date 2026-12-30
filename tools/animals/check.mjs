@@ -1,7 +1,7 @@
 // 在真实的道路、地形和动物二进制上验收。node tools/animals/check.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Scene, Vector3 } from 'three';
+import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { world, events, buildCourse, coursePoint, Race } from '../drive/island.mjs';
 import { hoofTarget, strideLength, stockPose, birdPose, boneCount } from '../../src/world/animal-pose.js';
 import { raceHorse, horseContacts, horseStartSpeed } from '../../src/game/animal-path.js';
@@ -208,9 +208,26 @@ assert(metrics.horseGap>2 && metrics.turn<.01);
     return new Response(file);
   };
   try {
-    const draw = animalDraw(new Scene(),{ height:()=>0,geo:{relief:{}} }, { u:{} },
+    const nearShadow = { value:0 };
+    const draw = animalDraw(new Scene(),{ height:()=>0,geo:{relief:{}} }, { u:{nearShadow} },
       { add:job=>{ let r; do r = job.next(); while (!r.done); return r.value; } });
     const rider = { ...lead, x:0, y:0 };
+    const camera = new PerspectiveCamera(60,1,.2,1000);
+    camera.position.set(-220,2,-350);
+    function view(group, inside=false) {
+      draw.start({x:0,y:50,inside},220,-300,2);
+      for (const a of group) draw.draw(a);
+      const shadow = draw.finish(camera);
+      const active = draw.root.children.filter(m=>m.visible && m.name==='horse');
+      assert.equal(shadow,active.some(m=>m.castShadow));
+      return active;
+    }
+    // 背后起跳也需预载、发声、扬尘。
+    const jump = {...rider,jump:.4};
+    assert.equal(view([jump]).length,0);
+    assert.equal(jump.footH,0);
+    assert.equal(draw.nearby[0],jump);
+    assert.equal(count,1);
     const frame = (d) => {
       draw.start({x:d,y:0},0,0,2,1/32);
       draw.draw(rider);
@@ -219,7 +236,7 @@ assert(metrics.horseGap>2 && metrics.turn<.01);
       let total = 0;
       for (const mesh of active) {
         const tex = mesh.userData.poses.image;
-        total += Math.abs(tex.data[tex.width*4-1]);
+        total += Math.abs(tex.data[(boneCount*4+2)*4-1]);
       }
       assert(Math.abs(total-1)<1e-5 && active.length<=2);
       return active.reduce((sum,m)=>sum+m.geometry.index.count,0);
@@ -231,6 +248,37 @@ assert(metrics.horseGap>2 && metrics.turn<.01);
     assert(high>mid && mid>far && far===frame(155));
     for (let i=0; i<150; i++) frame(i);
     assert.equal(count,1);
+    assert.equal(view([rider],true).length,1);
+    camera.rotation.y = Math.PI;
+    assert.equal(view([rider]).length,1);
+    camera.rotation.y = 0;
+    nearShadow.value = 1;
+    assert(view([{...rider,y:38}])[0].castShadow);
+    assert(draw.root.getObjectByName('animalContact').visible);
+    assert.equal(view([rider]).length,0);
+    // 16:9 出图时可见，窄屏预览时不可见。
+    assert.equal(view([{...rider,x:90,y:150}]).length,1);
+    const herd = Array.from({length:18},(_,i)=>({...rider,x:i-9,y:130}));
+    for (const n of [18,2]) {
+      const [mesh] = view(herd.slice(0,n));
+      const texture = mesh.userData.poses, width = texture.image.width*4;
+      let end = 0;
+      for (const range of texture.updateRanges) {
+        assert.equal(range.start,end);
+        assert(range.start%width+range.count<=width);
+        end += range.count;
+      }
+      assert.equal(end,n*(boneCount*4+2)*4);
+    }
+    const idle = {...rider,homeX:0,time:0,y:240};
+    const snapshot = () => view([idle])[0].userData.poses.image.data.slice(0,(boneCount*4+2)*4);
+    const initial = snapshot();
+    idle.y += 5;
+    const closerToLimit = snapshot();
+    assert.deepEqual(initial.slice(0,-1),closerToLimit.slice(0,-1));
+    assert(initial.at(-1)>closerToLimit.at(-1));
+    idle.time = 1;
+    assert.notDeepEqual(snapshot().slice(0,-1),initial.slice(0,-1));
   } finally {
     globalThis.fetch = original;
   }

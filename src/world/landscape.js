@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { reliefSegments, useReliefGrid } from './local-relief.js';
-import { groundFrustum, ringExtent, terrainGridGLSL } from './terrain-grid.js';
+import { groundFrustum, ringExtent, selectPatch, selectTerrain, terrainGridGLSL } from './terrain-grid.js';
 import { detailInner, detailOuter, baseHeightGLSL } from './grid.js';
 import { landMaterial } from './land-material.js';
 import { fineGLSL, fineLayer } from './fine-relief.js';
@@ -18,6 +18,7 @@ import { bedSize, bedStep, outerSize, outerStep, bedTextureWidth } from './groun
 const sampling = `
 ${basinGLSL}
 ${apronGLSL}
+${harbourGLSL}
 uniform vec4 springBed;uniform vec2 springAxis;
 uniform highp usampler2D baseMap;
 uniform highp sampler2D detailMap,bedMap;
@@ -29,18 +30,33 @@ float coastGrid(vec2 p){
  ivec2 a=ivec2(floor(p));vec2 f=fract(p);
  return mix(mix(coastAt(a),coastAt(a+ivec2(1,0)),f.x),mix(coastAt(a+ivec2(0,1)),coastAt(a+1),f.x),f.y);
 }
-uniform bool coastalRelief,patchPass,patchVisible;
+uniform bool coastalRelief,patchPass,patchVisible,reflecting;
 uniform highp sampler2D reliefMap;
 uniform vec4 reliefRegion,patchRegion;
 uniform float patchBlend;
 uniform vec2 gridOrigin,detailCenter,bedOrigin,outerOrigin,center;
-float classAt(vec2 p){
-  ivec2 a=ivec2(floor((p-gridOrigin)/100.+.5)), sz=textureSize(geoMaps,0).xy;
-  if(any(lessThan(a,ivec2(0)))||a.x>=sz.x*2||a.y>=sz.y*2)return 0.;
+float patchMargin(vec2 p){
+  vec2 r=(p-patchRegion.xy)/patchRegion.w;
+  return min(min(r.x,r.y),patchRegion.z-1.-max(r.x,r.y));
+}
+int classByte(ivec2 a){
+  ivec2 sz=textureSize(geoMaps,0).xy;
+  if(any(lessThan(a,ivec2(0)))||any(greaterThanEqual(a,2*sz)))return 0;
   int layer=int(a.y>=sz.y);
-  int pair=int(texelFetch(geoMaps,ivec3(a.x>>1,a.y-layer*sz.y,layer),0).r*255.+.5);
+  return int(texelFetch(geoMaps,ivec3(a.x>>1,a.y-layer*sz.y,layer),0).r*255.+.5);
+}
+float classAt(vec2 p){
+  ivec2 a=ivec2(floor((p-gridOrigin)/100.+.5));
+  int pair=classByte(a);
   return float((a.x&1)==0?pair>>4:pair&15);
 }
+// 一字节存两列，只有从奇数列开始才跨字节。
+ivec2 classRow(ivec2 a){
+  int pair=classByte(a);
+  if((a.x&1)==0)return ivec2(pair>>4,pair&15);
+  return ivec2(pair&15,classByte(a+ivec2(1,0))>>4);
+}
+ivec4 classQuad(ivec2 a){return ivec4(classRow(a),classRow(a+ivec2(0,1)));}
 float bedAt(int i){
   return texelFetch(bedMap,ivec2(i%${bedTextureWidth},i/${bedTextureWidth}),0).r;
 }
@@ -57,7 +73,8 @@ float sampleGrid(highp sampler2D map,vec2 p){
     mix(texelFetch(map,min(hi,a+ivec2(0,1)),0).r,texelFetch(map,min(hi,a+1),0).r,f.x),f.y);
 }
 ${baseHeightGLSL}
-float localCoast(vec2 p,float coarse){
+float shoreAt(vec2 p){
+  float coarse=(255.*coastGrid((p-gridOrigin)/200.)-127.)*3.;
   if(!coastalRelief)return coarse;
   vec2 uv=(p-reliefRegion.xy)/reliefRegion.w;
   float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
@@ -80,6 +97,9 @@ float detailWeight(vec2 p){
 }
 ${fineGLSL()}
 float elevation(vec2 p){
+  vec2 uv=(p-reliefRegion.xy)/reliefRegion.w;
+  float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
+  if(edge>=6.)return sampleGrid(reliefMap,uv);
   float h=baseHeight((p-gridOrigin)/200.);
   float w=detailWeight(p);
   float far=fineHeight(p);
@@ -91,8 +111,6 @@ float elevation(vec2 p){
     h+=w*mix(mix(deltaAt(a),deltaAt(a+ivec2(1,0)),f.x),mix(deltaAt(a+ivec2(0,1)),deltaAt(a+1),f.x),f.y);
   }
   h+=far;
-  vec2 uv=(p-reliefRegion.xy)/reliefRegion.w;
-  float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
   if(edge>0.)h=mix(h,sampleGrid(reliefMap,uv),smoothstep(0.,6.,edge));
   return h;
 }
@@ -118,6 +136,15 @@ float terrain(vec2 p){
     b=(p-outerOrigin)/${outerStep}.;
     if(all(greaterThanEqual(b,vec2(0)))&&all(lessThan(b,vec2(${outerSize - 1}))))h+=sampleBed(b,${outerSize},0);
   }
+  // 东部峡湾水域格的高程残差要在混合父网格前压回海面，保证共边的中点仍在两端的连线上。
+  if(c==0.&&p.x>600000.&&h<25.){
+    float fjord=coastRegion(p);
+    if(fjord>0.){
+      float seaSide=1.-smoothstep(-18.,0.,shoreAt(p));
+      float level=h*(1.-fjord*seaSide*(1.-smoothstep(12.,25.,h)));
+      if(level<7.&&harbourCalm(p)<1.)h=level;
+    }
+  }
   return h;
 }`;
 
@@ -128,8 +155,6 @@ export const terrainVertex = `
       ${terrainGridGLSL}
       out vec3 local;out vec3 landNormal;out vec2 xy,coastal;out float altitude,ridgeLight,terrainBend;uniform vec3 sun;uniform float seconds,detailLevel,wind;uniform sampler2D field;
       ${surfGLSL}
-      ${harbourGLSL}
-      float shoreAt(vec2 p){return localCoast(p,(255.*coastGrid((p-gridOrigin)/200.)-127.)*3.);}
       // 海面的抬升：近岸一道道的浪，加外海的长涌。返回 (水平前探, 高度)；浪峰至少占住一格半，粗格上矮一点、宽一点。
       vec3 seaLift(vec2 p,float shore,float fetch,float cell,float t){
         vec3 rise=vec3(0.);
@@ -152,10 +177,8 @@ export const terrainVertex = `
           altitude=mix(uv.x,max(uv.x,elevation(xy)-sink),uv.y);
         }else if(patchPass){
           xy=patchRegion.xy+(position.xy+.5)*(patchRegion.z-1.)*patchRegion.w;
-          vec2 uv=(xy-patchRegion.xy)/patchRegion.w;
-          float edge=min(min(uv.x,uv.y),patchRegion.z-1.-max(uv.x,uv.y));
           altitude=terrain(xy);
-          fineWeight=patchBlend*smoothstep(0.,4.,edge);
+          fineWeight=patchBlend*smoothstep(0.,4.,patchMargin(xy));
           if(fineWeight<1.){
             float s=cellStep(xy);
             vec2 cell=floor(xy/s)*s,t=(xy-cell)/s;
@@ -175,6 +198,12 @@ export const terrainVertex = `
           vec2 offset=flatPos-cameraPosition.xz;
           if(min(dot(offset,groundCone.xy),dot(offset,groundCone.zw)) < -2.*position.z-4.){
             gl_Position=projectionMatrix*viewMatrix*vec4(flatPos.x,0.,flatPos.y,1.);
+            return;
+          }
+          // 补丁内侧一格留给接缝，再留两格主网格，保证相邻三角形也在补丁之下。
+          if(patchVisible&&!reflecting&&(patchMargin(xy)-1.)*patchRegion.w>2.*position.z){
+            gl_Position=projectionMatrix*viewMatrix*vec4(flatPos.x,0.,flatPos.y,1.);
+            gl_Position.z=abs(gl_Position.w)+1.;
             return;
           }
           altitude=gridHeight(xy,position.z);
@@ -218,10 +247,7 @@ export const terrainVertex = `
               float facing=smoothstep(-.4,.3,dot(up/max(1.,length(up)),d))*smoothstep(-20.,60.,ahead);
               coastal.y*=mix(1.,mix(.12,1.,facing),1.-smoothstep(60.,135.,-shore));
             }
-            // 峡湾的岸距与百米高程格并不重合，水中的高程残差不能把海面抬成岸坡。
-            float seaSide=1.-smoothstep(-18.,0.,shore);
             float seaCell=float((xy.x<600000. && coastal.x>0.) || classAt(xy)==0.);
-            altitude*=1.-seaCell*float(xy.x>600000.)*coastal.x*seaSide*(1.-smoothstep(12.,25.,altitude));
             float near=seaCell*(1.-harbourCalm(xy))*(1.-smoothstep(2.,7.,altitude));
             if(near>0.){
               // 网格圈的外沿要落在外圈那条边上：奇数顶点取两邻的平均，和地形高程同一个办法，接缝处才不漏天。
@@ -256,10 +282,16 @@ export function* clipmapGeometry(n = 32) {
   });
   const vertices=rings.reduce((sum,r)=>sum+r.side*r.side,0);
   const cells=rings.reduce((sum,r)=>sum+4*(r.extent*r.extent-r.hole*r.hole),0);
-  const pos = new Float32Array(vertices*3);
-  const idx = new Uint32Array(cells*6);
-  let vertex=0, index=0;
+  // 格点和步长都是小整数，最大步长 4096，传入着色器时能精确转回浮点。
+  const pos = new Int16Array(vertices*3);
+  const idx = vertices <= 65535 ? new Uint16Array(cells*6) : new Uint32Array(cells*6);
+  // 扇区过窄会让同一顶点在相邻扇区重复计算高程和法线。
+  const bands = 32, sectors = new Uint32Array(bands + 1);
+  const bins = new Uint8Array(cells), starts = new Uint32Array(cells), margins = [];
+  let vertex=0, cell=0;
   for (const {step,extent,side,hole} of rings) {
+    // 按追车视角的典型偏移预留圆心。只影响批次分界，实际裁剪仍用当前相机。
+    const near = (10 + 2.13*step) * (n === 12 ? 4 : 5.5);
     const base = vertex / 3;
     for (let j = -extent; j <= extent; j++) {
       for (let i = -extent; i <= extent; i++) {
@@ -269,26 +301,82 @@ export function* clipmapGeometry(n = 32) {
       }
       yield;
     }
-    for (let j = -extent; j < extent; j++) {
-      for (let i = -extent; i < extent; i++) {
-        if (i >= -hole && i < hole && j >= -hole && j < hole) continue;
-        const a = base + (j + extent) * side + i + extent,
-          b = a + side;
-        idx[index++] = a;
-        idx[index++] = a + 1;
-        idx[index++] = b;
-        idx[index++] = b;
-        idx[index++] = a + 1;
-        idx[index++] = b + 1;
+    let distance = Infinity;
+    // 六格宽的条带相邻两行只需 14 个顶点，缓存较小时也能复用上一行。
+    for (let left = -extent; left < extent; left += 6) {
+      const right = Math.min(left + 6, extent);
+      for (let j = -extent; j < extent; j++) {
+        for (let i = left; i < right; i++) {
+          if (i >= -hole && i < hole && j >= -hole && j < hole) continue;
+          const x = i + .5, z = -j - .5, r = (x*x + z*z) * step*step;
+          let bin = 0;
+          if (r >= near*near) {
+            bin = 1 + (Math.floor(Math.atan2(z,x) * bands / (2*Math.PI)) + bands) % bands;
+            distance = Math.min(distance, r);
+          }
+          sectors[bin] += 6;
+          bins[cell] = bin;
+          starts[cell++] = base + (j + extent) * side + i + extent;
+        }
+        if (!(j % 16)) yield;
       }
-      yield;
+    }
+    if (distance < Infinity) margins.push({ step, distance: Math.sqrt(distance) });
+  }
+  const cursor = new Uint32Array(bands + 1);
+  for (let i = 1; i <= bands; i++) {
+    cursor[i] = sectors[i-1];
+    sectors[i] += cursor[i];
+  }
+  cell = 0;
+  for (const { extent, hole, side } of rings) {
+    const end = cell + 4*(extent*extent-hole*hole);
+    while (cell < end) {
+      const bin = bins[cell], a = starts[cell++], b = a + side;
+      let k = cursor[bin];
+      idx[k++] = a; idx[k++] = a + 1; idx[k++] = b;
+      idx[k++] = b; idx[k++] = a + 1; idx[k++] = b + 1;
+      cursor[bin] = k;
+      if (!(cell % 2048)) yield;
     }
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.BufferAttribute(pos, 3));
   g.setIndex(new T.BufferAttribute(idx, 1));
+  g.userData = { sectors, margins };
+  g.addGroup(0, sectors[0], 0);
+  g.addGroup(sectors[0], idx.length - sectors[0], 0);
   return g;
 }
+
+export function patchGrid(n) {
+  const g = new T.BufferGeometry();
+  const pos = new Float32Array((n+1)*(n+1)*3), idx = new Uint16Array(n*n*6);
+  for (let y = 0; y <= n; y++)
+    for (let x = 0; x <= n; x++) {
+      const i = y*(n+1)+x;
+      pos[i*3] = x/n-.5;
+      pos[i*3+1] = y/n-.5;
+      pos[i*3+2] = 1/n;
+    }
+  const bands = n > 96 ? 6 : 2;
+  let k = 0;
+  for (let b = 0; b < bands; b++) {
+    const first = Math.floor(n*b/bands), last = Math.floor(n*(b+1)/bands);
+    g.addGroup(k, (last-first)*n*6, 0);
+    for (let x = 0; x < n; x++)
+      for (let y = first; y < last; y++) {
+        const i = y*(n+1)+x;
+        idx[k++] = i; idx[k++] = i+1; idx[k++] = i+n+1;
+        idx[k++] = i+1; idx[k++] = i+n+2; idx[k++] = i+n+1;
+      }
+  }
+  g.userData.segments = n;
+  g.setAttribute('position', new T.BufferAttribute(pos,3));
+  g.setIndex(new T.BufferAttribute(idx,1));
+  return g;
+}
+
 // 只检查泥沙河附近的漏格。等全部判完再回填，避免新格子改变后续流向。
 export function fillRiverGaps(field, width) {
   const gaps = [];
@@ -348,7 +436,9 @@ export function landscape(scene, geo, ground, climate, geometry) {
   for (let i = 0; i < ao.width * ao.height; i++) geo.mapLayers[row + field.length + i] = pixels[i * 4];
   const edgeStart = row + (geo.h - braidRows) * geo.w;
   const records = geo.mapLayers.subarray(0, edgeStart);
-  const habitatStart = fillTownGround(records, row + field.length + ao.width * ao.height);
+  const townStart = row + field.length + ao.width * ao.height;
+  const habitatStart = fillTownGround(records, townStart);
+  geo.townLand = records.subarray(townStart, habitatStart);
   fillHabitats(records, habitatStart);
   let edgeReady = false;
   const uniforms = {
@@ -408,38 +498,36 @@ export function landscape(scene, geo, ground, climate, geometry) {
   const grids = new Map();
   function gridFor(n) {
     if (grids.has(n)) return grids.get(n);
-    const pos = new Float32Array((n + 1) * (n + 1) * 3),
-      idx = new Uint16Array(n * n * 6);
-    let k = 0;
-    for (let y = 0; y <= n; y++)
-      for (let x = 0; x <= n; x++) {
-        const i = y * (n + 1) + x;
-        pos[i * 3] = x / n - 0.5;
-        pos[i * 3 + 1] = y / n - 0.5;
-        pos[i * 3 + 2] = 1 / n;
-        if (x && y) {
-          idx[k++] = i - n - 2; idx[k++] = i - n - 1; idx[k++] = i - 1;
-          idx[k++] = i - n - 1; idx[k++] = i; idx[k++] = i - 1;
-        }
-      }
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.BufferAttribute(pos, 3));
-    g.setIndex(new T.BufferAttribute(idx, 1));
+    const g = patchGrid(n);
     grids.set(n, g);
     return g;
   }
-  const patch = new T.Mesh(gridFor(64), patchMaterial);
+  const patch = new T.Mesh(gridFor(64), [patchMaterial]);
+  patch.onBeforeRender = (_, scene, camera, grid, material, group) => {
+    if (group !== grid.groups[0]) return;
+    const o = uniforms.origin.value, m = camera.matrixWorld.elements;
+    const cone = groundFrustum(camera, uniforms.groundCone.value);
+    selectPatch(grid, cone, uniforms.patchRegion.value, o.x+m[12], o.y-m[14]);
+  };
   patch.frustumCulled = false;
   patch.visible = false;
   scene.add(patch);
   // 路面、车身和岩石先写深度，避免把它们下面的地表再着色一遍。
   terrain.renderOrder = patch.renderOrder = 8;
-  terrain.material.onBeforeRender = (_, scene, camera) => groundFrustum(camera, uniforms.groundCone.value);
+  const terrainMaterial = terrain.material;
+  terrain.material = [terrainMaterial];
+  terrain.onBeforeRender = (_, scene, camera, grid, material, group) => {
+    if (group !== grid.groups[0]) return;
+    const cone = groundFrustum(camera, uniforms.groundCone.value);
+    const c = uniforms.center.value, o = uniforms.origin.value, m = camera.matrixWorld.elements;
+    selectTerrain(grid, cone, Math.hypot(m[12] - (c.x-o.x), m[14] - (o.y-c.y)));
+  };
   terrain.frustumCulled = false;
   scene.add(terrain);
-  const lid = new T.Mesh(new T.BufferGeometry(), terrain.material);
+  const lid = new T.Mesh(new T.BufferGeometry(), terrainMaterial);
   lid.frustumCulled = lid.visible = false;
-  lid.renderOrder = terrain.renderOrder;
+  // 洞顶和主地形共用材质。主地形先写入本相机的裁面，否则 Three 会沿用上一幅倒影的值。
+  lid.renderOrder = terrain.renderOrder + .1;
   terrain.add(lid);
   let currentCover;
   return {
@@ -460,7 +548,7 @@ export function landscape(scene, geo, ground, climate, geometry) {
       return volume;
     },
     lowDetail(on) {
-      for (const material of [terrain.material, patchMaterial]) {
+      for (const material of [terrainMaterial, patchMaterial]) {
         if (material.defines.LOW_TERRAIN === +on) continue;
         material.defines.LOW_TERRAIN = +on;
         material.needsUpdate = true;
@@ -493,7 +581,7 @@ export function landscape(scene, geo, ground, climate, geometry) {
       const port=geo.port, scan=geo.relief.active;
       const local=useReliefGrid(scan);
       patch.visible = uniforms.patchVisible.value = !!(port || (local && climate.u.detailLevel.value>.5));
-      if (lid.visible) lid.material = patch.visible ? patchMaterial : terrain.material;
+      if (lid.visible) lid.material = patch.visible ? patchMaterial : terrainMaterial;
       if (port) {
         uniforms.patchRegion.value.set(port.x,port.y,port.n+1,port.step);
         uniforms.patchBlend.value=portBlend(port,x,y);

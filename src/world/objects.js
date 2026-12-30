@@ -6,7 +6,7 @@ import { roadOffset } from './road-grade.js';
 import { roadArcs, arcFrame, arcHit, addArcRows, innerLimit } from './road-arc.js';
 import { treeStands } from './tree-stands.js';
 import { streetRangeAt, uploadInstances, windowReach } from './planting-window.js';
-import { buildingMaterial, fittingMaterial } from './building-material.js';
+import { buildingMaterial, buildingShadow, fittingMaterial } from './building-material.js';
 import { roofGeometry, roofMaterial } from './house-roof.js';
 import { drawBuilding } from './building-form.js';
 import { dressStreets, shopAtlas, streetSlots } from './streets.js';
@@ -14,7 +14,7 @@ import { decimate, parkedPlacements } from './parked-lod.js';
 import { parkedCars, curbSpace, viewpointSpaces } from './settlement-parking.js';
 import { siteBoxes } from './site-solids.js';
 import { treePlacements, treeModels } from './birch.js';
-import { fadeScenery } from './camera-fade.js';
+import { cameraDiscard, fadeScenery } from './camera-fade.js';
 import { fixtureFade } from './fixture-fade.js';
 import { fixtureSolids } from './fixture-solids.js';
 import { sunlitMaterial } from './sunlit-material.js';
@@ -25,6 +25,8 @@ import { WARNING, warningAtlas } from './road-signs.js';
 import * as T from 'three';
 import { houses as buildings, prepareSettlements } from './settlement-data.js';
 import places from '../generated/places.js';
+import landuse from '../generated/landuse.js';
+import { decodePoints } from './line-codec.js';
 import { towns } from './itineraries.js';
 import { project } from './projection.js';
 import { snapRoad } from './navigation.js';
@@ -93,10 +95,11 @@ function crossesLane(q, x, y, height, ground) {
 
 // 分流口和窄桥头常有不同宽度的车道重叠。只检查最近中心线会漏掉较宽的一幅。
 function blocksLane(ground, x, y, bottom, top) {
-  for (const s of ground.roads.segments(x, y, 0)) {
-    const dx = x-s.x, dy = y-s.y;
-    const t = Math.max(0, Math.min(1, (dx*s.dx+dy*s.dy)/(s.len*s.len)));
-    const d2 = (dx-t*s.dx)**2+(dy-t*s.dy)**2;
+  // 最宽车道的半宽加余量为 12 m，仍在路网局部缓存的 14 m 范围内。
+  for (const a of ground.roads.local(x, y)) {
+    const { s } = a, dx = x-a.x, dy = y-a.y;
+    const t = Math.max(0, Math.min(1, (dx*a.dx+dy*a.dy)/a.len2));
+    const d2 = (dx-t*a.dx)**2+(dy-t*a.dy)**2;
     if (d2 > (s.half+1)**2) continue;
     const hit = arcHit(ground.roads, { s, t, d:Math.sqrt(d2) }, x, y);
     if (hit.d > hit.s.half+.22) continue;
@@ -190,6 +193,65 @@ export function railSpan(ground, s, t, side) {
 export function rail(ground, s, t, side) {
   return !!railSpan(ground, s, t, side);
 }
+
+// 桥头可能为岔路让出一截。每段连续的护栏都从实际端头起排柱，弯道细分不改变柱距。
+function* bridgeRails(ground, edge, side) {
+  const rows = [];
+  let run, n = 0;
+  for (const s of edge.segs) {
+    const count = Math.ceil(s.len / 12), spans = [];
+    rows.push(spans);
+    for (let i = 0; i < count; i++) {
+      // 跨线桥还要逐点检查下层车道的净空。
+      if (edge.lift || ++n % 8 === 0) yield;
+      const span = railSpan(ground, s, (i + .5) / count, side);
+      spans.push(span);
+      if (!span) { run = null; continue; }
+      run ??= { length: 0 };
+      span.start = run.length;
+      for (const p of span.parts) run.length += Math.hypot(p.bx-p.ax, p.by-p.ay);
+      span.run = run;
+    }
+  }
+  return rows;
+}
+
+// 桥栏和路侧护栏共用箱体批次。横梁侧面压出波形，投影过窄时恢复平滑法线。
+function bridgeFinish(mesh) {
+  const m = mesh.material, compile = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey();
+  const part = new T.InstancedBufferAttribute(new Uint8Array(mesh.instanceMatrix.count), 1);
+  mesh.geometry.setAttribute('bridgePart', part);
+  m.customProgramCacheKey = () => key + '|bridge';
+  m.onBeforeCompile = (s, r) => {
+    compile(s, r);
+    s.vertexShader = 'attribute float bridgePart;varying vec3 vRail;\n' + s.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n vRail=vec3(bridgePart,position.y,abs(normal.x));');
+    s.fragmentShader = 'varying vec3 vRail;\n' + s.fragmentShader.replace('#include <shadowmap_pars_fragment>', buildingShadow + `
+      #ifdef getShadow
+        #undef getShadow
+        float railShadow(sampler2D sm,vec2 size,float strength,float bias,float radius,vec4 coord){
+          if(vRail.x>.5&&vRail.x<2.5) return buildingPCF(sm,size,strength,bias,radius,coord);
+          return getShadow(sm,size,strength,bias,radius,coord);
+        }
+        #define getShadow railShadow
+      #endif`).replace(cameraDiscard, `
+      // 相机两旁的栏杆不会挡住车身。仅在车身投影附近保留原有近景渐隐。
+      float fadeRange=cameraRange;
+      if(vRail.x>.5) fadeRange*=1.-smoothstep(1.1,2.2,abs(vViewPosition.x));
+      ${cameraDiscard.replace(/cameraRange/g, 'fadeRange')}`).replace('#include <normal_fragment_maps>', `
+      #include <normal_fragment_maps>
+      if(vRail.x>1.5&&vRail.z>.5){
+        float weight=1.-smoothstep(.055,.26,fwidth(vRail.y));
+        float ridge=sin(12.56637*vRail.y);
+        normal=normalize(normal+viewMatrix[1].xyz*(.83*ridge*weight));
+        // 镀锌板中部背光凹槽在阴天也能看清，卷边反光沿立面连续。
+        float crease=1.-smoothstep(.015,.115,abs(vRail.y));
+        diffuseColor.rgb*=1.+weight*(.21*ridge-.36*crease+.15*vRail.y);
+      }`);
+  };
+  return part;
+}
+
 // 冰岛的路边桩：淡黄色扁桩，顶端斜切，靠顶一段白色反光片。
 function stika() {
   const m = new SiteMesh();
@@ -293,9 +355,179 @@ function* nearFirst(x, y, radius) {
     if (Math.abs(row[0] - x) > 256 || Math.abs(row[1] - y) > 256) yield row;
 }
 
+// 透视下，封闭盒子每对平行面最多看见一个。正面和背面同序，顶点着色器
+// 按相机选取相应的一面。近影和远影用独立深度材质，仍提交完整的六面。
+function halfBox(mesh) {
+  const { geometry, material } = mesh, index = geometry.index.array;
+  const faces = index.slice();
+  for (const [i, part] of [0, 2, 4, 1, 3, 5].entries())
+    index.set(faces.subarray(part * 6, part * 6 + 6), i * 6);
+  mesh.onBeforeRender = (_, scene, camera, g, paint) => {
+    if (camera.isPerspectiveCamera && paint === material) g.setDrawRange(0, 18);
+  };
+  mesh.onAfterRender = () => geometry.setDrawRange(0, Infinity);
+}
+
+// WebGL2 没有 baseInstance。让属性从原缓冲区的指定实例起读，换相机时无需重传。
+// 每个偏移保留独立视图，Three 按属性引用缓存各程序的顶点绑定。
+function buildingSlices(mesh) {
+  const a = mesh.geometry.attributes;
+  const views = [a.roofStyle
+    ? [mesh.instanceMatrix, mesh.instanceColor, a.roofStyle]
+    : [mesh.instanceMatrix, mesh.instanceColor, a.buildingInfo, a.buildingStyle]];
+  return (first, end) => {
+    const k = first >> 4;
+    const view = views[k] ??= views[0].map(v => new T.InterleavedBufferAttribute(v, v.itemSize, first * v.itemSize));
+    mesh.instanceMatrix = view[0];
+    mesh.instanceColor = view[1];
+    if (a.roofStyle) a.roofStyle = view[2];
+    else {
+      a.buildingInfo = view[2];
+      a.buildingStyle = view[3];
+    }
+    mesh.count = end - first;
+  };
+}
+
+// 近影范围内外各按方位排一圈，便于跳过身后的整片街区。只在换地块时重排，
+// 所有房型复用临时缓冲。近影范围覆盖 192 米网格的角落和光源投影的包围球。
+const nearTown = 272;
+function buildingSector(x, z, reach) {
+  return (Math.hypot(x, z) - reach < nearTown ? 0 : 128) + (Math.floor(Math.atan2(z, x) * 64 / Math.PI) & 127);
+}
+
+function buildingOrder(capacity) {
+  const offsets = new Uint16Array(256), order = new Uint16Array(capacity);
+  const temp = new Float32Array(capacity * 16);
+  return (sector, count, radii, target, info, style) => {
+    offsets.fill(0);
+    for (let i = 0; i < count; i++) offsets[sector[i]]++;
+    for (let i = 1; i < offsets.length; i++) offsets[i] += offsets[i - 1];
+    const near = offsets[127];
+    for (let i = count - 1; i >= 0; i--) order[--offsets[sector[i]]] = i;
+    function permute(array, width) {
+      let k = 0;
+      for (let i = 0; i < count; i++) {
+        const j = order[i] * width;
+        for (let c = 0; c < width; c++) temp[k++] = array[j + c];
+      }
+      array.set(temp.subarray(0, k));
+    }
+    permute(target.matrix, 16);
+    permute(target.color, 3);
+    if (target.style) permute(target.style, 1);
+    else {
+      permute(info, 2);
+      permute(style, 3);
+    }
+    permute(radii, 1);
+    return near;
+  };
+}
+
+function buildingRange(mesh) {
+  let next = new Float32Array(mesh.instanceMatrix.count), radii = next.slice(), count;
+  const sector = new Uint8Array(next.length);
+  let shadowEnd, near;
+  const matrix = new T.Matrix4(), frustum = new T.Frustum(), sphere = new T.Sphere();
+  const select = buildingSlices(mesh);
+  const groups = [];
+  const corner = new T.Vector3();
+  const cost = mesh.geometry.attributes.buildingInfo ? 6 : mesh.geometry.index.count / 3;
+  let split, end;
+  function trim(camera, n, slices) {
+    count = mesh.count;
+    split = end = 0;
+    if (!n) { mesh.count = 0; return; }
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+    frustum.setFromProjectionMatrix(matrix, camera.coordinateSystem, camera.reversedDepth);
+    const instances = mesh.instanceMatrix.array;
+    // 大批次保留至多两段，只为省下足够多三角的最大空隙追加一次绘制。
+    const large = slices && n * cost >= 2000;
+    let first = 0, stop = 0, gap = 900 / cost;
+    // 每 16 栋共享起始偏移，逆序检查时一旦有命中就能跳过同段余下的检测。
+    for (let i = n - 1; i >= 0; i--) {
+      if ((i & 15) === 15 && !frustum.intersectsBox(groups[i >> 4])) {
+        i -= 15;
+        continue;
+      }
+      sphere.center.fromArray(instances, i * 16 + 12);
+      sphere.radius = radii[i];
+      if (!frustum.intersectsSphere(sphere)) continue;
+      if (!large) { mesh.count = i + 1; return; }
+      if (!end) end = stop = i + 1;
+      const skipped = first - i - 1;
+      if (skipped > gap) {
+        gap = skipped;
+        split = first;
+        stop = i + 1;
+      }
+      i = first = i & ~15;
+    }
+    select(first, stop);
+  }
+  const before = mesh.onBeforeRender, after = mesh.onAfterRender;
+  mesh.onBeforeRender = (renderer, scene, camera, g, paint) => {
+    before.call(mesh, renderer, scene, camera, g, paint);
+    trim(camera, mesh.count, camera.isPerspectiveCamera);
+  };
+  function finish(renderer, scene, camera, g, paint, group) {
+    try {
+      if (split) {
+        select(split, end);
+        renderer.renderBufferDirect(camera, scene, g, paint, mesh, group);
+      }
+    } finally {
+      select(0, count);
+    }
+  }
+  mesh.onAfterRender = (renderer, scene, camera, g, paint, group) => {
+    finish(renderer, scene, camera, g, paint, group);
+    after.call(mesh);
+  };
+  mesh.onBeforeShadow = (_, object, camera, eye) => {
+    const m = eye.matrixWorld.elements, root = mesh.matrixWorld.elements;
+    const half = (eye.far - eye.near) * .5, depth = eye.near + half;
+    const radius = Math.hypot(eye.right, eye.top, half);
+    const x = m[12] - m[8]*depth - root[12], z = m[14] - m[10]*depth - root[14];
+    trim(eye, Math.hypot(x, z) + radius < nearTown ? shadowEnd : mesh.count, true);
+  };
+  mesh.onAfterShadow = (renderer, object, camera, eye, g, paint, group) =>
+    finish(renderer, null, eye, g, paint, group);
+  return {
+    begin() { near = 0; },
+    add(i, x, z, w, h, d, wingSector) {
+      // 沿水平对角取宽深之和的一半，连旋转后包围盒的四角都在球内。屋面原点在檐口。
+      const base = .51 * (w + d) + .1;
+      next[i] = Math.sqrt(base * base + h * h);
+      const key = wingSector ?? buildingSector(x, z, base);
+      sector[i] = key;
+      if (key < 128) near = i + 1;
+    },
+    arrange(order, count, target, info, style) {
+      if (count * cost < 2000) return;
+      near = order(sector, count, next, target, info, style);
+      return true;
+    },
+    commit() {
+      [next, radii] = [radii, next];
+      shadowEnd = near;
+      const a = mesh.instanceMatrix.array;
+      for (let i = 0; i < mesh.count; i++) {
+        const box = groups[i >> 4] ??= new T.Box3();
+        if (!(i & 15)) box.makeEmpty();
+        box.expandByPoint(corner.fromArray(a, i * 16 + 12).addScalar(radii[i]));
+        box.expandByPoint(corner.fromArray(a, i * 16 + 12).addScalar(-radii[i]));
+      }
+    },
+  };
+}
+
 export function objects(scene, ground, jobs, climate) {
   jobs.add(prepareSettlements(ground), 1, 'settlements');
   const root = new T.Group();
+  // 物件只移动实例，整批的世界矩阵只随地图分区或浮动原点改变。
+  root.matrixAutoUpdate = false;
   scene.add(root);
   const gates = [];
   let streetLamps = [];
@@ -324,10 +556,13 @@ export function objects(scene, ground, jobs, climate) {
   const warnSlot = new T.InstancedBufferAttribute(new Float32Array(96), 1);
   plateBoard.setAttribute('signSlot', warnSlot);
   plateMat.onBeforeCompile = (s) => {
-    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>',
-      '#include <map_fragment>\nif(!gl_FrontFacing) diffuseColor.rgb=vec3(.27,.30,.29);');
-    s.vertexShader = 'attribute float signSlot;\n' + s.vertexShader.replace('#include <uv_vertex>',
-      '#include <uv_vertex>\n vMapUv=vec2((mod(signSlot,4.)+uv.x)/4.,1.-(floor(signSlot/4.)+1.-uv.y)/3.);');
+    s.fragmentShader = 'varying float hazard;\n' + s.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\nif(!gl_FrontFacing && hazard<.5) diffuseColor.rgb=vec3(.27,.30,.29);');
+    s.vertexShader = 'attribute float signSlot;varying float hazard;\n' + s.vertexShader.replace('#include <uv_vertex>', `
+      #include <uv_vertex>
+      float slot=abs(signSlot);
+      hazard=float(slot==${WARNING.hazard}.);
+      vMapUv=vec2((mod(slot,4.)+(signSlot<0.?1.-uv.x:uv.x))/4.,1.-(floor(slot/4.)+1.-uv.y)/3.);`);
   };
   plateMat.customProgramCacheKey = () => 'warning';
   const facade = new T.TextureLoader().load('./tex/facade-1.webp');
@@ -339,6 +574,7 @@ export function objects(scene, ground, jobs, climate) {
   const wallStyle = new T.InstancedBufferAttribute(new Float32Array(3200 * 3), 3);
   wallBox.setAttribute('buildingStyle', wallStyle);
   const roofPaint = roofMaterial(climate);
+  const distant = { roof: 3200, hip: 3200, utility: 1800, glass: 600 };
   const trees = treeModels(climate, jobs);
   const batches = {};
   const curbPaint = rivalMaterial(climate);
@@ -347,10 +583,9 @@ export function objects(scene, ground, jobs, climate) {
     ...trees.batches,
     ['marker', marker, new T.MeshLambertMaterial({ vertexColors: true }), 2400],
     ['walls', wallBox, walls, 3200],
-    ['roof', roofGeometry('gable'), roofPaint, 3200],
-    ['hip', roofGeometry('hip'), roofPaint, 3200],
-    ['flat', roofGeometry('flat'), roofPaint, 3200],
-    ...Object.entries({ utility: 1800, mono: 1200, barrel: 420, glass: 600, tank: 320, spire: 80 })
+    ...Object.entries(distant).flatMap(([kind, limit]) => [false, true].map(far =>
+      [far ? 'far-' + kind : kind, roofGeometry(kind === 'roof' ? 'gable' : kind, far), roofPaint, limit])),
+    ...Object.entries({ flat: 3200, mono: 1200, barrel: 420, tank: 320, spire: 80 })
       .map(([kind, limit]) => [kind, roofGeometry(kind), roofPaint, limit]),
     ['box', box, fittingMaterial(climate), 6000],
     ['fence', new T.BoxGeometry(), snowCapped(climate), 3600],
@@ -359,6 +594,7 @@ export function objects(scene, ground, jobs, climate) {
     ['warn', plateBoard, plateMat, 96],
   ]) {
     const mesh = new T.InstancedMesh(geometry, material, max);
+    mesh.matrixAutoUpdate = false;
     mesh.count = 0;
     mesh.visible = false;
     if (key === 'walls' || material === roofPaint || material === trees.leaves) mesh.layers.enable(2);
@@ -387,6 +623,9 @@ export function objects(scene, ground, jobs, climate) {
     if (!material.isMeshBasicMaterial) sunlitMaterial(material, climate, true, material === mat || material === plateMat ? '1.3' : material === batches.marker.material ? '(.6+4.*step(.55,diffuseColor.b))' : '');
     if (material !== curbPaint) fadeScenery(material);
   }
+  const bridgePart = bridgeFinish(batches.box);
+  halfBox(batches.walls);
+  halfBox(batches.box);
   const parked = parkedPlacements(batches, parkedCars, ground, climate.u.seconds);
   for (const id of parkedCars) loadCar(id, '-dot').then((file) => jobs.add(farGeometry(file), -1, 'parked')).then(({ geometry }) => {
     batches['parked-' + id].geometry.dispose();
@@ -395,9 +634,8 @@ export function objects(scene, ground, jobs, climate) {
     batches['parkedlo-' + id].geometry = decimate(geometry);
     parked.ready(id);
   }).catch(console.error);
-  // 大多数路段没有护栏。只记住上一批确认过的空段，避免城区每换一格
-  // 就对重叠的几千段路再算两侧地势和路口。地形升级后整批失效。
-  let railVersion = -1, clearRails = new Set(), curbs = new Map();
+  // 大多数路段没有护栏。复用上一批的空段和整桥净空检查，地形升级后整批失效。
+  let railVersion = -1, clearRails = new Set(), bridgeRows = new Map(), curbs = new Map();
   let revision = 0, version = 0,
     tag = '',
     bx = 0,
@@ -414,25 +652,39 @@ export function objects(scene, ground, jobs, climate) {
       matrix: new Float32Array(mesh.instanceMatrix.array.length),
       color: mesh.instanceColor && new Float32Array(mesh.instanceColor.array.length),
       style: mesh.material === roofPaint && new Float32Array(mesh.instanceMatrix.count),
+      range: (key === 'walls' || mesh.material === roofPaint) && buildingRange(mesh),
     };
   }
+  const order = buildingOrder(wallInfo.count);
   const treeLOD = treePlacements(batches);
   let slots = new Float32Array(uvSlot.count), warnData = new Float32Array(warnSlot.count), wallData = new Float32Array(wallInfo.array.length);
   let styleData = new Float32Array(wallStyle.array.length);
+  let bridgeData = new Uint8Array(bridgePart.count);
   function* build(x, y, id, tier) {
     const lampsNext = [], parkedNext = [], markers = [], clearNext = new Set(), curbsNext = new Map();
     const solids = fixtureSolids(batches, climate.u.seconds, fallen, x, y);
+    const bridges = new Map();
+    bridgeData.fill(0);
     const sampled = ground.geo.version;
     const previousCurbs = railVersion === sampled ? curbs : null;
     const counts = {};
-    let homeX, homeY;
+    let homeX, homeY, wingSector;
     warnings.begin();
     signs.begin();
     fixtures.begin();
     treeLOD.begin();
     parked.begin();
-    for (const key of Object.keys(batches)) counts[key] = 0;
+    for (const key of Object.keys(batches)) {
+      counts[key] = 0;
+      if (staging[key]?.range) staging[key].range.begin();
+    }
     function add(k, px, py, z, w, h, d, a, tint, pitch = 0, style = 0, lowReach) {
+      // 同一房型远近共用原来的容量上限，不能因换档改变后续楼栋是否出现。
+      if (distant[k]) {
+        const far = 'far-' + k;
+        if (counts[k] + counts[far] === distant[k]) return;
+        if (Math.max(Math.abs(px-x), Math.abs(py-y)) > 480 + .5 * (w+d)) k = far;
+      }
       const group = treeLOD.groups[k], i = counts[k];
       if (!group && i === batches[k].instanceMatrix.count) return;
       temp.position.set(px - x, z, y - py);
@@ -442,6 +694,7 @@ export function objects(scene, ground, jobs, climate) {
       if (group) { treeLOD.put(group, temp.matrix, color.setHex(tint), style, lowReach); return true; }
       counts[k]++;
       const target = staging[k];
+      if (target.range) target.range.add(i, px - x, y - py, w, h, d, wingSector);
       temp.matrix.toArray(target.matrix, i * 16);
       if (target.color) color.setHex(tint).toArray(target.color, i * 3);
       if (target.style) target.style[i] = style;
@@ -523,7 +776,9 @@ export function objects(scene, ground, jobs, climate) {
       if (blocksLane(ground, px, py, z, z+poleHeight) ||
           blocksLane(ground, cx-dx, cy-dy, plateBottom, plateTop) ||
           blocksLane(ground, cx+dx, cy+dy, plateBottom, plateTop)) return;
-      if (!add('box', px, py, z+poleHeight*.5, size, poleHeight, size, yaw, 0x9b9f9c)) return;
+      // 双面桥头板的杆顶接到板底，余下的杆长埋入路肩。
+      const poleTop = kind === 'warn' && Math.abs(slot) === WARNING.hazard ? plateBottom : z+poleHeight;
+      if (!add('box', px, py, poleTop-poleHeight*.5, size, poleHeight, size, yaw, 0x9b9f9c)) return;
       add(kind, cx, cy, z+center, w, h, 1, yaw, slot);
       solids.prop(kind, index, px, py, z, { pole, top:z+poleHeight, radius:size*.6, yaw, cx, cy, width,
         plateBottom, plateTop, material:'metal', mass:12+width*h*6 });
@@ -542,6 +797,8 @@ export function objects(scene, ground, jobs, climate) {
     function roadSigns(s) {
       const e = s.edge, attr = e.attr;
       const single = attr[4] && s.half < 2.1;
+      const froad = attr[0].startsWith('F'), gravel = attr[2] && !e.highland && attr[0];
+      if (!single && !attr[5] && !froad && !gravel) return;
       for (const [last, dir, node] of [[s.i === 0, -1, e.a], [s.i === e.segs.length - 1, 1, e.b]]) {
         if (!last) continue;
         const others = ground.roads.links[node].filter(([other]) => other !== e).map(([other]) => other);
@@ -552,18 +809,18 @@ export function objects(scene, ground, jobs, climate) {
           const ix = -q[2], iy = -q[3];
           post(q, ix, iy, single ? WARNING.bridge : warnings.tunnel(attr[1] || attr[0], tunnelSpan(ground.roads, e).length));
           if (single) {
-            // 桥头两侧的黄黑示警板。
+            // 左右两面反光斜纹都向车道下倾。负号镜像图集的同一块示警板。
             const [ex, ey, ux, uy] = ground.roads.ahead(end, dir, 1.5), h = ground.roadHeight(s, end.t);
             const shoulder = Math.max(s.half, ground.roads.nearest(ex, ey, 4)?.s.half ?? 0) + .75;
             for (const side of [-1, 1]) {
               const px = ex - uy * side * shoulder, py = ey + ux * side * shoulder;
-              sign('warn', px, py, h, -Math.atan2(-ux, -uy), .6, .85, .38, 1.05, WARNING.hazard);
+              sign('warn', px, py, h, -Math.atan2(-ux, -uy), .6, .85, .38, 1.05, side * WARNING.hazard);
             }
           }
         } else {
           // 从铺装路拐进 F 路或砂石路的地方。
-          const f = attr[0].startsWith('F') && others.every((o) => !o.attr[0].startsWith('F'));
-          const g = !f && attr[2] && !e.highland && attr[0] && others.every((o) => !o.attr[2]);
+          const f = froad && others.every((o) => !o.attr[0].startsWith('F'));
+          const g = !f && gravel && others.every((o) => !o.attr[2]);
           if (!f && !g) continue;
           const q = ground.roads.ahead(end, -dir, 28);
           post(q, q[2], q[3], f ? WARNING.froad : WARNING.gravel);
@@ -594,6 +851,31 @@ export function objects(scene, ground, jobs, climate) {
     }
     // 自动画质切换不改变路边车位或碰撞，统一按三档都覆盖的街道范围登记。
     const streetRange = streetRangeAt(x, y, tier), parkingRange = streetRangeAt(x, y, 0);
+    // 干道灯位由地图给出，弯道修形后再按最近车道校正朝向并留出通行净空。
+    for (let j = Math.floor((y - streetRange) / 256); j <= Math.floor((y + streetRange) / 256); j++)
+      for (let i = Math.floor((x - streetRange) / 256); i <= Math.floor((x + streetRange) / 256); i++) {
+        const lights = landuse.lamps[i + j * 8192];
+        if (!lights) continue;
+        for (const [east, north] of decodePoints(lights)) {
+          const px = east * .25, py = north * .25;
+          if ((px-x)**2 + (py-y)**2 > streetRange**2 || counts.box + 4 > batches.box.instanceMatrix.count) continue;
+          const hit = ground.roadHit(px, py, 15, {});
+          if (!hit || hit.d < hit.s.half + .62 || junctionClearance(ground.roads, hit.s, px, py) < .65) continue;
+          const z = ground.contact(px, py, ground.roadHeight(hit.s, hit.t)).h;
+          if (blocksLane(ground, px, py, z - .35, z + 7.9)) continue;
+          const dx = (hit.x-px)/hit.d, dy = (hit.y-py)/hit.d, yaw = Math.atan2(dy, dx);
+          const lamp = [px + 1.62*dx, py + 1.62*dy, z + 7.86];
+          fixtures.lamp(px, py, lamp, counts.box, 4);
+          lampsNext.push(lamp);
+          add('box', px, py, z + 3.7, .15, 8.1, .15, yaw, 0x747c7c);
+          add('box', px, py, z + .14, .26, .93, .26, yaw, 0x525858);
+          add('box', px + dx*.73, py + dy*.73, z + 7.76, 1.54, .105, .11, yaw, 0x858e8f);
+          add('box', lamp[0], lamp[1], z + 7.81, .70, .18, .39, yaw, 0x545955);
+          solids.posts.push({ x:px, y:py, z, radius:.13, top:z+7.8 });
+          yield;
+          if (id !== version) return;
+        }
+      }
     for (const s of ground.roads.segments(x, y, 950)) {
       if (id !== version) return;
       const { attr } = s.edge,
@@ -685,27 +967,41 @@ export function objects(scene, ground, jobs, climate) {
         let clear = true;
         for (const sign of [-1, 1]) {
           const count = Math.ceil(s.len / 12);
+          const bridge = attr[4], key = (s.edge.id + 1) * sign;
+          if (bridge && !bridges.has(key)) {
+            const saved = railVersion === sampled && bridgeRows.get(key);
+            bridges.set(key, saved || (yield* bridgeRails(ground, s.edge, sign)));
+          }
+          const spans = bridge && bridges.get(key)[s.i];
           for (let i = 0; i < count; i++) {
-            const spanData = railSpan(ground, s, (i + .5) / count, sign);
+            if (bridge && i % 8 === 7) yield;
+            const spanData = bridge ? spans[i] : railSpan(ground, s, (i + .5) / count, sign);
             if (!spanData) continue;
             clear = false;
+            let along = spanData.start;
+            const inset = bridge ? .16 : 0, between = bridge && spanData.run.length - 2*inset;
+            const spacing = bridge ? between / Math.ceil(between / 3) : 6;
             for (const beam of spanData.parts) {
               const { ax, ay, az, bx, by, bz, t0, t1 } = beam;
               const dx=bx-ax, dy=by-ay, rise=bz-az, span=Math.hypot(dx,dy);
-              const yaw=-Math.atan2(dx,dy), first = counts.box;
-              if (!add('box',(ax+bx)*.5,(ay+by)*.5,(az+bz)*.5+.64,.16,.28,Math.hypot(span,rise)+.08,
-                yaw,0xb3b9b7,Math.atan2(rise,span))) continue;
+              const yaw=-Math.atan2(dx,dy), first = counts.box, pitch = Math.atan2(rise,span);
+              const cx = (ax+bx)*.5, cy = (ay+by)*.5, h = (az+bz)*.5, depth = Math.hypot(span,rise);
+              if (!add('box',cx,cy,h+.64,.16,.28,depth+.08,yaw,0xb3b9b7,pitch)) continue;
               solids.walls.push(beam);
-              // 立柱按公路里程等距布置，弯道的几何细分不会把一排立柱挤在一起。
-              const spacing = attr[4] && s.edge.lift ? 3 : 6;
-              const station = s.along + t0 * s.len, length = (t1 - t0) * s.len;
-              const post = u => add('box', ax + u * dx, ay + u * dy, az + u * rise + .32, .13, .65, .15, yaw, 0x828781);
-              const start = (spacing - station % spacing) % spacing;
-              for (let d = start; d < length; d += spacing) post(d / length);
-              if (attr[4] && s.edge.lift) {
-                if (t0 === 0 && s.i === 0 && start > .5) post(0);
-                if (t1 === 1 && s.i === s.edge.segs.length - 1 && (station + length) % spacing > .5) post(1);
+              // 护栏轴线在桥板外沿。缘石向内压住桥板，也接住柱脚外侧。
+              if (bridge) add('box', cx + sign*Math.cos(yaw)*.045, cy + sign*Math.sin(yaw)*.045,
+                h-.025,.27,.36,depth+.04,yaw,0x999992,pitch);
+              // 接点归后一段，用同一截面的整数柱号避免两次浮点累加后重叠或漏柱。
+              const station = bridge ? along : s.along + t0*s.len;
+              const end = bridge ? (along += span) : s.along + t1*s.len;
+              const stop = Math.ceil((end-inset)/spacing);
+              for (let j = Math.ceil((station-inset)/spacing); j < stop; j++) {
+                const u = (inset + j*spacing - station) / (end-station);
+                add('box', ax + u*dx, ay + u*dy, az + u*rise + .32, .13,.65,
+                  bridge ? .19 : .15, yaw, 0x828781);
               }
+              bridgeData[first] = bridge ? 2 : 3;
+              if (bridge) bridgeData.fill(1, first+1, counts.box);
               fixtures.road('box', (ax+bx)*.5, (ay+by)*.5, first, -1, counts.box-first);
             }
           }
@@ -797,6 +1093,8 @@ export function objects(scene, ground, jobs, climate) {
       architecture.detail = counts.box < batches.box.instanceMatrix.count - 320;
       architecture.spareWall = counts.walls + 1 < wallLimit;
       homeX = px; homeY = py;
+      // 多翼屋顶有共面部分，整栋按母楼中心排序，以保留各翼的原始先后关系。
+      wingSector = row[10] === undefined ? undefined : buildingSector(row[10] - x, y - row[11], row[12] + row[13] + 2);
       const kind = drawBuilding(row, architecture, full);
       // 维克的院树随房屋定位，换地块时不改变树形和间距。
       const vikGardens = (px - vik[0]) ** 2 + (py - vik[1]) ** 2 < 1200 ** 2;
@@ -820,12 +1118,17 @@ export function objects(scene, ground, jobs, climate) {
     }
     yield* planting.populate();
     if (id !== version) return;
+    for (const [key, target] of Object.entries(staging)) {
+      if (target.range && target.range.arrange(order, counts[key], target, wallData, styleData)) yield;
+      if (id !== version) return;
+    }
     for (const [key, mesh] of Object.entries(batches)) {
       const target = staging[key];
       if (!target) continue;
       [mesh.instanceMatrix.array, target.matrix] = [target.matrix, mesh.instanceMatrix.array];
       mesh.count = counts[key];
       mesh.visible = mesh.count > 0;
+      if (target.range) target.range.commit();
       uploadInstances(mesh.instanceMatrix, mesh.count);
       if (mesh.instanceColor) {
         [mesh.instanceColor.array, target.color] = [target.color, mesh.instanceColor.array];
@@ -837,6 +1140,8 @@ export function objects(scene, ground, jobs, climate) {
         uploadInstances(attribute, mesh.count);
       }
     }
+    [bridgePart.array, bridgeData] = [bridgeData, bridgePart.array];
+    uploadInstances(bridgePart, counts.box);
     [warnSlot.array, warnData] = [warnData, warnSlot.array];
     uploadInstances(warnSlot, counts.warn);
     [uvSlot.array, slots] = [slots, uvSlot.array];
@@ -855,6 +1160,7 @@ export function objects(scene, ground, jobs, climate) {
     ground.street = architecture.street;
     streetLamps = lampsNext;
     clearRails = clearNext;
+    bridgeRows = bridges;
     curbs = curbsNext;
     railVersion = sampled;
     bx = x;
@@ -882,7 +1188,10 @@ export function objects(scene, ground, jobs, climate) {
       }
       fixtures.update(x, y, climate.u.sceneryLevel?.value ?? tier);
       if (ground.fixtures?.update()) revision++;
-      root.position.set(bx - ox, 0, oy - by);
+      if (root.position.x !== bx - ox || root.position.z !== oy - by) {
+        root.position.set(bx - ox, 0, oy - by);
+        root.updateMatrix();
+      }
     },
   };
 }

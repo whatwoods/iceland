@@ -50,6 +50,7 @@ const shade = (type, seed) => ({ bus: 0xf0b310, truck: 0xf2f2ee, camper: 0xf2f2e
 const capital = project(64.13, -21.87);
 function instance(root, geo, material, n) {
   const mesh = new T.InstancedMesh(geo, material, n);
+  mesh.matrixAutoUpdate = false;
   mesh.instanceColor = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3);
   mesh.count = 0;
   mesh.frustumCulled = false;
@@ -103,7 +104,7 @@ function pose(v, ground, bridges, dt) {
   v.x = x;
   v.y = y;
   v.lateral = -((x - p.x) * p.nx + (y - p.y) * p.ny);
-  v.h = ground.roadSurface(s, v.t, -v.lateral);
+  v.h = ground.roadSurface(s, v.t, -v.lateral, p);
 }
 // 车身的四条轴都要重叠才有接触，桥上桥下先按高度剔除。
 function contact(car, v, following = false) {
@@ -142,6 +143,7 @@ function contact(car, v, following = false) {
 }
 export function roadLife(scene, ground, climate, jobs) {
   const root = new T.Group();
+  root.matrixAutoUpdate = false;
   scene.add(root);
   const mat = sunlitMaterial(fadeScenery(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })), climate);
   // 五十米内用中模，远处用小模；车型第一次出现时才下载
@@ -169,7 +171,7 @@ export function roadLife(scene, ground, climate, jobs) {
   fence.name = 'pastureFence';
   let traffic = [],
     tier = 2,
-    stamp = '',
+    stampX, stampY,
     timer = 0,
     sequence = 0;
   const metrics = { collisions: 0, penetrations: 0, npcYields: 0, spawned: 0, peak: 0 };
@@ -194,9 +196,9 @@ export function roadLife(scene, ground, climate, jobs) {
   function refresh(car, quality, lesson) {
     const cx = Math.floor(car.x / 300),
       cy = Math.floor(car.y / 300);
-    const key = cx + ',' + cy + ',' + quality;
-    if (key === stamp) return;
-    stamp = key;
+    if (stampX === cx && stampY === cy && quality === tier) return;
+    stampX = cx;
+    stampY = cy;
     tier = quality;
     traffic = traffic.filter((v) => Math.hypot(v.x - car.x, v.y - car.y) < 2900);
     const near = roads.nearest(car.x, car.y, 100);
@@ -252,8 +254,9 @@ export function roadLife(scene, ground, climate, jobs) {
         if (ahead > 0 && ahead < 700) continue;
       }
       const type = pick(seed, hit.s.edge.highland);
+      // 刹车、并线和换模发生的先后各不相同，预留字段让整条车流共用一种对象布局。
       const v = {
-        ...hit,
+        s: hit.s, t: hit.t, x: hit.x, y: hit.y, d: hit.d,
         id: sequence,
         type,
         length: lengths[type],
@@ -267,6 +270,12 @@ export function roadLife(scene, ground, climate, jobs) {
         touch: false,
         yieldOffset: 0,
         pullOver: 0,
+        ux: 0, uy: 0, h: 0, lateral: 0,
+        target: undefined, decel: undefined, stopSpeed: undefined,
+        brake: undefined, brakeHold: undefined, pitch: undefined, viewYaw: undefined,
+        cover: undefined, near: undefined, arrival: undefined, detail: undefined,
+        delayed: undefined, retiring: undefined, finished: undefined, ending: undefined,
+        passing: undefined, passingTime: undefined, exits: undefined, exitAfter: undefined,
       };
       pose(v, ground, bridges);
       traffic.push(v);
@@ -328,10 +337,10 @@ export function roadLife(scene, ground, climate, jobs) {
         if (!nearby.includes(lead) || canMerge(v, lead, nearby, reach)) v.passing = null;
       }
       for (const other of nearby) {
-        if (other === v || bridges.separated(v, other)) continue;
+        if (other === v) continue;
         const at = other === car ? car.hit : other;
         if (ring && at && !roundabouts.has(at.s.edge.id)) continue;
-        if (!sight(v, v, other, at, roads, allowed, seen)) continue;
+        if (!sight(v, v, other, at, roads, allowed, seen) || bridges.separated(v, other)) continue;
         const { along, side, align, lead } = seen, lateral = Math.abs(side);
         if (seen.junction && !ring) {
           crossing(v, other, seen, bodyWidth(other), bodyLength(other), other !== car && v.id < other.id);
@@ -385,7 +394,7 @@ export function roadLife(scene, ground, climate, jobs) {
     }
     const width = bodyWidth(car) * .5, length = bodyLength(car) * .5;
     for (const v of traffic) {
-      if (v.cover === 0 || bridges.separated(car, v) || !sight(car, car.hit, v, v, roads, allowed, seen)) continue;
+      if (v.cover === 0 || !sight(car, car.hit, v, v, roads, allowed, seen) || bridges.separated(car, v)) continue;
       const { along: ahead, align, lead } = seen, side = Math.abs(seen.side);
       // 车速越快横向余量越大：高速追上靠边慢车时，车身摆动会蹭到原本算在车道外的车
       const margin = widths[v.type] * .5 + width + .07 + Math.min(.6, Math.max(0, car.speed) * .03);
@@ -527,7 +536,6 @@ export function roadLife(scene, ground, climate, jobs) {
       fields.clear();
       return;
     }
-    tier = quality;
     const pens = fields.update(car, season, simulatedTime);
     for (const v of traffic) {
       const d = Math.hypot(v.x - car.x, v.y - car.y);
@@ -641,7 +649,7 @@ export function roadLife(scene, ground, climate, jobs) {
       bridges.clear();
       traffic = [];
       visible.length = 0;
-      stamp = '';
+      stampX = stampY = undefined;
     },
   };
 }

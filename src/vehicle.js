@@ -11,6 +11,32 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 import { cars, colors } from './drivetrain.js';
 import { Motion } from './drive/motion.js';
 
+// 两套画质都用车辆局部坐标。轮罩压住尾门和后窗，车身移动时接触阴影跟着安装点走。
+const trimGLSL = `
+uniform vec4 spareWheel;
+uniform float eyeHeight;
+float spareShade(vec3 p){
+  if(spareWheel.w==0.)return 1.;
+  vec3 d=p-spareWheel.xyz;
+  float shade=1.-smoothstep(.95,1.46,length(d.xy+vec2(0.,.035))/spareWheel.w);
+  return 1.-.69*shade*(1.-smoothstep(.06,.18,abs(d.z)));
+}
+// x 调整基色，y 控制反光。烤漆车顶、备胎罩和橡胶胎壁都在同一张饰件网格中。
+vec2 trimFinish(vec3 p,float ny,float polish){
+  if(spareWheel.w==0.)return vec2(1.,polish);
+  vec3 d=p-spareWheel.xyz;
+  float roof=smoothstep(1.51,1.57,p.y)*smoothstep(.68,.95,ny);
+  float r=length(d.xy)/spareWheel.w;
+  float pixel=fwidth(r);
+  if(d.z<0. && r<1.05){
+    float cover=1.-smoothstep(.64,.68,r);
+    float shoulder=smoothstep(.80,.97,r);
+    float seal=1.-smoothstep(.005,.038+pixel,abs(r-.68));
+    return vec2((.38+.58*cover+.28*shoulder)*(1.-.60*seal),mix(.10,.86,cover));
+  }
+  return vec2(1.,mix(polish,.85,roof));
+}`;
+
 // 外观。怎么动在 Motion。
 export class Vehicle extends Motion {
   constructor(ground, model, id, climate) {
@@ -28,6 +54,9 @@ export class Vehicle extends Motion {
     const [front,,rear] = model.wheels;
     this.finish.axles = { value: new T.Vector4(front.z, rear.z,
       (Math.abs(front.x) + Math.abs(rear.x)) * .5, (front.R + rear.R) * .5) };
+    // Jimny 的外挂备胎和车顶都在饰件网格中。xyz 为备胎安装面圆心，w 为外半径。
+    this.finish.spareWheel = { value: id === 'D' ? new T.Vector4(0, .90, -1.56, .327) : new T.Vector4() };
+    this.finish.eyeHeight = { value: model.eye[1] };
     this.eye = model.eye;
     this.eyeLift = model.lift;
     this.panels = {};
@@ -40,26 +69,50 @@ export class Vehicle extends Motion {
         material.onBeforeCompile = (shader) => {
           base(shader);
           shader.vertexShader =
-            'varying vec3 panel,panelBend;\n' +
+            'varying vec3 panel,panelBend;uniform vec4 spareWheel;uniform float eyeHeight;\n' +
             shader.vertexShader.replace(
               '#include <begin_vertex>',
-              '#include <begin_vertex>\n panel=position;panelBend=normalMatrix*vec3(.16*position.x,0.,.025*position.z);',
+              `#include <begin_vertex>
+              panel=position;
+              // 简化后的直立尾窗只剩几块共面的三角形。按腰线补回反射面弧度。
+              vec3 bend=vec3(.15*position.x,0.,.025*position.z)*${glass ? '1.' : '.7'};
+              ${glass ? `
+                bend.y=.34*(position.y-.78*eyeHeight)*max(0.,-normal.z);
+              ` : paint ? `
+                bend.y=.084*(position.y-.54*eyeHeight)*(1.-abs(normal.y));
+              ` : lens ? '' : `
+                if(spareWheel.w>0.){
+                  // 车顶大三角形的顶点法线折出尖角。用平缓弧面反射，保留边缘倒角。
+                  float roof=smoothstep(1.54,1.58,position.y)*smoothstep(.76,.93,normal.y);
+                  bend.xz+=roof*(vec2(.024*position.x,.038*(position.z+.50))-normal.xz);
+                  if(position.z<spareWheel.z && length(position.xy-spareWheel.xy)<.35)
+                    bend.xy=(position.xy-spareWheel.xy)*1.23;
+                }
+              `}
+              panelBend=normalMatrix*bend;`,
             );
           shader.fragmentShader =
-            airGLSL + (paint ? coatGLSL : '') +
+            airGLSL + trimGLSL + (paint ? coatGLSL : '') +
             '\nvarying vec3 panel,panelBend;uniform vec4 axles;uniform float dirt,wetBody,stripeMode,brakeLamp,glassOpacity,inside;uniform vec2 tunnel;uniform sampler2D carHorizon;uniform samplerCube carReflection;uniform float localReflection;\n' +
             shader.fragmentShader.replace(
               '#include <opaque_fragment>',
               `
-            vec3 coatNormal=normalize(normal+panelBend*${glass ? '.38' : '.70'});
-            vec3 reflected=inverseTransformDirection(reflect(-normalize(vViewPosition),coatNormal),viewMatrix);
-            vec3 sky=skyColor(reflected,vLocalSunlight);
+            vec3 view=normalize(vViewPosition);
+            vec3 coatNormal=normalize(normal+panelBend);
+            vec3 reflected=inverseTransformDirection(reflect(-view,coatNormal),viewMatrix);
+            vec3 worldNormal=inverseTransformDirection(normal,viewMatrix);
             vec3 groundTint=mix(vec3(.235,.241,.18),vec3(.71,.77,.85),winter)*(.12+.88*daylight);
             float az=atan(reflected.z,reflected.x);
             float ridge=texture2D(carHorizon,vec2(az/6.2831853+.5,.5)).r;
             float elevation=asin(clamp(reflected.y,-1.,1.));
             vec3 land=mix(groundTint*.63,groundTint*1.22,smoothstep(-.67,.11,reflected.y));
-            vec3 env=pow(mix(land,sky,smoothstep(ridge-.021,ridge+.028,elevation)),vec3(2.2));
+            // 小倒角上相邻像素能跨过整朵云。按法线变化和材质粗糙度选云图层级。
+            skyBlur=clamp(.45+2.6*roughnessFactor+9.*geometryRoughness,0.,3.8);
+            float above=smoothstep(ridge-.041,ridge+.054,elevation);
+            // 地平线以下和隧道深处看不到天空。夜空星点用相邻像素的导数，须在一致的分支计算。
+            vec3 sky=land;
+            if(tunnel.x<1. && (above>0. || daylight<.999))sky=skyColor(reflected,vLocalSunlight);
+            vec3 env=toScene(mix(land,sky,above));
             if(localReflection>.5){
               vec4 sceneColor=textureCube(carReflection,reflected);
               env=mix(env,(linearOutput>.5?sceneColor.rgb:pow(max(sceneColor.rgb,vec3(0.)),vec3(2.2))),sceneColor.a*.89);
@@ -69,13 +122,12 @@ export class Vehicle extends Motion {
             // 隧道里反射的是暗洞壁和顶上一排灯。
             vec3 tunnelLamp=vec3(1.,.87,.66)*tunnel.x*(.25+.75*tunnel.y);
             env=mix(env,vec3(.010,.010,.010)+tunnelLamp*smoothstep(.80,.97,reflected.y),tunnel.x);
-            float grazing=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),3.);
-            float fleck=texture2D(field,panel.xz*12.+panel.xy*6.).b;
+            float grazing=pow(1.-clamp(dot(view,normal),0.,1.),3.);
             ${glass ? `
               float rearPane=smoothstep(.65,1.38,-panel.z);
-              float reflection=.093+.67*grazing;
-              diffuseColor.a=mix(glassOpacity,.98,clamp(.19*rearPane+.78*grazing,0.,1.));
-              outgoingLight=mix(vec3(.011,.026,.045)*(.25+.75*daylight),env,reflection/diffuseColor.a);
+              float reflection=.152+.63*grazing;
+              diffuseColor.a=mix(glassOpacity,.98,clamp(.27*rearPane+.78*grazing,0.,1.));
+              outgoingLight=mix(vec3(.006,.016,.024)*(.25+.75*daylight),env,reflection/diffuseColor.a);
               outgoingLight+=reflectedLight.directSpecular*.45;
               float spacing=panel.y*24.,pixel=max(.012,fwidth(spacing));
               float wire=1.-smoothstep(.008,.008+pixel*.55,abs(fract(spacing)-.5));
@@ -94,15 +146,25 @@ export class Vehicle extends Motion {
               float gloss=1.-smoothstep(.22,.83,roughness);
               // 清漆的掠射反光、环境倒影和金属漆的细小闪点。湿润时水膜增加光泽。
               float film=wetBody*mix(.53,.24,gloss);
-              float fresnel=(.093+.60*grazing)*mix(.11,1.,gloss+film*(1.-gloss));
+              vec3 f0=vec3(.069)+diffuseColor.rgb*(.34*metalnessFactor);
+              vec3 fresnel=mix(f0,vec3(.76),grazing)*mix(.11,1.,gloss+film*(1.-gloss));
+              float fleck=texture2D(field,panel.xz*12.+panel.xy*6.).b;
               float flakes=mix(.95,1.055,fleck);
               outgoingLight=outgoingLight*(1.-.45*fresnel)*mix(1.,flakes,gloss);
-              outgoingLight+=env*fresnel*(1.+.16*wetBody);` : lens ? `
+              // 车底遮住一部分天光，肩线和门框仍能接到冷色的半球光。
+              float bounce=smoothstep(.13,1.,panel.y/eyeHeight);
+              float openSky=smoothstep(-.5,.22,worldNormal.y)*(1.-tunnel.x);
+              outgoingLight*=.76+.24*bounce;
+              outgoingLight+=env*fresnel*(1.+.22*wetBody);
+              outgoingLight+=openSky*(reflectedLight.indirectDiffuse*(.26+1.15*bounce)
+                +diffuseColor.rgb*fillTint*metalnessFactor*(.20+.24*bounce)*daylight);` : lens ? `
               float reflection=.05+.6*grazing;
               diffuseColor.a=mix(diffuseColor.a,1.,reflection);
               outgoingLight=mix(outgoingLight,env,reflection/max(.05,diffuseColor.a));` : `
               float polish=(1.-roughnessFactor)*(1.-roughnessFactor);
-              outgoingLight+=env*mix(vec3(.04+.4*grazing),diffuseColor.rgb*1.15,metalnessFactor)*polish;`}
+              vec3 spec=mix(vec3(.04+.50*grazing),diffuseColor.rgb*1.15,metalnessFactor);
+              vec2 trim=trimFinish(panel,worldNormal.y,polish);
+              outgoingLight=outgoingLight*trim.x+env*spec*mix(trim.y,1.,.28*wetBody);`}
             // 水和泥痕以轮胎为起点沿车侧向后抛，纹理锁定车身。干净时直接跳过。
             if(dirt>.002||wetBody>.002){
               float radius=max(.24,axles.w),level=panel.y/radius;
@@ -122,7 +184,8 @@ export class Vehicle extends Motion {
               clay*=.07+daylight*(.48+.5*vLocalSunlight);
               outgoingLight=mix(outgoingLight,clay*(1.-.28*wetBody),mud*.92);
             }
-            outgoingLight+=diffuseColor.rgb*tunnelLamp*(.14+.30*max(0.,inverseTransformDirection(normal,viewMatrix).y))*${glass ? '.2' : '1.'};
+            outgoingLight+=diffuseColor.rgb*tunnelLamp*(.14+.30*max(0.,worldNormal.y))*${glass ? '.2' : '1.'};
+            ${paint || glass ? 'outgoingLight*=spareShade(panel);' : ''}
             #include <opaque_fragment>`,
             );
           if (paint) shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>', `
@@ -146,7 +209,7 @@ export class Vehicle extends Motion {
       for (const part of ['tyre', 'rim', 'cal']) {
         const geo = part === 'cal' ? w.cal : model.wheelGeo[part];
         if (!geo) continue;
-        const mesh = new T.Mesh(geo, part === 'tyre' ? (this.rubber ||= tyreMaterial(w.R, offroad(id))) : metal);
+        const mesh = new T.Mesh(geo, part === 'tyre' ? (this.rubber ||= tyreMaterial(w.R, offroad(id), this.finish.wetBody)) : metal);
         mesh.castShadow = mesh.receiveShadow = true;
         if (part === 'cal') pivot.add(mesh);
         else { mesh.scale.set(...w.scale); spin.add(mesh); }
@@ -172,14 +235,15 @@ export class Vehicle extends Motion {
         // Three 会复用已编译的程序；画质来回切换时，两套程序都需要当前材质的同一组绑定。
         Object.assign(shader.uniforms, climate.u, this.finish, { stripeMode: this.stripes, panelKind });
         if (!this.lowDetail) return compile(shader, renderer);
-        shader.vertexShader = `${lamps ? 'attribute vec4 finish;' : ''}varying vec3 n,p,toEye;varying vec4 c;varying float lampy;
+        shader.vertexShader = `${lamps ? 'attribute vec4 finish;' : ''}varying vec3 n,p,toEye;varying vec4 c;varying float lampy;uniform float eyeHeight;
           void main(){lampy=${part === 'cabin' ? '-finish.w' : lamps ? 'finish.z' : '0.'};
           #include <begin_vertex>
           p=position;c=${mat.vertexColors ? part === 'lens' ? 'color' : 'vec4(color.rgb,1.)' : 'vec4(1.)'};n=mat3(modelMatrix)*normal;
+          ${part === 'glass' ? 'n.y+=.34*(position.y-.78*eyeHeight)*max(0.,-normal.z);' : ''}
           toEye=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;
           #include <project_vertex>
           }`;
-        shader.fragmentShader = (part === 'paint' ? coatGLSL : '') + `uniform vec3 diffuse,sun,emissive;
+        shader.fragmentShader = trimGLSL + (part === 'paint' ? coatGLSL : '') + `uniform vec3 diffuse,sun,emissive;
           uniform float opacity,daylight,cloud,gold,winter,roughness,stripeMode,panelKind,lampNight,glassOpacity,wetBody,dirt;uniform vec2 tunnel;uniform vec4 axles;
           varying vec3 n,p,toEye;varying vec4 c;varying float lampy;
           void main(){if(lampy<-.5&&!gl_FrontFacing)discard;vec3 normal=normalize(n),base=diffuse*c.rgb,emission=emissive+c.rgb*(smoothstep(.25,.5,lampy)*lampNight*1.6+smoothstep(.75,1.,lampy)*.9);
@@ -200,15 +264,23 @@ export class Vehicle extends Motion {
             vec3 land=mix(vec3(.042,.048,.038),vec3(.35,.40,.44),winter)*(.76+.24*ray.y);
             vec3 env=mix(land,sky,smoothstep(-.035,.10,ray.y))*(.038+.962*daylight);
             if(painted){
-              vec3 fill=mix(vec3(.12,.13,.125),vec3(.24,.30,.36),up);
+              float bounce=smoothstep(.13,1.,p.y/eyeHeight);
+              vec3 fill=mix(vec3(.12,.13,.125),vec3(.32,.40,.47),up)*(.65+.78*bounce);
               light=base*(.031+daylight*(fill+(1.-.75*cloud)*direct*mix(vec3(.86),vec3(1.,.54,.27),gold)));
               light+=(clearcoat+.4*wetBody*(1.-clearcoat))*(env*(.097+.64*fres)+vec3(.35,.29,.20)*daylight*(1.-cloud)*vLocalSunlight*pow(sunward,52.));
             }else{
-              float reflectance=.07+.64*fres;
-              alpha=mix(glassOpacity,.98,fres);
+              float reflectance=.14+.64*fres;
+              alpha=mix(glassOpacity,.98,clamp(.27*smoothstep(.65,1.38,-p.z)+.78*fres,0.,1.));
               light=mix(vec3(.009,.020,.033)*(.2+.8*daylight),env,reflectance/alpha);
               light+=vec3(.28,.24,.18)*daylight*(1.-cloud)*vLocalSunlight*pow(sunward,96.);
             }
+            light*=spareShade(p);
+          }else if(panelKind==2.){
+            vec2 trim=trimFinish(p,normal.y,0.);
+            light=base*trim.x*(.034+daylight*(.095+.18*up+.53*direct));
+            light+=vec3(.068,.089,.12)*trim.y*up*daylight;
+          }else if(panelKind==0.){
+            light=(base+vec3(.011,.013,.016))*(.025+daylight*(.085+.21*up+.45*direct))*(1.-.22*wetBody);
           }else if(panelKind==5.){
             light=base*(.018+daylight*(.035+.064*up+.023*direct));
           }

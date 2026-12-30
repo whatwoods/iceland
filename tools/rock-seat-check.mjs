@@ -24,7 +24,12 @@ function perimeter(g){
 // 西部小块熔岩的细网格会向父面收拢。测试实际索引使用的顶点，至少有一处接地。
 function touchesGround(m,M,k,d,grow,groundAt) {
   const a=m.geometry.attributes, seed=a.lavaTrait.getZ(k);
-  const t=a.low_position ? T.MathUtils.smoothstep(d,19,m.material.uniforms.band.value.z) : 0;
+  const u=m.material.uniforms, e=M.elements;
+  const h=Math.hypot(e[4],e[5],e[6]);
+  const scale=Math.sqrt(h*Math.max(h,Math.hypot(e[0],e[1],e[2]),Math.hypot(e[8],e[9],e[10])))*u.focus.value;
+  const end=T.MathUtils.clamp(scale*27,46,85);
+  const t=m.material.defines.DETAIL ? T.MathUtils.smoothstep(d,19,T.MathUtils.clamp(scale*15,24,u.band.value.z))
+    : m.material.defines.MIDDLE ? T.MathUtils.smoothstep(d,end*.75,end) : 0;
   const wear=.17+.65*((seed*13.71)%1);
   const P=new T.Vector3(), R=new T.Vector3(), Q=new T.Vector3();
   for (const i of m.geometry.index.array) {
@@ -62,6 +67,7 @@ function measure(x,y,heading,tier) {
   }finally{delete globalThis.Image;}
   detail.cull(camera);
   const P=new T.Vector3(),Q=new T.Vector3(),M=new T.Matrix4();
+  const uploads=new Map();
   const stat={n:0,points:0,gaps:0,big:0,worst:0,tilt:0,small:0,airborne:0};
   const groundAt=p=>plantingHeight(ground,p.x+ox,oy-p.z,x,y,tier===0?12:32);
   scene.traverseVisible(m=>{
@@ -69,6 +75,7 @@ function measure(x,y,heading,tier) {
     const band=m.material.uniforms.band.value;
     if(m.material.uniforms.shell.value)return;
     const {position:pos,lavaRange,lavaTrait}=m.geometry.attributes;
+    for(const a of [m.instanceMatrix,lavaRange,lavaTrait])uploads.set(a,a.version);
     const edge=band.x>0 ? perimeter(m.geometry) : null;
     for(let k=0;k<m.count;k++){
       m.getMatrixAt(k,M);
@@ -102,6 +109,8 @@ function measure(x,y,heading,tier) {
       }
     }
   });
+  detail.cull(camera);
+  for(const [a,version] of uploads)assert.equal(a.version,version,'静止视角重复提交熔岩实例');
   return stat;
 }
 const sites=[

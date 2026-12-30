@@ -38,7 +38,12 @@ export function finishBatch(mesh, vehicle = false) {
     }
     return;
   }
-  if (vehicle) idle.set(mesh, 0);
+  if (vehicle) {
+    idle.set(mesh, 0);
+    // 实例矩阵变化后 Three 不会自动重算包围球。让主镜头、后视镜和阴影相机各自裁剪。
+    mesh.frustumCulled = true;
+    mesh.computeBoundingSphere();
+  }
   range(mesh.instanceMatrix, n);
   range(mesh.instanceColor, n);
   const signal = mesh.geometry.attributes.roadSignal;

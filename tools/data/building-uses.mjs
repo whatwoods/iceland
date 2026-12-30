@@ -6,9 +6,12 @@ import { buildingBox } from './places.mjs';
 import { buildingWings } from './building-wings.mjs';
 import { project, unproject } from '../../src/world/projection.js';
 
-const dir = path.resolve(process.argv[2] || 'src/generated');
+// 单独补 Kópavogur 时只重建涉及的格，避免把新版 PBF 的全岛变化混入旧路网。
+const districtOnly = process.argv.includes('--kopavogur');
+const dir = path.resolve(process.argv.slice(2).find((arg) => arg !== '--kopavogur') || 'src/generated');
 const placesFile = path.join(dir, 'places.js');
 const { default: places } = await import(pathToFileURL(placesFile));
+if (districtOnly && !places.structure) throw Error('局部更新需要现有的全岛建筑数据');
 const { default: extra } = await import(pathToFileURL(path.join(dir, 'settlements.js')));
 const types = new Map();
 for (const [i, names] of [
@@ -188,6 +191,8 @@ function match(box) {
       return i / 5;
   return -1;
 }
+// 40 号路旁 Hlíðarvegur 西端的人行道（OSM 223939129）超出首都采集范围，车库与主屋需一并保留。
+const [westX, westY] = project(64.1075112, -21.9047992);
 const examples = {},
   count = Array(13).fill(0);
 function record(ring, t, holes = []) {
@@ -233,15 +238,19 @@ function record(ring, t, holes = []) {
   // 城镇之外补实际的生产、商业和公共建筑，农场点附近保留实际房屋轮廓。
   if (idx < 0) {
     if (['no', 'construction', 'roof', 'ruins', 'bridge'].includes(t.building)) return;
+    const localHome = t['addr:city'] === 'Kópavogur' && [1, 2, 11].includes(use) &&
+      Math.hypot(x - westX, y - westY) < 128;
     if (
       !(
         (use >= 3 && use <= 10) ||
         use === 12 ||
+        localHome ||
         ['farm', 'farm_auxiliary'].includes(t.building) ||
         nearFarm(x, y)
       )
     )
       return;
+    if (localHome) b.localHomes = true;
     idx = b.rows.length / 5;
     b.rows.push(...box.slice(1));
   }
@@ -265,7 +274,7 @@ function record(ring, t, holes = []) {
 }
 for (const [id, { refs, t }] of ways) if (t.building && !subsumed.has(id)) record(polygon(refs), t);
 for (const { ring, t, holes } of overlays) record(ring, t, holes);
-const structure = {};
+const structure = districtOnly ? places.structure : {};
 let added = 0,
   shapes = 0;
 function varint(bytes, n) {
@@ -276,6 +285,7 @@ function varint(bytes, n) {
   bytes.push(n);
 }
 for (const [k, b] of settlements) {
+  if (districtOnly && !b.localHomes) continue;
   const addedRows = b.rows.length / 5 - b.original;
   added += addedRows;
   if (!addedRows && !b.meta.some(Boolean) && !b.wings.some(Boolean)) continue;

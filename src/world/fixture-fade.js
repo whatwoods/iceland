@@ -47,8 +47,8 @@ export function fixtureFade(batches, clock) {
       const batch = kind === 'ford' ? cuts.warn : cuts[kind];
       if (count) pending.push({ x, y, batch, index, pole, count, radial, end: horizon[kind], cut: 0 });
     },
-    lamp(x, y, source, pole) {
-      record(x, y, windowReach(x, y, 0), windowReach(x, y, 1), pieces, pole, 2, -1, source);
+    lamp(x, y, source, pole, count = 2) {
+      record(x, y, windowReach(x, y, 0), windowReach(x, y, 1), pieces, pole, count, -1, source);
     },
     shop(x, y, homeX, homeY, pole, panel) {
       const d = windowReach(x, y, 0, homeX, homeY, 238);

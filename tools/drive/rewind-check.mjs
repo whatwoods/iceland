@@ -130,9 +130,40 @@ for (const hz of [12, 60, 144]) for (const mode of ['改道', '取消', '立即�
   check(Math.abs(car.y - OY - 74.5) < .001, label + ' 倒放距离被改道截断');
 }
 
-// 六台对手同场。松开时保留预览的计时、路线里程和全部对手的位置。
 const event = { ...events.events.find(e => e.type === 'road' && !e.rule && !e.special && !e.elite),
   points: [[OX, OY], [OX, OY + 2500]], gateStep: 1 };
+// 赛事每两步才推进。录制帧、按键帧都可能落在两次推进之间。
+for (const first of [0, 1]) for (const end of [158, 159]) {
+  const e = { ...events.events.find(e => e.id === 'duel-01'), points: event.points, gateStep: 1, leg: 1 };
+  const r = new Race(e, buildCourse(null, e)), d = r.ai[0], tape = rewinder();
+  r.phase = 'running';
+  r.strength = 1;
+  Object.assign(d, { meters: 50, speed: 40, factor: 40 / 30 });
+  car.reset(OX, OY, 0);
+  for (let i = 0; i <= end; i++) {
+    if (i) r.pendingTime += STEP;
+    if (r.pendingTime >= 2 * STEP) {
+      r.step(r.pendingTime, car);
+      r.pendingTime = 0;
+    }
+    if (i >= first) tape.record(STEP, car, r, combo);
+  }
+  const y = r.rivalView(d, null, r.viewOffset(0, STEP)).y;
+  r.rivalView(d);
+  check(tape.start(car, r, combo), '高速倒带有录制帧');
+  tape.play(1 / 240, false, car, r);
+  const paused = r.rivalView(d, null, 0).y;
+  check(Math.abs(y - paused - 40 * 1.76 / 240) < .01, '240 Hz 按下倒带首帧从画面位置后退');
+  // 按 Esc 可以在最短倒带时间前结束。暂停重绘和恢复第一步不能吞掉剩余的半步补偿。
+  tape.finish(car, r, combo);
+  const frozen = r.viewOffset(0, STEP);
+  check(r.rivalView(d, null, frozen).y === paused, 'Esc 中断倒带时对手位置不跳');
+  r.step(2 * STEP, car);
+  const moved = r.rivalView(d, null, frozen).y - paused;
+  check(Math.abs(moved - 40 * STEP) < .01, '提前结束倒带后继续平稳前进');
+}
+
+// 六台对手同场。松开时保留预览的计时、路线里程和全部对手的位置。
 const race = new Race(event, buildCourse(null, event)), raceTape = rewinder();
 race.phase = 'running';
 car.reset(OX + 6, OY, 0);
@@ -143,14 +174,25 @@ for (let i = 0; i < 360; i++) {
   raceTape.record(STEP, car, race, combo);
 }
 check(race.ai.length === 6 && raceTape.start(car, race, combo), '六台对手同场');
+race.pendingTime = STEP;
 raceTape.play(.143, true, car, race);
 const elapsed = race.elapsed, progress = race.course.progress;
 const ghost = race.ai.map(d => ({ x: d.pose.x, y: d.pose.y, meters: d.meters }));
 raceTape.finish(car, race, combo);
 check(race.rewound && race.prev == null, '赛事标记倒带且不沿用未来位置');
+check(race.pendingTime === 0 && race.ai.every((d, i) => {
+  const p = race.rivalView(d, null, race.viewOffset(0, STEP));
+  return Math.hypot(p.x - ghost[i].x, p.y - ghost[i].y) < .001;
+}), '松开倒带不复用倒带前的半步位移');
 const warp = Math.max(...race.ai.map((d, i) => Math.hypot(d.pose.x - ghost[i].x, d.pose.y - ghost[i].y)));
 check(Math.abs(elapsed - race.elapsed) < .0001 && Math.abs(progress - race.course.progress) < .001, '计时或路线跳变 ' + (elapsed - race.elapsed));
 check(warp < .001 && race.ai.every((d, i) => Math.abs(d.meters - ghost[i].meters) < .001), '松开时对手移位 ' + warp + ' m');
+race.pendingTime = STEP;
+check(race.ai.every((d, i) => {
+  const p = race.rivalView(d, null, race.viewOffset(STEP / 2, STEP));
+  return Math.abs(p.y - ghost[i].y - d.speed * STEP / 2) < .001;
+}), '倒带松手后第一帧正偏移即跟上车速');
+race.pendingTime = 0;
 car.step(STEP, { gas: .44, brake: 0, steer: 0 });
 race.step(STEP, car);
 check(Math.abs(race.elapsed - elapsed - STEP) < .0001 && race.ai.every(d => Number.isFinite(d.pose.x + d.pose.y + d.meters)), '恢复赛事后计时连续');
@@ -209,6 +251,17 @@ for (const [e, autopilot, label] of [[gates, false, '手动比赛'], [gates, tru
   const moved = Math.hypot(car.x - x, car.y - y);
   if (autopilot && e === gates) autoStep = moved;
   check(Math.abs(moved - car.speed * STEP) < .08, label + ' 松开后第一步位移 ' + moved);
+}
+
+{
+  const r = new Race(event, buildCourse(null, event));
+  r.phase = 'running';
+  for (let i = 0; i < 600; i++) r.step(2 * STEP, car, { autopilot: true });
+  r.rescue(car);
+  check(!r.auto.viewStep && [-STEP, 0, STEP].every(offset => {
+    const p = r.rivalView(r.auto, null, offset);
+    return Math.hypot(p.x - car.x, p.y - car.y) < .001;
+  }), '赛事代驾复位后不向旧位置插值');
 }
 
 // 触发 250 米脱离赛道救援。在 60 Hz 倒过此刻，不能把车放在两地间从没开过的地方。

@@ -88,6 +88,7 @@ export function parkedPlacements(batches, ids, ground, clock) {
       for (const mesh of [near, far]) {
         mesh.visible = mesh.count > 0;
         if (!mesh.visible) continue;
+        mesh.computeBoundingSphere();
         for (const attr of [mesh.instanceMatrix, mesh.instanceColor, mesh.geometry.attributes.roadSignal]) {
           attr.clearUpdateRanges();
           attr.addUpdateRange(0, attr.itemSize * mesh.count);
@@ -137,6 +138,7 @@ export function parkedPlacements(batches, ids, ground, clock) {
       g.height = geo.boundingBox.max.y;
       for (const mesh of [g.near, g.far]) {
         mesh.layers.enable(6);
+        mesh.frustumCulled = true;
         const data = new Float32Array(mesh.instanceMatrix.count * 4);
         mesh.geometry.setAttribute('roadSignal', new T.InstancedBufferAttribute(data, 4));
       }

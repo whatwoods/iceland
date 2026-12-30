@@ -273,6 +273,12 @@ for (const id of [15270, 7668, 16287]) {
 }
 if (scan) console.log('alley', stats.alley);
 
+// 首都采集边缘的 Hlíðarhvammur 13 号有独立车库，住宅和车库都应保留。
+const lot13 = [...houses(358497, 403709, 10)];
+check(lot13.some(row => row[7] === 1) && lot13.some(row => row[7] === 7), 'Kópavogur 主屋或车库缺失');
+for (const row of houses(358454, 403757, 128))
+  check(minGap(row) >= 0, 'Kópavogur 住宅区建筑压入道路 ' + row);
+
 const curbCells = new Map();
 for (const [name, lat, lon] of towns) {
   const [x, y] = project(lat, lon), cars = [];

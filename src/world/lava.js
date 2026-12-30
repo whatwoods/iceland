@@ -118,14 +118,53 @@ function dome(seed, refine) {
   high.setAttribute('position', hp);
   high.setAttribute('lavaSkin', hs);
   rough(high);
-  return { coarse, high };
+  // 绒毛只在 19 米内，细网格还未收拢。三点都低于片元裁线的面不会留下任何像素。
+  const fleece = new T.BufferGeometry(), top = [];
+  for (let i=0; i<faces.length; i+=3) {
+    const a=faces[i], b=faces[i+1], c=faces[i+2];
+    if (Math.max(hp.getY(a),hp.getY(b),hp.getY(c)) >= .02) top.push(a,b,c);
+  }
+  fleece.setIndex(top);
+  fleece.attributes = high.attributes;
+
+  // 远处小岩团把中间纬线收拢到相邻的冠顶、岩肩和裙边。保留同一批顶点的
+  // 法线、岩纹和扰动，过渡的最后一帧只比远模多了一些面积为零的三角面。
+  const outer = new T.BufferGeometry(), reduced = [];
+  const keep = i => {
+    const y = sphere.getY(i);
+    return y < 0 || y > .99 || (y > .4 && y < .84);
+  };
+  const parent = Array.from({ length:p.count }, (_,i) => {
+    if (keep(i)) return i;
+    unit.fromBufferAttribute(sphere,i);
+    let nearest = -1, min = Infinity;
+    for (let j=0; j<p.count; j++) {
+      if (!keep(j) || (unit.y===0 && sphere.getY(j)>=0)) continue;
+      const d = unit.distanceToSquared(endpoint.fromBufferAttribute(sphere,j));
+      if (d<min) { min=d; nearest=j; }
+    }
+    return nearest;
+  });
+  for (let i=0; i<kept.length; i+=3) {
+    const a=parent[kept[i]], b=parent[kept[i+1]], c=parent[kept[i+2]];
+    if (a!==b && a!==c && b!==c) reduced.push(a,b,c);
+  }
+  outer.setIndex(reduced);
+  for (const [name, attr] of Object.entries(coarse.attributes)) {
+    const low = attr.clone();
+    parent.forEach((j,i) => low.copyAt(i,attr,j));
+    coarse.setAttribute('low_' + name,low);
+    outer.setAttribute(name,attr);
+  }
+  return { coarse, high, outer, fleece };
 }
 const vertexShader = `
 attribute vec4 lavaTrait;
 attribute vec3 lavaSkin;
 attribute vec2 lavaRange;
 attribute vec3 rugged;
-#ifdef DETAIL
+#if defined(DETAIL) || defined(MIDDLE)
+ uniform float focus;
  attribute vec3 low_position,low_normal,low_rugged;
  attribute vec3 low_lavaSkin;
 #endif
@@ -142,8 +181,16 @@ void main(){
  if(grow<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
  vec3 local=position, N=normal, roughness=rugged;
  vec3 st=lavaSkin;
- #ifdef DETAIL
-  float t=smoothstep(19.,band.z,d);
+ vec3 scale2=vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
+ vec3 size=sqrt(scale2);
+ #if defined(DETAIL) || defined(MIDDLE)
+  float scale=sqrt(max(max(size.x,size.z),size.y)*size.y)*focus;
+  #ifdef DETAIL
+   float t=smoothstep(19.,clamp(scale*15.,24.,band.z),d);
+  #else
+   float end=clamp(scale*27.,46.,85.);
+   float t=smoothstep(end*.75,end,d);
+  #endif
   local=mix(position,low_position,t);
   N=mix(normal,low_normal,t);
   st=mix(st,low_lavaSkin,t);
@@ -156,8 +203,6 @@ void main(){
   roughness.y*=1.-wear;
   local+=roughness*mix(.50,.30,step(.90,lavaTrait.w));
  }
- vec3 scale2=vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
- vec3 size=sqrt(scale2);
  vec3 p=m*(local*grow)+ctr;p.y-=.1*(1.-grow);
  // 远丘的底沿埋进地面。轮廓缩小时坡度不跟着缩，最后一段要连主体一起下沉。
  if(band.x>0.){
@@ -440,26 +485,31 @@ export function lavaField(root, ground, climate, jobs, clear) {
   const forms = Array.from({ length: 3 }, (_, i) => dome(i * 2.3 + 4, true));
   const eye = new T.Vector2(), hairs = { value: 1 };
   const local = new T.Vector3(-1, 116, 33), remote = new T.Vector3(71, 294, 68);
-  function group(models, band, capacity, detail) {
+  const focus = { value: 1 };
+  function group(models, band, capacity, defines = {}) {
     const uniforms = { ...climate.u, cameraRange, ditherPhase, mossMap, rockMap, stoneBlend,
-      eye: { value: eye }, hairs, band: { value: band }, shell: { value: 0 } };
-    const defines = detail ? { DETAIL: 1 } : {};
+      eye: { value: eye }, hairs, focus, band: { value: band }, shell: { value: 0 } };
     const material = new T.ShaderMaterial({ defines, uniforms, vertexShader, fragmentShader });
     const meshes = models.map(g => {
       g.setAttribute('lavaTrait', new T.InstancedBufferAttribute(new Float32Array(capacity*4), 4).setUsage(T.DynamicDrawUsage));
       g.setAttribute('lavaRange', new T.InstancedBufferAttribute(new Float32Array(capacity*2), 2).setUsage(T.DynamicDrawUsage));
       const m = new T.InstancedMesh(g, material, capacity);
       m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      // 连续两帧都在视野里的实例保留原槽位。出画或换网格留下的孔，交给新实例和尾部填。
+      // dirty 的低三位依次对应实例矩阵、岩性、渐隐区间。
+      m.userData = { source: new Array(capacity), base: new Uint16Array(capacity), occupied: new Uint8Array(capacity),
+        incoming: new Array(capacity), offset: new Uint16Array(capacity), hair: new Uint8Array(capacity),
+        range: new Float32Array(capacity*2), dirty: new Uint8Array(capacity), furCount: 0 };
       m.count = 0;
       m.frustumCulled = m.visible = false;
       root.add(m);
       return m;
     });
     // 绒毛沿用真实近景表面，两个绒片层只提交能看见的前缀。
-    const fur = !detail ? [] : [.025, .052].flatMap(offset => {
+    const fur = !defines.DETAIL ? [] : [.025, .052].flatMap(offset => {
       const strand = new T.ShaderMaterial({ defines, uniforms: { ...uniforms, shell: { value: offset } }, vertexShader, fragmentShader });
-      return meshes.map(base => {
-        const m = new T.InstancedMesh(base.geometry, strand, capacity);
+      return meshes.map((base,i) => {
+        const m = new T.InstancedMesh(forms[i].fleece, strand, capacity);
         m.instanceMatrix = base.instanceMatrix;
         m.count = 0;
         m.frustumCulled = m.visible = false;
@@ -469,17 +519,18 @@ export function lavaField(root, ground, climate, jobs, clear) {
     });
     return { meshes, fur };
   }
-  const close = group(forms.map(f => f.high), local, 510, true);
-  const middle = group(forms.map(f => f.coarse), local, 2600, false);
-  const far = group([dome(1).coarse, dome(3.3).coarse], remote, 1300, false);
-  const meshes = [...close.meshes, ...middle.meshes, ...far.meshes];
+  const close = group(forms.map(f => f.high), local, 510, { DETAIL: 1 });
+  const middle = group(forms.map(f => f.coarse), local, 2600, { MIDDLE: 1 });
+  const outer = group(forms.map(f => f.outer), local, 2600);
+  const far = group([dome(1).coarse, dome(3.3).coarse], remote, 1300);
+  const meshes = [...close.meshes, ...middle.meshes, ...outer.meshes, ...far.meshes];
   const normal = new T.Vector3(), up = new T.Vector3(0,1,0);
   const axis = new T.Quaternion(), roll = new T.Quaternion(), at = new T.Vector3(), size = new T.Vector3();
   let height, ox, oy, tier, level, shown = false;
   const survey = lavaCache(ground,clear);
   // 熔岩区每帧要筛数千块。连续存放地块内的实例，避免逐石分配对象、矩阵和材质数组。
-  // 每条依次为 [东,北,中心高,地高,待校地,半径,变体,渐隐,岩高,质地×4,线性变换×9]。
-  const stride = 22;
+  // 每条依次为 [东,北,中心高,地高,待校地,半径,变体,渐隐,岩高,质地×4,线性变换×9,槽位,尺寸]。
+  const stride = 24;
   const measure = new T.Matrix4();
   function place(i,j,distant,tile,items) {
     const lump = distant ? lumpAt(ground,clear,1,i,j,tile) : sample(survey,i,j,false);
@@ -505,33 +556,89 @@ export function lavaField(root, ground, climate, jobs, clear) {
     const variant = Math.floor(hash(i,j,salt+13)*variants);
     const span = distant ? .82+.18*seed : .67+.24*Math.min(1,tall*.77+r*.2)+.09*seed;
     const radius = Math.max(2.1*r,1.5*tall)+.1;
+    // 用岩高和最大轴的几何平均估算屏幕占比，扁苔垫可比同宽的尖岩早收拢。
+    const spanSize = Math.sqrt(Math.max(size.x,size.y,size.z)*size.y);
     items.push(px,py,bed-tall*.10,bed,distant||overRoadbed(ground,px,py)?0:1,radius,variant,span,tall,
-      wear,tone,seed,kind,m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10]);
+      wear,tone,seed,kind,m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10],-1,spanSize);
   }
   const rocks = rockWindow(rings[0].spacing,block,'lava0',1,(i,j,tile,items)=>place(i,j,false,tile,items),finish);
   const ridges = rockWindow(rings[1].spacing,5,'lava2',.25,(i,j,tile,items)=>place(i,j,true,tile,items),finish);
-  const sphere = new T.Sphere();
+  const previous = new T.Frustum();
+  let oxLast, oyLast, version, strands, settled=false;
+  function enqueue(s,data,b,hair,start,end) {
+    const i=s.pending++;
+    s.incoming[i]=data;
+    s.offset[i]=b;
+    s.hair[i]=+hair;
+    s.range[i*2]=start;
+    s.range[i*2+1]=end;
+  }
   function send(m,data,b,hair,start,end) {
-    const k = m.count;
-    if (k >= m.instanceMatrix.count) return;
+    const s=m.userData;
+    if (m.count >= s.source.length) return;
     m.count++;
-    const at = hair ? m.userData.furCount++ : k;
-    const matrix = m.instanceMatrix.array, a = m.geometry.attributes;
-    const trait = a.lavaTrait.array, range = a.lavaRange.array;
-    if (at !== k) {
-      matrix.copyWithin(k*16, at*16, at*16+16);
-      trait.copyWithin(k*4, at*4, at*4+4);
-      range.copyWithin(k*2, at*2, at*2+2);
+    if (hair) s.furCount++;
+    const at=data[b+22];
+    if (at<0 || s.source[at]!==data || s.base[at]!==b || (at<s.previousFur)!==hair) {
+      enqueue(s,data,b,hair,start,end);
+      return;
     }
-    const o=at*16;
-    // 仿射矩阵的最后一行沿用构造时的 (0,0,0,1)。
-    matrix[o]=data[b+13]; matrix[o+1]=data[b+14]; matrix[o+2]=data[b+15];
-    matrix[o+4]=data[b+16]; matrix[o+5]=data[b+17]; matrix[o+6]=data[b+18];
-    matrix[o+8]=data[b+19]; matrix[o+9]=data[b+20]; matrix[o+10]=data[b+21];
-    matrix[o+12]=sphere.center.x; matrix[o+13]=sphere.center.y; matrix[o+14]=sphere.center.z;
-    trait[at*4]=data[b+9]; trait[at*4+1]=data[b+10]; trait[at*4+2]=data[b+11]; trait[at*4+3]=data[b+12];
-    range[at*2] = start;
-    range[at*2+1] = end;
+    s.occupied[at]=1;
+    const range=m.geometry.attributes.lavaRange.array;
+    if (range[at*2]!==Math.fround(start) || range[at*2+1]!==Math.fround(end)) {
+      range[at*2]=start;
+      range[at*2+1]=end;
+      s.dirty[at]=4;
+      s.fading=true;
+    }
+  }
+  function publish(m,shifted) {
+    const s=m.userData, n=m.count;
+    const matrix=m.instanceMatrix.array, a=m.geometry.attributes;
+    const trait=a.lavaTrait.array, range=a.lavaRange.array;
+    // 前缀和总数缩放时，边界外仍可见的岩石和新进场的岩石一起补空位。
+    const first = s.previousFur===s.furCount ? n : Math.min(n,s.previousFur,s.furCount);
+    for (let i=first;i<s.previousCount;i++) {
+      if (!s.occupied[i] || (i<n && (i<s.previousFur)===(i<s.furCount))) continue;
+      enqueue(s,s.source[i],s.base[i],i<s.previousFur,range[i*2],range[i*2+1]);
+      s.occupied[i]=0;
+    }
+    if (n<s.previousCount) s.source.fill(null,n,s.previousCount);
+    let hair=0, body=s.furCount;
+    for (let i=0;i<s.pending;i++) {
+      const data=s.incoming[i], b=s.offset[i];
+      let at;
+      if (s.hair[i]) {
+        while (s.occupied[hair]) hair++;
+        at=hair++;
+      } else {
+        while (s.occupied[body]) body++;
+        at=body++;
+      }
+      data[b+22]=at;
+      s.source[at]=data;
+      s.base[at]=b;
+      s.incoming[i]=null;
+      s.dirty[at]=7;
+      const o=at*16;
+      matrix[o]=data[b+13]; matrix[o+1]=data[b+14]; matrix[o+2]=data[b+15];
+      matrix[o+4]=data[b+16]; matrix[o+5]=data[b+17]; matrix[o+6]=data[b+18];
+      matrix[o+8]=data[b+19]; matrix[o+9]=data[b+20]; matrix[o+10]=data[b+21];
+      matrix[o+12]=data[b]-ox; matrix[o+13]=data[b+2]; matrix[o+14]=oy-data[b+1];
+      trait[at*4]=data[b+9]; trait[at*4+1]=data[b+10]; trait[at*4+2]=data[b+11]; trait[at*4+3]=data[b+12];
+      range[at*2]=s.range[i*2];
+      range[at*2+1]=s.range[i*2+1];
+    }
+    if (shifted) for (let at=0;at<n;at++) {
+      const data=s.source[at], b=s.base[at];
+      matrix[at*16+12]=data[b]-ox;
+      matrix[at*16+14]=oy-data[b+1];
+      s.dirty[at] |= 1;
+    }
+    if (!n) return;
+    if (s.pending || shifted) upload(m.instanceMatrix,s.dirty,n,1);
+    if (s.pending) upload(a.lavaTrait,s.dirty,n,2);
+    if (s.pending || s.fading) upload(a.lavaRange,s.dirty,n,4);
   }
   // 整块写完才提交，远离视锥的地块每块只测一次。
   function finish(tile, items, spacing) {
@@ -560,66 +667,105 @@ export function lavaField(root, ground, climate, jobs, clear) {
     tile.reduced = tile.ready = true;
     tile.entered = undefined;
   }
-  const cullTile = new T.Sphere();
   function gather(tiles, distant, frustum) {
-    const strands = !distant && level > 0 && climate.u.winter.value < 1;
     const band = distant ? remote : local;
-    const x = eye.x+ox, y = oy-eye.y, detail2 = band.z*band.z;
+    const x = eye.x+ox, y = oy-eye.y;
     // 极高的轮廓多留一帧的剔除余量，让顶点着色器先完全收完再回收实例。
     const rim = distant ? 0 : 3;
     const limit = distant ? band.y : Math.max(band.y,84);
-    for (let t=0; t<tiles.visible.length; t++) {
+    const planes = frustum.planes;
+    tileLoop: for (let t=0; t<tiles.visible.length; t++) {
       const tile = tiles.visible[t];
       const dist = (tile.x-x)**2 + (tile.y-y)**2;
       if (!distant && rocks.moving && !tile.ready && !tile.items.length && dist < 68*68) {
         protect(tile);
       }
+      if (!tile.ready) settled=false;
       const list = tile.items;
       if (!list.length) continue;
       const progress = tiles.opening(tile);
+      if (progress<limit) settled=false;
       if (dist > (limit+rim+tile.halfDiagonal)**2) continue;
       if (distant && dist < (band.x-tile.halfDiagonal)**2) continue;
-      cullTile.center.set(tile.x-ox,tile.h,oy-tile.y);
-      cullTile.radius = tile.r+1;
-      if (!frustum.intersectsSphere(cullTile)) continue;
-      for (let i=0;i<list.length;i+=stride) {
+      // 整块已在某个裁面内，块里的岩石就不必再测这一面。
+      let mask=0;
+      const tx=tile.x-ox, tz=oy-tile.y, radius=tile.r+1;
+      for (let j=0;j<6;j++) {
+        const plane=planes[j], n=plane.normal;
+        const gap=n.x*tx+n.y*tile.h+n.z*tz+plane.constant;
+        if (gap < -radius) continue tileLoop;
+        if (gap < radius) mask |= 1<<j;
+      }
+      rockLoop: for (let i=0;i<list.length;i+=stride) {
         const px=list[i], py=list[i+1], tall=list[i+8], dx=px-x, dy=py-y;
         const d2=dx*dx + dy*dy;
         // 高耸岩尖在流畅档额外保留一段渐隐带，避免 2 米步距内丢掉半个车轮的高度。
         const peak = !distant && tall > 1.9;
         const end = (peak ? Math.max(band.y,84) : band.y)*list[i+7];
         if (d2 >= (end + (tall > 1.25 ? rim : 0))**2 || (distant && d2 <= band.x*band.x)) continue;
-        if (list[i+4] && overRoadbed(ground,px,py)) {
-          const bed = height(px,py,px,py,normal);
-          list[i+2] += bed - list[i+3];
-          tile.r += Math.abs(bed-list[i+3]);
-          list[i+4] = 0;
+        if (list[i+4]) {
+          if (overRoadbed(ground,px,py)) {
+            const bed = height(px,py,px,py,normal);
+            list[i+2] += bed - list[i+3];
+            tile.r += Math.abs(bed-list[i+3]);
+            list[i+4] = 0;
+            list[i+22] = -1;
+          } else settled=false;
         }
-        sphere.center.set(px-ox,list[i+2],oy-py);
-        sphere.radius=list[i+5];
-        if (!frustum.intersectsSphere(sphere)) continue;
-        const group = distant ? far : d2 < detail2 ? close : middle;
+        for (let bits=mask;bits;bits&=bits-1) {
+          const plane=planes[31-Math.clz32(bits & -bits)], n=plane.normal;
+          if (n.x*(px-ox)+n.y*list[i+2]+n.z*(oy-py)+plane.constant < -list[i+5]) continue rockLoop;
+        }
+        let group=far;
+        if (!distant) {
+          const scale=list[i+23]*focus.value;
+          const nearEnd=Math.min(band.z,Math.max(24,scale*15));
+          const smallEnd=Math.min(85,Math.max(46,scale*27));
+          group=d2<nearEnd*nearEnd ? close : d2<smallEnd*smallEnd ? middle : outer;
+        }
         const start = distant ? end*.70 : peak ? Math.max(51,end*.57) : end*.57;
         const delay = progress >= end-start ? 0 :
           Math.max(0, end - Math.sqrt(d2) - progress * Math.max(1,(end-start)/27));
-        send(group.meshes[list[i+6]],list,i,strands && list[i+9]===0 && d2<19*19,start-delay,end-delay);
+        send(group.meshes[list[i+6]],list,i,!distant && strands && list[i+9]===0 && d2<19*19,start-delay,end-delay);
       }
     }
   }
-  function upload(attr, count) {
-    attr.clearUpdateRanges();
-    attr.addUpdateRange(0, count*attr.itemSize);
-    attr.needsUpdate = true;
+  // 合并间隔不超过 768 字节的上传。两次剔除之间没有绘制时，提交整个可见前缀。
+  function upload(attr, dirty, count, mask) {
+    const gap=192/attr.itemSize;
+    if (attr.updateRanges.length) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0,count*attr.itemSize);
+      attr.needsUpdate=true;
+      return;
+    }
+    let start=-1, end=0;
+    for (let k=0;k<count;k++) {
+      if (!(dirty[k]&mask)) continue;
+      if (start===-1) start=k;
+      else if (k-end>gap) {
+        attr.addUpdateRange(start*attr.itemSize,(end-start)*attr.itemSize);
+        start=k;
+      }
+      end=k+1;
+    }
+    if (start===-1) return;
+    attr.addUpdateRange(start*attr.itemSize,(end-start)*attr.itemSize);
+    attr.needsUpdate=true;
   }
   return {
     update(x, y, originX, originY, quality, on, sampleHeight) {
-      tier = quality;
-      level = climate.u.sceneryLevel?.value ?? tier;
+      const next = climate.u.sceneryLevel?.value ?? quality;
+      const fur = next > 0 && climate.u.winter.value < 1;
+      if (version!==ground.geo.version || quality!==tier || next!==level || strands!==fur ||
+          ox!==originX || oy!==originY || eye.x!==x-ox || eye.y!==oy-y) settled=false;
+      version=ground.geo.version; tier=quality; level=next; strands=fur;
       hairs.value = Math.min(1,level);
       const preload = Math.ceil(Math.max(level,tier));
       const pad = horizon[preload] + 86;
       shown = on && (nearLava(x,y,pad) || (x > 494900-pad && x < 497300+pad && y > 385800-pad && y < 387650+pad));
       if (!shown) {
+        settled=false;
         for (const m of meshes) m.visible = false;
         for (const [m] of close.fur) m.visible = false;
         return;
@@ -636,16 +782,30 @@ export function lavaField(root, ground, climate, jobs, clear) {
     },
     cull(frustum) {
       if (!shown) return;
-      for (const m of meshes) m.count = m.userData.furCount = 0;
+      // 静止相机也要等地块、路床和入场渐隐都完成，才可重用整帧的可见列表。
+      if (settled && frustum.planes.every((p,i)=>previous.planes[i].equals(p))) return;
+      previous.copy(frustum);
+      settled=true;
+      // 视锥上下裁面的夹角决定单位长度投到屏幕上的比例，与顶点着色器共用。
+      const dot = frustum.planes[2].normal.dot(frustum.planes[3].normal);
+      focus.value = Math.sqrt((1-dot)/(1+dot));
+      for (const m of meshes) {
+        const s=m.userData;
+        s.previousCount=m.count;
+        s.previousFur=s.furCount;
+        s.occupied.fill(0,0,m.count);
+        s.dirty.fill(0);
+        s.fading=false;
+        m.count=s.furCount=s.pending=0;
+      }
       gather(rocks,false,frustum);
       gather(ridges,true,frustum);
+      const shifted = ox!==oxLast || oy!==oyLast;
       for (const m of meshes) {
         m.visible = m.count > 0;
-        if (!m.visible) continue;
-        upload(m.instanceMatrix,m.count);
-        upload(m.geometry.attributes.lavaTrait,m.count);
-        upload(m.geometry.attributes.lavaRange,m.count);
+        publish(m,shifted);
       }
+      oxLast=ox; oyLast=oy;
       for (const [m,base] of close.fur) {
         m.count = base.userData.furCount;
         m.visible = m.count > 0;

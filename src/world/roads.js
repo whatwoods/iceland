@@ -91,6 +91,9 @@ class RoadSegment {
 export class Roads {
   constructor() {
     this.grid = new Map();
+    this.localSegments = new Map();
+    this.lastCell = null;
+    this.lastList = empty;
     this.trails = new Map();
     this.links = [];
     this.edges = [];
@@ -227,28 +230,41 @@ export class Roads {
       }
     return set;
   }
+  // 同一组轮胎和悬挂反复采样车身周围的十几个点。只在途经的 16 米小格展开路段，
+  // 按原桶顺序保留所有可能进入查询半径的候选，接缝等距时仍选同一段。
+  local(x, y) {
+    const i = Math.floor(x / 16), j = Math.floor(y / 16), key = j * 131072 + i;
+    if (key === this.lastCell) return this.lastList;
+    this.lastCell = key;
+    let list = this.localSegments.get(key);
+    if (list) return this.lastList = list;
+    const bucket = this.grid.get(Math.floor(y / cell) * 8192 + Math.floor(x / cell));
+    if (!bucket) return this.lastList = empty;
+    const left = i * 16 - cellMargin, right = (i + 1) * 16 + cellMargin;
+    const bottom = j * 16 - cellMargin, top = (j + 1) * 16 + cellMargin;
+    list = [];
+    for (const s of bucket) {
+      const x = s.x, y = s.y, dx = s.dx, dy = s.dy;
+      if (x + Math.max(0, dx) < left || x + Math.min(0, dx) > right ||
+          y + Math.max(0, dy) < bottom || y + Math.min(0, dy) > top) continue;
+      list.push({ s, x, y, dx, dy, len2: s.len * s.len });
+    }
+    if (this.localSegments.size >= 2048) this.localSegments.clear();
+    this.localSegments.set(key, list);
+    return this.lastList = list;
+  }
   nearest(x, y, r = 18, result = {}, segments) {
-    let best = null;
-    const candidates = segments ?? (
-      r <= cellMargin
-        ? this.grid.get(Math.floor(y / cell) * 8192 + Math.floor(x / cell)) || empty
-        : this.nearby(x, y, r));
-    let distance = r * r,
-      along = 0;
+    const cached = segments == null && r <= cellMargin;
+    const candidates = segments ?? (cached ? this.local(x, y) : this.segments(x, y, r));
     const list = Array.isArray(candidates) ? candidates : Array.from(candidates);
+    let best = null, distance = r * r, along = 0;
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
-      const u = x - s.x,
-        v = y - s.y;
-      if (
-        u < Math.min(0, s.dx) - r ||
-        u > Math.max(0, s.dx) + r ||
-        v < Math.min(0, s.dy) - r ||
-        v > Math.max(0, s.dy) + r
-      )
-        continue;
-      const t = Math.max(0, Math.min(1, (u * s.dx + v * s.dy) / (s.len * s.len)));
-      const squared = (u - t * s.dx) ** 2 + (v - t * s.dy) ** 2;
+      const u = x - s.x, v = y - s.y, dx = s.dx, dy = s.dy;
+      if (!cached && (u < Math.min(0, dx) - r || u > Math.max(0, dx) + r ||
+          v < Math.min(0, dy) - r || v > Math.max(0, dy) + r)) continue;
+      const t = Math.max(0, Math.min(1, (u * dx + v * dy) / (cached ? s.len2 : s.len * s.len)));
+      const squared = (u - t * dx) ** 2 + (v - t * dy) ** 2;
       if (squared < distance) {
         distance = squared;
         best = s;
@@ -256,7 +272,7 @@ export class Roads {
       }
     }
     if (!best) return null;
-    result.s = best;
+    result.s = cached ? best.s : best;
     result.t = along;
     result.x = best.x + best.dx * along;
     result.y = best.y + best.dy * along;

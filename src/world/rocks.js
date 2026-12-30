@@ -1,5 +1,6 @@
 import { atDetail } from '../quality.js';
 import { rockWindow, overRoadbed } from './rock-window.js';
+import { uploadInstances } from './planting-window.js';
 import { tideFlat } from './stokksnes.js';
 import { westLava } from './projection.js';
 import { mossyLavaAt } from './volcanic-ground.js';
@@ -273,6 +274,7 @@ void main(){float r=length(at);gl_FragColor=vec4(0.,0.,0.,strength*(.58-.2*winte
       for (const tile of tiles.visible) {
         if (tiles.moving && !tile.ready && !tile.items.length &&
             (tile.x-originX-eye.x)**2 + (originY-tile.y-eye.y)**2 < 76*76) protect(tile);
+        if (!tile.items.length) continue;
         const progress = tiles.opening(tile);
         for (const s of tile.items) {
           const x = s.px - originX, z = originY - s.py, d2 = (x - eye.x)**2 + (z - eye.y)**2;
@@ -308,10 +310,13 @@ void main(){float r=length(at);gl_FragColor=vec4(0.,0.,0.,strength*(.58-.2*winte
       }
       for (const m of shapes) {
         const a = m.geometry.attributes;
-        m.instanceMatrix.needsUpdate = a.rockTrait.needsUpdate = a.rockBed.needsUpdate = a.rockRange.needsUpdate = true;
+        uploadInstances(m.instanceMatrix, m.count);
+        uploadInstances(a.rockTrait, m.count);
+        uploadInstances(a.rockBed, m.count);
+        uploadInstances(a.rockRange, m.count);
         m.visible = m.count > 0;
       }
-      dark.instanceMatrix.needsUpdate = true;
+      uploadInstances(dark.instanceMatrix, dark.count);
       dark.visible = dark.count > 0;
     },
   };

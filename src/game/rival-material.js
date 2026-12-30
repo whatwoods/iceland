@@ -24,10 +24,11 @@ export function signalGeometry(geometry, file, count) {
 }
 
 /** 一次连写本次实例的制动和覆盖率。负覆盖率保留同一组像素中另一档车身没有画的那半。 */
-export function signals(mesh, brake = 0, cover = 1) {
+export function signals(mesh, brake = 0, cover = 1, history = 0) {
   const attr = mesh.geometry.attributes.roadSignal;
   if (!attr) return;
-  attr.setXY(mesh.count, brake, cover);
+  // 刹车灯亮度在 0–1，空出的整数位存放对手车的历史帧编号。
+  attr.setXY(mesh.count, brake + 2 * history, cover);
   if (!mesh.count) attr.needsUpdate = true;
 }
 
@@ -53,7 +54,7 @@ export function rivalMaterial(env, detail) {
     shader.uniforms.skyK = env.u.skyK;
     shader.vertexShader =
       (detail ? 'uniform float convoyDetail;\n' : '') +
-      'attribute float bodyPaint;attribute vec4 roadSignal;uniform float cameraRange;varying vec3 panel;varying vec4 lamps;varying vec2 mask;\n' +
+      'attribute float bodyPaint;attribute vec4 roadSignal;uniform float cameraRange;varying vec3 panel;varying vec4 lamps;varying vec3 mask;\n' +
       rivalCoverGLSL + shader.vertexShader.replace('#include <color_vertex>', `
         #include <color_vertex>
         #if defined(USE_INSTANCING_COLOR) && defined(USE_COLOR)
@@ -66,10 +67,11 @@ export function rivalMaterial(env, detail) {
           vec3 center=(modelViewMatrix*instanceMatrix*vec4(0.,1.,0.,1.)).xyz;
           mask.x=rivalCover(center,cameraRange);
           mask.y=roadSignal.y${detail ? '*(1.-convoyDetail)' : ''};
-          lamps=vec4(step(1.5,bodyPaint),roadSignal.x,roadSignal.zw);`,
+          mask.z=floor(roadSignal.x*.5);
+          lamps=vec4(step(1.5,bodyPaint),roadSignal.x-2.*mask.z,roadSignal.zw);`,
       );
     shader.fragmentShader =
-      'uniform sampler2D cloudPhoto;uniform float daylight,cloud;uniform vec3 sun;varying vec3 panel;varying vec4 lamps;varying vec2 mask;\n' + skyPhotoGLSL +
+      'uniform sampler2D cloudPhoto;uniform float daylight,cloud;uniform vec3 sun;varying vec3 panel;varying vec4 lamps;varying vec3 mask;\n' + skyPhotoGLSL +
       shader.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -92,7 +94,8 @@ export function rivalMaterial(env, detail) {
             lens=(1.-smoothstep(.10,.16,dx))*(1.-smoothstep(.045,.079,dy))*smoothstep(.78,.93,-panel.z/lamps.w);
           }
           outgoingLight+=lens*vec3(1.,.036,.012)*(.48*(1.-daylight)+2.3*lamps.y);
-          #include <opaque_fragment>`,
+          #include <opaque_fragment>
+          if(mask.z>.5)gl_FragColor.a=-4.*mask.z;`,
         );
   };
   return m;

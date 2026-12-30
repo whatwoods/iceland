@@ -192,29 +192,30 @@ void main(){
  c+=vec3(.09,.14,.16)*daylight*(1.-smoothstep(.15,.55,length(q)));
  gl_FragColor=vec4(emitColor(haze(c,-V,dist,p.y)),a*.9*(1.-winter));}`;
 
-// 连续分辨率 0 到 3 表示四档造型。每一个整数边界两侧的三角面重合。
+// 整数边界两侧的三角面重合。碎冰在最远处还可从 0 连续退到 -1。
 const smooth = T.MathUtils.smoothstep;
 function fleet(scene, ground, label, material, ranges) {
   const cache = new Map(), batches = new Map(), list = [], group = new T.Group(), queue = new Map();
   const work = landformJobs(ground, label);
+  const drift = material.uniforms.drifting.value ? 1.76 : .01;
   let fresh = false, running = false, settling = false;
   scene.add(group);
   // 低模只有几百个三角，当场算。细模先做中档，按形态复用，纳入传送等待和驾驶预算。
   function base(kind, lod) {
-    const key = kind * 4 + lod;
-    if (!cache.has(key)) cache.set(key, iceShape(kind, lod, lod < 3 ? base(kind, lod + 1) : null));
+    const key = kind * 5 + lod;
+    if (!cache.has(key)) cache.set(key, iceShape(kind, lod, lod < (kind < 5 ? 3 : 4) ? base(kind, lod + 1) : null));
     return cache.get(key);
   }
   function* build() {
     for (const [key, kind] of queue) {
-      cache.set(key, yield* iceShapeSteps(kind, key % 4, base(kind, key % 4 + 1)));
+      cache.set(key, yield* iceShapeSteps(kind, key % 5, base(kind, key % 5 + 1)));
       queue.delete(key);
       fresh = true;
     }
     running = false;
   }
   function batch(kind, lod) {
-    const key = kind * 4 + lod;
+    const key = kind * 5 + lod;
     let b = batches.get(key);
     if (!b) {
       const size = list.filter(r => r.kind === kind && (lod >= 2 || !r.brash)).length;
@@ -225,11 +226,10 @@ function fleet(scene, ground, label, material, ranges) {
         g.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(size * count), count).setUsage(T.DynamicDrawUsage));
       b = new T.InstancedMesh(g, material, size);
       b.instanceMatrix.setUsage(T.DynamicDrawUsage);
-      b.userData.order = [];
-      b.userData.lod = lod;
+      b.userData = { order: [], bounds: new Float32Array(size * 4), lod, first: 0, dirty: false };
       b.count = 0;
-      b.frustumCulled = false;
-      if (lod < 3) b.layers.enable(3);
+      b.intersectsFrustum = cull;
+      b.layers.enable(3);
       group.add(b);
       batches.set(key, b);
     }
@@ -238,8 +238,14 @@ function fleet(scene, ground, label, material, ranges) {
   // 转档或离开视野时只搬本批的最后一个实例。避免一块碎冰离开后数千个矩阵都挪一格。
   function put(b, r, i) {
     const { look, layering, transition } = b.geometry.attributes;
-    b.userData.order[i] = r;
-    b.userData.moved = b.userData.dirty = true;
+    const state = b.userData, bounds = state.bounds, j = i * 4;
+    state.order[i] = r;
+    bounds[j] = r.x;
+    bounds[j + 1] = r.matrix.elements[13];
+    bounds[j + 2] = -r.y;
+    bounds[j + 3] = -r.bound;
+    state.first = Math.min(i, state.first);
+    state.dirty = true;
     r.slot = i;
     b.setMatrixAt(i, r.matrix);
     look.array.set(r.look, i * 4);
@@ -247,7 +253,7 @@ function fleet(scene, ground, label, material, ranges) {
     transition.setXY(i, r.blend, r.scale);
   }
   function remove(r) {
-    const b = r.batch, end = --b.count;
+    const b = r.batch, end = b.userData.order.length - 1;
     if (r.slot !== end) put(b, b.userData.order[end], r.slot);
     b.userData.order.pop();
     r.batch = null;
@@ -256,19 +262,69 @@ function fleet(scene, ground, label, material, ranges) {
     if (r.batch) remove(r);
     r.shape = null;
   }
+  function inside(planes, m, bounds, k) {
+    const j = k * 4, x = m[12] + bounds[j], y = m[13] + bounds[j + 1], z = m[14] + bounds[j + 2];
+    const limit = bounds[j + 3];
+    for (let i = 0; i < 6; ++i) {
+      const p = planes[i], n = p.normal;
+      if (n.x * x + n.y * y + n.z * z + p.constant < limit) return false;
+    }
+    return true;
+  }
+  function upload(attr, start, end) {
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(start * attr.itemSize, (end - start) * attr.itemSize);
+    attr.needsUpdate = true;
+  }
+  // Three 在每次渲染、上传实例前传入当前相机的视锥，包括后视镜和斜裁面的倒影。
+  // order 保留整个距离批，只有可见的前缀提交给 GPU。两头交换，转头时只搬过界的冰。
+  function cull(frustum) {
+    const state = this.userData, { order, bounds } = state, m = this.matrixWorld.elements;
+    let i = 0, end = order.length;
+    while (i < end) {
+      if (inside(frustum.planes, m, bounds, i)) { ++i; continue; }
+      while (--end > i && !inside(frustum.planes, m, bounds, end)) {}
+      if (i < end) {
+        const r = order[i];
+        put(this, order[end], i++);
+        put(this, r, end);
+      }
+    }
+    this.count = i;
+    if (!i) return false;
+    const { look, layering, transition } = this.geometry.attributes;
+    if (state.first < i) {
+      upload(this.instanceMatrix, state.first, i);
+      upload(look, state.first, i);
+      upload(layering, state.first, i);
+    }
+    if (state.dirty || state.first < i) upload(transition, 0, i);
+    // 尾部的变更还没发给 GPU。下一台相机看得更多时，补传新露出的那一段。
+    state.first = i;
+    state.dirty = false;
+    return true;
+  }
   const candidates = [];
-  function visit(x, y) {
+  function visit(x, y, full) {
     // 32 米内未入候选圈的冰不会有可见的三角形。候选圈只在移动半径耗尽后重算。
     candidates.length = 0;
     for (const r of list) {
-      const dx = r.x - x, dy = r.y - y;
-      if (dx * dx + dy * dy < r.prefetch) candidates.push(r);
-      else hide(r);
+      const dx = r.x - x, dy = r.y - y, square = dx * dx + dy * dy;
+      if (square >= r.prefetch) { hide(r); continue; }
+      // 已稳定的远冰留在原批。32 米内不会碰到细模预取或远端渐隐带的才可跳过。
+      if (r.scale === 1 && r.shape === (r.brash ? -1 : 0) && (full || !r.brash || r.look[3] <= .34)
+          && square >= (Math.max(r.far, r.brash ? 0 : r.mid + 65) + r.radius + 32) ** 2
+          && square < (r.inner + r.radius - 32) ** 2) continue;
+      candidates.push(r);
     }
-    return { x, y };
+    return { x, y, full };
   }
   return {
     group, list, pause: () => work.update(false),
+    height(r, h) {
+      r.matrix.elements[13] = h;
+      if (r.batch) put(r.batch, r, r.slot);
+    },
     reset() {
       list.length = 0;
       for (const b of batches.values()) { group.remove(b); b.geometry.dispose(); b.dispose(); }
@@ -284,19 +340,22 @@ function fleet(scene, ground, label, material, ranges) {
       if (!this.ready) {
         for (const r of list) {
           const radius = r.radius;
+          // 单位冰体各档最远顶点不到 1.6，缩放含竖向拉伸，另留全幅水面漂移。
+          r.bound = r.matrix.getMaxScaleOnAxis() * 1.6 + drift;
           r.out = Math.max(54, radius * (r.brash ? 500 : 700));
           r.maxD = (r.out + radius) ** 2;
           r.prefetch = (r.out + radius + 32) ** 2;
           r.inner = r.out - Math.max(32, .24 * r.out);
-          r.far = radius * 180;
-          r.mid = radius * 38;
+          r.far = radius * (r.brash ? 128 : 78);
+          r.mid = radius * 24;
           r.near = r.brash ? Math.max(7, Math.min(19, radius * 22)) : Math.min(ranges[0], radius * 8);
         }
         this.ready = true;
       }
       fresh = settling = false;
       this.at = { x, y, detail };
-      if (!this.anchor || Math.abs(x - this.anchor.x) + Math.abs(y - this.anchor.y) >= 32) this.anchor = visit(x, y);
+      if (!this.anchor || (this.anchor.full && detail < 1) || Math.abs(x - this.anchor.x) + Math.abs(y - this.anchor.y) >= 32)
+        this.anchor = visit(x, y, detail === 1);
       const middle = ranges[1] * (.6 + .4 * detail);
       for (let k = 0; k < candidates.length; k++) {
         const r = candidates[k], dx = r.x - x, dy = r.y - y;
@@ -307,12 +366,12 @@ function fleet(scene, ground, label, material, ranges) {
         let shape;
         if (r.brash) {
           // 流畅档保留脚边的碎冰，较远处的密度与画质一同渐变。
-          if (r.look[3] > .34) scale *= 1 - (1 - detail) * smooth(d, 15, 44);
+          if (detail < 1 && r.look[3] > .34) scale *= 1 - (1 - detail) * smooth(d, 15, 44);
           if (scale <= 0) { hide(r); continue; }
-          shape = (1 - smooth(d, r.near * .35, r.near)) * detail;
+          shape = (1 - smooth(d, r.near * .35, r.near)) * detail - smooth(d, r.far * .57, r.far);
         } else {
           const far = r.far, mid = Math.min(middle, r.mid), near = r.near;
-          const key = r.kind * 4;
+          const key = r.kind * 5;
           // 先纳入后台队列，错过预取窗口也只沿原轮廓逐层细化。
           if (d < mid + 65 && !cache.has(key + 1)) queue.set(key + 1, r.kind);
           if (detail && d < near + 55 && !cache.has(key)) queue.set(key, r.kind);
@@ -326,7 +385,7 @@ function fleet(scene, ground, label, material, ranges) {
         }
         r.shape = shape;
         const lod = 3 - Math.ceil(shape);
-        const blend = Math.fround(lod === 3 ? 1 : shape + lod - 2);
+        const blend = Math.fround(lod === 4 ? 1 : shape + lod - 2);
         scale = Math.fround(scale);
         if (r.batch && r.batch.userData.lod === lod) {
           if (blend === r.blend && scale === r.scale) continue;
@@ -339,16 +398,12 @@ function fleet(scene, ground, label, material, ranges) {
           r.blend = blend;
           r.scale = scale;
           const b = r.batch = batch(r.kind, lod);
-          put(b, r, b.count++);
+          put(b, r, b.userData.order.length);
         }
       }
       for (const b of batches.values()) {
+        b.count = b.userData.order.length;
         b.visible = b.count > 0;
-        if (!b.visible) continue;
-        const { look, layering, transition } = b.geometry.attributes;
-        if (b.userData.moved) b.instanceMatrix.needsUpdate = look.needsUpdate = layering.needsUpdate = true;
-        if (b.userData.dirty) transition.needsUpdate = true;
-        b.userData.moved = b.userData.dirty = false;
       }
       if (!running && queue.size) {
         running = true;
@@ -429,7 +484,7 @@ function record(kind, x, y, height, scale, rotation, look, seed) {
   const a = seed * 6.283, lean = .25 + 1.1 * hash(Math.floor(seed * 9999), 5, 3);
   const layering = [Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean)];
   return { kind, x, y, radius: Math.max(scale[0], scale[2]), matrix: d.matrix.clone(), look, layering,
-    brash: false, shape: null, out: 0, maxD: 0, inner: 0, far: 0, mid: 0, near: 0, prefetch: 0,
+    brash: false, draft: null, shape: null, bound: 0, out: 0, maxD: 0, inner: 0, far: 0, mid: 0, near: 0, prefetch: 0,
     batch: null, slot: 0, blend: 0, scale: 0 };
 }
 // 漂冰：kind 0 台状、1 尖峰、2 翻身蓝冰、3 碎块堆、4 脏冰板。
@@ -458,7 +513,6 @@ export function icebergs(scene, ground, climate) {
     uniforms: climate.u, vertexShader: wetVertex, fragmentShader: wetFragment, transparent: true, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
   }), wetCount);
-  wet.frustumCulled = false;
   wet.count = 0;
   scene.add(wet);
   const footCount = 240;
@@ -468,27 +522,55 @@ export function icebergs(scene, ground, climate) {
   const foot = new T.InstancedMesh(disc, new T.ShaderMaterial({
     uniforms: climate.u, vertexShader: footVertex, fragmentShader: footFragment, transparent: true, depthWrite: false,
   }), footCount);
-  foot.frustumCulled = false;
   foot.count = 0;
   scene.add(foot);
   const moraine = new T.Mesh(new T.BufferGeometry(), new T.ShaderMaterial({
     uniforms: climate.u, vertexShader: moraineVertex, fragmentShader: moraineFragment, side: T.DoubleSide,
   }));
-  moraine.frustumCulled = false;
   moraine.layers.enable(3);
   scene.add(moraine);
   const site = sites.find((s) => s.id === 'diamond-beach');
   const shore = project(site.lat, site.lon),
     angle = Math.PI - ((site.facing_deg - convergence(site.lon)) * Math.PI) / 180;
   const eastBank = project(64.0492, -16.1809);
-  let version, shoreVersion, lagoonVersion;
+  let version, shoreVersion, lagoonVersion, layout;
   function revision() {
     const geo = ground.geo;
     // 高山另一侧的新地块不改变湖岸。冰碛垄和远端冰崖只依赖整岛底图。
     return Number(!!geo.base800) + '/' + surface(geo, lagoon[0] - 1840, lagoon[1] - 2240, 4480)
       + '/' + surface(geo, fjallsa[0] - 1060, fjallsa[1] - 1100, 2120);
   }
-  function fillLagoon() {
+  function updateLagoon() {
+    const { geo } = ground;
+    // 两座刚崩落的台状冰山和一块翻身的蓝冰，沿湖面找够开阔的位置。
+    const front = [[308, 62, 15, 0], [341, 84, 12, 0], [289, 82, 18, 2]].map(([bearing, ahead, size, kind]) => {
+      const b = bearing * Math.PI / 180;
+      let x, y;
+      for (let dist = ahead; dist < ahead + 160; dist += 4) {
+        x = eastBank[0] + Math.sin(b) * dist;
+        y = eastBank[1] + Math.cos(b) * dist;
+        if (geo.type(x, y) === 1 && geo.base(x, y) < 3) break;
+      }
+      return [x, y, size, kind];
+    });
+    // 岸距补丁会重划水陆。没有它时，细高程瓦片只会改变水位和上面三块冰的选址。
+    const key = [!!geo.base800, geo.relief.active?.name, ...front].join('/');
+    if (key !== layout || geo.relief.coastal.value) {
+      layout = key;
+      fillLagoon(front);
+      return;
+    }
+    let feet = false;
+    for (const r of bergs.list) {
+      if (r.draft === null) continue;
+      const h = geo.base(lagoon[0] + r.x, lagoon[1] + r.y) + r.draft;
+      if (h === r.matrix.elements[13]) continue;
+      bergs.height(r, h);
+      if (r.foot) feet = true;
+    }
+    if (feet) fillFeet();
+  }
+  function fillLagoon(front) {
     moraine.geometry.dispose();
     moraine.geometry = moraineGeometry(ground);
     bergs.reset();
@@ -500,10 +582,18 @@ export function icebergs(scene, ground, climate) {
     // 全湖：多数是小块，少数几十米的大家伙。
     for (let j = 0; j < 2000 && list.length < 500; j++)
       float(lagoon[0] + (hash(j, 1, 3) - .5) * 3600, lagoon[1] + (hash(j, 6, 7) - .5) * 4400, 2 + hash(j, 3, 2) ** 4 * 32, j);
+    const floating = (x, y, s, j, kind) => {
+      const h = ground.geo.base(x, y);
+      let r;
+      do { r = floe(x - lagoon[0], y - lagoon[1], h, s, j++); } while (kind !== undefined && r.kind !== kind);
+      r.draft = -s * .02;
+      list.push(r);
+      return r;
+    };
     // 东岸观景处：冰挤在出水口前面，近处中小，往湖心越来越大。
     const near = (x, y, s, j) => {
       if (ground.geo.type(x, y) === 1 && ground.geo.type(x + s * 1.3, y) === 1)
-        list.push(floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), s, j));
+        floating(x, y, s, j);
     };
     for (let j = 0; j < 300; j++) {
       const west = 16 + hash(j, 9, 5) ** 1.25 * 480, north = -90 + hash(j, 4, 7) * (260 + west * 1.25);
@@ -514,26 +604,14 @@ export function icebergs(scene, ground, climate) {
     [[105, 96, 18, 0], [190, 215, 27, 1], [58, 130, 8, 2], [330, 250, 38, 0], [140, 34, 9, 3], [240, 105, 18, 4], [400, 140, 30, 1], [78, 38, 6, 2], [520, 420, 40, 1]].forEach(([west, north, s, kind], i) => {
       const x = eastBank[0] - west, y = eastBank[1] + north;
       if (ground.geo.type(x, y) !== 1) return;
-      let j = 3000 + i * 97, r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), s, j);
-      while (r.kind !== kind) r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), s, ++j);
+      const r = floating(x, y, s, 3000 + i * 97, kind);
       // 观景处这几座要立得起来。
       r.matrix.scale(new T.Vector3(1, [1.55, 1.3, 1.15, 1.2, 1.1][kind], 1));
-      list.push(r);
     });
-    // 两座刚崩落的台状冰山和一块翻身的蓝冰。向湖心找到水面够开阔的位置再放。
-    [[308, 62, 15, 0], [341, 84, 12, 0], [289, 82, 18, 2]].forEach(([bearing, ahead, size, kind], i) => {
-      const b = bearing * Math.PI / 180;
-      let dist = ahead, x, y;
-      for (; dist < ahead + 160; dist += 4) {
-        x = eastBank[0] + Math.sin(b) * dist;
-        y = eastBank[1] + Math.cos(b) * dist;
-        if (ground.geo.type(x, y) === 1 && ground.geo.base(x, y) < 3) break;
-      }
-      let j = 8000 + i * 89, r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), size, j);
-      while (r.kind !== kind) r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), size, ++j);
+    front.forEach(([x, y, size, kind], i) => {
+      const r = floating(x, y, size, 8000 + i * 89, kind);
       r.matrix.scale(new T.Vector3(1, 1.05, 1));
       r.look = [.62 - .08 * i, .52, .5, r.look[3]];
-      list.push(r);
     });
     // 碎冰：成团成带地铺开，岸边最密，冰山之间的水面几乎连成片。
     const brash = (x, y, s, j) => {
@@ -543,6 +621,7 @@ export function icebergs(scene, ground, climate) {
         [.2 * Math.sin(j), j * 2.4, .2 * Math.cos(j * 1.7)],
         [.1 + .5 * hash(j, 64, 7) ** 3, hash(j, 65, 9) < .12 ? .9 : .2 * hash(j, 66, 1), .5, hash(j, 67, 3)], hash(j, 68, 5));
       r.brash = true;
+      r.draft = s * .02;
       list.push(r);
     };
     const patch = (cx, cy, count, spread, size, j) => {
@@ -564,10 +643,9 @@ export function icebergs(scene, ground, climate) {
     for (let j = 0, start = list.length; j < 520 && list.length < start + 300; j++) {
       const x = fjallsa[0] + (hash(j, 31, 3) - .5) * 1600, y = fjallsa[1] + (hash(j, 36, 7) - .5) * 1900;
       if (ground.geo.type(x, y) !== 1) continue;
-      const r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), 1 + hash(j, 33, 2) ** 3 * 11, j + 5000);
+      const r = floating(x, y, 1 + hash(j, 33, 2) ** 3 * 11, j + 5000);
       r.look[0] *= .5;
       r.look[1] *= .35;
-      list.push(r);
     }
     // 冰舌前缘：湖水尽头一道几十米高、参差的蓝白冰崖。沿湖面向西北找到地形抬起的地方。
     for (let j = 0; j < 150; j++) {
@@ -590,17 +668,26 @@ export function icebergs(scene, ground, climate) {
       const west = 25 + hash(j, 51, 5) ** 1.3 * 650, north = (hash(j, 54, 7) - .5) * (220 + west * 1.3);
       const x = fjallsa[0] + 950 - west, y = fjallsa[1] - 200 + north;
       if (ground.geo.type(x, y) !== 1) continue;
-      const r = floe(x - lagoon[0], y - lagoon[1], ground.geo.base(x, y), 1.4 + hash(j, 52, 8) ** 2 * Math.min(17, 3 + west * .045), j + 9000);
+      const r = floating(x, y, 1.4 + hash(j, 52, 8) ** 2 * Math.min(17, 3 + west * .045), j + 9000);
       r.look[0] *= .5;
       r.look[1] *= .3;
-      list.push(r);
     }
+    fillFeet();
+  }
+  function fillFeet() {
+    const extent = new T.Sphere();
+    foot.boundingSphere = new T.Sphere();
     let count = 0;
-    for (const r of list) {
+    for (const r of bergs.list) {
       if (r.brash || r.radius < 2.2 || r.radius > 42 || count >= footCount) continue;
-      const m = r.matrix.clone();
-      foot.setMatrixAt(count, m);
-      level.setX(count++, m.elements[13] + r.radius * .02);
+      r.foot = true;
+      const h = r.matrix.elements[13] + r.radius * .02;
+      foot.setMatrixAt(count, r.matrix);
+      level.setX(count++, h);
+      // 冰脚在顶点程序里扩宽、抬至水面并随冰漂动，默认实例包围球不含这些位移。
+      extent.center.set(r.x, h + .05, -r.y);
+      extent.radius = r.radius * 1.7 + 1.76;
+      foot.boundingSphere.union(extent);
     }
     foot.count = count;
     foot.instanceMatrix.needsUpdate = true;
@@ -661,6 +748,7 @@ export function icebergs(scene, ground, climate) {
       if (r > .24 && !here) dampen(x, y, height, r);
     }
     wet.count = patches;
+    wet.boundingSphere = null;
     wet.instanceMatrix.needsUpdate = true;
     // 冰脚下一圈泡透的沙，映着天和冰。
     function dampen(x, y, height, r) {
@@ -699,7 +787,7 @@ export function icebergs(scene, ground, climate) {
       const key = revision();
       if (key !== lagoonVersion) {
         lagoonVersion = key;
-        fillLagoon();
+        updateLagoon();
       }
     }
     bergs.sort(x - lagoon[0], y - lagoon[1], quality, dt);

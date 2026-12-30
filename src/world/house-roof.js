@@ -5,11 +5,13 @@ import { skyPhotoGLSL } from './climate.js';
 import { buildingShadow } from './building-material.js';
 import { claddingGLSL } from './building-style.js';
 
-export function roofGeometry(profile) {
-  const points = [],
-    parts = [];
+export function roofGeometry(profile, distant = false) {
+  const points = [], parts = [], indices = [];
   function face(part, a, b, c, d) {
-    for (const p of d ? [a, b, c, a, c, d] : [a, b, c]) {
+    const i = parts.length;
+    indices.push(i, i+1, i+2);
+    if (d) indices.push(i, i+2, i+3);
+    for (const p of d ? [a, b, c, d] : [a, b, c]) {
       points.push(...p);
       parts.push(part);
     }
@@ -33,16 +35,17 @@ export function roofGeometry(profile) {
       if(tank) face(8,[a[0],0,a[2]],a,b,[b[0],0,b[2]]);
     }
   } else if (profile === 'barrel') {
-    // 薄钢拱顶由连续拱带封闭，山墙退在卷边之后。
-    const segments=12;
+    // 卷边从钢板外沿折向内缩的山墙。不能与拱面共面，否则斜看会露出跳动的亮斑。
+    const segments=18;
     for (let i=0;i<segments;i++) {
       const t0=i*Math.PI/segments, t1=(i+1)*Math.PI/segments;
       const y0=Math.sin(t0), z0=-.5*Math.cos(t0), y1=Math.sin(t1), z1=-.5*Math.cos(t1);
-      face(0,[-.5,y0,z0],[-.5,y1,z1],[.5,y1,z1],[.5,y0,z0]);
+      face(9,[-.5,y0,z0],[-.5,y1,z1],[.5,y1,z1],[.5,y0,z0]);
       for (const end of [-1,1]) {
         const x=.486*end, outer=.5*end;
-        face(5,[x,0,0],[x,y0,z0],[x,y1,z1]);
-        face(1,[x,y0,z0],[outer,y0,z0],[outer,y1,z1],[x,y1,z1]);
+        const a=[x,y0*.972,z0*.972], b=[x,y1*.972,z1*.972];
+        face(5,[x,0,0],a,b);
+        face(1,a,[outer,y0,z0],[outer,y1,z1],b);
       }
     }
   } else if(profile === 'mono'){
@@ -71,7 +74,8 @@ export function roofGeometry(profile) {
     const paint = profile === 'glass' ? 6 : 0;
     face(paint, eave[0], lo, hi, eave[1]);
     face(paint, eave[3], eave[2], hi, lo);
-    for (let i = 0; i < 4; i++) {
+    // 远处保留原屋脊、坡面和山墙，省掉不足一个像素的封檐和檐底。
+    if (!distant) for (let i = 0; i < 4; i++) {
       const a = eave[i],
         b = eave[(i + 1) % 4];
       const lowerA = [a[0], -0.054, a[2]],
@@ -87,8 +91,9 @@ export function roofGeometry(profile) {
         face(0, a, b, peak);
       } else {
         // 山墙退到瓦边后方，斜封檐和墙之间有可见的阴面。
-        const x = sign * 0.485;
+        const x = sign * (distant ? .5 : .485);
         face(profile==='glass' ? 6 : profile==='utility' ? 5 : 2, [x, 0, -0.5], [x, 0, 0.5], [x, 1, 0]);
+        if (distant) continue;
         for (const edge of [a, b]) {
           const tip = [peak[0], 0.944, 0],
             low = [edge[0], -0.054, edge[2]];
@@ -99,6 +104,7 @@ export function roofGeometry(profile) {
     }
   }
   const g = new T.BufferGeometry();
+  g.setIndex(indices);
   g.setAttribute('position', new T.Float32BufferAttribute(points, 3));
   g.setAttribute('roofPart', new T.Float32BufferAttribute(parts, 1));
   g.computeVertexNormals();
@@ -106,7 +112,7 @@ export function roofGeometry(profile) {
     const normal=g.getAttribute('normal'), point=g.getAttribute('position');
     const n=new T.Vector3();
     for(let i=0;i<point.count;i++){
-      if(profile==='barrel'&&parts[i]===0) n.set(0,point.getY(i),4*point.getZ(i));
+      if(profile==='barrel'&&parts[i]===9) n.set(0,point.getY(i),4*point.getZ(i));
       else if(profile==='tank'&&parts[i]===8)n.set(point.getX(i),0,point.getZ(i));
       else continue;
       n.normalize();
@@ -155,8 +161,13 @@ export function roofMaterial(climate) {
       vec3 sz=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
       roofLook=roofStyle;
       // 山墙按固定的挑檐退进去，长楼不会露出一米多的屋面背面。
-      if((roofPart==2.||roofPart==5.)&&abs(position.x)<.495)transformed.x=sign(position.x)*(.5-min(.22/sz.x,.03));
-roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
+      if((roofPart==1.||roofPart==2.||roofPart==5.)&&abs(position.x)<.495)transformed.x=sign(position.x)*(.5-min(.22/sz.x,.03));
+      roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
+      // 拱顶按弧长排板，垂直的下缘也有与屋脊相同的接缝和锈蚀密度。
+      if(roofPart==9.){
+        part=0.;
+        roofCoord.z=atan(2.*position.z,position.y)*(.5*(gableHalf+roofRise));
+      }
       // 实例原点按 192 米平移，街区换批时仍取同一块屋面颜色。
       finishPhase=fract(instanceMatrix[3].x/48.+instanceMatrix[3].z/64.+sz.x*.043+sz.z*.088);
     `,
@@ -180,6 +191,8 @@ roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
         vec4 patina=texture2D(field,sheetUV);
         vec4 run=texture2D(field,flatUV*vec2(.47,.052)+finishPhase*3.);
         vec4 grit=texture2D(field,flatUV*1.3+finishPhase);
+        // 积雪按板面原始坡度留存，铆钉和波纹的法线扰动不影响雪线。
+        float snowBase=winter>0.?winter*smoothstep(.22,.68,abs(dot(normalize(vNormal),viewMatrix[1].xyz))+.24*(patina.g-.5)+.15*(grit.b-.5)):0.;
         float snow=0., coating=0., glaze=0.;
         vec2 wallTilt=vec2(0.);
         if(part<.5&&turf){
@@ -190,7 +203,7 @@ roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
           lush=mix(lush,vec3(.20,.175,.075),.55*smoothstep(.55,.9,run.a));
           diffuseColor.rgb=lush*(.62+.55*tuft+.35*(grit.b-.5)*(1.-smoothstep(.01,.06,pixel)));
           coating=(.05*tuft+.012*grit.r)*(1.-smoothstep(.02,.2,pixel));
-          snow=winter*(.55+.4*patina.r);
+          snow=snowBase*(.55+.4*patina.r);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.82,.86),snow);
         }else if(part<.5){
           float pixel=fwidth(roofCoord.x),age=fract(finishPhase*5.7);
@@ -227,7 +240,7 @@ roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
             diffuseColor.rgb=mix(mix(diffuseColor.rgb,vec3(.055,.058,.058),curb),vec3(.022,.027,.030),pane);
             coating*=1.-curb;glaze=pane;
           }
-          snow=winter*(1.-glaze*.6)*(.65+.28*patina.r+.052*cos(roofCoord.z*.46+finishPhase*12.)-.15*ridge);
+          snow=snowBase*(1.-glaze*.6)*(.65+.28*patina.r+.052*cos(roofCoord.z*.46+finishPhase*12.)-.15*ridge-.044*lap-.058*joint);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.82,.86),snow);
         }else if(part<1.5){
           diffuseColor.rgb=mix(mix(vec3(.16,.175,.178),diffuseColor.rgb,.40),vec3(.60,.595,.565),whiteTrim)*(.84+.22*patina.r);
@@ -252,7 +265,7 @@ roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
         }else if(part<4.5){
           float joint=abs(fract(roofCoord.z/1.32)-.5)*1.32;
           float overlap=(1.-smoothstep(.009,.024+fwidth(roofCoord.z),joint))*(1.-smoothstep(.16,.51,fwidth(roofCoord.z)));
-          snow=winter*(.74+.25*patina.a);
+          snow=snowBase*(.74+.25*patina.a);
           diffuseColor.rgb=mix(vec3(.092,.104,.102)*(.83+.32*patina.r+.22*overlap),vec3(.80,.84,.86),snow);
         }else if(part<5.5){
           diffuseColor.rgb=cladding(skin,roofCoord.zy,diffuseColor.rgb,finishPhase,roofCoord.y+3.,patina,run,grit,wetness,wallTilt);
@@ -263,14 +276,14 @@ roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
           bar*=1.-smoothstep(vec2(.11),vec2(.54),fwidth(panel));
           glaze=1.-max(bar.x,bar.y);
           diffuseColor.rgb=mix(vec3(.30,.33,.30),vec3(.145,.206,.180)*(.84+.32*patina.r),glaze);
-          snow=winter*(.42+.34*patina.a);
+          snow=snowBase*(.42+.34*patina.a);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.73,.79,.79),snow);
         }else{
           float sheet=part<7.5?atan(roofCoord.x,roofCoord.z)*4.45:roofCoord.y*3.86;
           float dist=abs(fract(sheet+.5)-.5);
           float hoop=(1.-smoothstep(.025,.073+fwidth(sheet),dist))*(1.-smoothstep(.11,.41,fwidth(sheet)));
           diffuseColor.rgb*=.78+.17*patina.a+.22*hoop;
-          if(part<7.5){snow=winter*.72;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.77,.81,.81),snow);}
+          if(part<7.5){snow=snowBase*.72;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.77,.81,.81),snow);}
 
         }`,
         )
@@ -298,13 +311,14 @@ roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
           #endif
         }
         // 地形的雪是显示色，屋顶的 Lambert 材质在场景线性空间合成。
-        float cover=smoothstep(.1,.8,snow)*snowWeight();
+        float cover=smoothstep(.15,.92,snow)*snowWeight();
         if(cover>0.){
           float roofSun=0.;
           #if NUM_DIR_LIGHTS > 0
             roofSun=vLocalSunlight;
           #endif
-          vec3 white=snowDay(vec3(.80,.84,.87),inverseTransformDirection(normal,viewMatrix),roofSun,1.);
+          float grain=.855+.17*(patina.r-.5)+.08*(run.g-.5)+.13*(grit.a-.5);
+          vec3 white=snowDay(vec3(.76,.80,.84)*grain,inverseTransformDirection(normal,viewMatrix),roofSun,1.);
           outgoingLight=mix(outgoingLight,linearOutput>.5?toScene(white):eotf(white),cover);
         }
         #include <opaque_fragment>`,

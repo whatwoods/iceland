@@ -14,11 +14,12 @@ export function numberPlate(owner, model) {
   const depth = owner.id === 'D' ? .094 : .036;
   const frame = new T.BoxGeometry(.44,.13,depth);
   frame.translate(0,0,-.5*depth);
-  const normal=frame.attributes.normal, tint=new Float32Array(normal.count*3);
+  const { normal, uv } = frame.attributes, tint=new Float32Array(normal.count*3);
   for(let i=0;i<normal.count;i++) {
     const face = normal.getZ(i) > .5;
     tint.fill(face ? 1 : .36,3*i,3*i+3);
-    if (!face) frame.attributes.uv.setXY(i,.003,.5);
+    // 侧面只取左侧 4 像素黑边。UV 缩成一点会让各向异性采样产生 NaN，沿湿路倒影的 mip 层扩散。
+    if (!face) uv.setXY(i, (1 + 2 * uv.getX(i)) / plateCanvas.width, .45 + .1 * uv.getY(i));
   }
   frame.setAttribute('color', new T.BufferAttribute(tint,3));
   frame.clearGroups();

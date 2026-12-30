@@ -13,11 +13,12 @@ import { aircraft, lavaFlow, magmaMaterial } from './showcase-mesh.js';
 
 const paints = [0xb85738, 0x9bb9c7, 0xe4c178, 0x39736e, 0xe6dacf, 0x835665];
 
-export function raceWorld(scene, ground, jobs, env, animals) {
+export function raceWorld(scene, ground, jobs, env, animals, history) {
   const mat = sunlitMaterial(fadeScenery(new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })), env);
   const all = [];
   function batch(geo, max, material = mat) {
     const mesh = new T.InstancedMesh(geo, material, max);
+    mesh.matrixAutoUpdate = false;
     mesh.setColorAt(0, new T.Color(0xffffff));
     mesh.count = 0;
     mesh.frustumCulled = false;
@@ -34,7 +35,6 @@ export function raceWorld(scene, ground, jobs, env, animals) {
   function vehicle(id) {
     if (!fleet.has(id)) {
       const mesh = batch(new T.BufferGeometry(), 7, paint);
-      mesh.castShadow = true;
       fleet.set(id, mesh);
       // 赛车涂装只盖车漆（bodyPaint），保留灯色、玻璃和轮胎。
       loadCar(id, '-far').then((file) => jobs.add(farGeometry(file), 2, 'raceFleet').then(({ geometry }) => {
@@ -114,14 +114,26 @@ export function raceWorld(scene, ground, jobs, env, animals) {
     part.updateMatrix();
     stamp(mesh, matrix.multiplyMatrices(root.matrix, part.matrix), color);
   }
-  return (race, car, ox, oy, beacon, camera) => {
+  return (race, car, ox, oy, beacon, camera, rivals, offset) => {
     fixtures.begin(race || beacon);
     for (const mesh of all) mesh.count = 0;
+    for (const mesh of fleet.values()) mesh.userData.casters = 0;
+    let moved = false;
+    function stampCar(mesh, color, distance) {
+      // 近影相机外接球约 111 米，球心离车约 10 米，再容纳整车和对齐偏移。
+      if (distance < 128) {
+        mesh.userData.casters |= 1 << mesh.count;
+        const old = mesh.instanceMatrix.array, offset = mesh.count * 16;
+        for (let i = 0; !moved && i < 15; i++)
+          moved = old[offset + i] !== Math.fround(root.matrix.elements[i]);
+      }
+      stamp(mesh, root.matrix, color);
+    }
     function pose(q, side = 0, lift = 0, scale = 1) {
       const x = q.x + side * q.uy,
         y = q.y - side * q.ux;
-      root.position.set(x - ox, ground.contact(x, y).h + lift, oy - y);
-      root.rotation.set(0, Math.PI - Math.atan2(q.ux, q.uy), 0);
+      root.position.set(x - ox, (q.h ?? ground.contact(x, y).h) + lift, oy - y);
+      root.rotation.set(q.pitch ?? 0, Math.PI - Math.atan2(q.ux, q.uy), 0, 'YXZ');
       root.scale.setScalar(scale);
       root.updateMatrix();
     }
@@ -159,29 +171,21 @@ export function raceWorld(scene, ground, jobs, env, animals) {
           trail[i].material.opacity = T.MathUtils.smoothstep(dist, 15, 29) * 0.88;
           stamp(trail[i], root.matrix);
         }
-      for (const d of race.ai) {
-        const id = d.model;
-        const mesh = vehicle(id);
+      for (const showing of rivals) {
+        const mesh = vehicle(showing.model);
         if (!mesh.geometry.attributes.position) continue;
-        const showing = race.rivalView(d, ground.roads);
-        if (!showing) continue;
-        const { x, y, ux, uy } = showing;
-        // 套圈、发卡弯和交叉口，里程隔得远的对手也可能正从身边经过。
-        const distance = Math.hypot(x - car.x, y - car.y);
+        const { distance } = showing;
         if (distance >= 1200) continue;
         pose(showing);
-        const nose = ground.contact(x + ux * 1.7, y + uy * 1.7).h;
-        const tail = ground.contact(x - ux * 1.7, y - uy * 1.7).h;
-        root.rotateX(-Math.atan2(nose - tail, 3.4));
-        root.updateMatrix();
-        signals(mesh, d.brake, showing.fade * Math.min(1, (1200 - distance) / 200));
-        stamp(mesh, root.matrix, paints[d.index]);
+        const slot = history?.rival(race.ai[showing.index], showing.index, root.matrix);
+        signals(mesh, showing.brake, showing.fade * Math.min(1, (1200 - distance) / 200), slot);
+        stampCar(mesh, paints[showing.index], distance);
       }
-      const shadow = race.ghostPoint();
+      const shadow = race.ghostPoint(offset);
       if (shadow && vehicle('C').geometry.attributes.position) {
         pose(shadow, 0, 0.06);
         signals(vehicle('C'));
-        stamp(vehicle('C'), root.matrix, 0x83aece);
+        stampCar(vehicle('C'), 0x83aece, Math.hypot(shadow.x - car.x, shadow.y - car.y));
       }
       if (event.special === 'plane') {
         const q = coursePoint(course, race.rival);
@@ -241,5 +245,12 @@ export function raceWorld(scene, ground, jobs, env, animals) {
     }
     fixtures.commit();
     for (const mesh of all) finishBatch(mesh, mesh.material === paint);
+    for (const mesh of fleet.values()) {
+      const data = mesh.userData;
+      moved ||= (data.previous || 0) !== (data.casters || 0);
+      data.previous = data.casters;
+      mesh.castShadow = !!data.casters;
+    }
+    return moved;
   };
 }

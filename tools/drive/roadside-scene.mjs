@@ -13,7 +13,9 @@ export { cameraRange, plantingHeight };
 // 和开场台架一样直接取主入口的调用，避免漏掉“草和野花”关掉整个地表层一类的接线错误。
 const main = readFileSync(new URL('../../src/main.js', import.meta.url), 'utf8');
 export const detailCall = main.match(/detail\.update\([^;]+;/)[0];
-const update = compileFunction(detailCall, ['detail', 'car', 'ox', 'oy', 'tier', 'active', 'effects']);
+const update = compileFunction(detailCall, ['detail', 'car', 'ox', 'oy', 'tier', 'active', 'effects'], {
+  contextExtensions: [{ boot: false, transferring: false, fixedClock: false, auto: false }],
+});
 const fade = compileFunction(main.match(/cameraRange\.value\s*=[^;]+;/)[0],
   ['cameraRange', 'camera', 'x', 'z', 'mode', 'cinema']);
 export const round = n => +n.toFixed(4);

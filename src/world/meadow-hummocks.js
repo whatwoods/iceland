@@ -1,5 +1,6 @@
 import { atDetail } from '../quality.js';
 import { rockWindow } from './rock-window.js';
+import { uploadInstances } from './planting-window.js';
 import { tideFlat } from './stokksnes.js';
 import * as T from 'three';
 import { airGLSL, shadowGLSL } from './climate.js';
@@ -239,16 +240,12 @@ export function hummocks(scene, ground, climate, jobs) {
       fill(gravel,uniforms.gravelRange.value,true,frustum);
       for (const m of meshes) {
         m.visible = m.count > 0;
-        m.instanceMatrix.needsUpdate = m.geometry.attributes.phase.needsUpdate = true;
+        uploadInstances(m.instanceMatrix, m.count);
+        uploadInstances(m.geometry.attributes.phase, m.count);
       }
       pebble.visible = pebble.count > 0;
-      if (pebble.visible) {
-        for (const attr of [pebble.instanceMatrix,seeds]) {
-          attr.clearUpdateRanges();
-          attr.addUpdateRange(0,pebble.count*attr.itemSize);
-          attr.needsUpdate = true;
-        }
-      }
+      uploadInstances(pebble.instanceMatrix, pebble.count);
+      uploadInstances(seeds, pebble.count);
     },
   };
 }

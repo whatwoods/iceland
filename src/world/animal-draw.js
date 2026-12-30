@@ -6,6 +6,7 @@ import { finishBatch } from '../render/instance-batch.js';
 import { fadeScenery } from './camera-fade.js';
 import { sunlitMaterial } from './sunlit-material.js';
 import { plantingHeight } from './near-ground.js';
+import { groundFrustum } from './terrain-grid.js';
 import { boneCount, stockPose, birdPose, swimPose } from './animal-pose.js';
 
 // 数据按 position / index / normal / color / skin 排列。三个精度的绑定坐标完全相同。
@@ -38,17 +39,22 @@ export function* animalDetail(file) {
   return [high.g, medium.g];
 }
 
+// Three 的局部纹理更新不能跨行。每行容纳 16 只，常见的整群只需传一次。
+const stride = boneCount * 4 + 2, perRow = 16;
 const skinning = `
   attribute vec4 animalSkin;
   uniform highp sampler2D poses;
+  ivec2 poseAt(int i){
+    return ivec2((gl_InstanceID%${perRow})*${stride}+i, gl_InstanceID/${perRow});
+  }
   mat4 pose(int bone){
-    int i=bone*4, j=gl_InstanceID;
-    return mat4(texelFetch(poses,ivec2(i,j),0),texelFetch(poses,ivec2(i+1,j),0),
-                texelFetch(poses,ivec2(i+2,j),0),texelFetch(poses,ivec2(i+3,j),0));
+    int i=bone*4;
+    return mat4(texelFetch(poses,poseAt(i),0),texelFetch(poses,poseAt(i+1),0),
+                texelFetch(poses,poseAt(i+2),0),texelFetch(poses,poseAt(i+3),0));
   }`;
 const albedo = `
-  vec4 markings=texelFetch(poses,ivec2(${boneCount*4},gl_InstanceID),0);
-  vec4 mane=texelFetch(poses,ivec2(${boneCount*4+1},gl_InstanceID),0);
+  vec4 markings=texelFetch(poses,poseAt(${boneCount*4}),0);
+  vec4 mane=texelFetch(poses,poseAt(${boneCount*4+1}),0);
   visibility=mane.w;
   vec3 base=pow(color,vec3(2.2));
   vec3 dye=instanceColor;
@@ -105,7 +111,6 @@ const fleeces = [
 ];
 const colors = [fleeces, coats].map(set => set.map(([wool, mask, hair = mask, socks = 0]) =>
   ({ wool: new T.Color(wool), mask: new T.Color(mask), hair: new T.Color(hair), socks })));
-const stride = boneCount * 4 + 2;
 
 // 日影贴图跟随玩家，拍照时动物可能在贴图之外。所有身体和蹄下的接触暗部合成一个批次。
 function contactShadows(root) {
@@ -140,6 +145,7 @@ export function animalDraw(scene, ground, climate, jobs) {
   const batches = new Map(), models = new Map(), nearby = [];
   const root = new T.Group(), frame = new T.Object3D(), up = new T.Vector3(), touch = { nearest: {} };
   const contact = contactShadows(root);
+  const cone = new T.Vector4();
   root.name = 'wildlife';
   scene.add(root);
   let car, ox, oy, tier, eyeX, eyeY, eyeH;
@@ -153,6 +159,10 @@ export function animalDraw(scene, ground, climate, jobs) {
     }
   }
 
+  function needsDetail(levels, d) {
+    if (d >= 155 || !jobs?.add) return false;
+    return !levels || (!levels.near && !levels.pending && performance.now() >= levels.retryAfter);
+  }
   function model(name, d) {
     let levels = models.get(name);
     if (!levels) {
@@ -160,7 +170,7 @@ export function animalDraw(scene, ground, climate, jobs) {
       levels = { far: geometry(data, 0).g, arrival:0, retryAfter:0 };
       models.set(name, levels);
     }
-    if (d < 155 && !levels.near && !levels.pending && jobs?.add && performance.now() >= levels.retryAfter) {
+    if (needsDetail(levels, d)) {
       levels.pending = fetch('./animals/' + name + '.bin').then(r => {
         if (!r.ok) throw Error('动物网格 ' + r.status);
         return r.arrayBuffer();
@@ -180,8 +190,9 @@ export function animalDraw(scene, ground, climate, jobs) {
     if (batches.has(key)) return batches.get(key);
     const cap = name==='gull' || name==='puffin' ? 9*24
       : name==='horse' || name==='sheep' ? 128 : name==='deer' ? 108 : 36;
-    const data = new Float32Array(cap * stride * 4);
-    const poses = new T.DataTexture(data, stride, cap, T.RGBAFormat, T.FloatType);
+    const rows = Math.ceil(cap/perRow);
+    const data = new Float32Array(rows * perRow * stride * 4);
+    const poses = new T.DataTexture(data, stride*perRow, rows, T.RGBAFormat, T.FloatType);
     const material = skin(new T.MeshLambertMaterial({ vertexColors: true }), poses, false);
     const mesh = new T.InstancedMesh(geometry, sunlitMaterial(fadeScenery(material), climate), cap);
     mesh.customDepthMaterial = skin(new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }), poses, true);
@@ -192,20 +203,29 @@ export function animalDraw(scene, ground, climate, jobs) {
     mesh.layers.enable(6);
     mesh.name = name;
     mesh.userData.poses = poses;
+    if (lod===2) mesh.userData.still = [];
     root.add(mesh);
     batches.set(key, mesh);
     return mesh;
   }
 
   function draw(a, road = false) {
-    if (Math.hypot(a.x-car.x,a.y-car.y) < (a.kind==='whale' ? 400 : 116)) nearby.push(a);
+    const dx = a.x-car.x, dy = a.y-car.y, range = a.kind==='whale' ? 400 : 116;
+    if (dx*dx + dy*dy < range*range) nearby.push(a);
     (road ? onRoad : stock).push(a);
   }
   function stamp(a, road) {
-    const horizontal = Math.hypot(a.x-eyeX,a.y-eyeY);
+    const dx = a.x-eyeX, dz = eyeY-a.y;
     const limit = a.kind==='whale' ? 420 : a.bird ? 168 : road || a.pen || (a.horse && a.homeX===undefined) ? 335 : 218;
-    if (horizontal >= limit) return;
+    const distance2 = dx*dx + dz*dz;
+    if (distance2 >= limit*limit) return;
+    const horizontal = Math.sqrt(distance2);
     const scale = a.kind==='whale' ? 4 : a.bird ? .57 : a.horse ? 1.42 : 1;
+    const name = a.kind || a.bird || (a.horse ? 'horse' : 'sheep');
+    // 近模在画外也能投下日影。保留起跳的脚底高度和转头前的近模预载。
+    const outside = Math.min(cone.x*dx+cone.y*dz, cone.z*dx+cone.w*dz) < -3*scale-.01*horizontal
+      && !(climate.u.nearShadow?.value && horizontal<24*scale);
+    if (outside && !a.jump && !needsDetail(models.get(name),horizontal)) return;
     const size = a.size, yaw = Math.PI - a.angle;
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     let h, pitch = 0, roll = 0;
@@ -225,12 +245,12 @@ export function animalDraw(scene, ground, climate, jobs) {
       pitch = Math.atan2(sin*up.x + cos*up.z, up.y);
       roll = Math.atan2(sin*up.z - cos*up.x, up.y);
     } else h = ground.height(a.x, a.y);
-    const d = Math.hypot(horizontal,eyeH-h);
+    const d = Math.sqrt(distance2 + (eyeH-h)**2);
     if (d >= limit) return;
     if (a.jump) a.footH = h;
-    const name = a.kind || a.bird || (a.horse ? 'horse' : 'sheep');
-    const range = d/scale;
     const levels = model(name, d);
+    if (outside) return;
+    const range = d/scale;
     // 贴近时才加载完也要依次交接远、中、近模。每种动物共用一次计时，不受同屏数量影响。
     const near = Math.max(1-T.MathUtils.smoothstep(levels.arrival,.5,1), T.MathUtils.smoothstep(range,tier ? 16 : 10,tier ? 24 : 15));
     const far = Math.max(1-T.MathUtils.smoothstep(levels.arrival,0,.5), T.MathUtils.smoothstep(range,tier ? 67 : 40,tier ? 88 : 55));
@@ -251,7 +271,9 @@ export function animalDraw(scene, ground, climate, jobs) {
       const radius = a.bird ? (a.bird==='gull' ? .125 : .092) : a.horse ? .61 : .37;
       contact.add(frame.matrix,0,-hop/size,0,radius,radius*1.96,shade*(a.bird ? .46 : .29));
     }
-    const bones = a.swim ? swimPose(a) : a.bird ? birdPose(a) : stockPose(a, near < 1 ? terrain : null);
+    // 远处尚未开始模拟的牧场个体停在初始姿态，复用同一实例槽里的骨骼，接地和渐隐仍逐帧更新。
+    const still = far===1 && a.homeX!==undefined && a.time===0 && !a.call;
+    const bones = still ? null : a.swim ? swimPose(a) : a.bird ? birdPose(a) : stockPose(a, near < 1 ? terrain : null);
     // 同一次骨骼求解交给两个网格，交接像素取互补的抖动区域。
     if (near < 1) write(batch(name,0,levels.near[0]),a,bones,1-near);
     if (near > 0 && far < 1) write(batch(name,1,levels.near[1]),a,bones,near < 1 ? -near : 1-far);
@@ -261,15 +283,21 @@ export function animalDraw(scene, ground, climate, jobs) {
   function write(mesh,a,bones,cover) {
     const i = mesh.count++;
     mesh.setMatrixAt(i, frame.matrix);
+    const { still, poses } = mesh.userData;
+    const data = poses.image.data;
+    let at = i * stride * 4;
+    data[at + stride*4 - 1] = cover;
+    if (still) {
+      if (!bones && still[i]===a) return;
+      still[i] = bones ? null : a;
+      if (!bones) bones = stockPose(a);
+    }
     const palette = a.bird || a.kind ? colors[0][0] : colors[+a.horse][a.tone];
     mesh.setColorAt(i, palette.wool);
-    const data = mesh.userData.poses.image.data;
-    let at = i * stride * 4;
     for (let j = 0; j < boneCount; j++, at += 16) bones[j].toArray(data, at);
     palette.mask.toArray(data, at);
     data[at + 3] = palette.socks;
     palette.hair.toArray(data, at + 4);
-    data[at + 7] = cover;
   }
 
   function finish(camera) {
@@ -277,13 +305,26 @@ export function animalDraw(scene, ground, climate, jobs) {
     eyeX = camera ? ox+camera.position.x : car.x;
     eyeY = camera ? oy-camera.position.z : car.y;
     eyeH = camera ? camera.position.y : car.h || 0;
+    // 驾驶舱的后视镜也画动物。导出照片时会临时换成 16:9，复用本帧实例。
+    if (camera?.isPerspectiveCamera && !car.inside && (stock.length || onRoad.length)) {
+      camera.updateMatrixWorld();
+      groundFrustum(camera, cone, 16/9);
+    } else cone.set(0,0,0,0);
     for (const a of stock) stamp(a,false);
     for (const a of onRoad) stamp(a,true);
     finishBatch(contact.mesh);
+    let castsShadow = false;
     for (const mesh of batches.values()) {
       finishBatch(mesh);
-      if (mesh.count) mesh.userData.poses.needsUpdate = true;
+      if (!mesh.count) continue;
+      const poses = mesh.userData.poses;
+      poses.clearUpdateRanges();
+      for (let i=0; i<mesh.count; i+=perRow)
+        poses.addUpdateRange(i*stride*4, Math.min(perRow,mesh.count-i)*stride*4);
+      poses.needsUpdate = true;
+      if (mesh.castShadow) castsShadow = true;
     }
+    return castsShadow;
   }
   return { start, draw, finish, root, nearby };
 }

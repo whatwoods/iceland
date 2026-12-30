@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { lampBlend } from './car-looks.js';
 
 // 在各车原灯位内量取的白灯中心、宽高（毫米）和贴合车尾曲面的横、纵坡度（百分数）。
 // 左右合为一个网格。只在挂倒挡时绘制，镜头在车内时也不显示。
@@ -48,7 +49,7 @@ export function reverseLamp(id, lift) {
   geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   geo.setIndex(idx);
-  const m=new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,blending:T.AdditiveBlending});
+  const m=new T.MeshBasicMaterial(lampBlend);
   const mesh=new T.Mesh(geo,m);
   mesh.name='reverseLamp';
   mesh.renderOrder=3;

@@ -77,6 +77,11 @@ function capture(p,tier,slots){
     const solid=!!a.rockTrait, lava=!!a.lavaTrait;
     const gravel=!!a.gravelSeed,dune=!!a.bladeWidth;
     if((!solid&&!lava&&!gravel&&!dune)||u.shell?.value)return;
+    if(solid||gravel||dune){
+      const attrs=solid?[a.rockTrait,a.rockRange,a.rockBed]:[gravel?a.gravelSeed:a.phase];
+      for(const attr of [m.instanceMatrix,...attrs])
+        assert.deepEqual(attr.updateRanges,[{start:0,count:m.count*attr.itemSize}]);
+    }
     const base=m.matrixWorld.elements;
     const matrix=m.instanceMatrix.array;
     for(let i=0;i<m.count;i++){

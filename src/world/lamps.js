@@ -73,6 +73,8 @@ export function lampUniforms() {
     moon: { value: new T.Vector4(0, 1, 0, 0) }, lampP: vecs(4), lampC: vecs(4), lampN: { value: 0 } };
 }
 export function updateLamps(u, car, high = false) {
+  // 灯光在整场变换之前取样，必须使用这一帧的车身位置和角度。
+  car.body.updateWorldMatrix(true, false);
   const e = car.body.matrixWorld.elements, front = Math.max(...car.wheels.map((w) => w.z)) + .62;
   const h = car.wheels[0].R + .33;
   u.headR.value.set(-e[0], -e[1], -e[2]);

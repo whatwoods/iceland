@@ -26,12 +26,13 @@ const sites = [
 ];
 const fract = (v) => v - Math.floor(v);
 const smooth = T.MathUtils.smoothstep;
-const allSides = { intersectsSphere: () => true };
+const allSides = new T.Frustum();
+for (const plane of allSides.planes) plane.constant = 1e5;
 
 // 草根的位置、主种和远近交接与 meadow-cards.js 一致。忽略花簇、植被遮挡和水岸剔除，取本格显示权重上界。
 function cardWeight(mesh, index, col, row, dense) {
   const m = mesh.instanceMatrix.array, mi = index * 16;
-  const g = mesh.geometry, { eye, innerBand, reach, grassLevel } = mesh.material.uniforms;
+  const g = mesh.geometry, { eye, innerBand, reach, tallReach, grassLevel } = mesh.material.uniforms;
   const roots = g.attributes.tuft, cover = g.attributes.cover;
   const stride = roots.count / g.userData.tufts, count = g.drawRange.count / g.userData.perTuft;
   const span = cardSpan(dense), plot = parcelSeed(col, row);
@@ -46,7 +47,7 @@ function cardWeight(mesh, index, col, row, dense) {
     let z = (fract(roots.getY(k) / span + .5 + plot * 51.29) - .5) * span;
     let seed = fract(t * 7.31 + plot * 23.7);
     const lawn = m[mi + 5] < .40 && kind < 3;
-    const split = dense && (lawn || cover.getX(index) < -.5 || kind === 5 || kind === 6);
+    const split = dense && (kind < 3 || cover.getX(index) < -.5 || kind === 5 || kind === 6);
     for (let j = 0; j < (split ? 2 : 1); j++) {
       if (j) {
         const sx = (fract(seed * 14.1) - .5) * (lawn ? .43 : .54);
@@ -57,8 +58,9 @@ function cardWeight(mesh, index, col, row, dense) {
       }
       const dx = m[mi + 12] + m[mi] * x + m[mi + 8] * z - eye.value.x;
       const dz = m[mi + 14] + m[mi + 2] * x + m[mi + 10] * z - eye.value.y;
-      const d = Math.hypot(dx, dz), jitter = Math.min(4, reach.value * .14) * (seed - .5);
-      const outer = 1 - smooth(d + jitter, reach.value * .62, reach.value);
+      const limit = kind === 1 || kind === 3 || kind === 4 || kind >= 6 ? tallReach.value : reach.value;
+      const d = Math.hypot(dx, dz), jitter = Math.min(4, limit * .14) * (seed - .5);
+      const outer = 1 - smooth(d + jitter, limit * .62, limit);
       max = Math.max(max, weight * outer * smooth(d, innerBand.value.x, innerBand.value.y));
       if (max === 1) return max;
     }
@@ -240,6 +242,43 @@ function drive(x, y, heading, tier, stride, budget, stall, totals) {
   });
 }
 
+function coverCells(patch) {
+  const cells = new Map();
+  for (const mesh of patch.root.children) {
+    const {cover, bed, groundLift, edgeLift, entering} = mesh.geometry.attributes;
+    const matrix = mesh.instanceMatrix.array;
+    for (let i=0; i<mesh.count; i++) {
+      const pos = [matrix[i*16+12], matrix[i*16+14]].join(',');
+      const record = [mesh.instanceMatrix, cover, bed, groundLift, edgeLift, entering].filter(Boolean)
+        .map(a => a.array.slice(i*a.itemSize,(i+1)*a.itemSize));
+      assert(!cells.has(pos), '转向后重复提交了同一草格');
+      cells.set(pos, record);
+    }
+  }
+  return cells;
+}
+
+// 转动视角时半透明草簇应保留相对顺序与植被属性。
+function checkVisible(patch) {
+  const all = coverCells(patch);
+  const eye = patch.root.children[0].material.uniforms.eye.value;
+  for (const sign of [1,-1]) {
+    const selected = allSides.clone();
+    selected.planes[0].setComponents(sign,0,0,-sign*eye.x);
+    patch.cull(selected);
+    const partial = coverCells(patch);
+    assert.deepEqual([...partial.keys()], [...all.keys()].filter(id => partial.has(id)), '转向时半透明草簇绘制顺序改变');
+    for (const [id, attrs] of all) {
+      if (sign*(attrs[0][12]-eye.x)>0) assert(partial.has(id), '视锥内的草格被误删');
+    }
+    for (const [id, attrs] of partial) {
+      assert.deepEqual(attrs, all.get(id), '草格补位后错用了别处的属性');
+    }
+  }
+  patch.cull(allSides);
+  assert.deepEqual(coverCells(patch), all, '转身后草地发生缺失');
+}
+
 // 把观察点放在草格内，正好距旧原点 2048 米。前后移动 10 厘米触发换原点，不应重新播种。
 function rebase(label, x, y) {
   const px = 35*Math.round(x/35)+1, py = 35*Math.round(y/35)+1;
@@ -277,6 +316,36 @@ function rebase(label, x, y) {
     assert.equal(jobs.queue.length, 0, '仅换原点时不应重新生成草地');
     const fresh = snapshot(ox, oy);
     assert.deepEqual(old, fresh, '浮动原点平移后，世界坐标或草格属性有变化');
+    if (!dense && !ground.geo.port) {
+      // 先在视距边缘播种，驶近后应与在终点现场生成的草格一致。
+      function arrive(path) {
+        const grass = coverPatch(new T.Scene(), ground, { u }, jobs, false, { value:null });
+        for (const x of path) {
+          grass.update(x,py,ox,oy,tier,true,true);
+          jobs.run(1e8);
+        }
+        grass.cull(allSides);
+        return coverCells(grass);
+      }
+      const moving = arrive([px-47,px]);
+      for (const [id, record] of arrive([px])) {
+        assert.deepEqual(moving.get(id), record, '草根沿用了进入视距时的粗网格高程');
+      }
+    }
+    if (tier === 2) {
+      checkVisible(patch);
+      // 冻结时间，让未完成的生成任务发生同地传送。
+      const jump = dense ? 42 : 110;
+      patch.update(px+jump,py,ox,oy,tier,true);
+      jobs.run(1e8);
+      patch.cull(allSides);
+      patch.update(px+jump,py,ox,oy,tier,true,true);
+      patch.cull(allSides);
+      for (const mesh of patch.root.children) {
+        assert(mesh.geometry.attributes.entering.array.subarray(0,mesh.count).every(v=>!v),
+          '冻结环境时间后有草格停留在淡入过程中');
+      }
+    }
     fresh.forEach((row, i) => { counts[dense ? i : 2] += row.matrix.length / 16; });
   }
   console.log(label, '原点平移前后一致，近草、碎石、远草各', counts);

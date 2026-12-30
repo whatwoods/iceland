@@ -2,7 +2,7 @@ import garage from '../generated/garage.js';
 import { coursePoint } from './course.js';
 import { strideLength } from '../world/animal-pose.js';
 import { horseStartSpeed } from './animal-path.js';
-import { feedback, rivalView, vehicleHit } from './rival-motion.js';
+import { feedback, rivalLevel, rivalTime, rivalView, playerView, vehicleHit } from './rival-motion.js';
 import { follow } from '../world/navigation.js';
 import { COUNT, crew, cutLine, lead, push, wish } from './elite.js';
 import { aim, eligibleRivals, paceOf, pull, rivalModels, tempo } from './rivals.js';
@@ -90,6 +90,13 @@ function backOff(d, course, bodies, manualCar, dt) {
   d.pose = pose;
 }
 
+function finishView(d, speed, x, y, dt) {
+  // 急停后逐渐收回半步偏移，越靠近实体车身收得越慢。倒车时仍按实体车的位移走。
+  const excess = Math.max(0, d.viewStart - Math.max(d.meters, d.fromMeters));
+  d.viewEnd = d.meters + Math.max(d.speed * dt / 2, excess - Math.min(.15, excess) * dt);
+  feedback(d, speed, x, y, dt);
+}
+
 export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   if (d.finish) return;
   // 几台车在窄弯或交叉口互相让死了：停过四秒的先不排队、不礼让，开出去再说；车身照样不许压到别人。
@@ -101,9 +108,16 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   }
   const { course, event } = race;
   const speedBefore = d.speed, xBefore = d.pose?.x, yBefore = d.pose?.y;
+  // 赛事 30 Hz，玩家 60 Hz。端点前移半个赛事步，按已完成的两次采样插值。
+  race.viewAt = null;
+  d.viewStart = d.viewStep ? d.viewEnd : d.meters + d.speed * (dt / 2 + (race.rewindLead || 0));
+  d.viewStep = dt;
+  d.fromMeters = d.meters;
+  d.fromLane = d.lane;
+  d.fromYaw = d.viewYaw;
   if (d.yield > 0) {
     backOff(d, course, bodies, manualCar, dt);
-    return feedback(d, speedBefore, xBefore, yBefore, dt);
+    return finishView(d, speedBefore, xBefore, yBefore, dt);
   }
   const q = coursePoint(course, d.meters, d.q),
     far = coursePoint(course, d.meters + Math.max(15, d.speed * 1.25), d.far);
@@ -196,7 +210,7 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
     d.speed = delta / dt;
   }
   if (d.meters + delta >= course.length)
-    d.finish = race.elapsed + (race.coastTime || 0) + Math.max(0, (course.length - d.meters) / Math.max(0.01, d.speed));
+    d.finish = rivalTime(race) + Math.max(0, (course.length - d.meters) / Math.max(0.01, d.speed));
   d.meters = Math.min(course.length, d.meters + delta);
   const pose = coursePoint(course, d.meters, d.nextPose);
   pose.bounds = bounds[d.model];
@@ -234,11 +248,12 @@ export function advanceDriver(d, race, dt, field, traffic, manualCar = null) {
   // 停稳就算离场。短暂保留车身渐隐，不挡下一圈的路。
   if (d.out && d.speed < .5) {
     d.finish = Infinity;
-    d.parkedAt = race.elapsed + (race.coastTime || 0);
+    d.parkedAt = rivalTime(race);
   }
-  feedback(d, speedBefore, xBefore, yBefore, dt);
+  finishView(d, speedBefore, xBefore, yBefore, dt);
   d.maxStopped = Math.max(d.maxStopped, d.stopped);
 }
+
 export class Race {
   /** 杯赛限车：不合规矩的对手换成同级里合适的车，不够就再往低一级找，尽量不重样。 */
   only(fits) {
@@ -263,8 +278,14 @@ export class Race {
   aim() {
     if (this.next < this.checks.length) this.gate = coursePoint(this.course, this.checks[this.next]);
   }
+  playerView(roads, offset) { playerView(this, roads, offset); }
   /** 对手的显示位置，刹车灯和环境反射也看这里。 */
-  rivalView(d, roads) { return rivalView(d, this, roads); }
+  rivalView(d, roads, offset) { return rivalView(d, this, roads, offset); }
+  // 普通赛事每隔一个物理步推进，冲线演出每步推进。位置要对准玩家画面所处的时刻。
+  viewOffset(remainder, step) {
+    if (this.phase === 'grid') return 0;
+    return (this.phase === 'result' ? 0 : this.pendingTime) + remainder - step;
+  }
   /** 冲线后的慢镜头里对手接着往前开。 */
   coast(dt) {
     for (const d of this.ai) advanceDriver(d, this, dt, null, this.grid, this.auto);
@@ -273,7 +294,7 @@ export class Race {
   /** 追车：自己排在线上，对手按先后已经走了。改了对手强度要重摆一次。 */
   stage() {
     for (const d of this.ai) Object.assign(d, {
-      meters: 9, speed: 0, finish: 0, brake: 0, brakeHold: 0, viewYaw: null,
+      meters: 9, speed: 0, finish: 0, brake: 0, brakeHold: 0, viewYaw: null, viewStep: 0,
       lane: d.preference * Math.min(1.7, d.pose.half * 0.5),
     });
     this.auto.meters = 0;
@@ -289,7 +310,11 @@ export class Race {
     const route = this.course, meters = this.next ? this.checks[this.next - 1] : 0, safe = coursePoint(route, meters);
     car.reset?.(safe.x, safe.y, Math.atan2(safe.ux, safe.uy));
     this.auto.meters = route.progress = meters;
-    this.auto.speed = this.missed = 0;
+    this.auto.speed = this.auto.lane = this.missed = 0;
+    this.auto.viewStep = 0;
+    this.auto.viewYaw = null;
+    this.viewAt = this.viewPlayer = null;
+    Object.assign(this.auto.pose, safe, { x: car.x, y: car.y });
     route.index = safe.index;
   }
   constructor(
@@ -305,6 +330,7 @@ export class Race {
     this.course = course;
     this.elapsed = 0;
     this.coastTime = 0;
+    this.pendingTime = 0;
     // 追逐赛的先行车辆从 -COUNT 排到发车时刻，倒计时要和它们使用同一个起点。
     this.count = event.rule === 'catch' ? COUNT : 3;
     // grid：赛前镜头，按下出发才开始倒数。
@@ -399,7 +425,10 @@ export class Race {
     }
     const route = this.course,
       e = this.event;
+    // 手动玩家的姿态会在 Motion.beginView() 中插值，显示时与对手取同一帧。
+    this.viewer = autopilot ? null : car;
     if (!autopilot) {
+      this.auto.viewStep = 0;
       const center = coursePoint(route, route.progress, this.auto.center);
       this.auto.meters = route.progress;
       this.auto.lane = (car.x - center.x) * center.uy - (car.y - center.y) * center.ux;
@@ -431,6 +460,11 @@ export class Race {
         } else car.slip = 0;
       }
     }
+    // Esc 提前结束倒带时保留暂停位置，恢复行驶后每秒收回最多一个赛事步。
+    if (this.rewindLead) {
+      this.rewindLead = Math.max(0, this.rewindLead - dt / 30);
+      for (const d of this.grid) if (d.viewStep && !d.finish) d.viewEnd += d.speed * this.rewindLead;
+    }
     this.elapsed += dt;
     const offset = follow(route, car.x, car.y);
     const progress = route.progress;
@@ -452,6 +486,10 @@ export class Race {
     if (!autopilot) {
       for (const d of this.ai) {
         if (d.finish || !bodyOverlap(this.auto.pose, d.pose)) continue;
+        if (car.ground && route.parts[d.pose.index]?.s.otherLevel) {
+          const level = rivalLevel(route, d.pose.index, d.meters, car.ground);
+          if (car.h > level + garage[d.model].height || level > car.h + garage[this.auto.model].height) continue;
+        }
         const dx = car.x - d.pose.x,
           dy = car.y - d.pose.y;
         const side = dx * d.pose.uy - dy * d.pose.ux,
@@ -559,6 +597,8 @@ export class Race {
       (e.special === 'sunset' && this.elapsed >= this.limit) ||
       (e.special === 'storm' && (t >= 1 || offset > this.stormWidth));
     if (lost || this.next === this.checks.length) {
+      // 成绩精确到过线瞬间，车阵已经走完这一整步，继续滑行要从步尾接上。
+      this.coastStart = this.elapsed;
       if (!lost && autopilot && this.auto.finish) this.elapsed = this.auto.finish;
       if (!lost && !autopilot && this.prev && plane >= 0) {
         const oldPlane =
@@ -576,10 +616,10 @@ export class Race {
     }
     this.prev = { x: car.x, y: car.y };
   }
-  ghostPoint() {
+  ghostPoint(offset = 0) {
     if (!this.ghost) return null;
     const { step, points } = this.ghost,
-      t = this.elapsed / step,
+      t = Math.max(0, this.elapsed + (this.phase === 'running' ? offset : 0)) / step,
       i = Math.floor(t) * 2;
     if (!points || i + 3 >= points.length) return null;
     const f = t % 1,

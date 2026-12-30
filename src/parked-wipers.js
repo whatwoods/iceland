@@ -64,7 +64,9 @@ export function fitParkedWipers(car) {
     }
     g.index.needsUpdate = true;
     // 控制器在刮片启用时提供时钟。音量设置和天气档位不会改变计时器与网格的对应关系。
-    mesh.onBeforeRender = () => g.setDrawRange(0, car.inside ? car.wiperSound ? end : full : Infinity);
+    mesh.onBeforeRender = () => {
+      if (!mesh.material.isMeshDepthMaterial) g.setDrawRange(0, car.inside ? car.wiperSound ? end : full : Infinity);
+    };
   }
   prepare(car.panels.detail, masks[0]);
   for (let i = 1; i < masks.length; i++) {

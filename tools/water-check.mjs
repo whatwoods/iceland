@@ -4,7 +4,7 @@
 // 加 --craters 载入米湖南岸，在观景点核对视线、坡脚和火山渣是否贴地。
 // 加 --lagoon 载入斯瓦特森吉地热湖，检查岸线、碰撞、分帧构建与重建成本。
 // 加 --dettifoss 检查黛提瀑布两档崖面和落石，原观景点应能看见瀑布。
-// 加 --landforms 通过实际生成队列模拟传送、中断和重返蓝湖、米湖、裂谷、冰湖与钻石滩。
+// 加 --landforms 通过实际生成队列模拟传送、中断和重返各景区，复查反射、后视镜与正面的浮冰。
 // 水色、相机和实际绘制预算另用 tools/look.mjs 复查。
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
@@ -152,10 +152,12 @@ function checkFold(parent, child) {
 let triangles = 0;
 for (let kind = 0; kind < 7; kind++) {
   let parent = null;
-  for (let lod = 3; lod >= 0; lod--) {
+  for (let lod = kind < 5 ? 3 : 4; lod >= 0; lod--) {
     const g = iceShape(kind, lod, parent);
     const { position, cavity, normal } = g.attributes;
     for (const a of [position, cavity, normal]) assert(a.array.every(Number.isFinite));
+    for (let i = 0; i < position.count; i++)
+      assert(pa.fromBufferAttribute(position, i).length() < 1.6, '冰体越过实例裁剪球');
     assert(cavity.array.every((v) => Math.abs(v) <= 1));
     assert(g.index.array.every((v) => v < position.count));
     for (const name of ['lowP', 'lowC', 'lowN']) {
@@ -174,7 +176,7 @@ const detailMap = iceDetail();
 assert.equal(detailMap.image.data.length, 256 * 256 * 4);
 assert(detailMap.generateMipmaps && detailMap.wrapS === T.RepeatWrapping && detailMap.wrapT === T.RepeatWrapping);
 detailMap.dispose();
-console.log('7 种冰体 × 4 档几何通过，近景各取一块共', triangles, '三角');
+console.log('5 种冰山 × 4 档、2 种碎冰 × 5 档几何通过，近景各取一块共', triangles, '三角');
 
 // 以同一个世界点为参照，跨越原点格和原来 8,704 米的河流取模边界。
 const phase = waveOrigins();
@@ -688,6 +690,62 @@ if (process.argv.includes('--landforms')) {
       assert(triangles < (tier ? 690000 : 480000) && calls <= 30);
       console.log('浮冰完成', { label, tier, triangles, calls, detailed });
     }
+    // 同一帧交替看正面、后视镜和斜裁面的倒影。模拟 GPU 只接收被标脏的区间。
+    const gpu = new WeakMap(), sphere = new T.Sphere(), view = new T.Frustum();
+    function buffer(a) {
+      let data = gpu.get(a);
+      if (!data) {
+        data = { array: a.array.slice(), version: a.version };
+        gpu.set(a, data);
+      } else if (a.version !== data.version) {
+        if (!a.updateRanges.length) data.array.set(a.array);
+        for (const { start, count } of a.updateRanges) data.array.set(a.array.subarray(start, start + count), start);
+        data.version = a.version;
+      }
+      a.clearUpdateRanges();
+      return data.array;
+    }
+    const camera = new T.PerspectiveCamera(61, 960 / 504, .22, 62000);
+    bay.updateMatrixWorld();
+    const facing = label === 'ice-lagoon' ? -.62 : 3.4;
+    const totals = [];
+    for (const pass of ['main', 'rear', 'reflection', 'main']) {
+      const reverse = pass === 'rear', water = pass === 'reflection', a = facing + (reverse ? Math.PI : 0);
+      camera.layers.set(pass === 'main' ? 0 : 3);
+      camera.position.set(x - ox, water ? -3 : 3, oy - y);
+      camera.lookAt(camera.position.x + Math.sin(a), camera.position.y, camera.position.z - Math.cos(a));
+      camera.updateMatrixWorld();
+      view.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      if (water) view.planes[5].setComponents(0, 1, 0, -.05);
+      let shown = 0;
+      bay.traverseVisible(m => {
+        if (!m.geometry?.attributes.look) return;
+        assert(m.layers.test(camera.layers));
+        const draw = m.intersectsFrustum(view);
+        assert.equal(draw, m.count > 0);
+        const { look, layering, transition } = m.geometry.attributes;
+        const matrices = draw && buffer(m.instanceMatrix), blends = draw && buffer(transition);
+        const colors = draw && buffer(look), layers = draw && buffer(layering);
+        const { order } = m.userData;
+        for (let i = 0; i < order.length; i++) {
+          const r = order[i];
+          sphere.center.setFromMatrixPosition(r.matrix).add(m.parent.position);
+          sphere.radius = r.bound;
+          assert.equal(i < m.count, view.intersectsSphere(sphere), pass + ' 冰体可见性不符');
+          if (i >= m.count) continue;
+          assert.equal(matrices[i * 16 + 12], Math.fround(r.x));
+          assert.equal(colors[i * 4 + 3], Math.fround(r.look[3]));
+          assert.equal(layers[i * 3], Math.fround(r.layering[0]));
+          assert.equal(blends[i * 2], r.blend);
+          assert.equal(blends[i * 2 + 1], r.scale);
+        }
+        shown += m.count * m.geometry.index.count / 3;
+      });
+      totals.push(shown);
+    }
+    assert(totals[0] > 0 && totals[0] < 300000 && totals[0] === totals[3]);
+    assert(totals[1] > 0 && totals[1] !== totals[0] && totals[2] > 0);
+    console.log(label, '正面、后视、倒影、正面三角数', totals);
   }
 }
 

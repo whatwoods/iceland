@@ -214,14 +214,64 @@ function treeSolids(groups, ox, oy, x, y, range, post) {
   }
 }
 
+// 东西向按四米分列，远端庭院树归入边列。
+// 只在交接地块时排序，不挪动分档和碰撞读取的原始变换。
+function treeOrder(active, columns) {
+  const { count, matrix, order } = active;
+  const column = i => Math.max(0, Math.min(columns.length - 1, Math.floor(matrix[i * 16 + 12] / 4) + columns.length / 2));
+  columns.fill(0);
+  for (let i = 0; i < count; i++) columns[column(i)]++;
+  for (let i = 1; i < columns.length; i++) columns[i] += columns[i - 1];
+  for (let i = count - 1; i >= 0; i--) order[--columns[column(i)]] = i;
+}
+
+// 主画面、后视镜和远影各用当前相机，近影由 Three 另传光源相机。
+// 按属性偏移只画连续可见区间。每个起点的视图固定，便于 Three 缓存顶点绑定。
+function treeRange(mesh) {
+  const attributes = mesh.geometry.attributes;
+  const radii = new Float32Array(mesh.instanceMatrix.count);
+  mesh.geometry.setAttribute('treeReach', new T.InstancedBufferAttribute(new Float32Array(radii.length * 3), 3));
+  const views = [[mesh.instanceMatrix, mesh.instanceColor, attributes.treeReach]];
+  const sphere = new T.Sphere(), matrix = new T.Matrix4(), frustum = new T.Frustum();
+  // 远树只有 12 个三角，按八棵对齐以减少偏移视图的数量。
+  const step = mesh.geometry.index.count === 36 ? 8 : 1;
+  let count;
+  function select(first, end) {
+    const start = first - first % step;
+    const view = views[start] ??= views[0].map(a => new T.InterleavedBufferAttribute(a, a.itemSize, start * a.itemSize));
+    mesh.instanceMatrix = view[0];
+    mesh.instanceColor = view[1];
+    attributes.treeReach = view[2];
+    mesh.count = end - start;
+  }
+  function hit(i) {
+    sphere.center.fromArray(views[0][0].array, i * 16 + 12);
+    sphere.radius = radii[i];
+    return frustum.intersectsSphere(sphere);
+  }
+  function trim(camera) {
+    count = mesh.count;
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+    frustum.setFromProjectionMatrix(matrix, camera.coordinateSystem, camera.reversedDepth);
+    let end = count, first = 0;
+    while (end && !hit(end - 1)) end--;
+    while (first < end - 1 && !hit(first)) first++;
+    select(first, end);
+  }
+  mesh.onBeforeRender = (_, scene, camera) => trim(camera);
+  mesh.onBeforeShadow = (_, object, camera, light) => trim(light);
+  mesh.onAfterRender = mesh.onAfterShadow = () => select(0, count);
+  return radii;
+}
+
 export function treePlacements(batches) {
   // 单独保存树的原始变换，驾驶中切换近远轮廓无需重新采样地面或重建整个城镇。
   const groups = Object.create(null);
   const { treeEye: eye, treeTime, treeLevel, sceneryLevel } = batches[species[0]].material?.userData ?? {};
-  const bins = new Uint16Array(192);
+  const bins = new Uint16Array(192), columns = new Uint32Array(512);
   function buffer(capacity) {
     return {
-      count: 0, matrix: new Float32Array(capacity * 16), color: new Float32Array(capacity * 3),
+      count: 0, order: new Uint32Array(capacity), matrix: new Float32Array(capacity * 16), color: new Float32Array(capacity * 3),
       reach: new Float32Array(capacity), low: new Float32Array(capacity), distance2: new Float32Array(capacity),
     };
   }
@@ -230,19 +280,19 @@ export function treePlacements(batches) {
       far = batches[key + 'Far'],
       // 两个地块重叠处会预登记更多候选，只向显卡提交当前视距内的树。
       capacity = far.instanceMatrix.count;
+    const meshes = grove ? [far, grove, near] : [far, near];
     groups[key] = {
       near,
       grove,
       far,
-      meshes: grove ? [far, grove, near] : [far, near],
+      meshes,
+      radii: meshes.map(treeRange),
       active: buffer(capacity),
       stage: buffer(capacity),
       mask: new Uint8Array(capacity),
       arriving: new Map(),
       limit: Infinity,
     };
-    for (const mesh of groups[key].meshes)
-      mesh.geometry.setAttribute('treeReach', new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 3), 3));
   }
   let ox = 0,
     oy = 0,
@@ -332,12 +382,17 @@ export function treePlacements(batches) {
       if (!different) continue;
       for (const mesh of meshes) mesh.count = 0;
       changed = true;
-      for (let i = 0; i < active.count; i++) {
+      for (let row = 0; row < active.count; row++) {
+        const i = active.order[row];
         if (mask[i] === outside) continue;
         const mesh = meshes[mask[i]],
           slot = mesh.count;
         if (slot >= mesh.instanceMatrix.count) continue;
         mesh.count++;
+        // 矮桦扩冠、扭转和风摆后的水平半径小于一倍冠幅，竖向含云杉枝梢。
+        const m = active.matrix, p = i * 16;
+        const width2 = Math.max(m[p] ** 2 + m[p + 2] ** 2, m[p + 8] ** 2 + m[p + 10] ** 2);
+        group.radii[mask[i]][slot] = Math.sqrt(width2 + (.54 * m[p + 5]) ** 2) + .01;
         const reach = Math.min(active.reach[i] || Infinity, limit - step);
         const arrival = group.arriving.size ? group.arriving.get(location(active.matrix, i, ox, oy)) : 0;
         mesh.geometry.attributes.treeReach.setXYZ(slot, Number.isFinite(reach) ? reach : 0, arrival || 0, Math.min(active.low[i],reach));
@@ -413,6 +468,7 @@ export function treePlacements(batches) {
         if (keep) for (let i = 0; i < group.active.count; i++)
           if ((late || group.mask[i]) && group.mask[i] !== outside) levels.set(location(group.active.matrix, i, ox, oy), group.mask[i]);
         [group.active, group.stage] = [group.stage, group.active];
+        treeOrder(group.active, columns);
         if (group.mask.length < group.active.count) group.mask = new Uint8Array(group.active.reach.length);
         for (let i = 0; i < group.active.count; i++) {
           const id = location(group.active.matrix, i, x, y), level = levels.get(id);

@@ -27,13 +27,16 @@ float groundDrift(vec2 q,vec2 anchor,float dist){
 export const roadStateGLSL = `
 uniform vec4 roadWx;   // 海平面气温 ℃、积雪量、水量、吹雪
 vec4 roadState(vec2 q,vec2 anchor,float altitude,float lat,float tended,float deck,float shelter,float wheelGap){
+ float u=wheelGap*11.,rut=exp(-u*u);
+ // 局地温差不超过 0.8 度。即使取最湿的纹理值也达不到水膜阈值时可跳过两次读取。
+ float temp=roadWx.x-.0065*altitude-1.5*deck;
+ if(temp>2. && roadWx.z*1.17+roadWx.y*.77<.34)return vec4(0.,0.,0.,rut);
  vec4 a=textureLod(field,q*.00048828125+fract(anchor*.00048828125),0.);
  vec4 b=textureLod(field,q*.0078125+fract(anchor*.0078125),0.);
  float broad=a.a,fine=b.a;
- float T=roadWx.x-.0065*altitude-1.5*deck+(broad-.5)*1.6;
+ float T=temp+(broad-.5)*1.6;
  float cold=1.-smoothstep(-1.2,1.2,T);
- float u=wheelGap*11.;
- float rut=exp(-u*u),edge=smoothstep(.84,1.04,lat);
+ float edge=smoothstep(.84,1.04,lat);
  float s=cold*(roadWx.y*1.22+(broad-.5)*.62+(fine-.5)*.34+edge*.40+roadWx.w*.16)-tended*.30-rut*(.40-.22*roadWx.y);
  float snow=smoothstep(.34,.66,s)*(1.-shelter);
  float i=cold*(roadWx.z*(.34+.85*broad)+roadWx.y*(.10+.34*broad)+.16*rut+.30*deck*roadWx.z)+.05*fine-.06;

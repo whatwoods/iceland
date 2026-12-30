@@ -10,6 +10,20 @@ import { laneCount, roadLayout, runStation } from '../../src/world/road-markings
 import { wheelGap } from '../../src/world/road-state.js';
 
 const { roads, ground } = await world();
+// 细分缓存只应缩短扫描，接缝的等距路段仍按原桶顺序选取。
+for (const [key, bucket] of roads.grid) {
+  const x0 = key % 8192 * 256, y0 = Math.floor(key / 8192) * 256;
+  const n = bucket.length > 24 ? 64 : 2;
+  for (let i = 0; i < n; i++) {
+    const x = x0 + (i % 8) * 32 + (i % 2) * 16, y = y0 + Math.floor(i / 8) * 32;
+    for (const margin of [0, 15.999]) {
+      const full = roads.nearest(x + margin, y + margin, 14, {}, bucket);
+      const hit = roads.nearest(x + margin, y + margin, 14);
+      assert.ok(hit?.s === full?.s && hit?.t === full?.t && hit?.d === full?.d, `最近路段 ${x},${y}`);
+    }
+  }
+}
+
 let runs = 0, reversed = 0, through = 0;
 function endpoint([edge, dir]) {
   const s = dir > 0 ? edge.segs[0] : edge.segs.at(-1), arcs = roadArcs(roads, s);

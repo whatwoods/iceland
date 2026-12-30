@@ -35,9 +35,8 @@ function compass(ctx, angle, width) {
   ctx.scale(k,k);
   dot(ctx,0,0,10,'#0c151ee6');
   ctx.fillStyle='#fff';
-  ctx.textAlign='center'; ctx.textBaseline='middle';
-  ctx.font='bold 9px sans-serif';
-  ctx.fillText('N',0,.5);
+  ctx.strokeStyle='#fff';ctx.lineWidth=1.4;ctx.lineJoin='miter';
+  ctx.beginPath();ctx.moveTo(-2.5,4);ctx.lineTo(-2.5,-3);ctx.lineTo(2.5,4);ctx.lineTo(2.5,-3);ctx.stroke();
   ctx.rotate(angle);
   ctx.beginPath(); ctx.moveTo(0,-12);ctx.lineTo(-3,-7);ctx.lineTo(3,-7);ctx.closePath();
   ctx.fillStyle=theme.y;ctx.fill();
@@ -64,11 +63,18 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
   function streets(x,y) {
     const paths=[new Path2D(),new Path2D(),new Path2D(),new Path2D()];
     const seen=journey()?.surveyed;
-    for (const s of roads.nearby(x,y,SIDE*.71)) {
+    let previous, pen;
+    for (const s of roads.segments(x,y,HALF)) {
+      if (s.x+Math.max(0,s.dx)<x-HALF || s.x+Math.min(0,s.dx)>x+HALF ||
+          s.y+Math.max(0,s.dy)<y-HALF || s.y+Math.min(0,s.dy)>y+HALF) continue;
       const e=s.edge;
       const tier=e.attr[0]==='1'?2:e.attr[0]?1:0;
       const i=selected(e)&&seen?.({s,t:.5})?3:tier;
-      paths[i].moveTo(s.x,-s.y);paths[i].lineTo(s.x+s.dx,-s.y-s.dy);
+      // 沿同一条路连续描边。分段画圆头会在城区重复栅格化上万个接缝。
+      if (pen!==paths[i] || previous.edge!==e || previous.i+1!==s.i) paths[i].moveTo(s.x,-s.y);
+      pen=paths[i];
+      pen.lineTo(s.x+s.dx,-s.y-s.dy);
+      previous=s;
     }
     return paths;
   }
@@ -87,7 +93,7 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
   }
   function* paint(request) {
     const {x,y,k,paths}=request, m=k*dpr, n=56, cell=SIDE/n;
-    const px=Math.ceil(SIDE*m),el=spare||document.createElement('canvas'),g=el.getContext('2d');
+    const px=Math.ceil(SIDE*m),el=spare||document.createElement('canvas'),g=el.getContext('2d',{alpha:false,willReadFrequently:true});
     spare=null;
     el.width=el.height=px;
     relief.width=relief.height=n+1;
@@ -121,11 +127,13 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
     }
     g.setTransform(m,0,0,m,(HALF-x)*m,(HALF+y)*m);
     network(g,paths,k);
+    // 密集城区有数万条路径。整张图只栅格化一次，旋转时直接采样位图。
     spare=base?.el||null;
-    base={el,x,y,k,n:geo.version,at:performance.now()};
+    base={el,x,y,k,n:request.n,percent:request.percent,at:performance.now()};
     pending=null;
   }
 
+  let paintedAt=-Infinity, heading=0, lastX=0, lastY=0, lastMap, lastRoute, lastNorth;
   return function draw(others) {
     if(!settings().showMap)return;
     const c=car(),now=performance.now();
@@ -133,12 +141,18 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
     const k=level(Math.abs(c.speed))*CSS/BASE;
     const gap=tile=>Math.max(Math.abs(c.x-tile.x),Math.abs(c.y-tile.y));
     // 换地方时同时替换排队中的请求，首帧先画矢量路网。高速越过重绘边缘也不会留空。
+    const percent=journey()?.percent;
     if ((!pending||gap(pending)>230) && (!base||base.k!==k||gap(base)>170||
-        geo.version!==base.n&&now-base.at>4000||now-base.at>9000)) {
-      pending={x:c.x,y:c.y,k,paths:streets(c.x,c.y)};
+        geo.version!==base.n&&now-base.at>4000||percent!==base.percent&&now-base.at>9000)) {
+      pending={x:c.x,y:c.y,k,paths:streets(c.x,c.y),n:geo.version,percent};
       jobs.add(paint(pending),2,'minimap',owner);
     }
-    const mid=size/2, m=k*dpr, north=settings().mapTurn==='north';
+    const mid=size/2, m=k*dpr, north=settings().mapTurn==='north',nav=route();
+    // 不到半个像素的位移合并到下一帧。其他车辆和任务标记仍按时刷新。
+    if(base && base===lastMap && nav===lastRoute && base.k===k && north===lastNorth &&
+        now-paintedAt<80 && Math.abs(c.heading-heading)*mid<.4 &&
+        (Math.abs(c.x-lastX)+Math.abs(c.y-lastY))*m<.4)return;
+    paintedAt=now;heading=c.heading;lastX=c.x;lastY=c.y;lastMap=base;lastRoute=nav;lastNorth=north;
     ctx.setTransform(1,0,0,1,0,0);
     ctx.fillStyle='#273234';ctx.fillRect(0,0,size,size);
     ctx.translate(mid,mid);
@@ -150,7 +164,7 @@ export function createMinimap({ canvas, geo, roads, jobs, car, route, journey, s
     }
     ctx.scale(m,m);ctx.translate(-c.x,c.y);
     if(!cached&&pending)network(ctx,pending.paths,k);
-    const nav=route(),r=CSS/k;
+    const r=CSS/k;
     if(nav) {
       ctx.beginPath();
       for(let i=Math.max(0,(nav.index||0)-12);i<nav.parts.length;i++) {

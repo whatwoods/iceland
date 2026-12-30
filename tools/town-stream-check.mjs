@@ -105,6 +105,59 @@ function inspect(x, y, tier) {
   }
   return result;
 }
+// 主镜头转一圈后再画近影。每次剔除之后都应恢复完整的实例和索引范围。
+function checkBuildingViews(x, y) {
+  town.root.updateMatrixWorld();
+  const matrix = new T.Matrix4(), frustum = new T.Frustum(), box = new T.Box3();
+  const camera = new T.PerspectiveCamera(52, 1.9, .22, 62000), light = new T.OrthographicCamera(-34, 34, 34, -34, .25, 200);
+  camera.position.set(0, ground.height(x, y) + 2.5, 0);
+  light.position.copy(camera.position).add(new T.Vector3(53, 60, 41));
+  light.lookAt(camera.position);
+  let skipped = 0, split = 0;
+  for (const eye of [camera, light]) for (let i = 0; i < (eye === camera ? 8 : 1); i++) {
+    if (eye === camera) eye.rotation.y = i * Math.PI / 4;
+    eye.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse));
+    for (const mesh of town.root.children) {
+      const g = mesh.geometry, a = g.attributes;
+      if (!mesh.visible || !(a.buildingInfo || a.roofStyle || a.bridgePart)) continue;
+      const count = mesh.count, drawn = new Uint8Array(count);
+      const attributes = () => [mesh.instanceMatrix, mesh.instanceColor, a.roofStyle, a.buildingInfo, a.buildingStyle].filter(Boolean);
+      const buffers = attributes();
+      let calls = 0;
+      const renderer = {
+        renderBufferDirect() {
+          const first = (mesh.instanceMatrix.offset || 0) / 16;
+          assert.ok(first + mesh.count <= count);
+          if (++calls === 2) split++;
+          assert.ok(calls <= 2);
+          for (const [i, attr] of attributes().entries()) {
+            assert.equal((attr.offset || 0) / attr.itemSize, first);
+            assert.equal(attr.data || attr, buffers[i]);
+          }
+          for (let j = first; j < first + mesh.count; j++) assert.equal(drawn[j]++, 0);
+        },
+      };
+      if (eye === camera) mesh.onBeforeRender(renderer, null, eye, g, mesh.material);
+      else mesh.onBeforeShadow(renderer, mesh, camera, light);
+      if (a.buildingInfo || a.bridgePart) assert.equal(g.drawRange.count, eye === camera ? 18 : Infinity);
+      renderer.renderBufferDirect();
+      if (eye === camera) mesh.onAfterRender(renderer, null, eye, g, mesh.material);
+      else mesh.onAfterShadow(renderer, mesh, camera, light);
+      for (const [i, attr] of attributes().entries()) assert.equal(attr, buffers[i]);
+      assert.equal(mesh.count, count);
+      if (!g.boundingBox) g.computeBoundingBox();
+      for (let j = 0; j < count; j++) if (!drawn[j]) {
+        mesh.getMatrixAt(j, matrix);
+        matrix.premultiply(mesh.matrixWorld);
+        assert.ok(!frustum.intersectsBox(box.copy(g.boundingBox).applyMatrix4(matrix)), '裁掉了视野内的建筑');
+        skipped++;
+      }
+      assert.equal(g.drawRange.count, Infinity);
+    }
+  }
+  assert.ok(skipped > 0 && split > 0);
+}
 function checkSeam(a, b, tier) {
   const points = pointsAt((a.x + b.x) / 2, (a.y + b.y) / 2, a.x !== b.x);
   results.crossings += points.length;
@@ -139,6 +192,7 @@ for (const [px, py, columns, rows] of [
       for (let i = 0; i < columns; i++) {
         if (moving) await focus(px + i * 192, py + j * 192);
         const p = inspect(px + i * 192, py + j * 192, tier);
+        if (!i && !j && px === 357312 && py === 407424) checkBuildingViews(px, py);
         if (i) checkSeam(rowsSeen[j][i - 1], p, tier);
         if (j) checkSeam(rowsSeen[j - 1][i], p, tier);
         rowsSeen[j][i] = p;

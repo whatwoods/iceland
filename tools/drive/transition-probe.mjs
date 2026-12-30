@@ -1,11 +1,21 @@
 // 只由验收脚本注入独立的临时页面，不进入运行包。
 // 记录 GL 明确申请的顶点、索引及不可变纹理大小，未计驱动、程序、帧缓冲和对齐开销。
-export function allocationProbe(buffersOnly) {
+export function allocationProbe(buffersOnly, countBytes = true) {
   const gl = WebGL2RenderingContext.prototype;
   if (buffersOnly) {
+    const get = gl.getExtension;
+    gl.getExtension = function (name) {
+      const ext = get.call(this, name);
+      if (name === 'WEBGL_multi_draw' && ext) {
+        for (const method of ['multiDrawArraysWEBGL', 'multiDrawElementsWEBGL', 'multiDrawArraysInstancedWEBGL', 'multiDrawElementsInstancedWEBGL'])
+          ext[method] = () => {};
+      }
+      return ext;
+    };
     for (const name of ['drawArrays', 'drawArraysInstanced', 'drawElements', 'drawElementsInstanced', 'drawRangeElements'])
       gl[name] = () => {};
   }
+  if (!countBytes) return;
   const bindings = new Map(), sizes = new WeakMap(), formats = new Map();
   for (const [size, names] of [
     [1, 'R8 R8UI R8I'], [2, 'R16F R16UI R16I RG8 RG8UI DEPTH_COMPONENT16'], [3, 'RGB8 SRGB8'],
@@ -81,6 +91,8 @@ export function cpuProbe() {
     setRenderTarget(target) { this.rt = target; }
     setClearAlpha(a) { this.alpha = a; }
     getClearAlpha() { return this.alpha; }
+    setClearColor(color, alpha = 1) { this.color = color?.clone?.() ?? color; this.alpha = alpha; }
+    getClearColor(out) { return out.set(this.color ?? 0); }
     getActiveCubeFace() { return 0; }
     getPixelRatio() { return this.ratio; }
     setPixelRatio(r) { this.ratio = r; }
@@ -95,8 +107,8 @@ export function cpuProbe() {
     compile() {}
     render(scene, camera) {
       this.info.render.frame++;
-      scene.updateMatrixWorld?.();
-      camera.updateMatrixWorld?.();
+      if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
+      if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     }
   };
 }

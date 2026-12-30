@@ -4,6 +4,7 @@
 //   空 = 追车；photo,1.6,朝向,0,俯仰 = 人眼（不带车）；photo,40,朝向,0,-12 = 航拍。
 // 天气名见 climate.js 的 weather：clear cloudy rain fog wind sandstorm snow；季节 summer autumn winter。
 // 同一台机器最多两份同时跑，多的排队；环境变量 LOOK_SLOTS 改份数。
+// terrain=1 逐帧核对倒影与主视角的地形裁面，建议用港口 65.680080,-18.087323,2.370434。
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -47,6 +48,21 @@ try {
   await page.waitForFunction(() => window.__g, null, { timeout, polling: 200 });
   if (opt.hud !== '1') await page.addStyleTag({ content: '#hud,.icon-btn{display:none!important}' });
   if (opt.hd === '1') await page.waitForFunction(() => __g.stats().texturesReady, null, {timeout,polling:200});
+  if (opt.terrain === '1') await page.evaluate(() => {
+    const r = __g.renderer, render = r.renderBufferDirect, gl = r.getContext();
+    const check = window.terrainCheck = { draws: 0, mismatches: 0 };
+    r.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+      const result = render.apply(this, arguments);
+      if (geometry.userData.sectors && group === geometry.groups[0]) {
+        const program = gl.getParameter(gl.CURRENT_PROGRAM);
+        const value = gl.getUniform(program, gl.getUniformLocation(program, 'groundCone'));
+        const expected = material.uniforms.groundCone.value;
+        if (!value.every((n, i) => Math.abs(n - expected.getComponent(i)) < 1e-5)) check.mismatches++;
+        check.draws++;
+      }
+      return result;
+    };
+  });
   console.log('启动', Date.now() - t0, 'ms');
   for (const [name, at, t, weather, season, cam, car] of scenes) {
     const from = Date.now();
@@ -64,8 +80,18 @@ try {
     await page.waitForFunction(() => window.__g.stats().teleportReadyMs !== null && document.querySelector('#wipe').hidden, null, { timeout, polling: 200 });
     // 曝光和时间抗锯齿跟上要几帧。
     const n = await page.evaluate(() => window.__g.stats().frames);
-    await page.waitForFunction((n) => window.__g.stats().frames >= n, n + (+opt.frames || 3), { timeout, polling: 100 });
+    const testTerrain = opt.terrain === '1';
+    await page.waitForFunction((n) => window.__g.stats().frames >= n, n + (+opt.frames || (testTerrain ? 24 : 3)), { timeout, polling: 100 });
     await page.screenshot({ path: path.join(out, name + '.png'), timeout });
+    if (testTerrain) {
+      const check = await page.evaluate(() => {
+        const sample = { ...terrainCheck };
+        terrainCheck.draws = terrainCheck.mismatches = 0;
+        return sample;
+      });
+      if (!check.draws || check.mismatches) failed = true;
+      console.log(name, '地形裁面', check);
+    }
     const s = await page.evaluate(() => window.__g.stats());
     const actual=s.environment;
     console.log(name, Date.now() - from, 'ms', s.drawCalls, '次绘制', s.triangles, '三角', s.photoSize, s.cloudSize, s.roadHD, actual.hour.toFixed(3),actual.weather,actual.season);

@@ -32,8 +32,11 @@ drain();
 await new Promise(resolve => setImmediate(resolve));
 
 const bend = roads.edges[14754].segs[9];
+const narrow = roads.edges[11487].segs[0];
 const stations = [
+  ['城市干道', ...project(64.106489, -21.904278)],
   ['弯道护栏', bend.x, bend.y],
+  ['单车道桥', narrow.x, narrow.y],
   ['road-06', 300], ['road-06', 1313], ['road-08', 60], ['cross-05', 200],
   ['市区', ...project(64.145, -21.94)], ['街区', ...project(64.14, -21.934)],
   ['维克', ...project(63.419, -19.01)], ['阿库雷里', ...project(65.683, -18.09)],
@@ -41,7 +44,7 @@ const stations = [
 ];
 
 function placements(x, y, ox, oy) {
-  const list = { trees: [], walls: [], parked: [], rails: [], signs: [], markers: [], lamps: [] };
+  const list = { trees: [], walls: [], parked: [], rails: [], supports: [], signs: [], markers: [], lamps: [] };
   for (const m of model.root.children) {
     if (!m.isInstancedMesh || !m.visible || !m.count) continue;
     const attrs = m.geometry.attributes, a = m.instanceMatrix.array;
@@ -51,9 +54,10 @@ function placements(x, y, ox, oy) {
       const size = j => Math.hypot(a[k+j], a[k+j+1], a[k+j+2]), w = size(0), h = size(4);
       const box = (width, height) => Math.abs(w - width) < .0005 && Math.abs(h - height) < .0005;
       const kind = attrs.treeSurface ? 'trees' : attrs.buildingInfo ? 'walls' : attrs.signSlot ? 'signs'
-        : attrs.bodyPaint ? 'parked' : box(.16, .28) ? 'rails' : box(.105, 4.6) ? 'lamps'
-          : box(.14, 1.22) ? 'markers' : null;
+        : attrs.bodyPaint ? 'parked' : box(.16, .28) ? 'rails' : box(.105, 4.6) || box(.15, 8.1) ? 'lamps'
+          : box(.14, 1.22) ? 'markers' : attrs.bridgePart?.getX(i) && h > .45 ? 'supports' : null;
       if (!kind) continue;
+      if (kind === 'supports') assert(m.castShadow && m.receiveShadow && attrs.fixtureCut.getX(i) === 0);
       const row = { x: px, y: py, dx: a[k+8], dy: -a[k+10] };
       if (kind === 'parked') {
         // 33–48 米内同一辆车使用互补的两档模型。核实姿态和覆盖率后才允许合并。
@@ -87,6 +91,7 @@ for (const [tag, a, b] of stations) {
   drain();
   model.update(x, y, ox, oy, 2);
   const visual = placements(x, y, ox, oy);
+  if (tag === '城市干道') assert(visual.lamps.length >= 4, '干道路段有连续照明');
   const car = motion(ground, 'D');
   car.reset(x, y, 0);
   car.solids();
@@ -133,6 +138,19 @@ for (const [tag, a, b] of stations) {
     totals.rails++;
   }
   assert.equal(remaining.size, 0, tag + ' 护栏缺碰撞');
+  // 61 号公路出口曾有四米悬臂。按实际画出的柱心检查两端和接缝。
+  if (tag === '单车道桥') for (const side of [-1, 1]) {
+    const s = narrow, first = objects.railSpan(ground,s,0,side), last = objects.railSpan(ground,s,1,side);
+    const posts = visual.supports.filter(p => side*((p.y-s.y)*s.dx - (p.x-s.x)*s.dy) > 0)
+      .sort((a,b) => (a.x-b.x)*s.dx + (a.y-b.y)*s.dy);
+    const gap = (p,q) => Math.hypot(p.x-q.x,p.y-q.y);
+    assert(posts.length >= 2 && gap(posts[0],{x:first.ax,y:first.ay}) < .3 &&
+      gap(posts.at(-1),{x:last.bx,y:last.by}) < .3, '桥头缺少端柱');
+    for (let i=1; i<posts.length; i++) {
+      const d = gap(posts[i-1],posts[i]);
+      assert(d > .5 && d < 3.01, '桥栏立柱重叠或缺失');
+    }
+  }
   for (const kind of ['trees', 'markers', 'signs', 'lamps', 'parked']) {
     for (const { x: px, y: py } of visual[kind]) {
       const q = ground.roadHit(px, py, 18, {});

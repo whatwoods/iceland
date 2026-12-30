@@ -30,7 +30,32 @@ const { meadowRoots, hash } = await import('../src/world/meadow-plants.js');
 const { species, treeGeometry, treeModel, atlasRows } = await import('../src/world/tree-shapes.js');
 const { treePlacements, farTreeCapacity } = await import('../src/world/birch.js');
 const { stairBeds } = await import('../src/world/meadow-flowers.js');
-const { SiteMesh } = await import('../src/world/site-mesh.js');
+const { LandmarkMesh } = await import('../src/world/site-mesh.js');
+const { townLawn, fillTownGround } = await import('../src/world/meadow-ground.js');
+const { default: cities } = await import('../src/generated/landuse.js');
+
+// 和着色器共用两位地类，逐个检查跨字节、跨城区的草坪与步道边界。
+{
+  const n = cities.areas.reduce((sum, [, , w, h]) => sum + w * h / 4, 0);
+  const cells = new Uint8Array(n);
+  assert.equal(fillTownGround(cells, 0), n);
+  let offset = 0;
+  for (const [x, y, w, h] of cities.areas) {
+    let lawns = 0;
+    for (let j = 1; j < h - 1; j += 5) for (let i = 1; i < w - 1; i += 5) {
+      const ok = townLawn(cells, x + i * cities.step, y + j * cities.step);
+      let green = true;
+      for (let a = j - 1; a <= j + 1; a++) for (let b = i - 1; b <= i + 1; b++) {
+        const value = cells[offset + a * (w / 4) + Math.floor(b / 4)];
+        if ((value >> (2 * (b % 4)) & 3) !== 1) green = false;
+      }
+      assert.equal(ok, green, '停车场、步道和未标注区域须留空');
+      lawns += +ok;
+    }
+    assert(lawns > 0);
+    offset += w * h / 4;
+  }
+}
 
 // 每种植被独占一层，每层都要能单独缩小，避免上一行的草根混入草尖。
 function checkAtlas() {
@@ -91,7 +116,8 @@ for (const close of [true, false]) {
       assert(indices > 0 && start + indices <= g.index.count && indices % 3 === 0);
       count.push(indices / 3);
     }
-    assert(close ? count[1] < count[0] && count[1] <= 600 : count[1] === count[0]);
+    assert(count[0] <= (close ? 90 : 40), '单格草簇三角形超出预算');
+    assert(close ? count[1] < count[0] && count[1] <= 54 : count[1] === count[0]);
     tiers.push(count.join('/'));
   }
   const {tuftRank} = g.attributes, {tufts,perTuft,perWinter} = g.userData;
@@ -203,9 +229,12 @@ assert(submitted > 0 && submitted < capacity);
 console.log('树木实例属性更新字节数与整段容量',submitted,capacity);
 
 for (const fine of [false, true]) {
-  const m = new SiteMesh();
+  const m = new LandmarkMesh();
   for (const _ of stairBeds(m, (x, z) => -.24 * z + .03 * x, 1.05, fine));
-  const g = m.geometry(), n = geometry(g);
+  const build = m.build();
+  let result = build.next();
+  while (!result.done) result = build.next();
+  const g = result.value, n = geometry(g);
   const layers = new Set();
   for (let i = 0; i < g.attributes.surface.count; i++) layers.add(g.attributes.surface.getZ(i));
   assert.deepEqual(layers, new Set([56, 57, 58, 59, 60, 61]));

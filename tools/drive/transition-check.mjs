@@ -1,6 +1,7 @@
 // node tools/drive/transition-check.mjs [dist] [--tier=low|mid|high] [--cpu|--buffers] [--travel|--intro|--controls=pc|phone [--race]] [--baseline]
 // 默认跑完整绘制。--buffers 保留 WebGL 提交前的上传与编译，--cpu 隔离场景 CPU 和下载。
 // --baseline 仅供早期发行版。记录其遮罩退出而就绪信号仍为空的情况。
+// --frames=1200 [--route=ring|city|race|player] [--size=1280x720] 固定驾驶时钟。player 用键盘输入跑比赛起步，其他路线用代驾。
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, createReadStream } from 'node:fs';
 import { resolve, sep } from 'node:path';
@@ -14,6 +15,7 @@ const { positionals, values: flags } = parseArgs({
   options: {
     tier: { type: 'string', default: 'low' }, cpu: { type: 'boolean' }, buffers: { type: 'boolean' },
     controls: { type: 'string' }, race: { type: 'boolean' }, baseline: { type: 'boolean' }, travel: { type: 'boolean' }, intro: { type: 'boolean' },
+    frames: { type: 'string' }, route: { type: 'string' }, size: { type: 'string' },
   },
 });
 const tier = flags.tier;
@@ -25,6 +27,12 @@ const index = readdirSync(resolve(root, 'js')).filter(name => /^index-[\w-]+\.js
 assert.equal(index.length, 1, '请使用独立的 m3 构建目录');
 const script = resolve(root, 'js', index[0]);
 let code = readFileSync(script, 'utf8');
+if (flags.frames) {
+  assert.ok(!flags.controls && !flags.race && !flags.baseline && !flags.travel && !flags.intro);
+  const start = /(\.driveReadyMs=performance\.now\(\)[,;])requestAnimationFrame\(([\w$]+)\)/g;
+  assert.equal(code.match(start)?.length, 1, '无法定位驾驶循环');
+  code = code.replace(start, '$1window.startDrive($2)');
+} else assert.ok(!flags.route && !flags.size);
 if (flags.cpu) {
   // 仅改测试响应中的渲染器构造，磁盘与正式发行包不变。编译器改写时明确报错。
   const renderer = /new [\w$]+\(\{context:([\w$]+),canvas:([\w$]+),antialias:!1,alpha:!1,powerPreference:[\x60"']high-performance[\x60"']\}\);(?=[\w$]+\.contextMs)/g;
@@ -44,6 +52,11 @@ const server = createServer((req, res) => {
   const size = path === script ? Buffer.byteLength(code) : statSync(path).size;
   requests.push({ name, size });
   res.setHeader('Content-Length', size);
+  if (flags.frames) {
+    // Chromium 的 WebGL 计时查询需要跨源隔离的测试页。
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+  }
   res.setHeader('Content-Type', mime[name.split('.').at(-1)] || 'application/octet-stream');
   res.setHeader('Cache-Control', path.endsWith('.html') ? 'no-store' : 'public,max-age=3600,immutable');
   if (path === script) res.end(code);
@@ -172,7 +185,10 @@ async function test({ send, evaluate }) {
 }
 try {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  if (flags.controls) {
+  if (flags.frames) {
+    const { measureFrames } = await import('./frame-check.mjs');
+    await withBrowser(browser => measureFrames(browser, server.address().port, flags, discovered));
+  } else if (flags.controls) {
     assert.ok(['pc', 'phone'].includes(flags.controls) && !flags.buffers && !flags.travel && !flags.intro && !flags.baseline);
     const { controlRoute } = await import('./control-route.mjs');
     const url = 'http://127.0.0.1:' + server.address().port + '/index.html?quality=' + tier + '&ui=' + flags.controls;

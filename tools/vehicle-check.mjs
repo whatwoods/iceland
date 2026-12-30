@@ -25,7 +25,19 @@ try {
   await page.goto(server.resolvedUrls.local[0] + 'inspect', { timeout: 480000 });
   await page.waitForFunction(() => !!window.vehicleTest, null, {timeout: 260000});
   const scenes = (process.env.VEHICLE_SCENES || 'back front sunset wet-mud night night-brake night-reverse low low-brake low-reverse back-again').split(' ');
-  for (const id of (process.argv.length>2?process.argv.slice(2):Object.keys(cars))) {
+  if (process.argv.includes('--continuity')) {
+    const stats=await page.evaluate(()=>window.continuity());
+    console.log('车尾连续帧和湿路反射',stats);
+    assert.deepEqual(errors,[]);
+    assert.equal(stats.error,0);
+    assert(stats.visible>500);
+    assert.equal(stats.bad,0);
+    assert.deepEqual(stats.shadows,[stats.full,stats.full],'座舱车影必须保留完整车身，停车复用，改装后重画');
+    assert(stats.inside<stats.full,'投影后恢复座舱的可见范围');
+    for(const {tier,changes,contrast} of stats.results) {
+      assert(changes<50 && (!tier || contrast>30),'车后阴影异常 '+tier);
+    }
+  } else for (const id of (process.argv.length>2?process.argv.slice(2):Object.keys(cars))) {
     const frames = await page.evaluate(([id,scenes]) => window.vehicleTest(id,scenes), [id,scenes]);
     for (const {name,pic,error,units,calls,faces} of frames) {
       const data = Buffer.from(pic.split(',')[1],'base64');

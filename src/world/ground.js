@@ -260,12 +260,21 @@ export class Ground {
     trimArcBank(this.roads, s, t, sign, out);
     return out;
   }
-  roadSurface(s, t, offset) {
-    const section = this.roadSection(s, t, offset < 0 ? -1 : 1, this.contactSection);
-    if (!section.shaped) {
-      const { x, y, nx, ny } = arcFrame(s, t, roadArcs(this.roads, s), section);
+  roadSurface(s, t, offset, frame) {
+    const section = this.contactSection, sign = offset < 0 ? -1 : 1;
+    const profiled = profiledRoad(s);
+    if (profiled) this.roadSection(s, t, sign, section);
+    if (!profiled || !section.shaped) {
+      const { x, y, nx, ny } = frame || arcFrame(s, t, roadArcs(this.roads, s), this.gradeFrame);
       const junction = junctionSurface(this.roads, s, t, x + nx * offset, y + ny * offset, this);
       if (junction !== null) return junction;
+      // 街道、桥隧没有路拱，离开路口后只有在衔接横坡时才需要展开断面。
+      if (!profiled) {
+        const center = this.roadHeight(s, t) + .04;
+        const tilt = sign * this.crossSlope(s, t, nx, ny);
+        if (tilt === 0) return center;
+        setRoadSection(section, s, center, 0, 0, 0, tilt);
+      }
     }
     return roadSurfaceHeight(section, offset);
   }

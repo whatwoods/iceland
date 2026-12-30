@@ -2,7 +2,7 @@
 import { notices } from './notices.js';
 import { cars } from '../drivetrain.js';
 import { drawRidge } from '../ui/ridge.js';
-import { screen as device } from '../ui/screen.js';
+import { screen as device, onScreen } from '../ui/screen.js';
 import { h, num, svg } from '../shell/kit.js';
 import { levelOf, levelXP, PHYS } from './progress.js';
 import { byId, finale } from './career.js';
@@ -59,6 +59,7 @@ export function gameUI(actions) {
   const glow = glowBar();
   layer.append(glow.root, chain, msg, entry, bar, board, count, check, shout, aim, grid, result, seal, prize, tip, skip, tape, freeze);
   let shoutTimer, lastEntry, drawn, lockTimer, ridge = {}, rank = 0, closing = false, boardAt = 0, hits = -1, counted = 0, gridLine = null, cuts;
+  onScreen(() => { ridge = {}; });
 
   const queue = notices((title, detail) => {
     msg.firstChild.textContent = title;
@@ -256,11 +257,17 @@ export function gameUI(actions) {
       label(times.children[2], value);
       if (running) gap(times.children[1], r.target, r.elapsed, r.course.progress);
       else times.children[1].hidden = true;
-      // 走出两米才重画。
-      const step = Math.floor(r.course.progress / 2);
-      if (ridge.race !== r || ridge.step !== step || ridge.wide !== line.clientWidth) {
-        ridge = { race: r, step, wide: line.clientWidth };
-        drawRidge(line, r.course, actions.geo, r.course.progress, lineMarks(r) || r.checks.slice(0, -1).filter((_, i) => i % Math.ceil(r.checks.length / 16) === 0));
+      // 海拔线只在电脑上显示。布局不变时复用尺寸，避免每次更新计时文字后强制浏览器排版。
+      if (device.pc) {
+        if (ridge.race !== r || !ridge.clientWidth) {
+          const marks = lineMarks(r) || r.checks.slice(0, -1).filter((_, i) => i % Math.ceil(r.checks.length / 16) === 0);
+          ridge = { race: r, marks, clientWidth: line.clientWidth, clientHeight: line.clientHeight };
+        }
+        const step = Math.floor(r.course.progress / 2);
+        if (ridge.step !== step) {
+          ridge.step = step;
+          drawRidge(line, r.course, actions.geo, r.course.progress, ridge.marks, ridge);
+        }
       }
       if (running && r.closing !== closing) {
         closing = r.closing;
