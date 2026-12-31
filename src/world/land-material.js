@@ -280,6 +280,8 @@ void main(){
  if(reflecting && altitude<mirrorHeight+.35)discard;
  vec3 V=normalize(cameraPosition-local),n=normalize(landNormal);
  float dist=length(cameraPosition-local);
+ if(!reflecting&&fordInterior(local,altitude,pixel))return;
+ if(!reflecting&&offshorePixel(V,dist,pixel))return;
  vec2 frame=mountainSurface(n,dist);
  float slope=1.-n.y;
  mat2 rot=mat2(.81,.586,-.586,.81);

@@ -169,15 +169,23 @@ export function apron(m, face, groundAt, { from, to, height, reach, clear, seed 
 export function sheet(m, lip, { drop, layers = 3, fine, throwOut = 2.4, spread = .12, silt = 0, volume = 1, width = 1 }) {
   const cols = Math.round((fine ? 30 : 10) * width), rim = [];
   const span = lip(1)[0] - lip(0)[0];
+  // 同一道瀑唇的深槽供给厚水柱，外层薄水在柱间露出空隙。各层共用槽位。
+  const streams = Array.from({ length: cols + 1 }, (_, i) => {
+    const t = i / cols * width;
+    return ease(-.48, .42, fbm(t * 8.4, 31) + .38 * fbm(t * 18, 13));
+  });
   for (let k = 0; k < layers; k++) {
     m.grid(cols, fine ? 18 : 8, (u, v) => {
-      // 同一条瀑唇在各层和下方所有行共用，每列只求一次。
-      const [x, y, z, nx = 0, nz = 1] = rim[Math.round(u * cols)] ??= lip(u);
+      const i = Math.round(u * cols), flow = streams[i];
+      const [x, y, z, nx = 0, nz = 1] = rim[i] ??= lip(u);
       const tau = Math.sqrt(v), q = 2 * u - 1;
-      const out = throwOut * tau + k * (.35 + 1.15 * v) + .5 * fbm(u * 7 + k * 3, v * 1.6);
-      const side = q * span * .5 * spread * v * (1 + .3 * k);
+      const out = throwOut * tau * (.75 + .43 * flow) + k * (.18 + v * (.62 + flow)) + .44 * fbm(u * 7 + k * 3, v * 1.6);
+      const side = q * span * .5 * spread * v * (1 + .3 * k) + Math.min(.9, Math.abs(span) * .05) * v * fbm(u * 4, 9 + 2 * v);
       return [x + nx * out + side * nz, y - drop * v + .12, z + nz * out - side * nx];
-    }, () => [drop / 128, volume * (1 - .16 * k), silt], 90 + k);
+    }, (u) => {
+      const flow = streams[Math.round(u * cols)];
+      return [drop / 128, volume * (1 - .16 * k) * mix(k ? .27 : .62, 1.15, flow), silt];
+    }, 90 + k);
   }
   return m;
 }
@@ -324,7 +332,7 @@ export function skogafoss(m, s, fine, groundAt) {
       const q = face(u0 + (noise(seed * 97 + k, 51) - .5) * wide / 300, v + (noise(seed * 97 + k, 52) - .5) * tall / 60), c = q[7];
       const r = .5 + .9 * noise(seed * 97 + k, 53) ** 2, g = .17 + .16 * noise(seed * 97 + k, 54), out = r * .5 + .9 * noise(seed * 97 + k, 55) ** 2;
       chunk(m, q[0] + c.nx * out, q[1], q[2] + c.nz * out, r, r * (1.6 + 2 * noise(seed * 97 + k, 56)),
-        Math.atan2(c.nx, -c.nz), (noise(seed * 97 + k, 57) - .5) * .35, noise(seed * 97 + k, 58) * 6.283, [g * 1.1, g, g * .82]);
+        Math.atan2(c.nx, -c.nz), (noise(seed * 97 + k, 57) - .5) * .35, noise(seed * 97 + k, 58) * 6.283, [g * 1.1, g, g * .82], false, 85.3);
     }
   }
   // 落水到路口这一段是灰色卵石滩。
@@ -654,7 +662,7 @@ function column(m, x, z, r, y0, y1, nx, nz, turn, shade, under) {
 
 // 斯瓦蒂瀑布：半圆的柱状玄武岩崖，上段的柱子断了脚悬在外面，水从正中的缺口落下。
 // 崩落的断柱：长轴任意倒向的六棱柱，端面不齐。
-function chunk(m, x, y, z, r, len, yaw, pitch, turn, shade, chipped = false) {
+function chunk(m, x, y, z, r, len, yaw, pitch, turn, shade, chipped = false, surface = 85) {
   const d = [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)];
   const a = [-Math.sin(yaw), 0, Math.cos(yaw)];
   const b = [a[1] * d[2] - a[2] * d[1], a[2] * d[0] - a[0] * d[2], a[0] * d[1] - a[1] * d[0]];
@@ -667,13 +675,13 @@ function chunk(m, x, y, z, r, len, yaw, pitch, turn, shade, chipped = false) {
   };
   const lerp = (p, q, t) => p.map((v, i) => mix(v, q[i], t));
   for (let k = 0; k < 6; k++) {
-    m.grid(1, 1, (u, v) => lerp(lerp(at(k + 1, -1), at(k, -1), u), lerp(at(k + 1, 1), at(k, 1), u), v), () => shade, 85);
+    m.grid(1, 1, (u, v) => lerp(lerp(at(k + 1, -1), at(k, -1), u), lerp(at(k + 1, 1), at(k, 1), u), v), () => shade, surface);
   }
   for (const end of [-1, 1]) {
     // 大块的断面先剥落一圈。两个端面各用自己的崩角，长边仍与原六棱柱共边。
-    if (chipped) m.grid(6, 1, (u, v) => at((end > 0 ? u : 1 - u) * 6, end, v === 0), () => shade, 85);
+    if (chipped) m.grid(6, 1, (u, v) => at((end > 0 ? u : 1 - u) * 6, end, v === 0), () => shade, surface);
     m.grid(6, 1, (u, v) => lerp([x + d[0] * len * .5 * end, y + d[1] * len * .5 * end, z + d[2] * len * .5 * end],
-      at((end > 0 ? u : 1 - u) * 6, end, true), v), () => shade.map((c) => c * 1.14), 85);
+      at((end > 0 ? u : 1 - u) * 6, end, true), v), () => shade.map((c) => c * 1.14), surface);
   }
 }
 export function svartifoss(m, s, fine, groundAt) {

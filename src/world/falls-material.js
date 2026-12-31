@@ -73,6 +73,14 @@ vec3 columnFace(vec3 body,inout vec3 N,vec3 paint,float dist){
  N=tilted(N,(g*.031+face*.068)*(1.-smoothstep(22.,144.,dist)));
  float rough=clamp(.49+.68*g+1.48*face,.52,1.48);
  vec3 c=luma3(paint)*vec3(.78,.84,.93)*rough*(.73+.49*wear)*(1.-.52*crack);
+ // 斯科加瀑布旁的断面挂苔，朝天的湿岩面接住水雾里的散射光。
+ if(st.z>85.25){
+   float wet=1.-smoothstep(17.,44.,abs(body.x));
+   vec3 R=reflect(normalize(p-cameraPosition),N);
+   c=paint*rough*(.67+.51*wear)*(1.-.26*wet);
+   c+=vec3(.080,.087,.093)*smoothstep(.27,.79,R.y)*wet;
+   return mix(c,vec3(.142,.161,.078)*rough,smoothstep(.2,.73,N.y+.7*(wear-.5))*(1.-winter));
+ }
  float lichen=smoothstep(.44,.9,N.y)*smoothstep(.54,.86,wear)*(1.-winter);
  return mix(c,vec3(.235,.245,.16)*(.6+.8*g),lichen*.63);
 }
@@ -178,33 +186,22 @@ vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist,float style){
  c*=1.-.14*paint.z*(1.-.55*moss);
  #undef TRI
  // 背阴处压暗有限度，不落成死黑。
- return c*(.34+.66*paint.x);
+ float wet=clamp(.82*soaked+.38*seep*paint.z,0.,1.)*(1.-.77*moss);
+ vec3 V=normalize(cameraPosition-p),R=reflect(-V,N);
+ float shine=smoothstep(.13,.72,R.y)*(.075+.19*(1.-abs(dot(N,V))));
+ shine+=.67*pow(max(0.,dot(R,sun)),52.)*(1.-cloud)*smoothstep(.0,.12,sun.y);
+ return c*(.34+.66*paint.x)+vec3(.81,.91,.96)*shine*wet;
 }
-// 河滩卵石：两档大小的石块，缝里发黑，远处收成带斑驳的灰。
+// 落水处被水雾打湿，离开水潭后从大卵石过渡到碎砾。
 vec3 shingle(vec3 world,inout vec3 N,float dist){
- vec2 q=world.xz;
- vec3 sum=vec3(0.);float height=0.,keep=1.-smoothstep(80.,300.,dist);
- for(int k=0;k<2;k++){
-  float size=k==0?.34:1.15;
-  vec2 st=q/size+(texture2D(field,q*.09).ra-.5)*.9,cell=floor(st),f=fract(st);
-  float best=8.,id=0.;vec2 way=vec2(0.);
-  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-   vec2 o=vec2(i,j),c=cell+o;
-   vec2 r=fract(sin(vec2(dot(c,vec2(12.7,31.1)),dot(c,vec2(26.9,8.3))))*4375.5);
-   vec2 d=o+.15+.7*r-f;float l=dot(d,d);
-   if(l<best){best=l;id=fract(r.x*7.3+r.y*3.1);way=d;}
-  }
-  float stone=1.-smoothstep(.20,.50,best);
-  vec3 c=mix(vec3(.22,.214,.20),vec3(.62,.60,.555),id*id);
-  c=mix(c,vec3(.34,.27,.19),step(.86,fract(id*13.7))*.7);
-  float cover=k==0?1.:step(.62,id)*stone;
-  c*=mix(.42,1.,stone);
-  sum=k==0?c:mix(sum,c,cover);
-  if(cover>.5||k==0){height=stone;N=normalize(vec3(way.x*.9*keep,1.,way.y*.9*keep));}
- }
- vec4 mottle=texture2D(field,q*.021);
- vec3 mean=vec3(.34,.328,.30)*(.8+.45*texture2D(field,q*.074+.3).a);
- return mix(mean,sum,keep)*(.74+.55*mottle.r)*(.9+.2*texture2D(field,q*.13).g);
+ vec2 q=local.xz;
+ float sorted=texture(field,q*.024).a;
+ vec4 big=texture(photoGround,vec3(q*.23,2.));
+ vec4 small=texture(photoGround,vec3(q*.41,9.));
+ vec4 rock=mix(small,big,.34+.52*smoothstep(.23,.72,sorted));
+ N=tilted(N,.095*rock.a*(1.-smoothstep(25.,95.,dist)));
+ float wet=1.-smoothstep(12.,55.,length(q)+13.*(sorted-.5));
+ return rock.rgb*mix(vec3(.76,.75,.72),vec3(.50,.53,.54),wet);
 }
 float fallSheet(vec2 uv,float shutter){
  vec2 q=uv*vec2(.5,.5),f=abs(fract(q)*2.-1.);
@@ -214,10 +211,11 @@ float fallSheet(vec2 uv,float shutter){
  dy.y=sqrt(dy.y*dy.y+shutter*shutter);
  return textureGrad(waterAtlas,(vec2(1)+.008+.984*f)*.5,dx*vec2(.413,.492),dy*vec2(.413,.492)).g;
 }
-// 水头离开瀑唇时已有相当于 35 厘米落差的速度。所有尺度共享落体时间，避免细丝穿过水团。
+// 水柱各有初速。按飞行时间推进纹理，相邻股的相位差不会随运行时间发散。
 vec4 fallingWater(float layer,vec3 tint,float sunshine){
  float drop=max(0.,tint.x*128.*st.y);
- float phase=sqrt(drop+.35)-sqrt(.35)-seconds*sqrt(9.81*.5);
+ float head=.09+.71*clamp(tint.y,0.,1.);
+ float phase=sqrt(drop+head)-sqrt(head)-seconds*sqrt(9.81*.5)*(1.-.055*layer);
  float x=local.x+local.z*.35+layer*3.7;
  float pulse=texture2D(field,vec2(x*.047+layer*.31,phase*.115)).r;
  float spray=smoothstep(0.,21.,drop);
@@ -226,7 +224,8 @@ vec4 fallingWater(float layer,vec3 tint,float sunshine){
  float strand=fallSheet(uv,.0076);
  float fine=fallSheet(uv*vec2(2.7,2.1)+vec2(.37*layer,.21),.016);
  float comet=texture2D(field,vec2((x-sway)*.13,phase*.21+layer*.4)).a;
- float body=.55*strand+.30*fine+.42*(pulse-.45)+.30*(comet-.45);
+ float bundle=texture2D(field,vec2(st.x*1.24+.016*sway+.41*layer,.036*phase)).a;
+ float body=.52*strand+.28*fine+.44*(pulse-.45)+.24*(comet-.45)+.43*(bundle-.46);
  float fallen=clamp(st.y,0.,1.);
  float edge=min(st.x,1.-st.x);
  // 两边的薄水束先被风撕开，厚水束在下半段才散成飞沫。
@@ -237,19 +236,22 @@ vec4 fallingWater(float layer,vec3 tint,float sunshine){
  float open=mix(.02,.30+.09*layer,smoothstep(.02,.5,fallen));
  float dense=smoothstep(open-.10,open+.42,body*thick+.16*(1.-fallen));
  // 主水帘越往下夹气越多。补回细丝之间的散射，薄支流仍可看到背后的岩石。
- float bubbles=smoothstep(.55,1.12,tint.y)*spray*(.21+.25*pulse+.14*fallen);
+ float bubbles=smoothstep(.56,1.12,tint.y)*spray*(.12+.22*pulse+.21*fallen);
  dense+=bubbles*(1.-dense);
- dense=max(dense,.93*(1.-smoothstep(.4,3.2,drop))*side);
+ // 宽瀑内层始终遮住坎壁，外层仍按水量分股。
+ if(layer<.5)dense=max(dense,smoothstep(.80,1.22,tint.y)*.77+.19*smoothstep(.08,.24,tint.z));
+ dense=max(dense,.92*(1.-smoothstep(.4,3.2,drop))*smoothstep(.12,.75,tint.y));
  float px=fwidth(uv.x)*9.;
- dense=mix(dense,.70*tint.y,smoothstep(.6,2.5,px));
- float white=clamp(.09+1.28*body+.16*fallen+.18*(pulse-.5),0.,1.);
+ dense=mix(dense,min(.98,.70*tint.y),smoothstep(.6,2.5,px));
+ float white=clamp(.04+1.17*body+.26*fallen+.13*(pulse-.5),0.,1.);
+ float shade=mix(.67,1.,smoothstep(.19,.87,tint.y))*(.83+.24*bundle);
  float glassy=1.-smoothstep(.3,3.4,drop+2.*(strand-.5));
  // 水帘是白到暖灰：背阴处的天光偏蓝，底色往暖里配才不发青。
- vec3 c=mix(vec3(.50,.485,.45),vec3(.985,.965,.925),white);
- c=mix(c,vec3(.43,.43,.35)+.35*strand,.62*glassy);
+ vec3 c=mix(vec3(.42,.51,.52),vec3(.995,.994,.974),white);
+ c=mix(c,vec3(.28,.38,.356)+.29*strand,.62*glassy);
  c=mix(c,c*mix(vec3(.66,.58,.45),vec3(.84,.78,.66),white),tint.z);
- vec3 lit=illuminate(c,.34+.46*max(0.,dot(normalize(n),sun))+.55*(body-.5),sunshine);
- lit=mix(lit,vec3(luma3(lit))*vec3(1.025,1.,.95),.55);
+ vec3 lit=illuminate(c*shade,.36+.44*max(0.,dot(normalize(n),sun))+.36*(body-.5),sunshine);
+ lit=mix(lit,vec3(luma3(lit))*vec3(1.01,1.,.98),.36);
  return vec4(lit,dense*side*(1.-.35*smoothstep(.86,1.,fallen)));
 }
 vec3 creekWater(vec3 world,vec3 V,vec2 flow,float depth,float froth,float silt,float sunshine,float dist){
@@ -262,9 +264,9 @@ vec3 creekWater(vec3 world,vec3 V,vec2 flow,float depth,float froth,float silt,f
  vec3 N=normalize(vec3(tilt.x,1.,tilt.y)),R=reflect(-V,N);R.y=abs(R.y);
  // 清浅的溪水先看见河床，只有掠射时才映出天色，倒影的蓝也收一半。
  float fres=.02+.55*pow(1.-clamp(mix(V.y,dot(V,N),.55),0.,1.),4.3);
- vec3 bed=texture(photoGround,vec3(q*.41+tilt*.25*depth,9.)).rgb*vec3(.80,.76,.66);
- vec3 body=illuminate(mix(bed,mix(vec3(.105,.125,.085),vec3(.40,.405,.33),silt),1.-exp(-(1.3+6.*silt)*depth)),.6,sunshine);
- vec3 sky=mix(skyColor(R,sunshine),horizonColor(R),.65);
+ vec3 bed=texture(photoGround,vec3(q*.22+tilt*.33*depth,2.)).rgb*vec3(.80,.76,.66);
+ vec3 body=illuminate(mix(bed,mix(vec3(.089,.185,.165),vec3(.40,.405,.33),silt),1.-exp(-(1.3+6.*silt)*depth)),.6,sunshine);
+ vec3 sky=horizonColor(R)*(.59+.41*smoothstep(.0,.37,R.y));
  vec3 c=mix(body,mix(sky,vec3(luma3(sky))*vec3(.98,1.,.96),.55),fres);
  c+=vec3(.9,.82,.66)*pow(max(0.,dot(R,sun)),190.)*daylight*sunshine*(1.-cloud*.8)*.8;
  float foam=smoothstep(.72-.62*froth,1.02-.42*froth,.62*a+.38*b+.25*froth);
@@ -286,12 +288,13 @@ vec4 rapidsWater(vec3 tint,vec3 N,vec3 view,float sunshine){
  float ripple=texture2D(field,w).r-texture2D(field,w+vec2(0.,.045)).r;
  // 冰川河缓处露出灰绿的水体，碎浪在跌水坎后连成白带。
  float lace=.43*n1+.34*n2+.23*n3+.26*drop;
- float foam=smoothstep(.51-.11*drop,.72-.08*drop,lace)*(1.-.94*calm);
+ float shoal=smoothstep(.49,.75,lace)*(.32+.68*n2);
+ float foam=mix(shoal,smoothstep(.39,.67,lace),drop)*(1.-.94*calm);
  vec3 silt=mix(vec3(.26,.31,.27),vec3(.51,.49,.38),smoothstep(.3,.7,n2))*(1.+.68*ripple);
  float fres=.03+.55*pow(1.-clamp(dot(N,view),0.,1.),4.);
  silt=mix(silt,horizonColor(reflect(-view,N))*.8,fres*.55);
- vec3 white=vec3(.88,.875,.84)*(.77+.34*n3+.48*ripple);
- vec3 seen=illuminate(mix(silt,white,clamp(foam+.3*drop*n2,0.,1.)),.50+.45*max(0.,dot(N,sun)),sunshine);
+ vec3 white=vec3(.86,.86,.82)*(.69+.38*n3+.40*ripple);
+ vec3 seen=illuminate(mix(silt,white,clamp(foam+.11*drop*n2,0.,1.)),.50+.45*max(0.,dot(N,sun)),sunshine);
  // 岸形已经由网格确定。只让浪花在岸内动，不能让整段岸线跟着 n2 漂移。
  return vec4(seen,smoothstep(0.,.029,bank)*(1.-smoothstep(.39,1.,calm)));
 }
@@ -325,7 +328,10 @@ void main(){vec2 q=sprite;
 export const plumeVertex = `attribute vec4 plumeAt,plumeShape;attribute vec2 plumeAxis;
 varying vec3 ray,rayFrom;varying vec4 shape;varying vec3 axisU,axisZ;
 void main(){
- shape=plumeShape;axisU=vec3(plumeAxis.x,0.,-plumeAxis.y);axisZ=vec3(plumeAxis.y,0.,plumeAxis.x);
+ shape=plumeShape;
+ // 落入窄峡谷的宽瀑，雾沿对壁翻上来。
+ shape.z*=1.+1.62*smoothstep(1.,3.,shape.x/shape.y);
+ axisU=vec3(plumeAxis.x,0.,-plumeAxis.y);axisZ=vec3(plumeAxis.y,0.,plumeAxis.x);
  // shape：落点处半宽、下游长度、高、浓度。
  vec3 local=vec3(position.x*shape.x*2.2,position.y*shape.z*2.4,mix(-shape.z*.7,shape.y*1.5,position.z));
  vec3 origin=(modelMatrix*vec4(plumeAt.xyz,1.)).xyz;
@@ -348,17 +354,17 @@ void main(){
  if(leave<=enter)discard;
  float ds=(leave-enter)/12.,t=enter+.5*ds;
  // 把近地风投到瀑口横向。飞沫自冲击区向上翻，离开瀑脚后主要随风和水流漂移。
- float total=0.,mass=0.,moment=0.,square=0.,skew=(.10+.55*wind)*.6*dot(axisU.xz,vec2(.912,.410)),scale=1./max(5.,H*1.7);
+ float total=0.,litMass=0.,mass=0.,moment=0.,square=0.,skew=(.10+.55*wind)*.6*dot(axisU.xz,vec2(.912,.410)),scale=1./max(5.,H*1.7);
  // 足迹取屏幕像素张角和射线步长中的较大者。稀薄云边跳过采样，也沿用同一层级。
  float pixelArc=max(length(dFdx(dir)),length(dFdy(dir)));
  float lod=clamp(log2(max(1.,256.*scale*max(pixelArc*(enter+leave)*.62,ds*.044))),0.,4.);
  for(int i=0;i<12;i++,t+=ds){
    vec3 q=rayFrom+dir*t;
    float run=clamp(q.z/L,0.,1.5),across=abs(q.x-skew*max(0.,q.z))/(W*(1.+.7*run));
-   float top=H*(1.-.62*min(1.,run)),up=max(0.,q.y)/max(.5,top);
+   float top=H*(1.-.48*min(1.,run)),up=max(0.,q.y)/max(.5,top);
    // 紧贴落水处最浓，向下游指数变薄，盒子的边界前就淡到零。
-   float d=smoothstep(-H*.65,H*.15,q.z)*exp(-2.1*run)*(1.-smoothstep(1.1,1.5,run))
-     *(1.-smoothstep(.45,1.45,across))*exp(-1.7*up*up)*(1.-smoothstep(1.5,2.3,up));
+   float d=smoothstep(-H*.65,H*.15,q.z)*exp(-2.6*run)*(1.-smoothstep(1.1,1.5,run))
+     *(1.-smoothstep(.43,1.32,across))*exp(-1.7*up*up)*(1.-smoothstep(1.5,2.3,up));
    if(d<.004)continue;
    // 噪声只推动雾丝的浓淡。让前缘跟随整团水雾，避免一缕流动的水汽把前景石头盖住又露出。
    float w=d*(.08+.92*d),sampleAt=float(i)+.5;
@@ -367,16 +373,17 @@ void main(){
    square+=w*sampleAt*sampleAt;
    float jet=1.-smoothstep(.03,.58,run);
    float speed=1.1+H*.045;
-   vec2 flow=vec2((q.x-skew*q.z)*.75+q.y*.23,q.z*.46+q.y*.68-seconds*speed)*scale*1.35;
+   vec2 flow=vec2((q.x-skew*q.z)*.75+q.y*.23,q.z*.34+q.y*.82-seconds*speed)*scale*.87;
    vec2 billow=textureLod(field,flow,lod).ra;
-   vec2 fine=vec2(q.x*.9-q.z*.15,q.y*1.5+q.z*.35-seconds*2.1)*scale*1.9+.37;
+   vec2 fine=vec2(q.x*.9-q.z*.31,q.y*1.3+q.z*.21-seconds*2.1)*scale*1.68+.37;
    float n=.63*billow.r+.37*textureLod(field,fine+.066*(billow-.5),lod+.45).a;
-   d*=1.+jet*(.38*billow.y-.13);
+   d*=1.+jet*(1.2*billow.y-.48);
    // 噪声从外缘往里啃：浓处连成一片，稀处撕成丝缕。
-   d=max(0.,d*(.20+2.2*n*n*1.5)-(1.-n)*.34);
+   d=max(0.,d*(.31+2.85*n*n)-(1.-n)*.185);
    total+=d;
+   litMass+=d*clamp(.54*up+.76*run+.65*billow.y,0.,1.);
  }
- float a=(1.-exp(-total*ds*shape.w*2.1/max(4.,H)))*.82*smoothstep(0.,7.,enter+ds*3.);
+ float a=(1.-exp(-total*ds*shape.w*2.3/max(4.,min(H,L))))*.82*smoothstep(0.,7.,enter+ds*3.);
  if(a<.006)discard;
  // 用雾团的浓度重心和纵深估算前缘，消除岩岸上逐像素跳动的深度网点。
  float centre=moment/mass;
@@ -390,5 +397,5 @@ void main(){
  vec3 band=exp(-(vec3(42.1,41.2,40.2)-deg)*(vec3(42.1,41.2,40.2)-deg)*1.1);
  float bow=.55*(1.-smoothstep(.45,.85,cloud))*daylight;
  vec3 tone=mix(vec3(.895,.913,.942),vec3(1.0,.87,.73),gold*(.56-.28*cloud))*(.14+.86*daylight)+band*bow*.10;
- gl_FragColor=vec4(emitColor(tone),a);
+ gl_FragColor=vec4(emitColor(tone*(.78+.29*litMass/total)),a);
 }`;

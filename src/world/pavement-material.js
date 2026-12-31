@@ -79,6 +79,7 @@ void riverbed(){
   // 在地形和路面共用的湿卵石层内收边。砂砾和薄水膜越过网格边界，岸坡不会显出叠层的一圈直边。
   float rim=.39+.21*(n.r-.5)+.09*(fine.a-.5);
   if(roadData.x>rim||edge>4.05+1.3*n.a+.55*(fine.a-.5)||abs(stream)>33.+9.*n.b)discard;
+  if(fordInterior(local,local.y,gl_FragColor))return;
   vec3 N=normalize(cross(dFdx(local),dFdy(local)));if(N.y<0.)N=-N;
   vec2 gx=dFdx(p),gy=dFdy(p);
   vec4 color,answer;gravel_(p*.34,gx*.34,gy*.34,color,answer);
@@ -148,6 +149,7 @@ void main(){
   float deck=mod(floor(laneData.w*.5),2.);
   bool tunnelFloor=(v.z>.42 && v.z<.46)||(v.z>1.42 && v.z<1.46);
   if(!graded && !tunnelFloor && deck<.5 && v.z>=0. && v.z<1.5 && lat>verge+.095*(aggregate.a-.48))discard;
+  if((abs(v.z)<1.5||earth)&&fordInterior(local,local.y,gl_FragColor))return;
   bool drivable=v.z>=-.4 && v.z<1.5;
   float halfRoad=max(1.,laneData.x),lanes=max(1.,laneData.y);
   float sideSign=laneData.w>=4.?-1.:1.;
