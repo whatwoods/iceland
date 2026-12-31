@@ -60,7 +60,7 @@ export class Vehicle extends Motion {
     this.eye = model.eye;
     this.eyeLift = model.lift;
     this.panels = {};
-    const looks = { color: this.spec.paint, night: this.finish.lampNight, brake: this.finish.brakeLamp };
+    const looks = { id, color: this.spec.paint, night: this.finish.lampNight, brake: this.finish.brakeLamp };
     for (const [name, geo] of Object.entries(model.geo)) {
       const material = carMaterial(name, looks), base = material.onBeforeCompile.bind(material), key = material.customProgramCacheKey();
       if (name === 'paint') this.coatings.push(material);
@@ -158,13 +158,21 @@ export class Vehicle extends Motion {
               outgoingLight+=env*fresnel*(1.+.22*wetBody);
               outgoingLight+=openSky*(reflectedLight.indirectDiffuse*(.26+1.15*bounce)
                 +diffuseColor.rgb*fillTint*metalnessFactor*(.20+.24*bounce)*daylight);` : lens ? `
-              float reflection=.05+.6*grazing;
+              float redLens=step(.12,diffuseColor.r-2.*diffuseColor.g);
+              float rib=.5+.5*cos(panel.x*410.)*(1.-smoothstep(.9,3.,fwidth(panel.x)*410.));
+              outgoingLight+=diffuseColor.rgb*redLens*(.07+.13*rib)*daylight;
+              float reflection=.065+.6*grazing;
               diffuseColor.a=mix(diffuseColor.a,1.,reflection);
               outgoingLight=mix(outgoingLight,env,reflection/max(.05,diffuseColor.a));` : `
               float polish=(1.-roughnessFactor)*(1.-roughnessFactor);
               vec3 spec=mix(vec3(.04+.50*grazing),diffuseColor.rgb*1.15,metalnessFactor);
               vec2 trim=trimFinish(panel,worldNormal.y,polish);
-              outgoingLight=outgoingLight*trim.x+env*spec*mix(trim.y,1.,.28*wetBody);`}
+              outgoingLight=outgoingLight*trim.x+env*spec*mix(trim.y,1.,.28*wetBody);
+              outgoingLight+=metalnessFactor*diffuseColor.rgb*fillTint*.18*daylight*(1.-tunnel.x);
+              if(spareWheel.w>0. && panel.x<-.50 && panel.z< -1.48 && panel.y>.65 && panel.y<1.18){
+                float hinge=smoothstep(.51,.55,-panel.x);
+                outgoingLight+=hinge*vec3(.027,.03,.034)*(.36+.64*worldNormal.y*worldNormal.y)*daylight;
+              }`}
             // 水和泥痕以轮胎为起点沿车侧向后抛，纹理锁定车身。干净时直接跳过。
             if(dirt>.002||wetBody>.002){
               float radius=max(.24,axles.w),level=panel.y/radius;

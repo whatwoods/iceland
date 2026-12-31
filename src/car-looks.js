@@ -22,23 +22,38 @@ export const lampBlend = {
   blendSrcAlpha: T.OneFactor, blendDstAlpha: T.OneMinusSrcAlphaFactor,
 };
 /** night：夜里车灯亮多少的 uniform；brake：刹车灯 uniform。 */
-export function carMaterial(part, { color = 0xffffff, finish = 0, opacity = .5, night, brake } = {}) {
+export function carMaterial(part, { color = 0xffffff, finish = 0, opacity = .5, night, brake, id } = {}) {
   if (part === 'paint') return new T.MeshPhysicalMaterial({ color, vertexColors: true, ...coatFinish[finish] });
   if (part === 'glass') return new T.MeshStandardMaterial({ color: 0x12161b, roughness: .05, metalness: 0, transparent: true, opacity, depthWrite: false });
   if (part === 'brake') {
-    const m = new T.MeshBasicMaterial({ ...lampBlend, polygonOffset: true, polygonOffsetFactor: -1 });
+    const m = new T.MeshBasicMaterial({ ...lampBlend, polygonOffset: true, polygonOffsetUnits: -2 });
     m.onBeforeCompile = (shader) => {
       shader.uniforms.lampNight = night; shader.uniforms.brakeLamp = brake;
-      shader.fragmentShader = 'uniform float lampNight,brakeLamp;\n' + shader.fragmentShader.replace('#include <opaque_fragment>',
-        'outgoingLight*=.235*lampNight+2.6*brakeLamp;\n#include <opaque_fragment>');
+      shader.vertexShader = 'varying vec3 lampP0;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n lampP0=position;');
+      shader.fragmentShader = 'varying vec3 lampP0;uniform float lampNight,brakeLamp;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+        float row=lampP0.x*62.;
+        float diode=.5+.5*cos(6.283185*row)*(1.-smoothstep(.21,.54,fwidth(row)));
+        float core=.46+.36*diode;
+        ${id === 'D' ? `
+          // 后杠两条圆角导光带，中心留给转向和倒车灯。
+          vec2 q=abs(vec2(abs(lampP0.x)-.514,lampP0.y-.491))-vec2(.119,.017);
+          float edge=length(max(q,0.))+min(max(q.x,q.y),0.)-.029;
+          float tube=1.-smoothstep(.004,.012+fwidth(edge),abs(edge));
+          core*=lampP0.y>1. ? 1. : .06+1.48*tube;
+        ` : ''}
+        outgoingLight*=vec3(1.,3.,1.)*(.012+.16*lampNight+brakeLamp*1.18)*core;
+        #include <opaque_fragment>`);
     };
-    m.customProgramCacheKey = () => 'car-brake';
+    m.customProgramCacheKey = () => id === 'D' ? 'jimny-brake' : 'car-brake';
     return m;
   }
   const lens = part === 'lens';
   const m = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, transparent: lens, depthWrite: !lens });
   m.onBeforeCompile = (shader) => {
     finishVertex(shader);
+    // 双面薄片的法线有时和绕序相反，始终取朝观察者的一侧。
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>',
+      '#include <normal_fragment_maps>\n if(dot(normal,vViewPosition)<0.)normal=-normal;');
     // 挡住远侧透窗的内衬只朝内，外侧仍能看见门板、方向盘和座席。
     if (part === 'cabin') shader.fragmentShader = shader.fragmentShader.replace('#include <clipping_planes_fragment>',
       '#include <clipping_planes_fragment>\n if(vFinish.w>.5&&!gl_FrontFacing)discard;');
@@ -86,7 +101,7 @@ export function showCar(id, model, { color, finish = 0 }) {
   body.position.y = model.lift;
   group.add(body);
   const add = (parent, g, m) => { const mesh = new T.Mesh(g, m); parent.add(mesh); return mesh; };
-  for (const [part, g] of Object.entries(model.geo)) add(body, g, carMaterial(part, { color, finish, night, brake })).renderOrder = part === 'brake' ? 2 : 0;
+  for (const [part, g] of Object.entries(model.geo)) add(body, g, carMaterial(part, { color, finish, night, brake, id })).renderOrder = part === 'brake' ? 2 : 0;
   const rim = carMaterial('detail'), tyre = tyreMaterial(model.wheels[0].R, offroad(id));
   for (const w of model.wheels) {
     const at = new T.Group();
