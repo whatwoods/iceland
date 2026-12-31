@@ -67,7 +67,7 @@ async function scanLayers(img, size, ctx, out) {
 // 颜色的 A 存高度，应答存法线、粗糙度和缝里的遮蔽。扫描材质用实测位移，其余从亮度估。
 async function groundMaps(size, preview) {
   const tail = preview ? '-preview' : '';
-  const detailed = size >= 256, layers = detailed ? 21 : 15;
+  const detailed = size >= 256, layers = 21;
   const [img, scans, cliff, strata] = await Promise.all([
     image('ground' + tail), image('response' + tail), image('hero-cliff'), detailed && image('strata'),
   ]);
@@ -140,6 +140,13 @@ async function groundMaps(size, preview) {
     hillsideSwatch(await image('hillside')).forEach((face, i) => out.drawImage(face, 0, (11 + i) * size, size, size));
   }
   if (detailed) await scanLayers(strata, size, ctx, out);
+  else {
+    // 首屏和切出低档时，扫描图还没到，用对应地貌的小图占位。
+    [3, 0, 2, 8, 1, 3].forEach((layer, i) => {
+      for (const c of [ctx, out])
+        c.drawImage(c.canvas, 0, layer*size, size, size, 0, (15+i)*size, size, size);
+    });
+  }
   return [layered(canvas, size, layers, size >= 256 ? 6 : 1), layered(answer, size, layers, size >= 256 ? 2 : 1)];
 }
 

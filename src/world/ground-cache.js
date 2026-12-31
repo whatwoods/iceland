@@ -4,7 +4,7 @@ import { islandGLSL, lakeGLSL } from './photo-ground.js';
 import { provincesGLSL } from './volcanic-ground.js';
 import { turfGLSL } from './meadow-ground.js';
 
-// 三列分别存底色/植被、法线/粗糙度/遮蔽、湖面/冰/积雪/沙。
+// 三列分别存底色/植被、法线/粗糙度/遮蔽、湖面/冰/积雪/沙与苔。
 // 每格多留一行一列给双线性过滤，环绕处和对面同步更新。
 const size = 384, stride = size + 1;
 const steps = [.375, 2.5, 16, 112];
@@ -88,10 +88,12 @@ void main(){
  vec2 surveyUV;
  vec3 survey=islandColor(p,surveyUV);
  float sand=cover(ids,w,4),rock=cover(ids,w,3),urban=cover(ids,w,8);
+ float west=mossyLava(p);
+ float moss=clamp(cover(ids,w,5)+west*(rock+.65*cover(ids,w,6)),0.,1.);
  if(panel==2){
    float lake=lakeBoundary(p,gridOrigin+100.*cell,ids,cover(ids,w,1),surveyUV,survey,spacing*120.);
    float retained=smoothstep(.4,.66,dot(survey,vec3(.25,.61,.14)));
-   result=vec4(lake,cover(ids,w,2),cover(ids,w,9)*(.42+.58*retained),sand);
+   result=vec4(lake,cover(ids,w,2),cover(ids,w,9)*(.42+.58*retained),(128.+127.*(sand-moss))/255.);
    return;
  }
  vec4 dem=relief(p);
@@ -99,8 +101,6 @@ void main(){
  float h=dem.w,grade=length(dem.xy);
  vec2 q=p-vec2(500000.,400000.);
  vec2 zones=volcanicProvinces(p);
- float west=mossyLava(p);
- float moss=clamp(cover(ids,w,5)+west*(rock+.65*cover(ids,w,6)),0.,1.);
  float gravel=clamp(rock*(1.-west)+urban+zones.y,0.,1.);
  vec4 hill=stoneSample(q,325.,18.);
  vec4 chips=stoneSample(mat2(.80,.60,-.60,.80)*q,63.,17.);
@@ -161,7 +161,7 @@ void main(){
  col=mix(col,rhy,zones.x*min(1.,mineral+.25*incline));
  col=mix(col,vec3(.531,.32,.172),zones.y*.65);
  col*=clamp(1.03+.72*(luma-.28)+1.18*(turf.r-.44)+.91*(hill.r-.38)+.65*(chips.a-.75),.59,1.52);
- result=vec4(col,plant*(1.-.82*moss));
+ result=vec4(col,plant);
 }`;
 
 export const readCacheGLSL = `
@@ -180,6 +180,8 @@ Soil soilAt(vec2 p,vec3 N,vec2 meters){
  vec2 delta=abs(p-center);
  float r=max(delta.x,delta.y);
  int i=r<67.?0:r<452.?1:r<2900.?2:3;
+ // 传送后先让已填好的外环覆盖中心，内环到齐再渐入。
+ if(soilReady[i]==0.)i=soilReady.y>0.&&i<1?1:soilReady.z>0.&&i<2?2:3;
  const float reach[4]=float[4](67.,452.,2900.,20300.);
  float weight=(1.-smoothstep(.64,1.,r/reach[i]))*soilReady[i];
  Soil a=cachedSoil(i,meters);
@@ -188,7 +190,7 @@ Soil soilAt(vec2 p,vec3 N,vec2 meters){
    if(i<3&&soilReady[i+1]>.99)b=cachedSoil(i+1,meters);
    else{
      int id=int(classAt(p));
-     b=Soil(vec4(palette[id]*.8,float(id==6||id==7)),vec4(N.xz*.5+.5,.82,.93),vec4(float(id==1),float(id==2),float(id==9),float(id==4)));
+     b=Soil(vec4(palette[id]*.8,float(id==6||id==7)),vec4(N.xz*.5+.5,.82,.93),vec4(float(id==1),float(id==2),float(id==9),id==4?1.:128./255.));
    }
    a.color=mix(b.color,a.color,weight);
    a.response=mix(b.response,a.response,weight);

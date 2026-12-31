@@ -288,7 +288,8 @@ void main(){
  float lagDist=distance(xy,vec2(637702.,397165.));
  float lagoonShore=1.-smoothstep(1600.,4800.,lagDist);
  float inland=soil.mask.r*(1.-smoothstep(.002,.048,slope));
- float sandCover=soil.mask.a;
+ float groundType=(soil.mask.a*255.-128.)/127.;
+ float sandCover=max(0.,groundType),moss=max(0.,-groundType);
  // 岸线仍逐像素取样，只在整格远离海岸时跳过。
  bool coastalPixel=altitude<26.&&(coastRange<134.||dist>1500.);
  if(coastalPixel||inland>0.||sandCover>.01||winter>.01||soil.mask.g+soil.mask.b>0.){
@@ -357,7 +358,7 @@ void main(){
  n=normalize(mix(n,measured,.91));
  float cliff=smoothstep(.09,.32,slope);
  float plant=soil.color.a;
- col=soil.color.rgb*mix(vec3(1.),vec3(1.17,.85,.61),plant*autumn);
+ col=soil.color.rgb*mix(vec3(1.),vec3(1.17,.85,.61),plant*autumn*(1.-.82*moss));
  float rough=soil.response.b;
  float openSky=soil.response.a;
  float urban=0.;
@@ -413,7 +414,7 @@ void main(){
    col*=1.+bare*detail*(1.-.52*hillside)*(1.-smoothstep(2450.,4800.,dist));
  }
  if(dist<170.&&bare>.01&&hillside<.999){
-   float layer=sandCover>.5?19.:plant>.5?(soil.color.r<.29?16.:15.):cliff>.5?18.:17.;
+   float layer=sandCover>.5?19.:plant>.5?(moss>.5?16.:15.):cliff>.5?18.:17.;
    vec2 uv=uvLocal*.29+fract(mod(origin,100.)*.29);
    vec4 grain=textureGrad(photoGround,vec3(uv,layer),du,dv);
    vec4 response=textureGrad(photoResponse,vec3(uv,layer),du,dv);
