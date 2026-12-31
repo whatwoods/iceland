@@ -11,7 +11,7 @@ import { cutHay, meadowPatch, toneUniforms, townLawn, turfToneGLSL } from './mea
 import { birchScrub, habitatCorners } from './woodland.js';
 import { hash } from './meadow-plants.js';
 import { cardFragment, cardGeometry, cardSpan, cardVertex, drawMeadow, meadowAtlas, plant, rootRadius } from './meadow-cards.js';
-import { rockGround, solidRocks, solidStones, stoneFragment, stoneShape } from './rocks.js';
+import { rockGround, solidRocks, solidStones, pebbleShadows, stoneFragment, stoneShape } from './rocks.js';
 import { cameraRange } from './camera-fade.js';
 import { lagoon } from './ice.js';
 import { lavaField } from './lava.js';
@@ -281,6 +281,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
       targets.edgeLift = new T.InstancedBufferAttribute(new Float32Array(slots*4), 4).setUsage(T.DynamicDrawUsage);
       g.setAttribute('edgeLift', targets.edgeLift);
     }
+    if (g.attributes.stoneCenter) pebbleShadows(mesh);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.count = 0;
     mesh.frustumCulled = false;

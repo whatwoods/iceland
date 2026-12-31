@@ -1,3 +1,4 @@
+import { snowLightGLSL } from './frozen-ground.js';
 import { atDetail } from '../quality.js';
 import { rockWindow, overRoadbed } from './rock-window.js';
 import { uploadInstances } from './planting-window.js';
@@ -127,7 +128,7 @@ export function stoneShape(round, detail, seed = 0) {
     p.setXYZ(i, v.x*r, v.y*r, v.z*r);
   }
   if (round) { const n = g.attributes.normal; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).normalize(); n.setXYZ(i, v.x, v.y, v.z); } }
-  else if (detail >= 2) {
+  else if (detail >= 1) {
     // 大块玄武岩在接近相邻切面处逐渐折向另一面，保留粗棱，避免整块三角形同时反光。
     const n = g.attributes.normal, axis = new T.Vector3();
     for (let i = 0; i < p.count; i++) {
@@ -146,7 +147,7 @@ export function stoneShape(round, detail, seed = 0) {
 }
 
 // 石面：灰岩的细颗粒、气孔和裂纹，顶上积苔，贴地一圈压暗。取图三次。
-export const stoneFragment = airGLSL + shadowGLSL + localSunlightGLSL + `
+export const stoneFragment = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + `
 uniform highp sampler2DArray photoGround;uniform float cameraRange,ditherPhase;
 varying vec3 pos,norm;varying vec4 trait;varying float above;
 #ifdef BOULDER
@@ -178,10 +179,13 @@ void main(){
  float crack=1.-smoothstep(.02,.16,wear.g);
  vec3 c=tone*(.56+1.05*fine)*(.80+.42*wear.r)*(1.-.42*crack*(1.-trait.x));
  c=mix(c,vec3(.57,.575,.53),.55*smoothstep(.70,.82,wear.b*.35+wear.r*.75)*(1.-trait.x*.6));
- float up=N.y+.55*(wear.r-.5)+.30*(moss.g-.4);
+ // 雪沿背风侧堆到石腰，融化时露出贴地的苔根。
+ float bank=1.-smoothstep(.04,.42,above+.21*(wear.a-.5)+.11*N.x);
+ float up=N.y+.52*bank+.55*(wear.r-.5)+.30*(moss.g-.4);
  float cover=trait.y*smoothstep(.92-.85*trait.y,1.20-.62*trait.y,up);
- c=mix(c,mix(vec3(.45,.485,.345),vec3(.68,.69,.50),wear.a)*(.42+1.35*moss.g)*mix(vec3(1.),vec3(1.13,.80,.62),autumn*.5),cover);
- c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.35,.75,N.y+.3*(wear.r-.5)));
+ c=mix(c,mix(vec3(.32,.36,.255),vec3(.52,.55,.41),wear.a)*(.42+1.35*moss.g)*mix(vec3(1.),vec3(1.05,.92,.79),autumn*.5),cover);
+ float snowed=winter*max(bank,smoothstep(.16,.61,N.y+.42*(wear.r-.5)+.23*(fine-.45)+.2*above));
+ c=mix(c,vec3(.84,.87,.9),snowed);
  c*=1.-wetness*.34*(1.-winter);
  float relief=fine*.55+wear.r*.25;
  vec3 q=dFdx(pos),s=dFdy(pos);
@@ -199,12 +203,73 @@ void main(){
  vec3 lit=illuminate(c,diffuse,visibility);
  // 朝下的面只剩地面反光。
  lit*=mix(.66,1.,clamp(N.y*.62+.55,0.,1.))*mix(contact,1.,.35*diffuse);
+ vec3 snowN=normalize(mix(N,vec3(0.,1.,0.),.35+.54*bank));
+ lit=mix(lit,snowLight(vec3(.93,.925,.91),lit,snowN,visibility,.85+.15*bank),snowed);
  vec3 V=normalize(cameraPosition-pos);
- lit+=horizonColor(reflect(-V,N))*wetness*(1.-winter)*(1.-cover)*(.05+.35*pow(1.-max(0.,dot(N,V)),4.));
+ lit+=horizonColor(reflect(-V,N))*wetness*(1.-winter)*(1.-cover)*(.05+.35*pow(1.-clamp(dot(N,V),0.,1.),4.));
  vec3 E=headLight(pos,N,.05);
  lit=haze(lit,-V,length(pos-cameraPosition),pos.y);
  gl_FragColor=vec4(finishColor(lit,toScene(lampBase)*E*airTransmit),1.);
 }`;
+
+// 碎石共用落点、坡向和入场进度，沿坡面向背光侧拖出软影。
+export function pebbleShadows(stones) {
+  const attrs = stones.geometry.attributes, centers = attrs.stoneCenter;
+  const g = new T.BufferGeometry(), points = [], anchors = [], indices = [];
+  for (let i = 0; i < centers.count; i++) {
+    const x = centers.getX(i), z = centers.getY(i), r = centers.getZ(i);
+    if (i && x === centers.getX(i-1) && z === centers.getY(i-1)) continue;
+    const k = points.length / 3;
+    points.push(-1,0,-1, -1,0,1, 1,0,1, 1,0,-1);
+    for (let j = 0; j < 4; j++) anchors.push(x,z,r);
+    indices.push(k,k+1,k+2,k,k+2,k+3);
+  }
+  g.setIndex(indices);
+  g.setAttribute('position', new T.Float32BufferAttribute(points,3));
+  g.setAttribute('stoneCenter', new T.Float32BufferAttribute(anchors,3));
+  for (const key of ['cover','groundLift','entering']) g.setAttribute(key,attrs[key]);
+  const shade = new T.InstancedMesh(g, new T.ShaderMaterial({
+    uniforms: stones.material.uniforms, transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-4,
+    vertexShader: `attribute vec4 cover,groundLift;attribute vec3 stoneCenter;attribute float entering;
+uniform vec2 eye,offset;uniform float reach,daylight,cloud;uniform vec3 sun;
+varying vec2 q;varying float tail,beam;
+void main(){
+ mat3 m=mat3(instanceMatrix);vec3 ctr=instanceMatrix[3].xyz;
+ float fade=(1.-smoothstep(reach*.72,reach,length(ctr.xz-eye)))*(1.-entering);
+ float keep=step(fract(stoneCenter.z*917.+cover.z*13.),cover.w);
+ if(keep*fade<.02){gl_Position=vec4(2.,2.,2.,1.);return;}
+ vec2 anchor=stoneCenter.xy/1.8+.5;
+ vec3 p=ctr+m*vec3(stoneCenter.x,0.,stoneCenter.y);
+ p.y+=mix(mix(groundLift.x,groundLift.y,anchor.x),mix(groundLift.z,groundLift.w,anchor.x),anchor.y);
+ vec2 rise=vec2(mix(groundLift.y-groundLift.x,groundLift.w-groundLift.z,anchor.y),
+                mix(groundLift.z-groundLift.x,groundLift.w-groundLift.y,anchor.x));
+ vec3 up=normalize(m*vec3(-rise.x,1.8,-rise.y));
+ float facing=dot(up,sun);
+ vec3 away=up*facing-sun;
+ float slope=length(away);
+ away=slope>.001?away/slope:normalize(m[2]);
+ beam=daylight*(1.-cloud)*smoothstep(.015,.16,facing);
+ tail=min(3.2,.53*slope/max(.08,facing));
+ q=position.xz*1.45;
+ q.y+=(1.+position.z)*.5*tail;
+ p+=(cross(up,away)*q.x+away*q.y)*stoneCenter.z*fade*cover.x;
+ p.xz+=offset;p.y+=.008;
+ gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+}`,
+    fragmentShader: `varying vec2 q;varying float tail,beam;
+void main(){
+ float foot=1.-smoothstep(.20,1.42,length(q));
+ vec2 d=q-vec2(0.,clamp(q.y,0.,tail));
+ float penumbra=1.-smoothstep(.15,1.08,length(d));
+ gl_FragColor=vec4(.012,.018,.026,.46*foot+.42*penumbra*beam);
+}`,
+  }), stones.instanceMatrix.count);
+  shade.instanceMatrix = stones.instanceMatrix;
+  shade.frustumCulled = false;
+  shade.boundingSphere = stones.geometry.boundingSphere;
+  shade.onBeforeRender = () => { shade.count = stones.count; };
+  stones.add(shade);
+}
 
 const capacity = 1350;
 export function solidStones(root, climate) {
@@ -219,8 +284,8 @@ void main(){
  // 岩脚贴入地形，按落地高度外展，保留岩冠轮廓。
  vec3 point=m*position;
  float foot=(1.-smoothstep(-.08,.56,(ctr.y-rockBed.x+point.y)/size))*(1.-.6*rockTrait.x);
- point.xz*=1.+.18*foot;
- point.y-=size*.18*foot;
+ point.xz*=1.+.24*foot;
+ point.y-=size*.25*foot;
  vec3 p=point*fade+ctr;p.y+=(rockBed.x-.06-ctr.y)*(1.-fade);
  // 从岩顶向下连续展开纹理，限制埋地一侧的拉伸。用相对中心的向量，不随浮动原点或远景收拢而滑动。
  vec3 dir=normalize(point);
@@ -247,14 +312,18 @@ void main(){
   const disc = new T.CircleGeometry(1, 14).rotateX(-Math.PI/2);
   const dark = new T.InstancedMesh(disc, new T.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
-    vertexShader: `varying vec2 at;varying float strength;uniform vec2 eye;uniform float reach;
-void main(){at=position.xz;vec3 c=instanceMatrix[3].xyz;strength=1.-smoothstep(reach*.5,reach*.8,length(c.xz-eye));
+    vertexShader: `varying vec2 at,gritUV;varying float strength;uniform vec2 eye;uniform float reach;
+void main(){at=position.xz;vec3 c=instanceMatrix[3].xyz;gritUV=at*length(instanceMatrix[0].xyz)*.73+fract(c.xz*.25);
+ strength=1.-smoothstep(reach*.5,reach*.8,length(c.xz-eye));
 gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
-    fragmentShader: `varying vec2 at;varying float strength;uniform float daylight,winter;
+    fragmentShader: `varying vec2 at,gritUV;varying float strength;uniform float winter;uniform highp sampler2DArray photoGround;
 void main(){
- float r=dot(at,at);
+ // 碎屑层贴坡，外沿跟随岩砂颗粒破开。
+ vec4 grit=texture(photoGround,vec3(gritUV,2.));
+ float r=dot(at,at)*(.62+.87*grit.g);
+ float gritBed=smoothstep(.39,.63,grit.a)*(1.-smoothstep(.19,.89,r))*(1.-winter);
  float contact=.40*(1.-smoothstep(.12,.52,r))+.30*(1.-smoothstep(.10,1.,r));
- gl_FragColor=vec4(0.,0.,0.,strength*(1.-.34*winter)*contact);
+ gl_FragColor=vec4(.32*grit.rgb*gritBed,strength*max(.74*gritBed,(1.-.27*winter)*contact));
 }`,
   }), capacity*2);
   dark.count = 0;
