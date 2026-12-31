@@ -103,6 +103,13 @@ vec3 squared(vec3 c){return c*c;}
 ${shoreMirrorGLSL}
 #endif
 #if LOW_TERRAIN != 1
+// 在掠视角只压低顺着视线的细节，保留横跨多个像素的风纹。整倍频使原点切换时相位连续。
+float windRoughness(vec2 p,float px,float across){
+ vec2 uv=windBasis*p*.0037+wavePhase[4]-seconds*vec2(.00279,.00155);
+ float lod=clamp(log2(max(.001,max(across*9.,px*1.4))),0.,7.);
+ vec2 bands=textureLod(field,uv*vec2(9.,16.),lod).ra;
+ return dot(bands-.5,vec2(.62,.92));
+}
 // 外海没有可见的河床、拍岸浪和近岸倒影。保留风浪图的二阶矩，远处只剩未解析的粗糙度。
 vec3 offshoreLight(vec3 V,float visibility){
  vec2 p=vec2(local.x,-local.z),dx=dFdx(p),dy=dFdy(p);
@@ -129,9 +136,8 @@ vec3 offshoreLight(vec3 V,float visibility){
  // 远方的风带和云影无需在镜头下的近水重算。
  float dist=length(cameraPosition-local);
  if(dist>45.){
-   vec2 uv=windBasis*p*.0037+wavePhase[4]-seconds*vec2(.00279,.00155);
-   float gust=textureLod(field,uv*vec2(1.,3.),clamp(log2(max(.001,px)*1.4),0.,7.)).a;
-   color*=1.+smoothstep(45.,380.,dist)*(.36*(gust-.5)-.27*(1.-cloudShade(xy)));
+   float gust=windRoughness(p,px,min(length(dx),length(dy)));
+   color*=1.+smoothstep(45.,300.,dist)*(.85*gust+.32*(waves.crest-.5)-.27*(1.-cloudShade(xy)));
  }
  return white>.001?mix(color,foamLight(.5,visibility),white):color;
 }
@@ -343,8 +349,9 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
 #if LOW_TERRAIN != 1
  if(w.sea>.01&&dist>65.){
-   float breeze=w.sea*(1.-w.calm)*smoothstep(65.,520.,dist);
-   c*=1.+breeze*(.34*(gust-.5)-.24*(1.-cloudShade(xy)));
+   float breeze=w.sea*(1.-w.calm)*smoothstep(65.,240.,dist);
+   float bands=windRoughness(p,px,min(length(dx),length(dy)));
+   c*=1.+breeze*(.85*bands+.32*(waves.crest-.5)-.27*(1.-cloudShade(xy)));
  }
 #endif
  return c;
