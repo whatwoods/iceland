@@ -31,7 +31,7 @@ const server=http.createServer((req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 let browser;
 try {
-  browser=await chromium.launch({args:['--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+  browser=await chromium.launch({ executablePath: process.env.CHROME_BIN,args:['--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
   const start=Date.now();
   const errors=[],log=(...a)=>console.log(Math.round((Date.now()-start)/1000)+'s',...a);

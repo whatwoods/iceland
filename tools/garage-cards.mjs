@@ -17,7 +17,7 @@ server.middlewares.use('/take', (req, res) => {
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
+  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--enable-unsafe-swiftshader'] });
   const page = await browser.newPage();
   page.on('pageerror', e => console.error(e.message));
   page.on('console', m => { if (m.type() === 'error') console.error(m.text()); });

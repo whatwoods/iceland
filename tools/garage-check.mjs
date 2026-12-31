@@ -68,7 +68,7 @@ let browser;
 const problems = [];
 try {
   await server.listen();
-  browser = await chromium.launch({ args:['--enable-unsafe-swiftshader'] });
+  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args:['--enable-unsafe-swiftshader'] });
   for (const [plat,width,height] of sizes) {
     const page = await browser.newPage({ viewport:{ width,height }, hasTouch:plat==='phone', deviceScaleFactor:1 });
     const tag=plat+'-'+width;

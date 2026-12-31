@@ -31,7 +31,7 @@ server.middlewares.use('/check', (req, res) => {
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch();
+  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN });
   for (const [width, height, mode] of [[667,375,'phone'], [844,390,'phone'], [1280,720,'pc'], [1440,900,'pc']]) {
     const errors = [];
     const page = await browser.newPage({viewport:{width, height}, hasTouch:mode === 'phone'});

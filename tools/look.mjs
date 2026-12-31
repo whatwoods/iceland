@@ -35,7 +35,7 @@ const server = http.createServer((q, r) => fs.readFile(path.join(root, decodeURI
   r.end(b);
 }));
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });

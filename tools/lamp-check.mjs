@@ -71,7 +71,7 @@ console.log('昼夜四个方向进退挡，白光和湿地倒影 16 组通过');
 
 if (!process.argv.includes('--gpu')) process.exit(0);
 const {chromium}=createRequire(import.meta.url)('playwright');
-const browser=await chromium.launch({args:['--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({ executablePath: process.env.CHROME_BIN,args:['--enable-unsafe-swiftshader']});
 try {
   const page=await browser.newPage();
   const rows=await page.evaluate(code=>{

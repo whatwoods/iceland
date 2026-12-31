@@ -1020,7 +1020,7 @@ if (process.argv.includes('--gpu')) {
   const { outputGLSL } = await import('../src/render/scene-color.js');
   const { shoreMirrorGLSL } = await import('../src/world/water-shade.js');
   const { surfGLSL, shoreGroundGLSL } = await import('../src/world/shore-ground.js');
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
     const page = await browser.newPage();
     const stride = braidRows + 6, data = Buffer.alloc(stride * stride);

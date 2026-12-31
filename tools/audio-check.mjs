@@ -249,7 +249,7 @@ const bundle = await build({
   }],
   build: { write: false, target: 'es2017', minify: false, lib: { entry: 'test-audio', formats: ['iife'], name: 'AudioTest' } },
 });
-const browser = await chromium.launch(), rows = {};
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN }), rows = {};
 try {
   // 只有一个浏览器，最多两页。两个离线时钟互不影响，输出仍按场景表排序。
   const tasks = Object.entries(cases).filter(([name]) => process.argv.length === 2 || process.argv.slice(2).includes(name));

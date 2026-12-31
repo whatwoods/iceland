@@ -48,7 +48,7 @@ server.middlewares.use('/audition',(_,res)=>{
 let browser;
 try {
   await server.listen();
-  browser=await chromium.launch();
+  browser=await chromium.launch({ executablePath: process.env.CHROME_BIN });
   const page=await browser.newPage(), errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(['error','warning'].includes(m.type())) errors.push(m.text());});

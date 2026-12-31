@@ -24,7 +24,7 @@ const frames = (page, n) => page.evaluate(n=>new Promise(resolve=>{
   requestAnimationFrame(tick);
 }),n);
 async function group(name, query, run, mock) {
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   try {
     const page = await (await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true })).newPage();
     page.on('console', (m) => { if (m.type() === 'error') { failed++; console.log(name, '报错', m.text().slice(0, 300)); } });

@@ -124,7 +124,7 @@ async function checkGL({ glsl, half, byte }) {
 }
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 try {
   const page = await browser.newPage();
   const rows = await page.evaluate(checkGL, { glsl: localSunlightGLSL, half, byte });

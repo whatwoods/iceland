@@ -280,7 +280,7 @@ if (process.argv.includes('--gpu') || process.argv.includes('--sky')) {
     probe('winter','snow',13), probe('winter','clear',14.5), probe('winter','clear',15.5), probe('winter','clear',16),
     probe('winter','clear',17), probe('winter','clear',0), probe('autumn','rain',0), probe('autumn','clear',0),
   ];
-  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   try {
     const page = await browser.newPage();
     const rows = await page.evaluate(render, { fragment: glsl, cases, keys: Object.keys(patches) });

@@ -79,7 +79,7 @@ let browser;
 const problems=[];
 try {
   await server.listen();
-  browser=await chromium.launch();
+  browser=await chromium.launch({ executablePath: process.env.CHROME_BIN });
   for(const [kind,width,height] of sizes.filter(([,w])=>!process.env.WIDTHS || process.env.WIDTHS.split(',').includes(String(w)))) {
     const page=await browser.newPage({viewport:{width,height},hasTouch:kind==='phone'});
     page.on('pageerror',e=>{problems.push(e.stack); console.error(e.stack?.slice(0,500));});

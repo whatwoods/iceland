@@ -80,7 +80,7 @@ const server=http.createServer((req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const {chromium}=createRequire(import.meta.url)('playwright');
 const timeout=5400000;
-const browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const browser=await chromium.launch({ executablePath: process.env.CHROME_BIN,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 let failed=false;
 try{
   const page=await browser.newPage({viewport:{width:672,height:378},deviceScaleFactor:1});

@@ -15,7 +15,7 @@ server.middlewares.use('/sound-check', (req,res) => {
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--autoplay-policy=no-user-gesture-required'] });
   const page = await browser.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const url = server.resolvedUrls.local[0] + 'sound-check';
