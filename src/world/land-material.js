@@ -377,6 +377,8 @@ void main(){
  snowCover=max(winter,soil.mask.b)*snowBare(fringe,altitude)*(1.-thawed(xy,middle.a-.5));
  lampBase=mix(soil.color.rgb*(1.-.26*wetness),vec3(.73,.75,.77),snowCover);
  col=illuminate(lampBase,diffuse,visibility);
+ // 混合像素的沙底也接上陆地通道的退水膜。
+ if(seaCover<1.&&seaCover>.0&&fringe>-14.&&surfZone>0.)col=shadeSwash(col,lampBase,surf,xy,fringe,V,visibility,surfZone*sandCover*(1.-snowCover)*waterPixel.swash);
 #else
  vec2 tilt=(soil.response.rg-.5)*2.;
  vec3 measured=vec3(tilt.x,sqrt(max(.001,1.-dot(tilt,tilt))),tilt.y);

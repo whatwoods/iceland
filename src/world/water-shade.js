@@ -131,7 +131,10 @@ ${shoreMirrorGLSL}
 vec3 offshoreLight(vec3 V,float visibility){
  vec2 p=vec2(local.x,-local.z),dx=dFdx(p),dy=dFdy(p);
  float px=max(length(dx),length(dy));
- float breeze=.46+.76*wind;
+ // 远处用风向拉开的亮暗条带保留未解析的小波，云影与陆地共用天气坐标。
+ vec2 windUV=windBasis*p*.0037+wavePhase[4]-seconds*vec2(.00279,.00155);
+ float gust=textureLod(field,windUV*vec2(1.,3.),clamp(log2(max(.001,px)*1.4),0.,7.)).a;
+ float breeze=(.46+.76*wind)*(.76+.48*gust);
  Waves waves=waterWaves(p,dx,dy,vec3(.61,.79,.70)*breeze,seconds);
  vec2 slope=waves.tilt;
  float rough=waves.rough+.0006+.01*rain;
@@ -150,7 +153,9 @@ vec3 offshoreLight(vec3 V,float visibility){
    vec3 froth=textureGrad(photoGround,vec3(p*.18+fract(mod(origin,100.)*.18),10.),dx*.18,dy*.18).rgb;
    white=mix(smoothstep(.96-white,1.1-white,froth.r),white,smoothstep(.12,2.,px));
  }
- return mix(color,foamLight(.5,visibility),white);
+ float far=smoothstep(45.,380.,length(cameraPosition-local));
+ float light=1.-.27*far*(1.-cloudShade(xy));
+ return mix(color,foamLight(.5,visibility),white)*light*(1.+far*.36*(gust-.5));
 }
 bool offshorePixel(vec3 V,float dist,out vec4 result){
  if(altitude>=1.1||coastal.y<.86||shoreAt(xy)>-178.||classAt(xy)!=0.||harbourCalm(xy)>.0)return false;
@@ -325,6 +330,10 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
 #if LOW_TERRAIN != 1
  // 过渡带留在普通海面分支，岸距扰动不超过八米。
+ if(w.sea>.01&&dist>65.){
+   float breeze=w.sea*(1.-w.calm)*smoothstep(65.,520.,dist);
+   c*=1.+breeze*(.34*(gust-.5)-.24*(1.-cloudShade(xy)));
+ }
  if(open>.0&&w.fringe< -120.&&w.fetch>.60){
    float blend=open*smoothstep(120.,168.,-w.fringe)*smoothstep(.60,.86,w.fetch);
    c=mix(c,offshoreLight(V,visibility),blend);
@@ -339,16 +348,16 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
  vec2 p=vec2(local.x,-local.z),anchor=origin-vec2(500000.,400000.),dx=dFdx(p),dy=dFdy(p);
  float feather=min(.9,.4*max(length(dx),length(dy)));
  vec2 rip=textureGrad(field,p*.17+fract(anchor*.17)+vec2(0.,seconds*.03),dx*.17,dy*.17).ra-.5;
- inside+=.24*rip.x;
+ inside+=.58*rip.x+.23*rip.y;
  float film=smoothstep(-.05-feather,.12+feather,inside)*amount;
- float exposed=(1.-smoothstep(s.reach-.5,max(s.reach,s.wetEdge)+1.,coast))*(1.-film)*amount;
+ float exposed=(1.-smoothstep(s.reach-.3,max(s.reach,s.wetEdge)+2.6,coast+.8*rip.y))*(1.-film)*amount;
  float up=clamp(V.y,0.,1.);
  vec3 ray=reflect(-V,normalize(vec3(rip.x*.10*film,1.,rip.y*.10*film)));ray.y=max(.02,ray.y);
  vec3 sky=LOW_TERRAIN==1?horizonColor(ray):skyColor(normalize(ray),visibility);
  float F=.02+.98*pow(1.-up,5.);
  // 水膜先把沙浸黑，再映天。
  vec3 c=mix(sand,sand*.72,film);
- c=sqrt(mix(squared(c),squared(sky),clamp(film*F+exposed*(.021+.78*pow(1.-up,4.5)),0.,1.)));
+ c=sqrt(mix(squared(c),squared(sky),clamp(film*F+exposed*(.031+.94*pow(1.-up,3.8))*(.75+.50*rip.y),0.,1.)));
  // 太阳低的时候，湿沙和水膜朝太阳那一溜是亮的。
  c+=glitterTone()*visibility*(film*sunGlitter(V,sun,rip*.10,.0060)+(film+exposed)*(.35+.35*gold)*sunGlitter(V,sun,rip*.05,.022));
  if(film>.01){
@@ -360,12 +369,9 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
    vec2 o,q=swashUV(M,p,anchor,inside,s,o);
    float rim=exp(-max(0.,inside)*mix(2.1,1.4,s.ebb)),sheet=exp(-max(0.,inside)*mix(.13,.21,s.ebb));
    // 每一次退水留下一道沫线：带子贴着等岸距线走，沿岸断断续续。
-   float way=dot(xy-vec2(500000.,400000.),along),ribbon=0.;
-   for(int i=0;i<3;i++){
-     vec4 n=textureLod(field,vec2(way*.0043+float(i)*.31,.17+float(i)*.23),1.);
-     float off=(inside-1.8-float(i)*4.6-5.*(n.r-.5))/(.8+.55*float(i));
-     ribbon=max(ribbon,exp(-off*off)*smoothstep(.34,.56,n.a));
-   }
+   vec2 trail=textureLod(field,vec2(dot(p+anchor,along)*.027,inside*.14),1.).ra;
+   float ribbon=smoothstep(.32,.69,trail.y+.47*rip.y);
+   rim*=smoothstep(.13,.59,trail.x+.64*rip.x);
    float wave=mix(s.last,s.height,smoothstep(0.,.4*swellT,s.age));
    float cover=clamp(rim*mix(.90,.46,s.ebb)+sheet*mix(.36,.52,s.ebb)*(.25+.98*ribbon),0.,1.);
    float grain;cover*=film*(.10+.90*smoothstep(.10,.55,wave));
