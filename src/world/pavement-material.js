@@ -133,7 +133,8 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   // 轮胎的抛光带有窄亮芯，前后车走线略有偏移。雪、冰仍按接触模型的原轮距计算。
   vec4 streak=texture2D(field,q*vec2(.19,.013));
   float pathGap=abs(abs(q.x-laneCenter+.13*(shoulder-.5))-.76)+.075*(streak.a-.5);
-  float tracks=wear*(1.-smoothstep(.02,.53,pathGap));
+  float traveled=smoothstep(.27,.66,.46*streak.a+.32*repair+.22*shoulder);
+  float tracks=wear*(1.-smoothstep(.012,.23+.09*streak.r,pathGap))*(.18+.82*traveled);
   vec3 N=cross(dFdx(local),dFdy(local)),across=vec3(0.);
   // 退化的细三角没有法线；立着的路缘石朝向镜头一侧，不能按上下翻
   N=dot(N,N)>1e-18?normalize(N):vec3(0.,1.,0.);
@@ -188,11 +189,13 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       // 按贯通里程分施工段，新沥青的深色胶结料会逐渐露出浅灰骨料。
       float batch=fract(floor((q.y+.07*(chips-.5))/217.)*.618034+.13);
       float fresh=wear*(1.-smoothstep(.16,.39,batch));
-      float polish=tracks*(.66+.40*streak.r+.22*(repair-.5));
-      float drip=wear*(1.-smoothstep(.04,.50,fromLane))*(.5+.65*streak.a);
-      vec3 asphalt=mix(vec3(.343),tar.rgb,.87-.18*fresh)+.073*(h-.5)*close;
-      asphalt*=vec3(1.078,1.02,.951)*(1.026+.18*(repair-.5)+.12*(shoulder-.5)-.20*fresh);
-      asphalt*=1.+wear*(.105*(streak.r-.5)+.052*(streak.a-.5))+.105*polish-.105*drip;
+      float polish=tracks*(.44+.43*streak.r);
+      // 冷灰封层保留骨料的原始色差。街道和路口没有连续里程，避免每一段都判作新铺。
+      if(!graded)fresh=0.;
+      vec3 asphalt=mix(vec3(.343),tar.rgb,.92-.16*fresh)+.102*(h-.5)*close;
+      asphalt*=vec3(.966,1.031,1.09)*(1.018+.17*(repair-.5)+.12*(shoulder-.5)-.154*fresh);
+      asphalt*=1.+wear*(.067*(streak.r-.5)+.038*(streak.a-.5))+.043*polish;
+      if(!graded)asphalt*=1.135;
       cavity=mix(answer.a,1.,.48*polish);
       float flatten_=1.-.53*polish-.16*fresh;
       // 摊铺缝、横向温度裂缝和灌缝的沥青带
@@ -226,7 +229,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       vec3 crown=across*sign(v.x)*(.012*(lat-.48)+.18*smoothstep(.95,1.022,ballast)) * wear;
       vec3 ripple=vec3(shoulder-.5,0.,streak.r-.5)*.054;
       Nd=normalize(N+crown+ripple+vec3(answer.r-.5,0.,.5-answer.g)*1.34*flatten_);
-      rough=max(.24,mix(answer.b-.25*polish-.063*fresh+.09*(streak.a-.5),.44,seal));
+      rough=max(.24,mix(answer.b-.17*polish-.063*fresh+.09*(streak.a-.5),.44,seal));
       relief=h;
       // 标线涂在骨料顶上：磨损从石子尖开始，车轮压过的地方先露底。
       bool edgeStrip=v.z>.29 && v.z<.31;
@@ -590,7 +593,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       float a2=rough*rough;a2*=a2;float k=nh*nh*(a2-1.)+1.;
       float lobe=.08*a2/(k*k)*(.04+.96*f5)/max(.25,nv+.35*max(0.,sun.y))*step(0.,sun.y);
       float gloss_=(1.-smoothstep(.36,.65,rain))*(1.-damp)*(1.-cover_)*(1.-.55*smoothstep(.86,.92,rough))*cavity;
-      float skySheen=(.048+.113*tracks+.055*seal)*g5+.057*g*g*tracks;
+      float skySheen=(.052+.052*tracks+.060*seal)*g5+.018*g*g*tracks;
       c=mix(c,(.28+.63*fillTint)*daylight,skySheen*gloss_*(1.-contactShadow));
       c+=mix(vec3(1.02,.98,.86),vec3(1.23,.87,.53),gold)*(1.-.85*cloud)*visibility*daylight*min(lobe,.38)*gloss_*(1.-contactShadow);
     }
