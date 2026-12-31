@@ -76,6 +76,14 @@ function clump(seed, fine) {
   g.setAttribute('tone', new T.Float32BufferAttribute(tone, 1));
   g.setAttribute('bladeWidth', new T.Float32BufferAttribute(blade, 3));
   g.setIndex(index);
+  // 沙丘顶点不需要草叶宽度，复用这三个分量存平滑法线。丘心的重合顶点共用朝上法线。
+  g.computeVertexNormals();
+  const { normal, bladeWidth } = g.attributes;
+  for (let i = 0; i < (rings+1)*turns; i++) {
+    if (i < turns) bladeWidth.setXYZ(i,0,1,0);
+    else bladeWidth.setXYZ(i,normal.getX(i),normal.getY(i),normal.getZ(i));
+  }
+  g.deleteAttribute('normal');
   return g;
 }
 
@@ -105,6 +113,9 @@ void main(){
      if(tone<.47&&!shrub){gl_Position=vec4(2.,2.,2.,1.);return;}
      plantUV.z=shrub?9.:8.;
    }
+ }else if(winter>.5){
+   mat3 m=mat3(instanceMatrix);
+   plantUV.xyz=normalize(m*(bladeWidth/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]))));
  }
  p*=min(phase.y,1.-smoothstep(duneRange*.65,duneRange,d));
  vec4 w=modelMatrix*(instanceMatrix*vec4(p,1.));pos=w.xyz;shade=tone;
@@ -122,7 +133,8 @@ void main(){
    // 边缘按噪声镂空，和地面咬在一起。
    float edge=-shade-1.;
    if(smoothstep(.30,1.,edge)>texture2D(field,st*.83).b*.55+texture2D(field,st*.19).a*.45)discard;
-   N=normalize(cross(dFdx(pos),dFdy(pos)));if(N.y<0.)N=-N;
+   N=winter>.5?plantUV.xyz:normalize(cross(dFdx(pos),dFdy(pos)));
+   if(N.y<0.)N=-N;
    N=normalize(mix(N,vec3(0.,1.,0.),.35+.65*edge));
    float ripple=texture2D(field,vec2(st.x*.35+st.y*.1,st.y*1.7)).a;
    c=mix(vec3(.145,.142,.145),vec3(.28,.26,.23),grain*.5+ripple*.5);
