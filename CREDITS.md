@@ -91,6 +91,7 @@ SOFTWARE.
 
 ## 环境摄影素材
 
+- 熔岩网格 `src/world/lava-scans.js` 与烘焙图集 `public/tex/moss.webp` 使用 [Poly Haven CC0](https://polyhaven.com/license) 扫描模型。Kless Gyzen 的 [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01)、[Rock Moss Set 02](https://polyhaven.com/a/rock_moss_set_02)，Rico Cilliers 的 [Boulder 01](https://polyhaven.com/a/boulder_01)，Jenelle van Heerden 的 [Rock 09](https://polyhaven.com/a/rock_09)，以及 Greg Zaal 和 Jenelle van Heerden 的 [Namaqualand Boulders 01](https://polyhaven.com/a/namaqualand_boulders_01)。模型经重定向、减面、重新展 UV 和烘焙。图集的绒苔细节使用 ambientCG 的 [Moss 001](https://ambientcg.com/view?id=Moss001)（[CC0](https://docs.ambientcg.com/license/)）。
 - 地表图集 `strata.webp` 使用 Poly Haven 的[草地](https://polyhaven.com/a/grass_ground)、[苔岩](https://polyhaven.com/a/mossy_rock)、[碎石](https://polyhaven.com/a/rocky_gravel)、[岩地](https://polyhaven.com/a/aerial_rocks_04)、[湿沙](https://polyhaven.com/a/damp_beach_sand)和[岩间草甸](https://polyhaven.com/a/aerial_grass_rock)扫描材质，按冰岛地貌重新着色，均为 [CC0](https://polyhaven.com/license)。
 - 柏油、砂石路基、碎石和卵石使用 ambientCG 的 Asphalt015、Gravel043、Gravel040、Rocks006，均为 CC0。[柏油](https://ambientcg.com/a/Asphalt015) · [路基](https://ambientcg.com/a/Gravel043) · [碎石](https://ambientcg.com/a/Gravel040) · [卵石](https://ambientcg.com/a/Rocks006)
 - 云层取自 Poly Haven 的 CC0 实拍全景，日照和大气散射由程序计算。[Sunflowers](https://polyhaven.com/a/sunflowers_puresky) · [Aristea Wreck](https://polyhaven.com/a/aristea_wreck_puresky) · [Scythian Tombs](https://polyhaven.com/a/scythian_tombs_puresky) · [Overcast Soil](https://polyhaven.com/a/overcast_soil_puresky)

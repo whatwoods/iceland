@@ -460,6 +460,7 @@ void main(){
  if(bladeOnly&&winter<.5)fade*=1.-smoothstep(4.,9.,length(toEye));` : ''}
  if(fade<.04){gl_Position=vec4(2.,2.,2.,1.);return;}
  turf=turfTone(xy,colony,bed.z,max(vec2(0.),vec2(bed.w,-bed.w)),cover.w,near,dry);
+ if(cover.x==8.&&cover.y==0.)turf=mix(vec3(.30,.305,.19),vec3(.595,.548,.337),1.-float(moss))*(.85+.3*seed);
  float height=length(instanceMatrix[1].xyz);
  // 周围同一片根丛一齐拔高，夹着低伏的旧叶。
  float hummock=sin(xy.x*1.77+xy.y*.87)*sin(xy.y*2.18-xy.x*.71);
