@@ -280,20 +280,19 @@ vec4 rapidsWater(vec3 tint,vec3 N,vec3 view,float sunshine){
  float bank=tint.x,drop=tint.y,calm=tint.z;
  if(bank<=0.||calm>=1.)discard;
  vec2 q=vec2(local.x,local.z);
- // 两套转过角度、周期不成比例的噪声叠着扭曲，免得白水排成格子。
- vec2 warp=texture2D(field,mat2(.92,.39,-.39,.92)*q*.011-vec2(0.,seconds*.019)).ra-.5;
- vec2 warp2=texture2D(field,q*.047-vec2(0.,seconds*.09)).ar-.5;
- float n1=texture2D(field,vec2(q.x*.033+warp.x*.26+warp2.x*.043,q.y*.0105+warp.y*.09-seconds*.075)).r;
- float n2=texture2D(field,mat2(.98,.2,-.2,.98)*vec2(q.x*.127+warp.y*.31+warp2.y*.093,q.y*.066-seconds*.31)).a;
- float n3=sampleCell(waterAtlas,vec2(1,0),q*vec2(.18,.115)+warp2*.15-vec2(0.,seconds*.65)).g;
- // 顺流拉长的浪纹：明暗成对，不靠色块。
- vec2 w=vec2(q.x*.17+warp.x*.27+warp2.x*.12,q.y*.094-seconds*.38);
- float ripple=texture2D(field,w).r-texture2D(field,w+vec2(0.,.045)).r;
- // 破浪发生在短陡坎，泡沫随回卷的水舌向下游散开。
- float lace=.41*n1+.34*n2+.25*n3+.15*ripple;
- float shoal=smoothstep(.49,.75,lace)*(.32+.68*n2);
- float foam=mix(shoal,smoothstep(.29,.65,lace+.25*warp.x),sqrt(max(0.,drop)))*(1.-.94*calm);
- vec3 silt=mix(vec3(.26,.31,.27),vec3(.51,.49,.38),smoothstep(.22,.81,n2))*(1.+.54*ripple);
+ // 慢变横流弯折泡带。坎下整片翻白，坎间只有浪脊破碎。
+ vec2 current=texture(field,q*vec2(.007,.004)-vec2(0.,seconds*.012)).ra-.5;
+ vec2 w=q-vec2(0.,seconds*4.1);
+ vec2 bend=texture(field,w*vec2(.026,.014)+.19*current).ar-.5;
+ vec2 stream=w+current*1.9+bend*.49;
+ float n2=texture(field,stream*vec2(.061,.031)).a;
+ float n3=sampleCell(waterAtlas,vec2(1,0),stream*vec2(.109,.085)+bend*.034).g;
+ vec2 uv=mat2(.84,.54,-.54,.84)*stream*.138;
+ float ripple=texture(field,uv).r-texture(field,uv+.052).r;
+ float surge=clamp(drop+.23*current.x+.19*bend.y,0.,1.);
+ float lace=.43*n2+.39*n3+.43*bend.x+.33*ripple;
+ float foam=smoothstep(.42,.78,lace+.52*surge)*(1.-.94*calm);
+ vec3 silt=mix(vec3(.236,.29,.269),vec3(.48,.50,.41),smoothstep(.12,.89,n2+.37*current.x))*(1.+.36*ripple);
  float fres=.03+.55*pow(1.-clamp(dot(N,view),0.,1.),4.);
  silt=mix(silt,horizonColor(reflect(-view,N))*.8,fres*.55);
  vec3 white=vec3(.86,.86,.82)*(.69+.38*n3+.40*ripple);
@@ -329,9 +328,9 @@ void main(){vec2 q=sprite;
 // 瀑布的水雾是一整片体积：从落点贴着水面铺开，往下游和下风侧越拉越长、越薄。
 // 一个瀑布只画一个盒子的背面，沿视线在盒子里积分，所以没有一团团的圆片，填充也只有一层。
 export const plumeVertex = `attribute vec4 plumeAt,plumeShape;attribute vec2 plumeAxis;
-varying vec3 ray,rayFrom;varying float rainbow;varying vec4 shape;varying vec3 axisU,axisZ;
+varying vec3 ray,rayFrom;varying float plumeMode;varying vec4 shape;varying vec3 axisU,axisZ;
 void main(){
- shape=plumeShape;rainbow=plumeAt.w;
+ shape=plumeShape;plumeMode=plumeAt.w;
  // 落入窄峡谷的宽瀑，雾沿对壁翻上来。
  shape.z*=1.+1.62*smoothstep(1.,3.,shape.x/shape.y);
  axisU=vec3(plumeAxis.x,0.,-plumeAxis.y);axisZ=vec3(plumeAxis.y,0.,plumeAxis.x);
@@ -347,7 +346,7 @@ void main(){
 
 export const plumeFragment = `uniform sampler2D field;uniform float daylight,cloud,gold,seconds,wind;uniform vec3 sun;
 uniform mat4 projectionMatrix;
-varying vec3 ray,rayFrom;varying float rainbow;varying vec4 shape;varying vec3 axisU,axisZ;
+varying vec3 ray,rayFrom;varying float plumeMode;varying vec4 shape;varying vec3 axisU,axisZ;
 void main(){
  vec3 dir=normalize(ray),safe=mix(dir,vec3(1e-4),vec3(lessThan(abs(dir),vec3(1e-4))));
  float W=shape.x,L=shape.y,H=shape.z;
@@ -355,6 +354,27 @@ void main(){
  vec3 ta=(low-rayFrom)/safe,tb=(high-rayFrom)/safe,tmin=min(ta,tb),tmax=max(ta,tb);
  float enter=max(max(tmin.x,tmin.y),max(tmin.z,.8)),leave=min(min(tmax.x,tmax.y),tmax.z);
  if(leave<=enter)discard;
+ // 宽瀑和单股窄瀑的落点近似椭球，沿射线积分高斯密度，噪声只改变雾量。
+ if(plumeMode<0.){
+   vec3 invScale=1./vec3(W,H,L*.61);
+   vec3 o=(rayFrom-vec3(0.,.07*H,.13*L))*invScale,v=dir*invScale;
+   float mid=clamp(-dot(o,v)/dot(v,v),enter,leave);
+   vec3 q=rayFrom+mid*dir,r=o+mid*v;
+   float density=exp(-1.86*dot(r,r))*min(1.,(leave-enter)*length(v));
+   if(density<.014)discard;
+   vec2 uv=vec2(q.x+.22*q.y,q.y+q.z*.31-seconds*1.93)/H;
+   vec2 billow=textureLod(field,uv*.39,1.2).ar;
+   float n=textureLod(field,uv*.94+.089*billow,1.5).a;
+   float a=smoothstep(.013,.89,density*(.23+.74*billow.r+.57*n+.28*billow.g));
+   a*=shape.w*.58*smoothstep(.4,5.,mid);
+   float first=max(enter,mid-.48/length(v));
+   vec3 world=cameraPosition+(axisU*dir.x+vec3(0.,dir.y,0.)+axisZ*dir.z)*first;
+   vec4 clip=projectionMatrix*viewMatrix*vec4(world,1.);
+   gl_FragDepth=clip.z/clip.w*.5+.5;
+   vec3 tone=mix(vec3(.826,.873,.935),vec3(.99,.89,.765),gold*.75);
+   gl_FragColor=vec4(emitColor(tone*(.14+.86*daylight)*(.81+.23*n)),a);
+   return;
+ }
  float ds=(leave-enter)/12.,t=enter+.5*ds;
  // 把近地风投到瀑口横向。飞沫自冲击区向上翻，离开瀑脚后主要随风和水流漂移。
  float total=0.,litMass=0.,mass=0.,moment=0.,square=0.,skew=(.10+.55*wind)*.6*dot(axisU.xz,vec2(.912,.410)),scale=1./max(5.,H*1.7);
@@ -404,7 +424,7 @@ void main(){
  float bow=.55*(1.-smoothstep(.45,.85,cloud))*daylight;
  // 斯科加浓雾的外虹光谱顺序相反，晴天从河滩上看更接近这个角度。
  vec3 outer=vec3(50.8,52.1,53.4)-deg;
- band+=rainbow*(band*1.2+1.05*exp(-outer*outer*.75));
+ band+=plumeMode*(band*1.2+1.05*exp(-outer*outer*.75));
  vec3 tone=mix(vec3(.895,.913,.942),vec3(1.0,.87,.73),gold*(.56-.28*cloud))*(.14+.86*daylight)+band*bow*.10;
  gl_FragColor=vec4(emitColor(tone*(.67+.43*litMass/total)),a);
 }`;

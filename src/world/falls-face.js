@@ -62,6 +62,7 @@ export function plungeMaterials({ uniforms, vertexShader }) {
       float kind=floor(st.z+.5);
       vec3 shade=c*.72;
       if(kind==88.||kind==83.)shade=plungeWall(N,kind==88.);
+      else if(kind==87.)shade=plungeWall(N,false)*mix(.24,.87,smoothstep(1.,28.,local.y));
       else if(kind==80.||abs(st.z-${gorgeRim})<.01)shade=ravine(N,ray/dist);
       else if(kind==89.)shade=wetShore(N,ray/dist,false);
       else if(kind==81.)shade=rockyTurf(world,N,c.g,dist);
@@ -101,13 +102,22 @@ export function plungeMaterials({ uniforms, vertexShader }) {
         seen=vec4(illuminate(tint,.68,sunshine),smoothstep(0.,.06,edge));
       }else if(st.z<92.5){
         seen=fallingWater(st.z-90.,c,sunshine);
-        if(c.b>.38){
+        if(c.b>.2&&c.b<.36){
+          float fall=sqrt(max(st.y,0.))*sqrt(c.r*128.)-seconds*2.21;
+          vec2 swirl=texture(field,vec2(local.x*.032,fall*.17)).ra;
+          float froth=fallSheet(vec2(local.x*.088,fall*.47)+.24*swirl,.01);
+          seen.rgb*=mix(.78,1.56,.52*froth+.48*swirl.x);
+          seen.rgb*=.73+.4*smoothstep(.0,18.,local.y);
+          if(st.z<90.5)seen.a=max(seen.a,.98*smoothstep(.0,.04,edge));
+        }else if(c.b>.38){
           float crest=texture(field,local.xy*vec2(.08,.046)+vec2(0.,seconds*.24)).a;
           // 德蒂的含沙主瀑不透底，细股和气泡在同一层水帘中调亮。
           float foam=fallSheet(vec2(local.x*.17+crest*.29,sqrt(max(.0,st.y))*.94-seconds*.49),.013);
           seen.rgb*=.92+.29*crest+.25*foam;
           seen.a=max(seen.a,smoothstep(.0,.055,edge)*.97);
         }
+      }else if(st.z>95.5){
+        seen=rapidsWater(c,normalize(n),-ray/dist,sunshine);
       }else{
         float lace=sampleCell(waterAtlas,vec2(1,0),local.xz*.11-vec2(0.,seconds*.09)).g;
         seen=vec4(illuminate(vec3(.91,.90,.85)*(.8+.24*lace),.6,sunshine),1.-smoothstep(.24,.95,st.y+.25*(lace-.5)));

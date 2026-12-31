@@ -853,7 +853,7 @@ export function svartifoss(m, s, fine, groundAt) {
 
 // 急流一段：沿 z 的若干断面 [z, 左岸, 右岸]，水面从 level 起顺着几道不齐的小坎一级级跌下去。
 // steps 是 [坎的位置(x), 落差]。顶点色为离岸距离占河宽的比例、翻白量、退成缓水的程度。
-function rapids(m, fine, rows, level, steps, ends, calm) {
+function rapids(m, fine, rows, level, steps, ends, calm, plunge = false) {
   // 把两岸放在同一张沿水流铺开的网格里。直接横移边缘顶点会在急弯处翻面，窄河尤甚。
   const nx = fine ? 96 : 30, nz = (rows.length - 1) * (fine ? 26 : 8);
   let minimum = Infinity, maximum = -Infinity;
@@ -883,7 +883,8 @@ function rapids(m, fine, rows, level, steps, ends, calm) {
     const zz = ends ? mix(from, to, v) : z;
     let y = level + .55 * fbm(x * .13, zz * .11) + .25 * fbm(x * .41, zz * .37);
     bank = Math.min(x - left, right - x) / (right - left);
-    foam = 0;
+    // 上阶冲击区卷起的水舌向第二道坎逐渐摊平。
+    foam = plunge ? 1 - ease(.02, .35 + .24 * fbm(x * .095, 8), v) : 0;
     for (const { start, drop, loose } of ridges) {
       const past = zz - start;
       // 总落差固定，缓坡把同一股水摊开，只有短陡坎下游翻白。
@@ -892,6 +893,7 @@ function rapids(m, fine, rows, level, steps, ends, calm) {
       const impact = ease(.095, .43, drop / span);
       foam = Math.max(foam, impact * ease(-.3 * span, .38 * span, past) * (1 - ease(.54 * span, 7 + 8 * impact, past)));
     }
+    y += foam * (.46 + 1.52 * fbm(x * .23, zz * .36));
     return [x, y, zz];
   }, (u, v) => [bank, foam, calm ? calm(v) : 0], 96);
 }
@@ -908,15 +910,15 @@ export function gullfoss(m, s, fine, groundAt) {
   rapids(m, fine, [[-190, -124, 42], [-150, -112, 48], [-95, -96, 62], [-52, -74, 68]], top + 3.4,
     [[ridge(-118, .28, 11), 1.6], [ridge(-84, .36, 13), 1.8]], [shoal, step], (v) => 1 - ease(.05, .55, v));
   rapids(m, fine, [[-52, -74, 66], [-26, -70, 66], [0, -64, 64]], middle + 2.4,
-    [[ridge(-36, .3, 17), 1.2], [ridge(-17, .14, 19), 1.2]], [(x) => step(x) + 2, lip]);
+    [[ridge(-36, .3, 17), 1.2], [ridge(-17, .14, 19), 1.2]], [(x) => step(x) + 2, lip], null, true);
   sheet(m, (u) => {
     const x = mix(-74, 68, u);
     return [x, top, step(x)];
-  }, { drop: top - middle - .1, fine, layers: 2, throwOut: 4.5, spread: .02, silt: .3, volume: 1.35, width: 3 });
+  }, { drop: top - middle - .1, fine, layers: 1, throwOut: 6.3, spread: .024, silt: .3, volume: 1.58, width: 4 });
   sheet(m, (u) => {
     const x = mix(-61, 64, u);
     return [x, middle + .05, lip(x)];
-  }, { drop: middle - floor, fine, throwOut: 6, spread: .03, silt: .25, volume: 1.5, width: 3 });
+  }, { drop: middle - floor, fine, layers: 1, throwOut: 7.6, spread: .03, silt: .25, volume: 1.7, width: 4 });
   // 缝底和向下游拐出去的水。
   rapids(m, fine, [[0, -68, 90], [23, -68, 90]], floor, [], [(x) => lip(x) - 1, (x) => lip(x) + 22]);
   rapids(m, fine, [[20, 52, 90], [55, 58, 96], [86, 66, 104]], floor - .2, []);
@@ -938,7 +940,7 @@ export function gullfoss(m, s, fine, groundAt) {
     out(0, -3, middle - .6, 0, -14, 0), out(40, 0, middle - .6, 40, -12, 0), out(68, 2, middle, 70, -12, 0),
     out(81, 8, 32, 105, -4), out(84, 16, 34, 114, 9),
     out(89, 28, 30, 121, 23), out(98, 42, 33, 130, 36), out(112, 90, 32, 146, 86),
-  ], { fine, seed: 79, fall: 12, wall: 87, ledge: .9, scale: .55, hump: 0, plunge: 8, capTint: [1, .6, 0], join });
+  ], { fine: false, seed: 79, fall: 12, wall: 87, ledge: .9, scale: .55, hump: 0, plunge: 8, capTint: [1, .6, 0], join });
   // 瀑唇上劈开水流的黑石墩。
   for (const [x, z, rx, rz, y, seed, base] of [[-16, lip(-16) - 3, 6, 4, middle + 2.6, 51, middle - 6],
     [-7, lip(-7) - 6, 3, 2.5, middle + 1.4, 53, middle - 4], [18, step(18) - 2, 4, 3, top + 1.6, 57, middle - 1],
@@ -950,10 +952,10 @@ export function gullfoss(m, s, fine, groundAt) {
     const at = side ? (i % 12 < 6 ? -66 : 63) + 4 * noise(i, 88) : x;
     const z = side ? -48 + noise(i, 89) * 44 : (upper ? step(x) : lip(x)) - 1.5;
     const y = (upper && !side ? top : middle) + .4 + 1.3 * noise(i, 90) ** 2, r = side ? 2.2 + 2 * noise(i, 91) : .9 + 1.8 * noise(i, 91) ** 2;
-    crag(m, groundAt, fine, at, z, r, r * (.7 + .5 * noise(i, 92)), y, i * 5 + 61, .2, y - 5);
+    crag(m, groundAt, false, at, z, r, r * (.7 + .5 * noise(i, 92)), y, i * 5 + 61, .2, y - 5);
   }
   // 缝口两岸的落石。
-  for (let i = 0; i < (fine ? 420 : 90); i++) {
+  for (let i = 0; i < (fine ? 155 : 75); i++) {
     const far = i % 3 > 0, x = -60 + noise(i, 81) * 108;
     const z = far ? 24 + noise(i, 82) ** 2 * 26 : lip(x) + 19 - noise(i, 82) * 3;
     const r = .25 + noise(i, 83) ** 3 * 1.4, tone = Math.round(180 + 60 * noise(i, 84));
