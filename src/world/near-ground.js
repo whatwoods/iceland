@@ -10,7 +10,7 @@ import { inFallsAutumn, inFallsDesert, inFallsDry, inFallsMeadow, skogaField } f
 import { cutHay, meadowPatch, toneUniforms, townLawn, turfToneGLSL } from './meadow-ground.js';
 import { birchScrub, habitatCorners } from './woodland.js';
 import { hash } from './meadow-plants.js';
-import { cardFragment, cardGeometry, cardSpan, cardVertex, drawMeadow, meadowAtlas, meadowStep, plant, rootRadius } from './meadow-cards.js';
+import { bladeGeometry, cardFragment, cardGeometry, cardSpan, cardVertex, drawMeadow, meadowAtlas, meadowStep, plant, rootRadius } from './meadow-cards.js';
 import { rockGround, solidRocks, solidStones, stoneFragment, stoneShape } from './rocks.js';
 import { cameraRange } from './camera-fade.js';
 import { lagoon } from './ice.js';
@@ -296,6 +296,23 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
       visible: new Uint16Array(slots), dirty: new Uint8Array(slots),
     };
   });
+  // 草叶与近草共享已剔除的格子，只画由近到远排在最前面的几圈。
+  let blades;
+  if (dense) {
+    const g = bladeGeometry();
+    for (const [key, attr] of Object.entries(kinds[0][0].attributes))
+      if (attr.isInstancedBufferAttribute) g.setAttribute(key, attr);
+    blades = new T.InstancedMesh(g, new T.ShaderMaterial({
+      uniforms: u, side: T.DoubleSide,
+      vertexShader: cardVertex(true, toneUniforms + turfToneGLSL, shadowGLSL + localSunlightGLSL, true),
+      fragmentShader: airGLSL + cardFragment,
+    }), 1);
+    blades.instanceMatrix = pools[0].mesh.instanceMatrix;
+    blades.frustumCulled = false;
+    blades.visible = false;
+    blades.renderOrder = 9.5;
+    scene.add(blades);
+  }
   scene.add(root);
   // 每个世界格最多归一个池。剔除只读中心与半径，保留的实例再展开旋转和缩放。
   const center = new Float32Array(slots*4), basis = new Float32Array(slots*5);
@@ -701,6 +718,10 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
               fadeLast=dst;
             }
           }
+          if (blades && pool===pools[0] && ring===5) {
+            blades.count=count;
+            blades.visible=count>0 && u.grassLevel.value>1 && !u.winter.value;
+          }
         }
         mesh.count=count;
         if (last>=0) for (const part of pool.parts) uploadSpan(part, first, last);
@@ -714,6 +735,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
       immediate=snap;
       if (!on) {
         if(root.visible){sequence++;cx=undefined;level=-1;}
+        if (blades) blades.visible=false;
         root.visible=false;
         return;
       }

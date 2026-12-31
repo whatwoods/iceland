@@ -314,15 +314,50 @@ export function drawMeadow(g, level, winter) {
   else g.setDrawRange(0, perTuft * count);
 }
 
+// 镜头脚下的矮草层。每束从草心挑出两片有折弯的长叶，侧看时打破直边。
+export function bladeGeometry() {
+  const position = [], uv = [], sprig = [], index = [], span = cardSpan(true);
+  for (const [i, root] of meadowRoots(64).entries()) {
+    const x = (root[0]-.5)*span, z = (root[1]-.5)*span, seed = hash(i,3,28);
+    const turn = 6.28*hash(i,2,7);
+    for (let j = 0; j < 3; j++) {
+      const a = turn+2.1*j+hash(i,j,14), dx = Math.cos(a), dz = Math.sin(a);
+      const height = .41+.30*hash(i,j,36), lean = .16+.32*hash(i,j,34), tone = hash(i,j,44);
+      const start = position.length/3;
+      function point(out, rise, width, t) {
+        position.push(dx*out-dz*width,rise,dz*out+dx*width);
+        uv.push(j ? tone : +(width>0),t);
+        sprig.push(x,z,seed,j ? 2 : 1);
+      }
+      for (const side of [-1,1]) point(0,0,side*(j ? .009 : .32),0);
+      if (j) {
+        for (const side of [-1,1]) point(lean*.14,height*.58,side*.007,.48);
+        for (const side of [-1,1]) point(lean*.47,height*.88,side*.004,.76);
+        point(lean,height*(1.11-.5*lean),0,1);
+      } else {
+        for (const side of [-1,1]) point(lean*.54,height,side*.52,1);
+      }
+      for (let k=start; k<position.length/3-2; k++) index.push(k,k+1,k+2);
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(position,3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv,2));
+  g.setAttribute('sprig', new T.Float32BufferAttribute(sprig,4));
+  g.setIndex(index);
+  return g;
+}
+
 // cover: 主种、伴生种、伴生比例、割茬；bed: 坡面法线 xz、迎风裸露度、林地(+)或湿地(-)权重。
-export function cardVertex(close, turfGLSL, visibilityGLSL) {
+export function cardVertex(close, turfGLSL, visibilityGLSL, blades = false) {
   return `
 ${visibilityGLSL}
 ${lampGLSL}
 uniform sampler2D islandPhoto;
 uniform vec2 eye,offset,windPhase,innerBand,worldOrigin;uniform float reach,tallReach,windTravel;
-attribute vec4 tuft,cover,bed,groundLift,edgeLift;
-attribute float entering,tuftRank,verge;
+attribute vec4 cover,bed,groundLift,edgeLift;
+attribute float entering,verge;
+${blades ? 'attribute vec4 sprig;' : 'attribute vec4 tuft;attribute float tuftRank;'}
 uniform float spring;
 uniform vec4 nearCar[4],nearWay[4];
 uniform float grassLevel;
@@ -332,6 +367,7 @@ const vec2 frond[9]=vec2[9](vec2(.56,.63),vec2(.59,.61),vec2(.55,.64),vec2(.64,.
 ${turfGLSL}
 ${fordShapeGLSL}
 void main(){
+ ${blades ? 'vec4 tuft=sprig;' : ''}
  vec3 ctr=instanceMatrix[3].xyz;
  // 同一格的所有根一起在环面上平移。种子由地理格号给，路肩处实例角度相同也不会排成行。
  vec2 center=worldOrigin+(ctr.xz+offset)*vec2(1.,-1.);
@@ -353,10 +389,16 @@ void main(){
  float near=length(root.xz-eye);
  float limit=${close ? 'reach' : 'kind==1.||kind==3.||kind==4.||kind>=6.?tallReach:reach'};
  float fade=(1.-smoothstep(limit*.62,limit,near+min(4.,limit*.14)*(seed-.5)))*smoothstep(innerBand.x,innerBand.y,near)*(1.-entering);
- if(fract(grassLevel)>0.){
+ ${blades ? `
+ float d=length(root.xz+offset-cameraPosition.xz);
+ fade*=smoothstep(1.,2.,grassLevel)*(1.-smoothstep(2.7,5.8,d))*(1.-smoothstep(7.,10.,near));
+ if(kind==4.)kind=cover.y;
+ if(kind>=0.&&kind<=3.)kind=seed>.58?2.:0.;
+ else fade=0.;
+ ` : `if(fract(grassLevel)>0.){
    float born=tuftRank+.05*fract(plot*10.431+tuft.z);
    fade*=smoothstep(born,born+${tuftBlend},grassLevel);
- }
+ }`}
  bool bladeOnly=tuft.w>1.5, woody=kind>4.5&&kind<6.5;
  bool moss=kind==8.;
  if(shoulder<.05||fade<.02||kind<-.5||(moss&&winter>.5)||
@@ -433,7 +475,7 @@ void main(){
  size.x*=1.16;`}
  size*=vec2(sqrt(fade),fade);
  // 中景交叉面已足以盖住细茎，保留近景和雪地露出的单叶。
- if(bladeOnly&&winter<.5)size.x*=1.-smoothstep(6.,17.,near);
+ ${blades ? '' : 'if(bladeOnly&&winter<.5)size.x*=1.-smoothstep(6.,17.,near);'}
  size.y=min(size.y,shoulder*.88);
  vec3 blade;
  if(tuft.w<.5){
@@ -505,7 +547,7 @@ void main(){
  float range=length(pos-cameraPosition);
  float away=smoothstep(12.,72.,range);
  vec4 t;
- if(cell.w>1.5)t=vec4(.44+.36*high,leafUV.x,0.,1.);
+ if(cell.w>1.5)t=vec4(.28+.44*high+.23*leafUV.x,leafUV.x,0.,1.);
  else{
    t=texture(meadowMap,leafUV,-.39);
    // 缩小后的叶尖只占一个像素的一部分。用预乘覆盖率恢复叶色，收掉图集两侧的孤立碎点。
