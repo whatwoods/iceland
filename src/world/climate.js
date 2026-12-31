@@ -318,7 +318,16 @@ vec3 clearSky(float h,float mu){
  vec3 edge=mix(skyK[0],skyK[1],facing);
  vec3 middle=mix(skyK[2],skyK[3],facing);
  float rim=1./(1.+6.2*h);
- return mix(mix(middle,edge,rim*rim),skyK[4],smoothstep(.20,.98,h));
+ vec3 sky=mix(mix(middle,edge,rim*rim),skyK[4],smoothstep(.20,.98,h));
+ // 背日侧的反暮光在地影上缘，日落后逐渐抬升，最后淹没在蓝调里。
+ if(sun.y<.035 && sun.y>-.095){
+   float twilight=(1.-smoothstep(-.012,.035,sun.y))*smoothstep(-.095,-.034,sun.y);
+   float belt=h-(.078-.90*sun.y);
+   float red=exp2(-175.*belt*belt)*smoothstep(.01,.12,h);
+   sky+=(vec3(.018,.067,.10)+vec3(.38,.155,.052)*red)
+       *twilight*smoothstep(.01,.76,-mu)*(1.-smoothstep(.38,.88,cloud));
+ }
+ return sky;
 }
 float cloudTap(vec2 uv,vec2 tile){
  return textureLod(cloudPhoto,(uv+tile)*vec2(.5,.33333333),skyBlur).r;
