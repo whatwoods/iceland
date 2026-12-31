@@ -171,8 +171,8 @@ export function climate(texture, sun, light, ambient) {
     f.lerp(greyFill, cover).lerp(clearFill, clear);
   }
   const dayBase = new T.Vector3(.29, .335, .39), dayCloud = new T.Vector3(.82, .757, .644);
-  const cloudBase = new T.Vector3(.134, .18, .241), cloudLight = new T.Vector3(1.20, 1.09, .93);
-  const cloudGold = new T.Vector3(1.14, .85, .59);
+  const cloudBase = new T.Vector3(.29, .333, .428), cloudLight = new T.Vector3(1.20, 1.09, .93);
+  const cloudGold = new T.Vector3(.97, .733, .48);
   const noonLight = new T.Vector3(1.10, 1, .87), eveningLight = new T.Vector3(1.60, .90, .36);
   const snowLight = new T.Vector3(1.72, 1.13, .44), clearFill = new T.Vector3(.405, .47, .592);
   const blueHour = new T.Vector3(.49, .57, .69);

@@ -80,14 +80,20 @@ def cloud(name, turn, blue, white):
     value = np.minimum(value, np.median(value) + 2.8)
     weight = density + .035
     local = blur(value * weight, 85) / blur(weight, 85)
-    # 透明边缘读到的主要是蓝天，不能把那里的低亮度当成一圈云影。
-    body = smooth(density, .46, .95)
-    residual = value - local
-    filled = blur(body * residual, 5) / np.maximum(.001, blur(body, 5))
-    light = .46 + .38 * (body * residual + (1 - body) * filled)
     if name == 'sunflowers':
-        # 云的细部在缩小后仍需可见。大尺度保留灰底，局部亮边从原片的相对曝光恢复。
-        light += .12 * body * (value - blur(value, 5)) - .058
+        # 低空成片积云的蓝灰云底容易被判成云隙，让亮天色从阴影中央漏出。
+        bank = smooth(blur(density, 12), .52, .89) * smooth(r, .66, .84)
+        density += (1 - density) * bank
+    # 薄云的原片含有背景天色。用厚云向外延续明暗，孤立的薄云以透射光补足。
+    core = smooth(density, .80, 1)
+    residual = value - local
+    support = blur(core, 6)
+    filled = (blur(core * residual, 6) + .025) / (support + .06)
+    detail = core * residual + (1 - core) * filled
+    # 压缩自阴影，避免深色云底被截成整片黑色。
+    light = .46 + .39 * detail / (1 + 1.25 * np.maximum(-detail, 0))
+    if name == 'sunflowers':
+        light -= .052
         # 远处多排积云在视线上重叠，云底连成层，亮部逐渐没入霾里。
         haze = smooth(r, .865, .99)
         density = np.maximum(density, .9 * haze)
