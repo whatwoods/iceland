@@ -185,6 +185,7 @@ function* roadBounds(geometry, boxes, groups) {
   boxes.length = n;
   groups.length = Math.ceil(n / cluster);
   for (const group of groups) bounds.union(group);
+  geometry.userData.highest = bounds.max.y;
   geometry.userData.boxes = boxes;
   geometry.userData.groups = groups;
   geometry.boundingSphere = bounds.getBoundingSphere(new T.Sphere());
@@ -281,10 +282,15 @@ export function pavement(scene, world, jobs, climate) {
     fragmentShader: pavementGLSL,
   });
   // ford.update 晚于道路更新。绘制前按同一帧的河心选择程序，普通路段不编入河床和水面。
-  material.onBeforeRender = () => {
-    const dry = uniforms.fordCenter.value.x === 1e6;
-    if (material.defines.NO_FORD !== dry) {
-      material.defines.NO_FORD = dry;
+  material.onBeforeRender = (renderer, scene, camera, geometry) => {
+    const noFord = uniforms.fordCenter.value.x === 1e6;
+    const wx = uniforms.roadWx.value;
+    // 最高桥面也高于冰点且没有积雪、吹雪或湿膜时，整张网格都不需要冰雪与倒影。
+    const dry = noFord && uniforms.wetness.value === 0 && wx.y === 0 && wx.w < .03 &&
+      wx.x - .0065 * geometry.userData.highest > 3.5;
+    if (material.defines.NO_FORD !== noFord || material.defines.DRY_ROAD !== dry) {
+      material.defines.NO_FORD = noFord;
+      material.defines.DRY_ROAD = dry;
       material.needsUpdate = true;
     }
   };

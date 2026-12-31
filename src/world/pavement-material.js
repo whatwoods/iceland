@@ -355,6 +355,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       rough=mix(rough,.87,border);
       Nd=normalize(mix(Nd,N,.75*border));
     }
+    #ifndef DRY_ROAD
     // 水先灌满骨料的缝，石子尖最后没；补丁和灌缝带不吸水
     if(wetness>.001){
       float rainK=smoothstep(.08,.62,rain);
@@ -369,6 +370,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       pools=max(pools,smoothstep(threshold-aa,threshold+.11+aa,hollow+.07*(.55-relief)*close));
       damp=max(damp,exposed*wetness*max(pools,mix(.08+.67*film,.48+.52*film,rainK)))*(1.-.35*seal);
     }
+    #endif
     c*=mix(1.,.56,damp)*mix(1.,.76+.16*porous,pools*exposed);
     c*=mix(1.,cavity,(.85-.6*pools)*(1.-smoothstep(.03,.2,pixel)));
     Nd=normalize(mix(Nd,N,max(pools,smoothstep(.04,.30,pixel))));
@@ -399,6 +401,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   }
   // 地表温差上限为 0.8℃，超过 2℃ 时无法结冰。已积的雪和吹雪仍然单独保留。
   float cover_=0.,ice=0.;
+  #ifndef DRY_ROAD
   if(roadWx.y>0. || roadWx.w>=.03 || roadWx.x-.0065*local.y-1.5*deck<=2.){
     vec2 anchor=origin-vec2(500000.,400000.);
     bool loose_=v.z>.5&&v.z<1.5;
@@ -483,6 +486,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
     float blown=exposed*groundDrift(p,anchor,dist);
     c=mix(c,vec3(.83,.865,.885),blown*.72);cover_=max(cover_,blown*.72);Nd=normalize(mix(Nd,N,cover_*(side_>1.?.15:.8)));
   }
+  #endif
   if(v.z>1.5 && v.z<2.4){
     float alongWall=soffit?v.y:dot(xy,vec2(.69,.72));
     vec2 wall=soffit?tile:vec2(alongWall,local.y);
@@ -612,7 +616,9 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       c+=mix(vec3(1.02,.98,.86),vec3(1.23,.87,.53),gold)*(1.-.85*cloud)*visibility*daylight*min(lobe,.38)*gloss_*(1.-contactShadow);
     }
   }
-  extra=vec3(0.);float glaze=ice*(1.-cover_);damp=max(damp*(1.-winter)*(1.-cover_),glaze*.95);
+  extra=vec3(0.);
+  #ifndef DRY_ROAD
+  float glaze=ice*(1.-cover_);damp=max(damp*(1.-winter)*(1.-cover_),glaze*.95);
   if(((v.z>=-.4 && v.z<1.5) || (earth && pools>.12)) && damp>.001){
     float downpour=smoothstep(.08,.62,rain);
     vec3 camber=graded||earth?vec3(0.):.024*clamp(v.x,-1.,1.)*across;
@@ -654,6 +660,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       extra+=lampGlint(local,lampN,V,alpha)*gloss*(.62+.9*chips*(1.-pools));
     }
   }
+  #endif
   if(headK.x>.001||lampN>.5){
     vec3 lampNormal=normalize(Nd+vec3(aggregate.r-.5,0.,aggregate.a-.5)*.06);
     // 原石骨料的明暗不会照透积雪。强灯下保留车辙和压实雪纹，避免硬亮的蜂窝斑。
