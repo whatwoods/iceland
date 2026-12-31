@@ -335,7 +335,7 @@ function siteMaterial(env) {
       }
       if(kind==53.)color=streetStone(local.xz,c,false,grain);
       #endif
-      if(kind>=54. && kind<=55.)color=forecourt(kind,c,kind==54.?face:local.xz,grain);
+      if(kind>=54. && st.z<55.1)color=forecourt(kind,c,kind==54.?face:local.xz,grain);
       #ifndef HARPA
       if(kind==56.){
         // 外沿下接实地时常有两米高差。压顶石之下用错缝的玄武岩挡土，苔沿石缝攀上来。
@@ -410,7 +410,39 @@ function siteMaterial(env) {
         float shade=1.-max(0.,dot(norm,sun))*sunshine;
         lit+=color*vec3(.19,.15,.096)*daylight*shade;
       }
-      if(kind==55.)lit=plazaLight(local.xz,lit,color,view);
+      if(winter>0. && (kind==55. || kind==53.) && (norm.y>.45 || st.z>55.1)){
+        // 铲雪车从门廊通向南端和接送区，扫到两侧的雪在路缘和灯座旁堆起。
+        vec2 q=local.xz-vec2(-18.5,26.);
+        float mainWalk=abs(q.x+.16*q.y)-3.15;
+        float crossWalk=max(abs(q.y-29.-.21*q.x)-1.95,-q.x-5.);
+        float edge=min(mainWalk,crossWalk);
+        float bank=min(abs(abs(q.x)-16.4)+max(0.,abs(q.y-32.)-20.),abs(q.y));
+        #ifndef HARPA
+        if(kind==53.){
+          q=local.xz-vec2(-5.,42.);
+          float r=length(q);
+          edge=min(abs(r-12.),abs(sin(6.*atan(q.x,q.y+.001)+.42))*r/6.)-1.22;
+          bank=abs(r-3.5);
+        }
+        #endif
+        float dust=texture2D(field,local.xz*.37).r-.5;
+        float drift=grain-.5+.66*dust;
+        edge+=drift*1.3;
+        float pile=1.-smoothstep(.12,1.55,min(abs(edge-.83),bank+drift));
+        float packed=smoothstep(-.65,.48,edge);
+        float coat=mix(.21+.41*dust,.84+.23*drift,packed);
+        coat=mix(coat,.99,smoothstep(52.,69.,q.y+drift*6.));
+        vec3 snow=vec3(.78,.82,.86)*(.91+.15*drift+.19*pile);
+        // 55.25 是临街侧面，雪沿路缘向下包覆，底部仍露出石头。
+        vec3 up=norm;
+        if(st.z>55.1){
+          up=vec3(0.,1.,0.);
+          coat=1.-smoothstep(.24,.71,st.y+.28*drift);
+        }
+        vec3 white=snowLight(snow,illuminate(snow,max(0.,dot(up,sun)),sunshine),up,sunshine,1.);
+        lit=mix(lit,white,winter*clamp(coat+.14*pile,0.,1.));
+      }
+      if(kind==55. && st.z<55.1)lit=plazaLight(local.xz,lit,color,view);
       if(daylight<.53 && (glass || kind==62.))
         lit+=buildingLight(kind,face)*(1.-smoothstep(.05,.53,daylight));
       #ifndef HARPA

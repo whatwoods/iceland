@@ -902,7 +902,7 @@ function* polygon(m, boundary, height, tint, material, steps) {
     m.grid(steps, 1, (u, v) => {
       const x = a[0] + (b[0] - a[0]) * u, z = a[1] + (b[1] - a[1]) * u;
       return [x, height(x, z) - .96 * v, z];
-    }, 0x62635f);
+    }, 0x62635f, material + .25);
   }
 }
 export function* plaza(m, elev, base) {
