@@ -30,17 +30,12 @@ float stripeCoverage(float distance_,float radius,float width){
 }
 float soft(vec2 q){return texture2D(field,q/32.).a;}
 vec2 rippleTilt(vec2 pos,float t){
-  vec2 sum=vec2(0.);
-  for(int layer=0;layer<2;layer++){
-    float freq=layer==0?3.3:4.4;
-    vec2 q=pos*freq+float(layer)*7.31,c=mod(floor(q),1000.*freq),f=fract(q);
-    vec3 h=fract(vec3(c.xyx)*vec3(.1031,.1030,.0973));
-    h+=dot(h,h.yzx+33.33);h=fract((h.xxy+h.yzz)*h.zyx);
-    float age=fract(t*(.9+.4*h.z)+h.z*7.);
-    vec2 d=f-(.28+.44*h.xy);float r=length(d),x=r-age*.3;
-    sum+=d/max(r,.001)*(sin(x*70.)*exp(-x*x*1600.)*(1.-age)*(1.-age));
-  }
-  return sum*.9;
+  vec2 q=pos*3.7,f=fract(q);
+  vec4 drops=textureLod(field,(mod(floor(q),3700.)+.5)/256.,0.);
+  float age=fract(t+drops.b);
+  vec2 d=f-(.28+.44*drops.ra);
+  float r=length(d),x=r-age*.3;
+  return d/max(r,.001)*(sin(x*70.)*exp(-x*x*1600.)*(1.-age)*(1.-age));
 }
 float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 // 路面坐标 q（横向米、里程米）里的一处补丁：返回带号距离和深浅。
@@ -53,7 +48,7 @@ vec3 patchwork(vec2 q){
   vec2 d=abs(q-at)-half_;
   return vec3(max(d.x,d.y),fract(a*97.)>.45?-1.:.7,1.);
 }
-// 路肩和砂石路上散落的大石子，一格最多一块。返回法线的水平倾斜、覆盖率、深浅。
+// 河滩上散落的大卵石，一格最多一块。返回法线的水平倾斜、覆盖率、深浅。
 // 原点先按整千米取余，再缩放局部坐标。采样点和哈希格都在同一边界回绕。
 vec4 cobbles(vec2 p,float scale,float share,float reach){
   vec2 g=p*scale,cell=mod(floor(g),1000.*scale),f=fract(g);
@@ -70,7 +65,7 @@ void gravel_(vec2 uv,vec2 dx,vec2 dy,out vec4 color,out vec4 answer){
   else{color=textureGrad(photoGround,vec3(uv,14.),dx,dy);answer=textureGrad(photoResponse,vec3(uv,10.),dx,dy);}
 }
 // 涉水口两侧的卵石滩和浅水面。横坐标是河滩高出路面的米数，高过水位太多的地方不画。
-void riverbed(){
+vec3 riverbed(out vec3 extra){
   vec2 rel=local.xz-fordCenter,p=vec2(local.x,-local.z)+mod(origin,1000.);
   float stream=dot(rel,fordAxis),crossing=dot(rel,vec2(-fordAxis.y,fordAxis.x));
   vec2 shape=fordShape(stream,crossing);float edge=shape.x-shape.y+3.;
@@ -90,36 +85,11 @@ void riverbed(){
   vec3 Nd=normalize(N+vec3(tilt.x,0.,-tilt.y));
   float visibility=castVisibility(local+N*.05)*localSunlight(local);
   c*=mix(.75,1.,smoothstep(4.,7.5,edge));
-  vec3 lit=illuminate(c,max(.05,dot(Nd,sun)),visibility);
-  vec3 V=normalize(cameraPosition-local);
-  lit=fordWater(lit,local,V);
-  lit+=toScene(c)*headLight(local,Nd,0.);
-  lit=haze(lit,-V,length(cameraPosition-local),local.y);
-  gl_FragColor=vec4(finishColor(lit,vec3(0.)),1.);
+  extra=toScene(c)*headLight(local,Nd,0.);
+  return illuminate(c,max(.05,dot(Nd,sun)),visibility);
 }
-void main(){
-  if(roadData.z>1.6&&roadData.z<1.8){riverbed();return;}
-  vec3 v=roadData.xyz;
-  if(v.z>5.){
-    float ahead=v.y-routeAt;
-    if(lapLength>0.)ahead=mod(ahead,lapLength);
-    float vehicleDistance=length(local.xz-car.xz);
-    // 环岛低速时，出口前几米也要能看见方向。高速把预瞄延长到约三秒。
-    float pace=smoothstep(9.,34.,routeSpeed);
-    float start=mix(6.5,15.,pace),reach=110.+66.*smoothstep(31.,63.,routeSpeed);
-    float scale=clamp(.77+length(cameraPosition-local)*.009,.82,1.40);
-    float x=abs(v.x)/scale;
-    float stripe=mod(v.y+abs(v.x)*1.45,8.)/scale;
-    // 屏幕上每像素覆盖数米时，离散箭头会在路面上闪烁。远处改画连续的细线。
-    float distant=smoothstep(1.2,5.,fwidth(v.y));
-    if(ahead<0.||ahead>reach||ahead>routeLength-routeAt||vehicleDistance<start)discard;
-    float fade=smoothstep(start,start+mix(4.,11.,pace),vehicleDistance)*(1.-smoothstep(reach-10.,reach,ahead));
-    if(x>.98-.46*distant || (stripe>1.54 && x>.52*distant) || fade<fract(dot(gl_FragCoord.xy,vec2(.7548777,.5698403))))discard;
-    // 小数部分是这里的建议车速（百米每秒），超过 1 m/s 起变橙，7 m/s 全红。
-    float over=routeSpeed-fract(v.z)*100.*routeScale;
-    vec3 tint=mix(mix(vec3(.13,.64,.99),vec3(.99,.60,.13),smoothstep(1.,3.5,over)),vec3(.98,.15,.065),smoothstep(3.5,7.,over));
-    gl_FragColor=vec4(emitColor(tint),1.);return;
-  }
+
+void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cover,out bool water){
   bool giveWay=v.z>1.8&&v.z<1.9;
   if(giveWay)v.z=0.;
   bool graded=v.z< -1.5, earth=v.z>4.5 && v.z<=5.;
@@ -130,7 +100,7 @@ void main(){
   bool junctionCenter=v.z>=-.391 && v.z<=-.309;
   bool junction=junctionCenter || (v.z>=-.181 && v.z<=-.099);
   float looseJunction=junction?clamp((v.z+(junctionCenter?.39:.18))/.08,0.,1.):0.;
-  float lat=junction?min(.88,abs(v.x)):abs(v.x),dist=length(cameraPosition-local);
+  float lat=junction?min(.88,abs(v.x)):abs(v.x);
   // 沟坡用本地地表着色，碎土只在靠路一端露出。上界包含陡坡、沟底和石屑。
   if(earth && lat>.23)discard;
   vec2 xy=vec2(local.x,-local.z)+origin;vec2 p=vec2(local.x,-local.z);
@@ -163,7 +133,7 @@ void main(){
   vec4 streak=texture2D(field,q*vec2(.19,.013));
   float pathGap=abs(abs(q.x-laneCenter+.13*(shoulder-.5))-.76)+.075*(streak.a-.5);
   float tracks=wear*(1.-smoothstep(.02,.53,pathGap));
-  vec3 V=normalize(cameraPosition-local),N=cross(dFdx(local),dFdy(local)),across=vec3(0.);
+  vec3 N=cross(dFdx(local),dFdy(local)),across=vec3(0.);
   // 退化的细三角没有法线；立着的路缘石朝向镜头一侧，不能按上下翻
   N=dot(N,N)>1e-18?normalize(N):vec3(0.,1.,0.);
   bool soffit=N.y<-.3 && (deck>.5 || (v.z>1.9 && v.z<2.4));
@@ -175,18 +145,24 @@ void main(){
   if(!soffit && (abs(N.y)<.3?dot(N,V)<0.:N.y<0.))N=-N;
   bool tunnelWall=v.z>2.9 && v.z<3.1;
   bool tunnel=tunnelFloor||tunnelWall;
-  float cover=tunnel?smoothstep(0.,1.,1.-100.*(v.z-(tunnelFloor?(v.z>1.?1.44:.44):3.))):0.;
+  cover=tunnel?smoothstep(0.,1.,1.-100.*(v.z-(tunnelFloor?(v.z>1.?1.44:.44):3.))):0.;
   float exposed=tunnelFloor||soffit?0.:1.;
   float damp=0.,pools=0.,film=0.,rutWater=0.;
-  vec3 c=vec3(.30),Nd=N;
+  c=vec3(.30);vec3 Nd=N;
   float relief=.5,cavity=1.,rough=.85,seal=0.,retro=0.,porous=0.;
   float earthMix=.51*shoulder+.28*repair+.21*aggregate.r;
   float roadWidth=fwidth(v.x);
   bool terminalLot=apronEdge(xy)<0.;
   float grows=terminalLot?0.:(1.-roadData.w)*(1.-winter)*(1.-smoothstep(370.,580.,local.y))*(1.-.38*autumn);
-  // 场内无标线的接驳路沿用广场的铺装和车位漆线，路床仍在原有高度承接车轮。
+  // 厚雪下只需给车辙保留底色和颗粒，不再求被盖住的漆线、裂缝和干面高光。
   vec3 apronLight=vec3(0.);
-  if(terminalLot && drivable && !giveWay && !tunnelFloor && laneData.z<.5 && mod(laneData.w,4.)<.5){
+  bool buried=winter>.5&&roadWx.y>.45&&graded&&v.z<.5;
+  if(buried){
+    vec4 base=roadHD>.5?textureGrad(roadDetail,vec3(tile*.76,0.),gx*.76,gy*.76):textureGrad(photoGround,vec3(tile*.76,11.),gx*.76,gy*.76);
+    c=base.rgb*(.80+.20*shoulder);
+    relief=base.a*2.-1.;
+    rough=.78;
+  }else if(terminalLot && drivable && !giveWay && !tunnelFloor && laneData.z<.5 && mod(laneData.w,4.)<.5){
     c=apronAsphalt(p,apronLight)*.94;
     rough=.95;
   }else if(v.z<1.5){
@@ -219,34 +195,37 @@ void main(){
       cavity=mix(answer.a,1.,.48*polish);
       float flatten_=1.-.53*polish-.16*fresh;
       // 摊铺缝、横向温度裂缝和灌缝的沥青带
-      float aaq=max(.004,.7*pixel);
-      float bend=.5*(shoulder-.5)+.16*(chips-.5);
+      float joint=0.,crack=0.,inside=0.;
       float boundary=clamp(floor(q.x/laneWidth+.5*lanes+.5),1.,max(1.,lanes-1.));
       float divider=q.x-(boundary-.5*lanes)*laneWidth;
-      float split_=divider-.16-.14*(shoulder-.5)-.017*(aggregate.a-.5);
-      float joint=lanes>1.?stripeCoverage(abs(split_),.009,aaq)*smoothstep(.45,.66,earthMix):0.;
-      // 较长的细裂从轮迹内侧向外游移，窄于像素时按覆盖率衰减。
-      float splitLane=abs(q.x-laneCenter+.47+.41*(repair-.5)+.34*(shoulder-.5)+.08*(aggregate.r-.5)+.024*(chips-.5));
-      joint=max(joint,stripeCoverage(splitLane,.006,aaq)*smoothstep(.45,.67,repair+.24*(shoulder-.5)))*wear*(1.-fresh);
-      float slab=floor(q.y/19.+.8*bend/19.),pick=hash(vec2(slab,5.));
-      float across_=abs(q.y+1.1*bend+.10*sin(q.x*2.3+pick*40.)-(slab+.3+.4*pick)*19.);
-      float crack=wear*step(pick,.42)*(1.-smoothstep(.006,.014+aaq,across_))*min(1.,.02/aaq);
-      float band=wear*step(pick,.09)*(1.-smoothstep(.045,.060+aaq,across_+.03*(h-.5)));
-      // 轮迹里的龟裂借用熔岩块的缝图
-      float crazed=(1.-smoothstep(.03,.17,chips))*smoothstep(.60,.76,repair+.22*tracks-.1*lat)*close;
-      vec3 fix=patchwork(q);fix.z*=wear*(1.-smoothstep(.78,.94,lat));
-      float fd=fix.x+.05*(chips-.5);
-      float inside=fix.z*(1.-smoothstep(-aaq,aaq+.01,fd)),rim=fix.z*(1.-smoothstep(.025,.04+aaq,abs(fd)))*min(1.,.05/aaq);
-      asphalt*=1.+inside*(fix.y>0.?.10:-.16);
-      joint*=1.-inside;crack*=1.-inside;crazed*=1.-inside;band*=1.-inside;
-      asphalt*=1.-.50*max(joint,max(crack,.36*crazed));
-      seal=max(band,.8*rim);
-      asphalt=mix(asphalt,vec3(.170,.168,.166)+.04*(h-.5),seal*.55);
-      flatten_*=1.-.7*seal;
+      float dryFilm=1.-smoothstep(.36,.65,rain);
+      if(dryFilm>0.){
+        float aaq=max(.004,.7*pixel);
+        float bend=.5*(shoulder-.5)+.16*(chips-.5);
+        float split_=divider-.16-.14*(shoulder-.5)-.017*(aggregate.a-.5);
+        joint=lanes>1.?stripeCoverage(abs(split_),.009,aaq)*smoothstep(.45,.66,earthMix):0.;
+        // 较长的细裂从轮迹内侧向外游移，窄于像素时按覆盖率衰减。
+        float splitLane=abs(q.x-laneCenter+.47+.41*(repair-.5)+.34*(shoulder-.5)+.08*(aggregate.r-.5)+.024*(chips-.5));
+        joint=max(joint,stripeCoverage(splitLane,.006,aaq)*smoothstep(.45,.67,repair+.24*(shoulder-.5)))*wear*(1.-fresh)*dryFilm;
+        float slab=floor(q.y/19.+.8*bend/19.),pick=hash(vec2(slab,5.));
+        float across_=abs(q.y+1.1*bend+.10*sin(q.x*2.3+pick*40.)-(slab+.3+.4*pick)*19.);
+        crack=dryFilm*wear*step(pick,.42)*(1.-smoothstep(.006,.014+aaq,across_))*min(1.,.02/aaq);
+        float band=dryFilm*wear*step(pick,.09)*(1.-smoothstep(.045,.060+aaq,across_+.03*(h-.5)));
+        float crazed=dryFilm*(1.-smoothstep(.03,.17,chips))*smoothstep(.60,.76,repair+.22*tracks-.1*lat)*close;
+        vec3 fix=patchwork(q);fix.z*=dryFilm*wear*(1.-smoothstep(.78,.94,lat));
+        float fd=fix.x+.05*(chips-.5);
+        inside=fix.z*(1.-smoothstep(-aaq,aaq+.01,fd));float rim=fix.z*(1.-smoothstep(.025,.04+aaq,abs(fd)))*min(1.,.05/aaq);
+        asphalt*=1.+inside*(fix.y>0.?.10:-.16);
+        joint*=1.-inside;crack*=1.-inside;crazed*=1.-inside;band*=1.-inside;
+        asphalt*=1.-.50*max(joint,max(crack,.36*crazed));
+        seal=max(band,.8*rim);
+        asphalt=mix(asphalt,vec3(.170,.168,.166)+.04*(h-.5),seal*.55);
+        flatten_*=1.-.7*seal;
+      }
       vec3 crown=across*sign(v.x)*(.012*(lat-.48)+.18*smoothstep(.95,1.022,ballast)) * wear;
       vec3 ripple=vec3(shoulder-.5,0.,streak.r-.5)*.054;
       Nd=normalize(N+crown+ripple+vec3(answer.r-.5,0.,.5-answer.g)*1.34*flatten_);
-      rough=mix(answer.b-.25*polish-.063*fresh+.09*(streak.a-.5),.44,seal);
+      rough=max(.24,mix(answer.b-.25*polish-.063*fresh+.09*(streak.a-.5),.44,seal));
       relief=h;
       // 标线涂在骨料顶上：磨损从石子尖开始，车轮压过的地方先露底。
       bool edgeStrip=v.z>.29 && v.z<.31;
@@ -595,25 +574,25 @@ void main(){
   }else{
     c=outdoor;
     // 干柏油掠射时也反光：天边的亮度，加太阳在粗糙面上拉开的一片。
-    if((drivable||earth)&&daylight>.01){
+    if(drivable&&!buried&&rain<.65&&daylight>.01){
       vec3 glossN=normalize(mix(N,Nd,.48));
       float nv=clamp(dot(glossN,V),0.,1.),g=1.-nv,g5=g*g;g5*=g5*g;
       vec3 H=normalize(V+sun);float nh=max(0.,dot(glossN,H)),vh=1.-max(0.,dot(V,H)),f5=vh*vh;f5*=f5*vh;
       float a2=rough*rough;a2*=a2;float k=nh*nh*(a2-1.)+1.;
       float lobe=.08*a2/(k*k)*(.04+.96*f5)/max(.25,nv+.35*max(0.,sun.y))*step(0.,sun.y);
-      float gloss_=(1.-damp)*(1.-cover_)*(1.-.55*smoothstep(.86,.92,rough))*cavity;
+      float gloss_=(1.-smoothstep(.36,.65,rain))*(1.-damp)*(1.-cover_)*(1.-.55*smoothstep(.86,.92,rough))*cavity;
       float skySheen=(.048+.113*tracks+.055*seal)*g5+.057*g*g*tracks;
       c=mix(c,(.28+.63*fillTint)*daylight,skySheen*gloss_*(1.-contactShadow));
       c+=mix(vec3(1.02,.98,.86),vec3(1.23,.87,.53),gold)*(1.-.85*cloud)*visibility*daylight*min(lobe,.38)*gloss_*(1.-contactShadow);
     }
   }
-  vec3 extra=vec3(0.);float glaze=ice*(1.-cover_);damp=max(damp*(1.-winter)*(1.-cover_),glaze*.95);
+  extra=vec3(0.);float glaze=ice*(1.-cover_);damp=max(damp*(1.-winter)*(1.-cover_),glaze*.95);
   if(((v.z>=-.4 && v.z<1.5) || (earth && pools>.12)) && damp>.001){
     float downpour=smoothstep(.08,.62,rain);
     vec3 camber=graded||earth?vec3(0.):.024*clamp(v.x,-1.,1.)*across;
     vec3 wetN=normalize(N+(1.-pools)*(camber+vec3(aggregate.r-.5,0.,aggregate.a-.5)*(.10-.06*film)+(Nd-N)*(.32-.14*film)));
     float near=(1.-smoothstep(10.,26.,dist))*(1.-smoothstep(.006,.02,fwidth(local.x)+fwidth(local.z)));
-    if(rain>.02&&near>.01){
+    if(rain>.02&&near>.01&&pools>.03){
       vec2 tilt=rippleTilt(tile,seconds)*near*smoothstep(0.,.5,rain)*mix(.22,1.,pools);
       wetN=normalize(wetN+vec3(tilt.x,0.,-tilt.y));
     }
@@ -664,8 +643,54 @@ void main(){
     float range=1.-smoothstep(30.,115.,dist);
     extra+=vec3(1.,.945,.845)*retro*beam*range*(.148-.061*damp)*(1.-cover_)*(1.-contactShadow);
   }
-  if(cover_>.2){vec3 HL=normalize(headP-local);extra+=cover_*(vec3(1.,.93,.80)*iceSparkle(local,V,N,HL,dist)*min(1.,beamLobe(-HL)*2.)*step(.01,headK.x)+(daylight+moon.w*.5)*iceSparkle(local,V,N,keyDir,dist))*.8;}
-  if(abs(v.z)<1.5 || earth)c=fordWater(c,local,V);
-  if(dist>18.||mist>.00012||groundMist>.00012)c=haze(c,-V,dist*(1.-cover),local.y);
+  if(cover_>.2&&dist<60.){
+    extra+=cover_*(daylight+moon.w*.5)*iceSparkle(local,V,N,keyDir,dist)*.8;
+    if(headK.x>.01){
+      vec3 HL=normalize(headP-local);
+      extra+=cover_*vec3(1.,.93,.80)*iceSparkle(local,V,N,HL,dist)*min(1.,beamLobe(-HL)*2.)*.8;
+    }
+  }
+  water=abs(v.z)<1.5||earth;
+}
+void main(){
+  vec3 v=roadData.xyz;
+  if(v.z>5.){
+    float ahead=v.y-routeAt;
+    if(lapLength>0.)ahead=mod(ahead,lapLength);
+    float vehicleDistance=length(local.xz-car.xz);
+    // 环岛低速时，出口前几米也要能看见方向。高速把预瞄延长到约三秒。
+    float pace=smoothstep(9.,34.,routeSpeed);
+    float start=mix(6.5,15.,pace),reach=110.+66.*smoothstep(31.,63.,routeSpeed);
+    float scale=clamp(.77+length(cameraPosition-local)*.009,.82,1.40);
+    float x=abs(v.x)/scale;
+    float stripe=mod(v.y+abs(v.x)*1.45,8.)/scale;
+    // 屏幕上每像素覆盖数米时，离散箭头会在路面上闪烁。远处改画连续的细线。
+    float distant=smoothstep(1.2,5.,fwidth(v.y));
+    if(ahead<0.||ahead>reach||ahead>routeLength-routeAt||vehicleDistance<start)discard;
+    float fade=smoothstep(start,start+mix(4.,11.,pace),vehicleDistance)*(1.-smoothstep(reach-10.,reach,ahead));
+    if(x>.98-.46*distant || (stripe>1.54 && x>.52*distant) || fade<fract(dot(gl_FragCoord.xy,vec2(.7548777,.5698403))))discard;
+    // 小数部分是这里的建议车速（百米每秒），超过 1 m/s 起变橙，7 m/s 全红。
+    float over=routeSpeed-fract(v.z)*100.*routeScale;
+    vec3 tint=mix(mix(vec3(.13,.64,.99),vec3(.99,.60,.13),smoothstep(1.,3.5,over)),vec3(.98,.15,.065),smoothstep(3.5,7.,over));
+    gl_FragColor=vec4(emitColor(tint),1.);return;
+  }
+  bool bed=v.z>1.6&&v.z<1.8,submerged=false;
+  vec2 deltaFord=local.xz-fordCenter;
+  if((bed||v.z< -2.8||(v.z>4.5&&v.z<5.))&&dot(deltaFord,deltaFord)<2704.){
+    float stream=dot(deltaFord,fordAxis);
+    vec2 shore=fordShape(stream,dot(deltaFord,vec2(-fordAxis.y,fordAxis.x)));
+    // 水面完全遮住路基时，fordWater 不再混入岸上底色。
+    submerged=shore.x<shore.y-.4&&abs(stream)<33.&&(!bed||v.x<.23);
+  }
+  vec3 V=normalize(cameraPosition-local),c,extra;
+  float dist=length(cameraPosition-local),cover=0.;
+  bool water=true;
+  if(submerged){
+    c=vec3(0.);
+    extra=toScene(vec3(.28))*headLight(local,vec3(0.,1.,0.),0.);
+  }else if(bed)c=riverbed(extra);
+  else shadeRoad(v,V,dist,c,extra,cover,water);
+  if(water)c=fordWater(c,local,V);
+  c=haze(c,-V,dist*(1.-cover),local.y);
   gl_FragColor=vec4(finishColor(c,extra*airTransmit),1.);
 }`;
