@@ -23,21 +23,29 @@ const cityRects = towns.areas.map(([x, y, w, h]) => `ivec4(${x},${y},${w},${h})`
 
 // 草根在格内散开，只种在连续绿地内。不让三米格边缘的短草伸到步道和停车位上。
 export function townLawn(cells, x, y) {
+  return townPlanting(cells, x, y) === 1;
+}
+
+// 负值留空，零交回原地类。硬地相邻一格也不能伸出交叉草片。
+export function townPlanting(cells, x, y, pasture = false) {
   let offset = 0;
   for (const [west, south, w, h] of towns.areas) {
     const i = Math.round((x - west) / towns.step), j = Math.round((y - south) / towns.step);
     if (i > 0 && j > 0 && i < w - 1 && j < h - 1) {
+      let grass = true;
       for (let row = j - 1; row <= j + 1; row++) {
         for (let col = i - 1; col <= i + 1; col++) {
           const packed = cells[offset + ((row * w + col) >> 2)];
-          if (((packed >> (2 * (col & 3))) & 3) !== 1) return false;
+          const kind = (packed >> (2 * (col & 3))) & 3;
+          if (kind === 2 || kind === 3 && !pasture) return -1;
+          if (!kind) grass = false;
         }
       }
-      return true;
+      return grass ? 1 : 0;
     }
     offset += w * h / 4;
   }
-  return false;
+  return 0;
 }
 
 // 田埂留长草。CPU 的割茬高度和地面着色按同一地块种子取样。
@@ -81,6 +89,9 @@ export function cutHay(x, y) {
 
 // 地面和草簇共用同一套底色。
 export const turfGLSL = `
+vec3 mownGrass(float patchiness){
+ return mix(vec3(.313,.389,.189),vec3(.397,.446,.246),patchiness);
+}
 // 草茎在斜射光下相互遮挡，叶片和茎下的地面共用一个衰减。
 vec3 canopyShade(float sunHeight,float cloudiness){
  float overcast=smoothstep(.31,.71,cloudiness);
@@ -229,6 +240,16 @@ void pressTownSnow(inout vec3 base,inout float snow,vec3 mapped,float cover,floa
    snow-=compact;
  }
 }
+float residentialCover(vec2 point,float id,out vec3 mapped){
+ mapped=vec3(0.);
+ if(id!=8.&&id!=6.)return 0.;
+ mapped=surveyedYard(point);
+ if(id==8.)return 1.;
+ // 牧场上的村道已有实体路缘和步道，三米宽的步道栅格会在旁边再铺一层。
+ mapped.r+=mapped.b;
+ mapped.b=0.;
+ return mapped.r+mapped.g;
+}
 vec3 townYard(vec2 point,vec3 mapped,vec3 gravel,vec3 aerial,float grit,float wear,float yardCover,float eyeDistance){
  float green=(aerial.g-aerial.r)/max(.11,aerial.g+aerial.r);
  float lawn=smoothstep(.19,.72,.29+.43*yardCover+green*1.65);
@@ -240,20 +261,20 @@ vec3 townYard(vec2 point,vec3 mapped,vec3 gravel,vec3 aerial,float grit,float we
  vec3 aggregate=mix(vec3(.26,.26,.246),vec3(.46,.443,.405),clamp(.73*stone+.64*grit-.12,0.,1.));
  aggregate*=.88+.22*wear;
  float tufts=clamp(.64*yardCover+.24*grit+.32*(wear-.24),0.,1.);
- vec3 turf=mix(vec3(.347,.398,.208),vec3(.50,.495,.285),tufts)*(.85+.23*grit+.14*stone);
+ vec3 turf=mownGrass(.25+.45*tufts)*(.89+.12*grit+.05*stone);
  // 修剪过的草坪仍有顺风的浅纹和枯茬。用地表纹理打散米级航空影像的色块。
  if(eyeDistance<340. && lawn+mapped.r>.01 && mapped.g+mapped.b<.99){
    vec4 stems=texture(field,windBed*(point-origin)+fract(windBed*origin)+(gravel.rg-.35)*.091);
    float stubble=smoothstep(.21,.76,.54*stems.r+.23*wear+.23*grit);
    turf*=mix(vec3(1.),mix(vec3(.87,.90,.89),vec3(1.09,1.06,1.02),stubble),1.-smoothstep(100.,340.,eyeDistance));
-   turf*=1.+(.26*(stems.g-.5)+.19*(stems.a-.5))*(1.-smoothstep(70.,340.,eyeDistance));
+   turf*=1.+(.14*(stems.g-.5)+.11*(stems.a-.5))*(1.-smoothstep(70.,340.,eyeDistance));
  }
- turf*=mix(vec3(1.),vec3(1.55,1.47,1.24),residential);
+ turf*=mix(vec3(1.),vec3(1.21,.91,.76),autumn);
  vec3 c=mix(aggregate,turf,lawn)*(1.-dot(mapped,vec3(1.)));
- vec3 asphalt=mix(vec3(.188,.197,.204),vec3(.291,.301,.301),grit)*(.83+.24*wear);
+ vec3 asphalt=mix(vec3(.208,.212,.206),vec3(.338,.325,.297),grit)*(.66+.46*wear+.37*stone);
  vec3 path=mix(vec3(.67,.67,.64),vec3(.84,.827,.8),grit)*(.87+.27*stone);
  c+=turf*mapped.r+asphalt*mapped.g+path*mapped.b;
- return surveyColor(c,aerial,(1.-residential)*(.14+.23*smoothstep(60.,450.,eyeDistance)));
+ return surveyColor(c,aerial,(1.-mapped.r)*(1.-residential)*(.14+.23*smoothstep(60.,450.,eyeDistance)));
 }
 `;
 
@@ -282,8 +303,8 @@ export const meadowLowTerrain = `
    }
  }
  vec3 townMap=vec3(0.);
- if(id==8&&baseLayer==2&&!parking&&(layer==2||d<360.)){
-   townMap=surveyedYard(xy);
-   if(layer==2)dry=mix(dry,townYard(xy,townMap,ground,aerialColor,grain,grain,texture(field,xy*.022).a,d),1.-snow);
+ if((id==8&&baseLayer==2||id==6&&baseLayer==3)&&!parking&&layer!=7){
+   float yardWeight=residentialCover(xy,float(id),townMap);
+   if(yardWeight>0.)dry=mix(dry,townYard(xy,townMap,ground,aerialColor,grain,grain,texture(field,xy*.022).a,d),yardWeight*(1.-snow));
  }
 `;

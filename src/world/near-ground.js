@@ -7,7 +7,7 @@ import { portBlend } from './harbours.js';
 import { cellStep, gridHeight } from './terrain-grid.js';
 import { inParking } from './reynis-parking.js';
 import { inFallsAutumn, inFallsDesert, inFallsDry, inFallsMeadow, skogaField } from './falls-ground.js';
-import { cutHay, meadowPatch, toneUniforms, townLawn, turfToneGLSL } from './meadow-ground.js';
+import { cutHay, meadowPatch, toneUniforms, townPlanting, turfToneGLSL } from './meadow-ground.js';
 import { birchScrub, habitatCorners } from './woodland.js';
 import { hash } from './meadow-plants.js';
 import { bladeGeometry, cardFragment, cardGeometry, cardSpan, cardVertex, drawMeadow, meadowAtlas, meadowStep, plant, rootRadius } from './meadow-cards.js';
@@ -402,7 +402,8 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           skoga = skogaField(px, py, true),
           type = skoga || inFallsMeadow(px, py) || inFallsDry(px, py, () => ground.height(px, py)) ? 6 : ground.geo.type(px, py);
         if (type < 3 || type === 9 || cleared(px, py) || inParking(px, py) || inFallsDesert(px, py)) continue;
-        if (type === 8 && (!dense || !ground.geo.townLand || !townLawn(ground.geo.townLand, px, py))) continue;
+        const plot = (type === 6 || type === 8) && ground.geo.townLand ? townPlanting(ground.geo.townLand, px, py, type === 6) : 0;
+        if (plot < 0 || type === 8 && (!dense || !plot)) continue;
         // 水线以下、西角的潮滩上不撒碎石。
         if (type === 4 && ground.geo.base(px, py) < .45 || tideFlat(px, py) && ground.geo.base(px, py) < 9) continue;
         const value = hash(gx, gy, 23), pick = hash(gx, gy, 67);
@@ -423,7 +424,8 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
         const moss = !native && (type === 5 || (west && (type === 3 || type === 6)));
         const beach = Math.hypot(px - lagoon[0], py - lagoon[1]) < 3500 && bed < 20;
         // 镇上是修剪过的草地：不长鲁冰花和高草。
-        const lawn = type === 8 || builtUp(px, py);
+        const yard = plot === 1;
+        const lawn = yard || builtUp(px, py);
         // 雷尼斯黑沙滩和柱状崖脚下是光砂砾，不长鲁冰花。
         const reynis = (px - reynisShore[0]) ** 2 + (py - reynisShore[1]) ** 2 < 520 ** 2;
         if (reynis && bed < 7) continue;
@@ -509,13 +511,14 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           }
         }
         if (lawn) {
-          if (kind === 0) { cover[0] = plant.grass; cover[1] = -1; cover[2] = 0; size = .34; }
+          if (kind === 0) { cover[0] = plant.grass; cover[1] = yard ? -2 : -1; cover[2] = 0; size = yard ? .39 : .34; }
           else size *= .5;
         }
         // 熔岩缝里的草偏褐，不是牧场的绿。
         const lean = type === 3 ? Math.max(.85, exposed) : inFallsAutumn(px, py) ? Math.max(.8, exposed) : exposed;
         const q = ground.roads.nearest(px, py, 14, hit);
         let gap = q ? q.d - q.s.half : Infinity;
+        if (yard && q?.s.edge.street) gap -= q.s.edge.village ? .83 : 1.48;
         if (q) {
           if (gap > 0 && gap < (kind === 0 ? 10 : 8) && profiledRoad(q.s)) {
             const side = Math.sign((py-q.y)*q.s.dx - (px-q.x)*q.s.dy);

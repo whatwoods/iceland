@@ -1,5 +1,33 @@
 // 路缘顶石随侧立面通缝。宽度按实际米数，避免在窄街上跟着路幅一起缩小。
 export const streetFinish = `
+  // 按街道里程定位开挖回填和铸铁检修盖。避开路口、标线和积雪。
+  if(abs(v.z+.25)<.001 && lat<=1. && dist<72.){
+    float visibilityM=(1.-smoothstep(29.,72.,dist))*(1.-cover_);
+    float aa=max(.004,pixel*.62);
+    float margin=(1.-lat)*halfRoad;
+    float dust=1.-smoothstep(.0,.46+.43*(chips-.5)+.18*grain,margin);
+    c=mix(c,vec3(.40,.366,.308)*(.75+.47*aggregate.r),dust*.53*visibilityM);
+    c*=1.-.36*visibilityM*(1.-smoothstep(.0,.105,margin));
+    float slab=floor(q.y/32.);
+    float pick=hash(vec2(slab,halfRoad));
+    vec2 service=q-vec2((pick>.5?1.:-1.)*halfRoad*.59,32.*slab+6.+19.*fract(pick*13.));
+    vec2 box=abs(service)-vec2(.51+.18*pick,1.03+.87*pick);
+    float cut=max(box.x,box.y)+.068*(chips-.5)+.022*grain;
+    float tar=1.-smoothstep(-aa,aa,cut);
+    float seal=stripeCoverage(abs(cut),.019,aa);
+    c*=1.-visibilityM*(.145*tar+.31*seal);
+    float radius=length(service);
+    if(radius<.46){
+      float rim=stripeCoverage(abs(radius-.319),.013,aa);
+      float ring=stripeCoverage(abs(radius-.246),.009,aa);
+      vec2 grid=abs(fract(mat2(16.,16.,-16.,16.)*service)-.5);
+      float tread=smoothstep(.20,.36,min(grid.x,grid.y))*(1.-smoothstep(.01,.04,pixel));
+      vec3 iron=vec3(.209,.203,.189)*(.97+.55*tread+.25*grain-.68*rim-.47*ring);
+      c=mix(c,iron,(1.-smoothstep(.354-aa,.354+aa,radius))*visibilityM);
+    }
+    float seam=margin-.39+.052*(chips-.5)+.092*(shoulder-.5);
+    c*=1.-.32*stripeCoverage(abs(seam),.009,aa)*smoothstep(.37,.57,repair)*visibilityM;
+  }
   if(v.z<-.5 || (v.z>-.4 && v.z<0. && lat>1.)){
     float outM=max(0.,lat-1.)*halfRoad;
     float aaM=clamp(fwidth(outM),.002,.09);
@@ -18,7 +46,9 @@ export const streetFinish = `
     c*=clamp(.76+.61*pitM+.42*(speck.b-.5)+.34*(dirtM-.5),.5,1.26);
     c*=1.-.35*(1.-smoothstep(.002,.008+aaM,gapM));
     c*=1.+.19*(1.-smoothstep(.0,.018+aaM,outM))*step(.5,N.y)-.19*wetness;
-    float soilM=smoothstep(1.29,1.52,outM+.28*(dirtM-.5)+.14*grain);
+    float soilM=smoothstep(1.32,1.49,outM+.36*(dirtM-.5)+.21*grain+.18*(chips-.5));
+    float replaced=step(.86,hash(vec2(floor(v.y*.51),floor(outM*2.))));
+    c*=1.-.095*replaced*(1.-curb)-.18*jointM*(1.-curb);
     c=mix(c,vec3(.17,.151,.103)*(.70+.55*chips),soilM*.72);
   }
 `;
