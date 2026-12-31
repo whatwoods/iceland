@@ -1,5 +1,6 @@
 // 南岸的岩石地标：雷尼斯的柱状玄武岩崖和海里的三组石柱。全部现算，不占包体。
 // 表面编号沿用地标材质：79 海岸岩壁，81 草坡，85 柱状节理。
+import { stackProfile } from './site-nature.js';
 const column = 85;
 
 function hash(i, k = 0) {
@@ -294,7 +295,8 @@ function spire(m, fine, o) {
     const rough = value(wrap[0] * 2.2 + v * 6, wrap[1] * 2.2 + seed) - .5;
     const ledge = value(v * 9 + seed, wrap[0] + wrap[1]) - .5;
     const profile = tip + (1 - tip) * Math.pow(Math.max(0, 1 - v), taper);
-    const k = r * profile * (1 + .34 * ridge + .42 * rough * (.35 + v) + .22 * ledge);
+    const k = r * profile * (1 + .34 * ridge + .42 * rough * (.35 + v) + .22 * ledge)
+      * (o.surface ? 1 : stackProfile(seed, a, v, ridge, ledge));
     const y = -2.5 + (h + 2.5) * v + (v > .7 ? 4.5 * ledge * (v - .7) / .3 : 0);
     return [x + wrap[0] * rx * k + lean[0] * v * v, y, z + wrap[1] * rz * k + lean[1] * v * v];
   }, (u, v) => {
@@ -304,7 +306,7 @@ function spire(m, fine, o) {
     const white = Math.max(0, value(u * 31, v * 4 + seed) - .68) * 2.2 * Math.max(0, 1 - Math.abs(v - .55) * 2.4);
     const moss = Math.max(0, v - .62) * Math.max(0, value(u * 17 + 3, v * 11) - .45) * 2;
     return [tint[0] * s + white * .3 + moss * .07, tint[1] * s + white * .3 + moss * .06, tint[2] * s + white * .28];
-  }, o.surface || column);
+  }, o.surface || 79.125);
 }
 
 // 三组石柱：靠岸的是带锯齿双峰的大金字塔，中间一座多齿的岩堡，外面是细长的独柱。

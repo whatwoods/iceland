@@ -69,3 +69,26 @@ export function gorge(m, site, groundAt, fine) {
     }, 0x4c493f, 1);
   }
 }
+
+// 雷尼斯海蚀柱。沿竖向裂隙退蚀，两枚副峰削低，独柱留下窄而偏斜的尖端。
+export function stackProfile(seed, angle, v, ridge, ledge) {
+  const cut = smooth((v - .12) / .58);
+  const flutes = Math.sin(angle * 9 + seed + v * 2) + .6 * Math.cos(angle * 17 - v * 3);
+  const fracture = .105 * flutes + .50 * ridge + .31 * ledge;
+  const taper = seed === 31 ? .61 : seed === 23 || seed === 8 ? .52 : .32;
+  const foot = 1 + .19 * (1 - smooth(v / .28));
+  return foot * (1 + fracture * (.5 + .5 * cut)) * (1 - taper * smooth((v - .52) / .52)) * (1 - smooth((v - .97) / .03));
+}
+
+export const stackSurface = `
+vec3 stackStone(vec3 p, inout vec3 N, vec3 paint){
+  vec3 stone=basaltFace(p,N,siteOrigin);
+  vec2 q=vec2(dot(p.xz,vec2(.83,.56)),p.y);
+  vec4 fault=texture(field,q*vec2(.105,.014));
+  float joint=1.-smoothstep(.02,.13,abs(fault.r-.52));
+  vec3 face=normalize(cross(dFdx(p),dFdy(p)));
+  N=normalize(mix(N,face,.48));
+  float wet=1.-smoothstep(1.,7.,p.y+4.*(fault.a-.5));
+  vec3 grey=vec3(luma3(stone))*vec3(.93,.94,.99);
+  return mix(stone,grey,.62)*(.59+1.55*paint)*(1.-.37*joint)*(1.-.42*wet);
+}`;

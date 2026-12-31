@@ -12,7 +12,7 @@ import { architecture, architectureSurface, churchMaterial, plaza } from './site
 import { pavingContact, pavingLayers, pavingSurfaces } from './plaza-contact.js';
 import { flowerAtlas } from './meadow-flowers.js';
 import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss, gullfoss } from './falls.js';
-import { gorge } from './site-nature.js';
+import { gorge, stackSurface } from './site-nature.js';
 import { craterLake, poolWaterGLSL } from './landmark-pools.js';
 import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from './falls-material.js';
@@ -151,6 +151,7 @@ function siteMaterial(env) {
     ${fallsGLSL}
     ${poolWaterGLSL}
     ${coastGLSL}
+    ${stackSurface}
     void main(){
       ${cameraDiscard}
       vec3 norm=normalize(n);norm=faceforward(norm,normalize(p-cameraPosition),norm);
@@ -198,7 +199,8 @@ function siteMaterial(env) {
           if(c.r>.3 && c.r<.5) seen.a=smoothstep(0.,.3,bank+.22*(texture2D(field,local.xz*.19).r-.5))*smoothstep(0.,.06,st.y)*smoothstep(0.,.02,bank);
         }else if(level<90.){
           vec3 plain=norm;
-          if(level<79.5)color=coastColumn(world,norm,c,range);
+          if(abs(st.z-79.125)<.01)color=stackStone(p,norm,c);
+          else if(level<79.5)color=coastColumn(world,norm,c,range);
           else if(abs(level-86.)<.5){
             // 草帽山顶：水平岩阶之间长草，颜色和下面的山坡同一来源。
             float ledge=smoothstep(.30,.62,norm.y+.22*(texture2D(field,world.xz*.013).r-.5));
