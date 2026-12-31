@@ -98,15 +98,19 @@ export function lightCabin(car, cabin) {
           outgoingLight+=vec3(.004,.013,.021)+outgoingLight*.11;
           #include <opaque_fragment>`);
       };
-    } else if (mesh.geometry.attributes.finish) {
-      const compile = mat.onBeforeCompile.bind(mat);
-      const key = mat.customProgramCacheKey();
-      mat.customProgramCacheKey = () => key + '|windowLight';
-      mat.onBeforeCompile = (shader, renderer) => {
-        compile(shader, renderer);
-        cabinSurface(shader, car.finish.tunnel);
-      };
     }
+    // 车身饰件也带一套简化内饰，局部会穿过驾驶位网格。给整套座舱相同的深度优先级，
+    // 保持表针、镜片和内饰之间的遮挡顺序，不改变投影轮廓和车外阴影。
+    const compile = mat.onBeforeCompile.bind(mat);
+    const key = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => key + '|cabinDepth';
+    mat.onBeforeCompile = (shader, renderer) => {
+      compile(shader, renderer);
+      if (mesh.geometry.attributes.finish) cabinSurface(shader, car.finish.tunnel);
+      shader.vertexShader = shader.vertexShader.replace('#include <logdepthbuf_vertex>', `
+        #include <logdepthbuf_vertex>
+        gl_Position.z-=.12*(gl_Position.w-gl_Position.z);`);
+    };
   });
   return innerGlass(car);
 }

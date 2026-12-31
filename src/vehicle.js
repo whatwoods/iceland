@@ -166,7 +166,7 @@ export class Vehicle extends Motion {
               base+=diffuseColor.rgb*openSky*(reflectedLight.indirectDiffuse*.18+
                 fillTint*daylight*(.14+.22*belt+.14*direct));
               base*=mix(.62,1.,belt)*mix(1.,flakes,gloss);
-              vec3 coat=env*(.52+.48*smoothstep(-.46,.04,reflected.y));
+              vec3 coat=mix(env,vec3(dot(env,vec3(.25,.6,.15))),.55*inside)*(.52+.48*smoothstep(-.46,.04,reflected.y));
               outgoingLight=base*(1.-.54*fresnel)+coat*fresnel*(1.+.24*wetBody);` : lens ? `
               float redLens=step(.12,diffuseColor.r-2.*diffuseColor.g);
               outgoingLight*=1.-.61*redLens;
