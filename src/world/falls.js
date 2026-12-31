@@ -1,3 +1,4 @@
+import { fellPool } from './hero-kirkjufell.js';
 import { noise } from './site-mesh.js';
 import { canyon, canyonBank } from './falls-floor.js';
 export { canyon };
@@ -439,7 +440,6 @@ export function kirkjufellsfoss(m, s, fine, groundAt) {
         { drop: top - groundAt(at, step + 2), fine, layers: 1, throwOut: .7 + 1.5 * noise(seed + k, 35), spread: .9, volume: volume * (.75 + .45 * noise(seed + k, 36)),
           silt: .3, width: .35 });
     }
-    boil(m, x + .4 * (noise(seed, 37) - .5), z + 2.6, width * .8, 2.2, groundAt(x, z + 3) + .42, fine);
   };
   strand(-7.6, -4.6, 3.8, .9, 310);
   strand(-.8, -5.2, 5.8, 1.15, 330);
@@ -456,10 +456,9 @@ export function kirkjufellsfoss(m, s, fine, groundAt) {
   }
   m.grid(12, 14, (u, v) => {
     const x = (u - .5) * mix(18, 10, v) - .8, z = mix(-5.2, -36, v);
-    return [x, Math.max(groundAt(x, z) + .1, mix(b + h + .1, groundAt(0, -34) + .2, v)), z];
-  }, 0x789094, 47);
-  boil(m, -.8, -1, 10, 4.5, groundAt(0, 2) + .3, fine);
-  creek(m, groundAt, { calm: .72, from: -2, reach: 34, fine, center: (z) => -1 + 22 * ease(2, 34, z), width: (z) => mix(20, 11, ease(0, 22, z)) });
+    return [x, Math.max(groundAt(x, z) + .1, mix(b + h + .1, groundAt(0, -34) + .2, v)) - 2 * ease(.43, 1, v) - 1.1 * ease(.33, .50, Math.abs(u - .5)), z];
+  }, 0x789094, 82);
+  fellPool(m, groundAt);
 }
 
 export function dettifoss(m, s, fine, groundAt) {

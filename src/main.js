@@ -248,7 +248,7 @@ async function startGame() {
   land.lowDetail(profile === 'low');
   atmosphere(scene, env);
   const life = roadLife(scene, ground, env, jobs);
-  const sites = landmarks(scene, geo, env, jobs);
+  const sites = landmarks(scene, geo, env, jobs, ground, land.uniforms);
   const scenery = objects(scene, ground, jobs, env),
     particles = wake(scene, env);
   const detail = nearGround(scene, ground, env, jobs),

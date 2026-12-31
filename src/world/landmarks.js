@@ -16,6 +16,7 @@ import { gorge, gorgeBed, stackSurface } from './site-nature.js';
 import { craterLake, poolWaterGLSL } from './landmark-pools.js';
 import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { blackShore, hexagonsGLSL } from './hero-banks.js';
+import { bridgeEdge, fellGLSL } from './hero-kirkjufell.js';
 import { plungeMaterials } from './falls-face.js';
 import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
@@ -485,7 +486,7 @@ function* relic(m, { geometry, ends }) {
   geometry.dispose();
 }
 const isWater = (kind) => (kind >= 14 && kind <= 16) || kind === 46 || kind === 47 || kind >= 90;
-export function* makeSite(s, level, geo, model) {
+export function* makeSite(s, level, geo, model, ground) {
   const m = new LandmarkMesh(),
     fine = level === 2;
   const elev = (u, v) => geo.base(s.x + s.cs * u + s.sn * v, s.y + s.sn * u - s.cs * v);
@@ -495,6 +496,7 @@ export function* makeSite(s, level, geo, model) {
   if (s.type === 'waterfall') {
     base = Math.min(base, elev(0, h * 0.5 + 4), elev(0, h * 0.9 + 6), elev(0, h * 0.28 + 4));
     grownFalls[s.id]?.(m, s, fine, (u, v) => elev(u, v) - base);
+    if (s.id === 'kirkjufellsfoss' && ground) bridgeEdge(m, s, ground, base);
   } else if (['church', 'building', 'lighthouse'].includes(s.type)) {
     if (s.type === 'church') base = Math.min(base, elev(0, w * 0.34));
     if (s.id.endsWith('harbour')) base = quayBase;
@@ -710,7 +712,7 @@ const sprays = {
   skogafoss: { width: 55, length: 28, out: 5, height: 9.5, strength: .44 },
   seljalandsfoss: { width: 18, length: 32, out: 4, height: 13, strength: .85 },
   gullfoss: { width: 108, length: 14, out: 11, height: 9.5, strength: .8 },
-  kirkjufellsfoss: { width: 17, length: 10, out: -1, height: 2.6, strength: .7 },
+  kirkjufellsfoss: { width: 17, length: 8, out: -1, height: 1.92, strength: .39, lift: 1.37 },
   svartifoss: { width: 6, length: 10, out: -8, height: 4, strength: .7 },
   hengifoss: { width: 16, length: 18, out: -8, height: 10, strength: .7 },
   dettifoss: { width: 92, length: 34, out: 10, height: 10.6, strength: .48 },
@@ -781,13 +783,16 @@ function reliefMaterial({ uniforms, vertexShader }, surface) {
       }`,
   });
 }
-export function landmarks(scene, geo, env, jobs) {
+export function landmarks(scene, geo, env, jobs, ground, land) {
   const material = siteMaterial(env),
     root = new T.Group(),
     mist = mistGeometry(env),
     plume = plumeGeometry(env);
   const plunge = plungeMaterials(material);
   const columns = reliefMaterial(material, hexagonsGLSL);
+  const fell = reliefMaterial(material, fellGLSL);
+  const { lakeMirror, mirrorMatrix, mirrorValid, mirrorHeight, reflecting } = land;
+  fell.uniforms = { ...material.uniforms, lakeMirror, mirrorMatrix, mirrorValid, mirrorHeight, reflecting };
   const stacks = new T.ShaderMaterial({
     uniforms: material.uniforms, vertexShader: material.vertexShader,
     vertexColors: true, side: T.DoubleSide,
@@ -932,7 +937,7 @@ export function landmarks(scene, geo, env, jobs) {
           (function* () {
             for (const lod of !slot.mesh && !slot.model && s.type !== 'relic' && level === 2 ? [1, 2] : [level]) {
               if (slot.token !== token) return;
-              const asset = yield* makeSite(s, lod, geo, slot.model);
+              const asset = yield* makeSite(s, lod, geo, slot.model, ground);
               if (slot.token !== token) {
                 asset.geometry.dispose();
                 return;
@@ -940,7 +945,8 @@ export function landmarks(scene, geo, env, jobs) {
               if (!slot.mesh) {
                 const river = s.id === 'skogafoss' || s.id === 'dettifoss' || s.id === 'fjadrargljufur';
                 const solid = s.type === 'sea_stack' ? stacks : s.type === 'columns' ? columns : slot.paint || material;
-                slot.mesh = new T.Mesh(asset.geometry, river ? plunge : [solid, water]);
+                const cascade = s.id === 'kirkjufellsfoss';
+                slot.mesh = new T.Mesh(asset.geometry, river ? plunge : cascade ? [fell, plunge[1]] : [solid, water]);
                 slot.mesh.layers.enable(3);
                 if (['church', 'building', 'lighthouse'].includes(s.type)) slot.mesh.layers.enable(1);
                 root.add(slot.mesh);
@@ -1001,7 +1007,7 @@ export function landmarks(scene, geo, env, jobs) {
           if (falls >= plume.at.count) continue;
           const spray = { width: Math.min(150, s.size.width_m) * .9, length: h * .5, out: h * .12, height: h * .2, strength: .8, ...sprays[s.id] };
           const base = Math.min(geo.base(s.x, s.y), geo.base(s.x + s.sn * (h * 0.9 + 6), s.y - s.cs * (h * 0.9 + 6)));
-          plume.at.setXYZW(falls, s.x + s.sn * spray.out, base + .3, -s.y + s.cs * spray.out, s.id === 'skogafoss' ? 1 : 0);
+          plume.at.setXYZW(falls, s.x + s.sn * spray.out, base + (spray.lift ?? .3), -s.y + s.cs * spray.out, s.id === 'skogafoss' ? 1 : 0);
           plume.shape.setXYZW(falls, spray.width / 2, spray.length, spray.height, spray.strength);
           plume.axis.setXY(falls++, s.cs, s.sn);
           continue;

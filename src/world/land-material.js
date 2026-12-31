@@ -5,6 +5,7 @@ import { apronPaintGLSL } from './airport-apron.js';
 import { fallsDesertGLSL } from './falls-ground.js';
 import { basaltGLSL } from './basalt.js';
 import { localSunlightGLSL } from './sunlight.js';
+import { fellSlope } from './hero-kirkjufell.js';
 import { mountainLightGLSL } from './mountain-light.js';
 import { mineralPools } from './geothermal.js';
 import { meadowGLSL, meadowLowTerrain } from './meadow-ground.js';
@@ -432,6 +433,7 @@ void main(){
    float ledge=smoothstep(.017,.105,slope)*smoothstep(.25,.77,.43*(1.-plant)+.79*seam+pocket+grain+.74*cut);
    float basalt=1.-volcanicProvinces(xy).x;
    // 东峡湾的缓阶积土留草，台阶前缘露出成层玄武岩。
+   ${fellSlope}
    float terraces=fjordCoast*smoothstep(26.,110.,dist);
    if(terraces>.001){
      float lip=sin(.119*bed+2.8*pocket+2.1*cut)*(1.-smoothstep(5.,14.,span));
