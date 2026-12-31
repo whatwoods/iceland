@@ -151,8 +151,8 @@ uniform vec2 wavePhase[8];
 const mat2 windBasis=${rotation(patterns[4])},frontBasis=${rotation(patterns[5])};
 struct Waves{vec2 tilt;float rough,crest;};
 // 返回坡度、被抹掉的坡度方差、浪尖（0 谷 1 尖）。
-vec4 waveTile(vec2 q,vec2 dx,vec2 dy){
- vec4 s=textureGrad(photoResponse,vec3(q,${waveLayer}.),dx,dy);
+vec4 seaTile(vec2 q,float lod){
+ vec4 s=textureLod(photoResponse,vec3(q,${waveLayer}.),lod);
  vec2 tilt=(s.rg*2.-1.)*${reach};
  return vec4(tilt,max(0.,s.b*${(reach * reach).toFixed(4)}-dot(tilt,tilt)),clamp((s.a-.502)*2.008,0.,1.));
 }
@@ -164,26 +164,27 @@ vec4 fadeWave(vec4 tile,float fade){
  return mean;
 }
 // p 是离渲染原点的米数，wavePhase 是各尺度原点所在的相位。
-// 三个尺度各按自己主波长的色散关系走，细波再叠一层斜着走的，看不出是一张图在平移。
+// 三个尺度各按自己主波长的色散关系走。
 // strength 三个分量是涌浪、风浪、细波的轻重。像素盖过半块贴图时只剩方差，不再取图。
 Waves waterWaves(vec2 p,vec2 dx,vec2 dy,vec3 strength,float t){
- const mat2 A=${rotation(patterns[0])},B=${rotation(patterns[1])},C=${rotation(patterns[3])};
+ const mat2 A=${rotation(patterns[0])},B=${rotation(patterns[1])};
  float px=max(length(dx),length(dy));
- vec4 a=px<90.?fadeWave(waveTile(A*p/211.+wavePhase[0]-vec2(fract(t*.047),0.),A*dx/211.,A*dy/211.),smoothstep(57.,90.,px)):stillTile;
+ // 三层浪共用屏幕足迹，在掠射角保留横向起伏。
+ float lod=log2(max(.0001,max(min(length(dx),length(dy)),px*.39))*float(textureSize(photoResponse,0).x));
+ vec4 a=px<90.?fadeWave(seaTile(A*p/211.+wavePhase[0]-vec2(fract(t*.047),0.),lod-7.72),smoothstep(57.,90.,px)):stillTile;
  vec2 tilt=(a.xy*A)*strength.x;
  float rough=a.z*strength.x*strength.x,crest=a.w*.55;
  vec4 b=stillTile;
  if(px<20.){
-   b=fadeWave(waveTile(B*p/43.+wavePhase[1]-vec2(fract(t*.105),.31),B*dx/43.,B*dy/43.),smoothstep(12.,20.,px));
+   b=fadeWave(seaTile(B*p/43.+wavePhase[1]-vec2(fract(t*.105),.31),lod-5.43),smoothstep(12.,20.,px));
    tilt+=(b.xy*B)*strength.y;
  }
  rough+=b.z*strength.y*strength.y;crest+=b.w*.45;
 #if LOW_TERRAIN != 1
  if(px<2.6){
-   vec4 c=waveTile(A*p/7.3+wavePhase[2]-vec2(fract(t*.23),.12),A*dx/7.3,A*dy/7.3);
-   vec4 d=waveTile(C*p/4.7+wavePhase[3]-vec2(fract(t*.29),.57),C*dx/4.7,C*dy/4.7);
-   float fade=smoothstep(1.45,2.6,px);
-   vec4 fine=fadeWave(vec4(((c.xy*A)+(d.xy*C))*.707,.5*(c.z+d.z),.5),fade);
+   vec4 c=seaTile(A*p/7.3+wavePhase[2]-vec2(fract(t*.23),.12),lod-2.87);
+   vec4 fine=fadeWave(c,smoothstep(1.45,2.6,px));
+   fine.xy=fine.xy*A;
    tilt+=fine.xy*strength.z;rough+=fine.z*strength.z*strength.z;
  }else
 #endif

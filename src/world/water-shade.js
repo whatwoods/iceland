@@ -53,30 +53,6 @@ vec2 riverNature(RiverGrid grid,out vec2 bed,out vec2 flow){
  bed=streamType(w+.04,water,mud);
  return streamType(w*1.16,water,mud);
 }
-// 流向逐格不同，三角格上每个顶点各按自己的流向旋转、推移，再按重心坐标混合。
-vec4 riverWaves(vec2 p,RiverGrid grid,vec2 dx,vec2 dy,vec2 flow,float t,out float streak){
- const float size=34.;
- vec2 home=wavePhase[6],q=(p+home)/size,s=q+(q.x+q.y)*.36602540,i=floor(s),f=s-i;
- vec2 mid=f.x>f.y?vec2(1.,0.):vec2(0.,1.);
- vec3 w=vec3(1.-max(f.x,f.y),abs(f.x-f.y),min(f.x,f.y));
- w=w*w*w;w/=w.x+w.y+w.z;
- vec4 sum=vec4(0.);streak=0.;
- for(int k=0;k<3;k++){
-  float share=k==0?w.x:k==1?w.y:w.z;
-  if(share<.02)continue;
-  vec2 c=i+(k==0?vec2(0.):k==1?mid:vec2(1.)),corner=(c-(c.x+c.y)*.21132487)*size;
-  vec2 run=riverFlow(riverCode(grid,corner-home+origin),flow),side=vec2(-run.y,run.x);
-  vec2 key=c+wavePhase[7];
-  vec2 r=p+home-corner,shift=fract(key*vec2(.618,.381)+key.yx*.27);
-  mat2 M=mat2(run.x,side.x,run.y,side.y);
-  // 顺流拉长一倍半：急水面的波纹是一绺一绺的。
-  vec2 st=(M*r)/vec2(5.2,3.3);
-  vec4 a=waveTile(st+shift-vec2(fract(t*.33),0.),M*dx/vec2(5.2,3.3),M*dy/vec2(5.2,3.3));
-  sum+=share*vec4(a.xy*M,a.zw);
-  streak+=share*textureGrad(photoGround,vec3((M*r)/vec2(9.,2.6)+shift-vec2(fract(t*.19),0.),10.),M*dx/vec2(9.,2.6),M*dy/vec2(9.,2.6)).r;
- }
- return sum;
-}
 // 露出水面的砾石滩（0 到 1），水道图见 braids.js。冰川河在平原上摊开，用原尺寸；小溪在百米格里也占一格宽，
 // 缩小两倍半，把它收成几股浅水。barRise 是滩离水道多远：越远越高越干。waterEdge 是离水边的米数。
 float barRise=0.,waterEdge=-32.;
@@ -174,13 +150,36 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  w.silt*=1.-glacierAt.x;w.channel*=1.-glacierAt.x;
  float open=w.sea*(1.-w.inland)*(1.-w.calm),river=w.channel*w.inland,lake=w.inland*(1.-w.channel);
  float streak=.5,streamMix=0.,gust=.5;
+ // 高地冰川河的石脊仍被薄水盖住。沿用水道图，不让浅滩改变干湿边界。
+ float ridge=0.,riffle=.5;
+ float melt=river*w.silt*smoothstep(130.,210.,local.y);
+ if(melt>.01){
+   int cell=int(w.grid.f.x>.5)+2*int(w.grid.f.y>.5);
+   vec2 border=abs(w.grid.f-.5);
+   float join=smoothstep(.0,.052,min(border.x,border.y))*step(.5,w.grid.code[cell]);
+   vec2 bank=textureLod(field,p*.027+fract(mod(anchor,1000.)*.027),1.4).ra-.5;
+   vec3 bar=braidCell((xy-vec2(500000.,400000.)+bank*3.7)*5.2,w.grid.way[cell],dx*5.2,dy*5.2);
+   ridge=melt*join*smoothstep(2.5,9.,(bar.x*255.-128.)*.25)*(1.-.62*bar.y);
+   w.shallow*=1.-.96*ridge;
+ }
  Waves waves;
 #if LOW_TERRAIN != 1
- streamMix=smoothstep(.28,.54,river)*(1.-smoothstep(1.55,2.2,px));
- if(streamMix>.001){
-   vec4 a=riverWaves(p,w.grid,dx,dy,w.flow,seconds,streak);
-   float k=(.36+1.32*smoothstep(.006,.06,w.steep))*(.75+.5*macro.r);
-   waves=Waves(a.xy*k,a.z*k*k+.002,a.w);
+ // 水道格交界淡入连续的底波，格内短波和泡沫共用流向与足迹。
+ if(river>.28&&px<2.2){
+   vec2 border=abs(w.grid.f-.5);
+   streamMix=smoothstep(.28,.54,river)*(1.-smoothstep(1.55,2.2,px))*smoothstep(.0,.035,min(border.x,border.y));
+   vec2 run=w.flow;
+   mat2 M=mat2(run.x,-run.y,run.y,run.x);
+   vec2 center=gridOrigin-origin+(vec2(w.grid.base)+step(.5,w.grid.f)+.5)*400.;
+   vec2 track=M*(p-center);
+   float lod=log2(max(.001,px)*float(textureSize(photoResponse,0).x));
+   vec4 a=seaTile(track/vec2(3.6,2.9)-vec2(fract(seconds*.33),0.),lod-1.82);
+   streak=textureLod(photoGround,vec3(track/vec2(9.,2.6)-vec2(fract(seconds*.19),0.),10.),lod-2.3).r;
+   vec2 drift=p*.17+fract(mod(anchor,100.)*.17);
+   vec4 rip=textureLod(field,drift-run*seconds*.13,clamp(log2(max(.001,px)*5.),0.,7.));
+   riffle=mix(.5,rip.a,streamMix);
+   float k=(.46+1.32*smoothstep(.006,.06,w.steep))*(.75+.5*macro.r);
+   waves=Waves((a.xy*M)*k+(rip.ra-.5)*(.087+.15*ridge),a.z*k*k+.002,a.w);
  }
 #endif
  if(streamMix<.999){
@@ -300,6 +299,11 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  // 浑水流急，水面碎，朝着人的小坡面多，映天的少。
  F*=1.-.35*w.silt-.45*turbid;env=mix(env,dot(env,vec3(.27,.61,.12))*vec3(1.03,1.,.92),.8*turbid);
  vec3 c=sqrt(mix(squared(body),squared(env),F));
+ if(river>.1){
+   float crest=smoothstep(.24,.76,riffle);
+   c*=1.+river*(.155*(crest-.5)+.13*(streak-.5)-.05*melt);
+   c=mix(c,illuminate(vec3(.19,.185,.16)*(.60+.45*riffle),light,visibility),ridge*(.75-.14*crest));
+ }
  // 太阳低的时候，太阳周围那团亮天也映在水上，铺成比日光本身宽得多的一片暖色。
  float path=sunGlitter(V,sun,tilt,rough);
  if(gold>.01)path+=.34*gold*sunGlitter(V,sun,tilt*.6,rough+.035);
