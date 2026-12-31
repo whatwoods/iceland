@@ -96,7 +96,9 @@ vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
  float cover=(1.-smoothstep(-.40,.32,edge))*reach;
  float wet=1.-smoothstep(-.2,1.45+.72*(pool.a-.5),edge);
  // 砂砾层的实测高度留下零星突石。底石才随折射偏移，露头和背水涡始终锚在原地。
- vec4 bar=textureGrad(photoGround,vec3(q*.109,9.),dx*.109,dy*.109);
+ // 河面上的三层贴图共用像素足迹，避免掠视时逐层重复各向异性过滤。
+ float lod=log2(max(.001,px)*float(textureSize(photoGround,0).x));
+ vec4 bar=textureLod(photoGround,vec3(q*.109,9.),lod-3.4);
  float barTop=smoothstep(.76,.95,bar.a);
  float channel=smoothstep(-.12,2.8,-edge+.6*(pool.a-.5));
  float depth=(.045+.48*channel)*(.52+.95*pool.r);
@@ -112,12 +114,12 @@ vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
    wave=textureGrad(field,current*k-vec2(fract(seconds*.21),0.),dx*k,dy*k);
    // 短波和气泡顺流越过长波，显式足迹避免折射把河床的 mip 冲糊。
    vec2 scale=vec2(.35,.65);
-   lace=textureGrad(photoGround,vec3(current*scale-vec2(fract(seconds*.34),0.)+.042*(wave.ar-.5),10.),dx*scale,dy*scale).rgb;
+   lace=textureLod(photoGround,vec3(current*scale-vec2(fract(seconds*.34),0.)+.042*(wave.ar-.5),10.),lod-1.).rgb;
    slope=((wave.ra-.5)*vec2(.39,.47)+(lace.br-.5)*vec2(.15,.145)*detail)*(.80+.63*shoal);
    wake=carWake(pos.xz);
  }
  vec2 uv=(q+slope*depth*.65)*.225+(pool.ar-.5)*.055;
- vec3 rock=textureGrad(photoGround,vec3(uv,2.),dx*.225,dy*.225).rgb;
+ vec3 rock=textureLod(photoGround,vec3(uv,2.),lod-2.47).rgb;
  rock=mix(rock,bar.rgb,smoothstep(.45,.72,pool.a)*.58);
  rock=max(vec3(.042),rock*1.26-.086)*mix(vec3(.76,.74,.70),vec3(.65,.595,.51),wet);
  vec3 result=mix(bed,illuminate(rock,max(.12,sun.y),1.),shingle);
@@ -137,7 +139,7 @@ vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
  water=sqrt(mix(water*water,sky*sky,fresnel));
  float flash=pow(max(0.,dot(N,normalize(V+sun))),mix(56.,310.,detail));
  water+=vec3(1.,.94,.82)*daylight*(1.-.95*cloud)*step(.01,sun.y)*flash*(.09+.68*detail);
- // 水面穿过石顶，迎水缘和背水面各留一小片破碎的泡沫。
+ // 水面穿过石顶，在露头边缘留下破碎的泡沫。
  float obstacle=smoothstep(.81,.94,bar.a)*shoal;
  float froth=shoal*smoothstep(.47,.76,.50*wave.a+.50*lace.b)*(.40+.60*barTop);
  float amount=max(wake.z*.83,max(froth,obstacle*.74));
@@ -155,7 +157,7 @@ vec3 fordWater(vec3 bed,vec3 pos,vec3 V){
  vec2 shape=fordShape(q.x,q.y);
  return fordColor(bed,pos,V,q,shape.x-shape.y);
 }
-// 完全淹没的像素不需要先画一遍地面。两侧混合带仍走正常材质。
+// 水面和湿砾完全覆盖处无需先画一遍地面。冬季岸边要保留积雪。
 float carContact(vec3 pos);
 bool fordInterior(vec3 pos,float altitude,out vec4 color){
  vec2 rel=pos.xz-fordCenter;
@@ -163,10 +165,11 @@ bool fordInterior(vec3 pos,float altitude,out vec4 color){
  vec2 q=fordCourse(rel);
  if(abs(q.x)>36.||abs(q.y)>14.)return false;
  vec2 shape=fordShape(q.x,q.y);
- if(shape.x>shape.y-.4)return false;
+ if(shape.x>shape.y+(winter>0.?-.4:.8))return false;
  vec3 V=normalize(cameraPosition-pos);
  vec3 c=fordColor(vec3(0.),pos,V,q,shape.x-shape.y)*carContact(pos);
- vec3 extra=toScene(vec3(.17,.195,.18))*headLight(pos,vec3(0.,1.,0.),.12);
+ vec3 extra=vec3(0.);
+ if(headK.x>.001)extra=toScene(vec3(.17,.195,.18))*headLight(pos,vec3(0.,1.,0.),.12);
  c=haze(c,-V,length(cameraPosition-pos),altitude);
  color=vec4(finishColor(c,extra*airTransmit),1.);
  return true;
