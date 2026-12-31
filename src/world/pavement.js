@@ -288,7 +288,9 @@ export function pavement(scene, world, jobs, climate) {
     // 最高桥面也高于冰点且没有积雪、吹雪或湿膜时，整张网格都不需要冰雪与倒影。
     const dry = noFord && uniforms.wetness.value === 0 && wx.y === 0 && wx.w < .03 &&
       wx.x - .0065 * geometry.userData.highest > 3.5;
-    if (material.defines.NO_FORD !== noFord || material.defines.DRY_ROAD !== dry) {
+    const winter = uniforms.winter.value > .5;
+    if (material.defines.NO_FORD !== noFord || material.defines.DRY_ROAD !== dry || material.defines.WINTER_ROAD !== winter) {
+      material.defines.WINTER_ROAD = winter;
       material.defines.NO_FORD = noFord;
       material.defines.DRY_ROAD = dry;
       material.needsUpdate = true;

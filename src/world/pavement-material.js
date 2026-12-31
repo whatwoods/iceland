@@ -140,7 +140,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   N=dot(N,N)>1e-18?normalize(N):vec3(0.,1.,0.);
   bool soffit=N.y<-.3 && (deck>.5 || (v.z>1.9 && v.z<2.4));
   if(soffit){v.z=2.;drivable=false;}
-  if(drivable){
+  if(drivable || (earth&&winter>.5)){
     across=cross(dFdy(local),N)*dFdx(v.x)+cross(N,dFdx(local))*dFdy(v.x);
     across/=max(length(across),.000001);
   }
@@ -403,6 +403,9 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   }
   // 地表温差上限为 0.8℃，超过 2℃ 时无法结冰。已积的雪和吹雪仍然单独保留。
   float cover_=0.,ice=0.;
+  #ifdef WINTER_ROAD
+  float icyTrack=0.;
+  #endif
   #ifndef DRY_ROAD
   if(roadWx.y>0. || roadWx.w>=.03 || roadWx.x-.0065*local.y-1.5*deck<=2.){
     vec2 anchor=origin-vec2(500000.,400000.);
@@ -424,6 +427,66 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
     float snowing=smoothstep(.02,.35,roadWx.y)*exposed;
     // 路基土坡也走这一段，否则只剩按气温撒的硬边雪斑，像撕碎的纸。
     if(snowing>0.&&(earth||(v.z<1.5&&v.z>=-.4))){
+      #ifdef WINTER_ROAD
+      // 车辙随贯通里程走，横向细沟只在轮胎留下的压实面上出现。
+      vec4 ribbon=texture2D(field,q*vec2(.185,.009)+.035*(shoulder-.5));
+      vec4 grit=texture2D(field,q*vec2(.39,.069)+.031*(streak.ra-.5));
+      vec2 clumpUV=tile*.342+.009*aggregate.ra;
+      vec4 crumbs=texture2D(field,clumpUV);
+      float brokenEdge=crumbs.a-.5+.64*(chips-.5);
+      float clod=smoothstep(.46,.74,crumbs.a+.37*(crumbs.r-.5)+.42*grain);
+      float shade=textureGrad(field,clumpUV+vec2(.009,.004),gx*.342,gy*.342).a-crumbs.a;
+      float crystals=relief-.5;
+      float salt=.58*crystals+.37*grain+.31*brokenEdge+.34*(grit.a-.5);
+      float outM=(side_-1.)*halfRoad;
+      float cut=clamp(.5+.82*salt+.32*(chips-.5),0.,1.);
+      float slopeSnow=0.;
+      if(side_<1.){
+        float lane=q.x-laneCenter;
+        float toe=abs(lane+.091*(repair-.5)+.062*(shoulder-.5))-.76;
+        float gap=abs(toe);
+        float width=.212+.135*(ribbon.a-.5)+.10*(repair-.5);
+        float aa=min(.19,.6*roadWidth*halfRoad);
+        float pressed=wear*(1.-smoothstep(.044,width+.14+aa,gap));
+        float edge=gap-width-.15*brokenEdge-.144*(grit.a-.5);
+        float slush=wear*(1.-smoothstep(-.11-aa,.079+aa,edge));
+        float ridge=wear*(1.-smoothstep(.014,.178+aa,abs(edge-.085)))*(.26+.74*clod);
+        float frost=smoothstep(.25,.71,.46*ribbon.a+.32*grit.a+.22*shoulder+.32*salt);
+        // V 形胎块两侧错位。单个像素盖住一节时渐隐，纵沟还可以看见。
+        float rubber=toe-.105-.035*(repair-.5);
+        float block=fract((q.y+.65*abs(rubber)+.015*step(0.,rubber))*10.5);
+        float lug=smoothstep(.12,.23,block)*(1.-smoothstep(.76,.88,block));
+        float rail=1.-smoothstep(.10,.27,abs(fract(rubber*21.+.5)-.5));
+        float imprint=(1.-smoothstep(.085,.122+aa,abs(rubber)))*wear;
+        float printDepth=imprint*(.21+.26*frost)*(lug*(1.-smoothstep(.029,.103,pixel))+.7*rail*(1.-smoothstep(.005,.038,aa)));
+        float loose=ridge*(.72+.56*cut);
+        float depth=mix(.83,.21+.34*frost,slush)+.106*(ribbon.a-.5)+.21*salt+.108*brokenEdge;
+        cover_=mix(cover_,clamp(depth+.19*loose-.21*printDepth,0.,1.),snowing);
+        vec3 powder=vec3(.757,.776,.795)*(1.+.23*salt+.055*(grit.a-.5));
+        packedSnow=mix(powder,vec3(.604,.613,.619)*(.83+.35*cut),pressed);
+        packedSnow*=1.-.45*printDepth+.13*loose-.23*shade*(.32+ridge);
+        slopeSnow=sign(lane)*sign(toe)*sideSign*(ridge*clamp((edge-.10)*18.,-1.,1.)*.21-.056*pressed);
+        c*=.81+.28*cut;
+        icyTrack=pressed*(.31+.69*frost)*(1.-.55*printDepth);
+        ice=0.;
+      }
+      if(side_>.80){
+        float margin=smoothstep(.80,1.,side_);
+        // 风削出陡的内壁和长的背风坡，雪檐沿路时断时续。
+        float lip=outM-.27-.47*(repair-.5)-.34*(shoulder-.5)-.16*brokenEdge-.17*(ribbon.a-.5);
+        float bank=smoothstep(-.47,.02,lip)*(1.-smoothstep(.06,.96,lip));
+        float wall=smoothstep(-.37,-.16,lip)*(1.-smoothstep(-.14,.02,lip));
+        float heap=bank*(.31+.47*shoulder+.46*clod);
+        slopeSnow=mix(slopeSnow,sign(v.x)*(.34*heap*smoothstep(.0,.22,lip)-wall*(.29+.52*clod)),margin);
+        float overhang=1.-smoothstep(.0,.062,abs(lip+.043+.056*(grit.r-.5)));
+        float niche=1.-smoothstep(.0,.092,abs(lip+.16+.09*(grit.r-.5)));
+        vec3 bankSnow=vec3(.79,.82,.845)*(1.+.085*heap+.23*salt+.14*overhang-.17*niche-.43*shade*bank);
+        cover_=mix(cover_,max(cover_,snowing*clamp(.91+.12*heap+.15*salt-.21*niche,.42,1.)),margin);
+        packedSnow=mix(packedSnow,bankSnow,margin);
+      }
+      vec2 granules=(aggregate.rb-.5)*.33+(crumbs.ba-.5)*.31;
+      Nd=normalize(N+across*(slopeSnow+.22*shade)+vec3(granules.x,0.,-granules.y));
+      #else
       if(side_>.9){
         // 铲雪推到路肩的雪垄和风吹的雪条：沿路拉长、起伏有阴影，低处露出碎石和枯草。
         vec2 along=vec2(v.y,side_*halfRoad*sign(q.x));
@@ -478,6 +541,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
         packedSnow*=.96+.15*(aggregate.a-.5)+(.108+.20*sunward*clamp(rim*38.,-1.,1.))*pile;
         cover_=mix(cover_,1.,clamp(pile*snowing,0.,1.));
       }
+      #endif
       // 院落尽头没有贯通的车辙。压实的车道逐渐被与田野同色的新雪掩埋。
       if(terminal>0.){
         cover_=max(cover_,terminal*snowing);
@@ -486,7 +550,8 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
     }
     c=mix(c,packedSnow,cover_);
     float blown=exposed*groundDrift(p,anchor,dist);
-    c=mix(c,vec3(.83,.865,.885),blown*.72);cover_=max(cover_,blown*.72);Nd=normalize(mix(Nd,N,cover_*(side_>1.?.15:.8)));
+    c=mix(c,vec3(.83,.865,.885),blown*.72);cover_=max(cover_,blown*.72);
+    if(winter<.5)Nd=normalize(mix(Nd,N,cover_*(side_>1.?.15:.8)));
   }
   #endif
   if(v.z>1.5 && v.z<2.4){
@@ -578,7 +643,21 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
 
   vec3 outdoor=illuminate(c,mix(diffuse,max(0.,(dot(N,sun)+.30)/1.30),cover_),visibility)+apronLight;
   // 压实的路面雪比野地的新雪灰一些，按路面本身的朝向打光。
-  if(exposed>0. && cover_>0.)outdoor=mix(outdoor,snowLight(c*(.90+.06*terminal),outdoor,normalize(mix(N,Nd,.25)),visibility,1.),cover_);
+  if(exposed>0. && cover_>0.)outdoor=mix(outdoor,snowLight(c*(.90+.06*terminal),outdoor,normalize(mix(N,Nd,.25+.55*winter)),visibility,1.),cover_);
+  #ifdef WINTER_ROAD
+  if(icyTrack>.001){
+    vec3 face=normalize(mix(N,Nd,.46));
+    float f=1.-clamp(dot(face,V),0.,1.);
+    vec3 R=reflect(-V,face);
+    vec3 reflected=horizonColor(R)*(.54+.43*daylight);
+    float glint=max(0.,dot(R,sun));
+    glint*=glint;glint*=glint;glint*=glint;glint*=glint;glint*=glint;
+    float facets=smoothstep(.40,.73,aggregate.a+.48*grain);
+    reflected+=vec3(.99,.86,.67)*glint*visibility*(1.-cloud)*daylight*(.42+2.8*facets);
+    reflected*=.74+.64*facets;
+    outdoor=mix(outdoor,reflected,icyTrack*(.25+.62*f*f*f)*(1.-contactShadow));
+  }
+  #endif
   if(tunnel){
     // 顶灯按实际里程每 12 米一盏。洞口越远，外光越弱。
     float lampDistance=mod(v.y+6.,12.)-6.;
