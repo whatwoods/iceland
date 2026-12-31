@@ -81,6 +81,11 @@ export function cutHay(x, y) {
 
 // 地面和草簇共用同一套底色。
 export const turfGLSL = `
+// 草茎在斜射光下相互遮挡，叶片和茎下的地面共用一个衰减。
+vec3 canopyShade(float sunHeight,float cloudiness){
+ float overcast=smoothstep(.31,.71,cloudiness);
+ return mix(vec3(1.-.19*(1.-smoothstep(.13,.38,sunHeight))),vec3(1.097,1.052,1.),overcast);
+}
 float parcelSeed(ivec2 id){
  uint n=(uint(id.x)*1103515245u)^(uint(id.y)*12345u);
  n=(n^(n>>16))*2246822519u;
@@ -162,9 +167,14 @@ vec3 turfTone(vec2 xy,float colony,float exposed,vec2 habitat,float worked,float
    if(fine>0.)soil=mix(soil,textureLod(soilCache,soilAddress(0,xy,vec2(0.)),0.),fine);
    dry=smoothstep(-.054,.064,soil.r-soil.g);
    vec3 leaf=soil.rgb*mix(vec3(1.),vec3(1.17,.85,.61),soil.a*autumn);
-   // 正午俯看冠层时可见的暗根更多，补回一部分散射光。
-   float scatter=(.06+.15*smoothstep(.21,.55,sun.y))*(1.-smoothstep(.38,.78,cloud));
-   return leaf*vec3(.97,1.025,1.)*(1.+scatter*(1.-smoothstep(7.,14.,dist)));
+   // 近处叶片单独受光，低太阳下保留透光的亮边。
+   float highSun=smoothstep(.19,.48,sun.y);
+   float overcast=smoothstep(.38,.78,cloud);
+   float scatter=mix(.075,-.045,highSun)-.126*overcast;
+   // 风雨里叶面仍有漫反射，茎下湿土吸光更多。
+   float fringe=mix(.093,-.055+.123*wetness,overcast)*smoothstep(4.,9.,dist)*(1.-smoothstep(14.,23.,dist));
+   leaf*=mix(vec3(1.),canopyShade(sun.y,cloud),soil.a);
+   return leaf*vec3(.99,1.,.99)*(1.+fringe+scatter*(1.-smoothstep(6.,13.,dist)));
  }
  // 低档与首屏没有环形缓存，用同一套植被类型估色。
  dry=smoothstep(.17,.86,textureLod(field,xy*.0068,1.).r);
@@ -217,12 +227,15 @@ void pressTownSnow(inout vec3 base,inout float snow,vec3 mapped,float cover,floa
 vec3 townYard(vec2 point,vec3 mapped,vec3 gravel,vec3 aerial,float grit,float wear,float yardCover,float eyeDistance){
  float green=(aerial.g-aerial.r)/max(.11,aerial.g+aerial.r);
  float lawn=smoothstep(.19,.72,.29+.43*yardCover+green*1.65);
+ // 首都住宅街区的空白地块按草坪处理，测绘过的街道与步道仍优先。
+ float residential=1.-smoothstep(1350.,1900.,distance(point,vec2(357000.,408000.)));
+ lawn=max(lawn,residential);
  float stone=dot(gravel,vec3(.28,.55,.17));
  // 村镇硬地由压实灰砾和细土组成。保留影像中偏绿的院子与空地。
  vec3 aggregate=mix(vec3(.26,.26,.246),vec3(.46,.443,.405),clamp(.73*stone+.64*grit-.12,0.,1.));
  aggregate*=.88+.22*wear;
  float tufts=clamp(.64*yardCover+.24*grit+.32*(wear-.24),0.,1.);
- vec3 turf=mix(vec3(.205,.257,.171),vec3(.361,.378,.258),tufts)*(.85+.23*grit+.14*stone);
+ vec3 turf=mix(vec3(.347,.398,.208),vec3(.50,.495,.285),tufts)*(.85+.23*grit+.14*stone);
  // 修剪过的草坪仍有顺风的浅纹和枯茬。用地表纹理打散米级航空影像的色块。
  if(eyeDistance<340. && lawn+mapped.r>.01 && mapped.g+mapped.b<.99){
    vec4 stems=texture(field,windBed*(point-origin)+fract(windBed*origin)+(gravel.rg-.35)*.091);
@@ -230,11 +243,12 @@ vec3 townYard(vec2 point,vec3 mapped,vec3 gravel,vec3 aerial,float grit,float we
    turf*=mix(vec3(1.),mix(vec3(.87,.90,.89),vec3(1.09,1.06,1.02),stubble),1.-smoothstep(100.,340.,eyeDistance));
    turf*=1.+(.26*(stems.g-.5)+.19*(stems.a-.5))*(1.-smoothstep(70.,340.,eyeDistance));
  }
+ turf*=mix(vec3(1.),vec3(1.55,1.47,1.24),residential);
  vec3 c=mix(aggregate,turf,lawn)*(1.-dot(mapped,vec3(1.)));
  vec3 asphalt=mix(vec3(.188,.197,.204),vec3(.291,.301,.301),grit)*(.83+.24*wear);
- vec3 path=mix(vec3(.345,.343,.329),vec3(.465,.453,.416),grit)*(.87+.27*stone);
+ vec3 path=mix(vec3(.67,.67,.64),vec3(.84,.827,.8),grit)*(.87+.27*stone);
  c+=turf*mapped.r+asphalt*mapped.g+path*mapped.b;
- return surveyColor(c,aerial,.14+.23*smoothstep(60.,450.,eyeDistance));
+ return surveyColor(c,aerial,(1.-residential)*(.14+.23*smoothstep(60.,450.,eyeDistance)));
 }
 `;
 

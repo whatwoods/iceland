@@ -66,7 +66,7 @@ vec3 uplandShingle(vec3 gravel,float amount,float broad,vec4 chips,float stone,f
  float grain=chips.a;
  float bank=smoothstep(.13,2.3,edge+.64*(grain-.5));
  float sorted=smoothstep(.27,.72,.58*broad+.42*grain+.21*(stone-.38));
- vec3 dry=mix(vec3(.303,.295,.280),vec3(.429,.412,.381),sorted);
+ vec3 dry=mix(vec3(.39,.398,.404),vec3(.556,.558,.55),sorted);
  // 细砾沿水流分选，高频用原来的颗粒通道。中远景按像素覆盖面积自然变平。
  float rough=.86+.28*stone+.19*grain+.59*(chips.b-.5)+.21*(chips.g-.37);
  return mix(gravel,dry*rough*(.88+.12*bank),amount);
@@ -409,56 +409,35 @@ void main(){
  tileFootprints(uvLocal,origin,mat2(.8,.6,-.6,.8),macro,middle,dist,groundUV,rockUV);
  float hillside=smoothstep(.004,.055,slope)*(1.-smoothstep(4000.,9500.,dist))*bare;
  if(hillside>.002){
-   vec2 up=vec2(-landNormal.x,landNormal.z);
-   up*=inversesqrt(max(.00001,dot(up,up)));
    vec2 q=uvLocal+(origin-vec2(500000.,400000.));
-   float bed=altitude+dot(q,vec2(-.021,.013));
-   float x=up.x*up.x,y=up.y*up.y;
-   float east=x*x/(x*x+y*y);
-   // 两个垂直投影共用岩层高度，横向按坡向分配，陡面不拉长水平纹理。
-   vec2 st=vec2(q.y,bed)/157.,uv=vec2(q.x,bed)/112.;
-   vec4 a=textureGrad(photoGround,vec3(st,18.),vec2(px.y,dh.x)/157.,vec2(py.y,dh.y)/157.);
-   vec4 b=textureGrad(photoGround,vec3(uv,18.),vec2(px.x,dh.x)/112.,vec2(py.x,dh.y)/112.);
-   vec4 face=mix(b,a,east);
+   // 缓坡由水平投影主导，越陡越偏向两个立面，避免把崖壁纵纹平铺在草坡上。
+   vec3 w=landNormal*landNormal;
+   w*=w; w/=dot(w,vec3(1.));
+   mat2 turn=mat2(.6,-.8,.8,.6);
+   vec4 top=textureGrad(photoGround,vec3(turn*q/183.,18.),turn*px/183.,turn*py/183.);
+   vec4 side=textureGrad(photoGround,vec3(vec2(q.y,-altitude)/127.,18.),vec2(px.y,-dh.x)/127.,vec2(py.y,-dh.y)/127.);
+   vec4 front=textureGrad(photoGround,vec3(vec2(q.x,-altitude)/149.,18.),vec2(px.x,-dh.x)/149.,vec2(py.x,-dh.y)/149.);
+   vec4 face=side*w.x+top*w.y+front*w.z;
+   mat2 strike=mat2(.96,.28,-.28,.96);
+   vec4 debris=textureGrad(photoGround,vec3(strike*q/94.,17.),strike*px/94.,strike*py/94.);
    float grain=dot(face.rgb,vec3(.28,.60,.12))-.31;
    float pocket=face.a-.75;
+   float cut=debris.a-.75;
+   float grit=debris.r-.41;
+   // 层理随等高线缓倾，在冲沟和覆草段中断。屏幕足迹跨过台阶时滤去细层。
+   float bed=altitude+dot(q,vec2(-.021,.013))+8.*pocket+9.*cut+9.*grain;
    float span=abs(dh.x)+abs(dh.y);
-   // 分别沿坡面取岩架和支沟，坡度与坡脚沉积控制露岩范围。
-   vec2 u=vec2(q.y,bed)/vec2(433.,308.),v=vec2(q.x,bed)/vec2(387.,308.);
-   vec4 stratum=textureGrad(photoResponse,vec3(u,11.),vec2(px.y,dh.x)/vec2(433.,308.),vec2(py.y,dh.y)/vec2(433.,308.));
-   vec4 front=textureGrad(photoResponse,vec3(v,11.),vec2(px.x,dh.x)/vec2(387.,308.),vec2(py.x,dh.y)/vec2(387.,308.));
-   vec4 shelf=mix(front,stratum,east);
-   vec4 drain=textureGrad(photoResponse,vec3((q+vec2(.43,-.52)*bed)/324.,12.),
-     (px+vec2(.43,-.52)*dh.x)/324.,(py+vec2(.43,-.52)*dh.y)/324.);
-   float outcrop=smoothstep(.012,.104,slope)*smoothstep(.13,.68,.62*(1.-plant)+.26+shelf.b*.4+grain+pocket);
-   float cut=clamp((shelf.a-.807)*2.1+(drain.a-.81)*1.4,-.54,.53);
-   float layerHeight=bed*.033+.23*sin(bed*.061)+.46*pocket;
-   float seam=1.-smoothstep(.02,.18+min(.26,span*.031),abs(fract(layerHeight)-.5));
-   seam*=smoothstep(.02,.19,slope)*smoothstep(-.16,.13,grain+pocket)*(1.-smoothstep(2.,8.,span));
-   float ledge=smoothstep(.54,.91,.61*(1.-plant)+pocket+.73*grain+.20*seam);
-   ledge=max(ledge,outcrop*smoothstep(.27,.78,shelf.b+.77*pocket+.35*grain));
-   // 玄武岩照片的明暗保留石柱和崩口，苔面只用色差识别，避免把鲜绿烘进岩层。
-   vec2 ax=vec2(q.y+.17*q.x,-bed),ay=vec2(q.x-.13*q.y,-bed);
-   vec3 wallA=textureGrad(photoGround,vec3(ax/87.,4.),vec2(px.y+.17*px.x,-dh.x)/87.,vec2(py.y+.17*py.x,-dh.y)/87.).rgb;
-   vec3 wallB=textureGrad(photoGround,vec3(ay/65.,4.),vec2(px.x-.13*px.y,-dh.x)/65.,vec2(py.x-.13*py.y,-dh.y)/65.).rgb;
-   vec3 wall=mix(wallB,wallA,east);
-   float light=dot(wall,vec3(.26,.59,.15));
-   float mossCap=smoothstep(.022,.112,wall.g-wall.r);
-   float crag=smoothstep(.02,.11,slope)*smoothstep(.22,.78,.68*(1.-plant)+.35*shelf.b+.37+grain+.65*pocket);
-   vec3 rock=mix(vec3(.195,.186,.181),vec3(.32,.332,.195),mossCap)*clamp(.31+2.34*light,.45,1.47);
-   float exposed=max(ledge*.75,crag*(.75-.41*mossCap));
-   col=mix(col,rock,hillside*exposed);
-   col*=1.+hillside*clamp((light-.33)*1.12,-.33,.38)*(.36+.64*crag);
-   col*=1.+hillside*clamp(1.17*pocket-.11*seam+1.33*grain,-.52,.68);
-   col*=1.+hillside*(.17+.42*outcrop)*cut;
-   vec2 across=vec2(-up.y,up.x);
-   vec2 structure=up*(shelf.g-.5)*1.15+across*((shelf.r-.5)*.67+(drain.r-.5)*.49);
-   vec2 perturb=vec2((b.a-.75)*(1.-east),(a.a-.75)*east)+up*grain;
-   perturb+=structure*(.27+.72*outcrop);
+   float seam=smoothstep(.29,1.08,sin(bed*.214)+.63*sin(bed*.107)+.46*sin(bed*.35));
+   seam*=smoothstep(-.16,.11,grain+pocket+cut)*(1.-smoothstep(2.,9.,span));
+   float ledge=smoothstep(.017,.105,slope)*smoothstep(.25,.77,.43*(1.-plant)+.79*seam+pocket+grain+.74*cut);
+   float basalt=1.-volcanicProvinces(xy).x;
+   col=mix(col,vec3(.218,.221,.23),hillside*ledge*basalt*.79);
+   col*=1.+hillside*clamp(1.16*pocket+1.56*grain+.64*cut-.15*seam+.81*grit,-.39,.51);
+   vec2 perturb=vec2(grain+cut,pocket+grit)*(.83+.59*ledge);
    n=normalize(n+vec3(-perturb.x,0.,perturb.y)*hillside*(1.-smoothstep(3400.,7000.,dist)));
  }
  // 剪裁环负责地貌分布，采样足迹内的石屑与草根仍由扫描图提供。
- if(dist<4800.&&bare>.01){
+ if(dist<1400.&&bare>.01){
    float level=smoothstep(55.,490.,dist);
    vec4 dune=scanFootprint(groundUV,20);
    vec4 clast=scanFootprint(rockUV,17);
@@ -466,7 +445,7 @@ void main(){
    float glint=dot(dune.rgb,vec3(.25,.65,.10))-.386;
    float detail=clamp((glint*2.06+.45*(dune.a-.75))*(1.-level*.78)
                 +(speck*1.42+.67*(clast.a-.75))*(.35+.75*level),-.56,.71);
-   col*=1.+bare*detail*(1.-.52*hillside)*(1.-smoothstep(2450.,4800.,dist));
+   col*=1.+bare*detail*(1.-.52*hillside)*(1.-smoothstep(430.,1400.,dist));
  }
  if(dist<170.&&bare>.01&&hillside<.999){
    float layer=sandCover>.5?19.:plant>.5?(moss>.5?16.:15.):cliff>.5?18.:17.;
@@ -492,9 +471,16 @@ void main(){
    urban=1.;
    vec3 mapped=surveyedYard(xy);
    vec3 yard=townYard(xy,mapped,col,col,stones.a,clods.r,plant,dist);
+   if(dist<100.){
+     vec3 lawn=textureGrad(photoGround,vec3(uvLocal*.41+fract(origin*.41),15.),px*.41,py*.41).rgb;
+     float blades=dot(lawn,vec3(.25,.63,.12));
+     yard*=1.+clamp(2.6*(blades-.34),-.29,.36)*(1.-mapped.g-mapped.b)*(1.-smoothstep(48.,100.,dist));
+   }
    col=mix(col,yard,bare);
    pressTownSnow(col,snowCover,mapped,1.,clods.r,dist);
  }
+ col*=mix(vec3(1.),canopyShade(sun.y,cloud),plant*bare*(1.-urban));
+ col*=1.-.092*plant*bare*(1.-urban)*smoothstep(.14,.54,V.y)*(1.-smoothstep(.35,.79,cloud));
  // 掠射光下草根在冠层里接收散射光，抑制碎法线造成的孤立亮斑。
  n=normalize(mix(n,landNormal,.44*plant*bare*(1.-smoothstep(.04,.32,sun.y))*(1.-smoothstep(15.,36.,dist))));
  col*=1.-.19*plant*bare*(1.-smoothstep(8.,16.,dist))*smoothstep(.21,.55,sun.y)*(1.-smoothstep(.38,.78,cloud));
@@ -507,6 +493,18 @@ void main(){
    volcanicSand(col,response,uvLocal,origin,fringe,altitude,wet,sand,dist,middle,clods);
    rough=response.b;
    braidedPlain(col,xy,altitude,slope,sand,middle);
+   float plain=sand*smoothstep(24.,90.,fringe)*(1.-smoothstep(150.,360.,altitude));
+   if(plain>.01){
+     col+=vec3(.040,.031,.032)*plain;
+     if(dist<180.){
+       vec3 gravel=textureGrad(photoGround,vec3(uvLocal*.46+fract(origin*.46),9.),px*.46,py*.46).rgb;
+       float chips=dot(gravel,vec3(.27,.61,.12));
+       float hummock=smoothstep(.66,.82,.6*stones.a+.4*clods.a);
+       float k=plain*(1.-smoothstep(65.,180.,dist));
+       col=mix(col,vec3(.384,.365,.22),k*hummock*.76);
+       col*=1.+k*clamp(2.47*(chips-.29)+.61*(clods.r-.5),-.41,.81);
+     }
+   }
  }
  col*=1.-wet*(.31-.21*sand)*(1.-snowCover);
  if(port>0.)col=mix(col,quayPaving(xy,middle.r),port*(1.-smoothstep(14.,26.,fringe))*bare);
@@ -520,8 +518,8 @@ void main(){
      vec4 powder=textureGrad(photoGround,uv,du*2.,dv*2.);
      vec4 response=textureGrad(photoResponse,uv,du*2.,dv*2.);
      float shell=snowCover*(1.-smoothstep(35.,130.,dist));
-     n=normalize(n+vec3(response.r-.5,0.,.5-response.g)*1.29*shell);
-     col*=1.+shell*(.43*(powder.a-.75)+.49*(response.a-.94));
+     n=normalize(n+vec3(response.r-.5,0.,.5-response.g)*.68*shell);
+     col*=1.+shell*(.24*(powder.a-.75)+.34*(response.a-.94));
    }
    openSky=mix(openSky,1.,snowCover*.42);
  }
@@ -549,7 +547,10 @@ void main(){
  if(snowCover>0.){
    // 阴天直射光很弱，房檐和灯杆仍会遮挡雪地上方的部分天光。
    float snowSky=mix(1.,openSky,.35)*(1.-.18*urban*cloud*(1.-shadow));
-   col=mix(col,snowLight(lampBase,col,n,visibility,snowSky),snowCover);
+   float crust=1.-smoothstep(38.,135.,dist);
+   vec3 powder=lampBase*mix(vec3(.968,.941,.926),vec3(1.017,.974,.963),crust);
+   vec3 snowNormal=normalize(mix(n,landNormal,.21*crust));
+   col=mix(col,snowLight(powder,col,snowNormal,visibility*(.71+.10*crust),snowSky),snowCover);
  }
  col+=apronLight;
  if(ice>.015)col=glacierLight(col,ice,snowCover);
@@ -653,6 +654,7 @@ void main(){
        float stone=dot(shingle,vec3(.33));
        vec3 gravel=barGravel(macro.r,vec4(middle.r,0.,0.,pebbly.a),stone,max(0.,waterEdge));
        gravel=uplandShingle(gravel,upland,middle.r,pebbly,stone,waterEdge);
+       gravel*=1.+upland*clamp(1.9*(stone-.235),-.48,.65)*(1.-smoothstep(85.,190.,dist));
        shingle=mix(shingle,gravel,min(1.,bars*2.)*max(max(.4,w.silt),upland));
      }
      // 水边一圈被浸湿的石子：越近水线越黑，和水底接上。

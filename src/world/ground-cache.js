@@ -112,7 +112,7 @@ void main(){
  vec2 q=p-vec2(500000.,400000.);
  vec2 zones=volcanicProvinces(p);
  float gravel=clamp(rock*(1.-west)+urban+zones.y,0.,1.);
- vec4 hill=stoneSample(q,325.,18.);
+ vec4 hill=stoneSample(mat2(.96,-.28,.28,.96)*q,325.,18.);
  vec4 chips=stoneSample(mat2(.80,.60,-.60,.80)*q,63.,17.);
  vec4 turf=stoneSample(q,15.,20.);
  float hollow=smoothstep(.006,.19,-dem.z);
@@ -148,30 +148,40 @@ void main(){
  if(panel==1){
    vec2 micro=(turf.rg-.5)*.9+(hill.rg-.5)*1.24+(chips.rg-.5)*(.45+.65*ash);
    vec3 bump=normalize(N+vec3(micro.x,0.,-micro.y));
-   float ao=skyAt(p)*(.94-.15*hollow-.19*channel+.08*shoulder+.46*(turf.a-.75)+.26*(chips.a-.75));
+   float ao=skyAt(p)*(.94-.15*hollow-.11*channel+.08*shoulder+.46*(turf.a-.75)+.26*(chips.a-.75));
    result=vec4(bump.xz*.5+.5,mix(chips.b,turf.b,plant),ao);
    return;
  }
  float block=dot(chips.rgb,vec3(.27,.6,.13));
  float luma=dot(survey,vec3(.27,.6,.13));
- vec3 grass=mix(vec3(.213,.248,.165),vec3(.494,.449,.313),dry);
+ vec3 grass=mix(vec3(.305,.343,.17),vec3(.563,.478,.275),dry);
  // 新熔岩的凹陷露出深色碎石；苔面入秋后也比野草灰绿。
  float cushion=smoothstep(.59,.91,.67*turf.a+.33*hill.a+.09*shoulder);
  vec3 lichen=mix(vec3(.119,.117,.105),vec3(.325,.331,.228),cushion);
  grass=mix(grass,lichen*(1.-.21*west),moss);
  if(cover(ids,w,7)>.01)grass=mix(grass,pastureColor(grass,hayField(p,spacing),dry),.46*cover(ids,w,7));
- vec3 stone=mix(vec3(.198,.19,.177),vec3(.391,.36,.30),.35+.65*hollow);
+ vec3 stone=mix(vec3(.289,.294,.285),vec3(.45,.43,.385),.35+.65*hollow);
  stone*=.62+1.3*block;
  stone*=1.+.23*fan-.24*channel;
- vec3 col=mix(grass,stone,ash);
- col=mix(col,vec3(.164,.158,.154)*(.65+block+.15*band),.94*cliff);
+ // 沟底积水，缓坡上的碎石间仍有成片的草甸。
+ vec3 col=mix(grass,stone,ash*(1.-.39*incline*(1.-cliff)*(1.-channel)));
+ col=mix(col,vec3(.248,.251,.253)*(.65+block+.15*band),.94*cliff);
  col=mix(col,vec3(.40,.33,.24),plant*path*.81);
- col=mix(col,vec3(.123,.12,.121)*(.73+block),sand);
- float mineral=smoothstep(.1,.84,ash+.62*cliff+.16*incline);
- vec3 rhy=mix(vec3(.237,.226,.204),vec3(.55,.384,.265),clamp(.41+.17*band+1.31*(hill.a-.75),0.,1.));
- col=mix(col,rhy,zones.x*min(1.,mineral+.25*incline));
+ col=mix(col,vec3(.18,.19,.209)*(.73+block),sand);
+ if(zones.x>.001){
+   // 流纹岩的倾斜层面被沟谷切开，沟底露出灰绿蚀变岩，坡脚堆积浅灰砾。
+   vec2 offset=p-vec2(497063.,387405.);
+   float strata=h+dot(offset,vec2(.14,-.06))+24.*(hill.a-.75)+9.*(chips.a-.75)+6.*dem.z;
+   float iron=.5+.32*sin(.211*strata)+.24*sin(.357*strata+.55);
+   float oxide=smoothstep(.31,.81,.5+.5*sin(.137*strata+1.1));
+   vec3 rhy=mix(vec3(.579,.459,.267),vec3(.546,.346,.249),oxide);
+   rhy=mix(vec3(.307,.325,.269),rhy,smoothstep(.17,.71,iron-.34*channel+.84*(chips.a-.75)));
+   rhy*=1.+.12*shoulder-.11*hollow-.21*channel+.16*fan;
+   vec3 plain=mix(vec3(.37,.384,.388),grass,max(plant,smoothstep(.025,.15,grade)));
+   col=mix(col,mix(plain,rhy,smoothstep(.23,.57,grade+.08*shoulder)),zones.x);
+ }
  col=mix(col,vec3(.531,.32,.172),zones.y*.65);
- col*=clamp(1.03+.72*(luma-.28)+1.18*(turf.r-.44)+.91*(hill.r-.38)+.65*(chips.a-.75),.59,1.52);
+ col*=clamp(1.09+.52*(luma-.28)+1.03*(turf.r-.44)+.74*(hill.r-.38)+.54*(chips.a-.75),.76,1.46);
  col*=1.+mountain*(.12*shoulder-.11*hollow-.14*channel);
  result=vec4(col,plant);
 }`;
