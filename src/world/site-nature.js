@@ -9,9 +9,22 @@ function smooth(t) {
   return t * t * (3 - 2 * t);
 }
 
+function channel(z) {
+  const k = (z + 240) / 20, a = Math.floor(k);
+  return axis[a] + (k - a) * (axis[a + 1] - axis[a]);
+}
+
+export function gorgeBed(m, groundAt) {
+  m.grid(18, 184, (u, v) => {
+    const z = (v - .5) * 460, x = channel(z) + 34 * (u - .5);
+    const edge = smooth(Math.min(v, 1 - v) * 32) * smooth(Math.min(u, 1 - u) * 8);
+    return [x, groundAt(x, z) + .39 * edge - .19, z];
+  }, 0xffffff, 80.25);
+}
+
 export function gorge(m, site, groundAt, fine) {
   // 崖顶参与轮下接触，换档只简化立面。
-  const n = 184, rows = fine ? 12 : 6, crown = 9;
+  const n = 368, rows = fine ? 24 : 12, crown = 16;
   const edges = [];
   for (const side of [-1, 1]) {
     const seed = side > 0 ? 43 : 67;
@@ -19,23 +32,19 @@ export function gorge(m, site, groundAt, fine) {
     function station(u) {
       const i = Math.round(u * n);
       if (stations[i]) return stations[i];
-      const z = (u - .5) * 460, k = (z + 240) / 20, a = Math.floor(k);
-      const mid = axis[a] + (k - a) * (axis[a + 1] - axis[a]);
-      const tie = smooth((230 - Math.abs(z)) / 38);
-      const out = 13 + 2.5 * fbm(z * .067, seed) + 6 * fbm(z * .024, seed + 19);
-      const x = mid + side * out;
-      // 峡口东侧有停车道。向山里收窄苔沿，在原地面下收口。
-      const span = side > 0 ? 1 - .55 * smooth((z - 153) / 40) : 1;
-      const bank = x + side * span * (28 + 5 * fbm(z * .031, seed + 73));
-      const bed = groundAt(x, z), hill = groundAt(bank, z);
-      const rise = Math.max(0, hill - bed);
-      // 岩嘴与沟槽交错，伸进河谷的上缘仍留在各自一侧。
-      const spur = fbm(z * .026, seed + 11);
-      const lip = x + side * (3.8 + 7.6 * spur + 1.35 * fbm(z * .098, seed + 88));
-      // 观景台所在的东岸顺实测坡面收口，避免苔顶盖到人眼以上。
-      const limit = side > 0 ? groundAt(lip, z) - bed + 3 + 2 * fbm(z * .063, seed) : 36;
-      const height = Math.min(limit, rise * .88 + 2.8 - 3.5 * spur + 3.2 * fbm(z * .046, seed + 65));
-      const top = bed - 4 + (4 + height) * tie;
+      const z = (u - .5) * 460, mid = channel(z);
+      // 东岸最下游有两条路，提前把崖唇和草沿一起埋回高程面。
+      const tie = smooth((230 - Math.abs(z)) / 45) * (side > 0 ? 1 - smooth((z - 139) / 43) : 1);
+      const rib = fbm(z * .061, seed + 5), spur = fbm(z * .017, seed + 11);
+      const x = mid + side * (17 + 3 * rib + 8 * spur);
+      // 岩嘴有宽底和窄脊，窄沟从顶缘一直切到中层。下游东岸向停车道内侧收口。
+      const lip = x + side * (9 + 9 * rib + 24 * spur + 1.7 * fbm(z * .14, seed));
+      const reach = side > 0 ? 1 - .86 * smooth((z - 86) / 86) : 1;
+      const bank = lip + side * (24 + reach * (132 + 19 * fbm(z * .027, seed)));
+      const bed = groundAt(x, z);
+      const depth = 52 + 40 * smooth((220 - Math.abs(z + 31)) / 165);
+      const height = depth + 18 * fbm(z * .011, seed) + 6 * rib - 37 * Math.max(0, spur);
+      const top = bed - 4 + tie * (4 + height * reach);
       return stations[i] = { x, z, lip, top, bank, tie, foot: bed - 4 };
     }
     const wall = (u, v) => {
@@ -44,7 +53,9 @@ export function gorge(m, site, groundAt, fine) {
       const y = foot + (top - foot) * v;
       const seams = fbm(y * .19 + z * .014, seed) + fbm(z * .19, y * .12);
       const rib = fbm(z * .12 + v * .26, seed + 5);
-      const shift = (lip - x) * v + side * tie * ((1.8 * seams + 3 * rib) * Math.sin(v * Math.PI) - 1.45 * smooth((v - .74) / .18) * (1 - v) * 8);
+      const ledge = Math.sin(.32 * y + .48 * seams);
+      const shift = (lip - x) * smooth(v * 1.25) + side * tie *
+        ((1.38 * seams + 6.3 * rib + .48 * ledge) * Math.sin(v * Math.PI) + 1.8 * smooth((1 - v) * 12) * v);
       return [x + shift, y, z];
     };
     const cap = (u, v) => {
@@ -54,13 +65,12 @@ export function gorge(m, site, groundAt, fine) {
       v *= .46 + .54 * v;
       const x = lip + (bank - lip) * v;
       const edge = groundAt(x, z) - 4;
-      const swell = 2.3 + 2.2 * fbm(z * .061, seed + v * 3);
-      const roll = 1.55 * (1 - Math.exp(-v * 20)) * (1 - v);
-      const y = top + (edge - top) * smooth(v) + (roll + Math.sin(v * Math.PI) * swell) * tie;
+      const swell = 5 + 6.8 * fbm(z * .041, seed + v * 6);
+      const roll = 2.7 * (1 - Math.exp(-v * 20)) * (1 - v);
+      const y = top + (edge - top) * smooth((v - .14) / .86) + (roll + Math.sin(v * Math.PI) * swell) * tie;
       const outer = smooth((v - .48) / .52);
       const height = Math.max(y, edge + 4.18 * tie * (1 - outer));
-      const margin = tie * smooth(v / (side > 0 ? .46 : .89));
-      return [x, height + (edge + 4.08 * (1 - outer) - height) * margin, z];
+      return [x, height, z];
     };
     m.grid(n, rows, wall, (u, v) => [.84, .28 + .36 * v, (1 - v) ** 3], 80);
     m.grid(n, crown, cap, () => [1, .78, 0], gorgeRim);

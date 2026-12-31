@@ -4,7 +4,7 @@ export const approachStone = 61.125; // 画面与 61 号阶石相同
 export const rainbowPaving = 61.25;
 export const gorgeRim = Math.fround(81.2);
 const cell = v => Math.floor(v / 3);
-export const pavingSurfaces = { fjadrargljufur: gorgeRim, harpa: 55, hallgrimskirkja: 53, seydisfjardarkirkja: rainbowPaving, akureyrarkirkja: approachStone };
+export const pavingSurfaces = { halsanefshellir: 89, skogafoss: 89, fjadrargljufur: gorgeRim, harpa: 55, hallgrimskirkja: 53, seydisfjardarkirkja: rainbowPaving, akureyrarkirkja: approachStone };
 
 // 哈帕和哈尔格林姆斯相距不到一公里，常会同时加载。换档、卸载只动各自的一项。
 // 仅在地标进出时分配数组。轮胎每次采样先检查局部范围，靠近其中一处才进格查询。
@@ -27,7 +27,7 @@ export function pavingLayers() {
 
 export function* pavingContact(site, geometry, base) {
   const surface = pavingSurfaces[site.id];
-  const range = surface === gorgeRim ? 280 : 135;
+  const range = surface === gorgeRim ? 340 : surface === 89 ? 230 : 135;
   const p = geometry.attributes.position.array, mat = geometry.attributes.surface.array;
   const indices = geometry.index.array, bins = new Map();
   // 地标局部三米格，逐帧建表。地表采样不遍历全广场。
@@ -66,4 +66,26 @@ export function* pavingContact(site, geometry, base) {
     }
     return terrain;
   };
+}
+
+// 雕像以北的低花池。外圈和车用碰撞共用中心与半径。
+export function squareBeds(m, grade) {
+  for (const [x, z, radius] of [[-42, 61, 3], [-15, 63, 2.5], [-41, 77, 2.6], [-22, 79, 2.9]]) {
+    const h = grade(x, z) + .69;
+    m.rings(x, h, z, [[-1,radius,radius],[-.12,radius,radius],[-.11,radius+.07,radius+.07],
+      [0,radius+.07,radius+.07],[0,radius-.18,radius-.18],[-.09,radius-.18,radius-.18]], 32, 0x91897d, 61);
+    m.pillar(x, h - 1, z, radius + .07, 1, 'concrete');
+    m.grid(32, 3, (u, v) => {
+      const a = u * Math.PI * 2, r = v * (radius - .16);
+      return [x + Math.cos(a) * r, h - .06 + .19 * (1 - v), z + Math.sin(a) * r];
+    }, 0x485328, 56);
+    for (let i = 0; i < 64; i++) {
+      const a = i * 2.4, r = Math.sqrt(i / 64) * (radius - .25);
+      m.grid(1, 1, (u, v) => {
+        const dx = .99 * (u - .5);
+        return [x + Math.sin(a) * r + Math.cos(a) * dx, h - .10 + .64 * v,
+          z + Math.cos(a) * r - Math.sin(a) * dx];
+      }, 0xffffff, 57 + (i % 4));
+    }
+  }
 }

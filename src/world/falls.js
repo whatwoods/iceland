@@ -1,3 +1,4 @@
+import { fellPool } from './hero-kirkjufell.js';
 import { noise } from './site-mesh.js';
 import { canyon, canyonBank } from './falls-floor.js';
 export { canyon };
@@ -337,15 +338,15 @@ export function skogafoss(m, s, fine, groundAt) {
   }
   // 落水到路口这一段是灰色卵石滩。
   m.grid(fine ? 40 : 14, fine ? 60 : 24, (u, v) => {
-    const z = -1 + v * 170, half = mix(30, 44, ease(0, 40, z)) * (1 + .22 * fbm(z * .06, u < .5 ? 3 : 8)) * (1 - .55 * ease(110, 170, z));
+    const z = -1 + v * 218, half = mix(30, 49, ease(0, 65, z)) * (1 + .17 * fbm(z * .06, u < .5 ? 3 : 8));
     const x = (u - .5) * 2 * half + 8 * ease(30, 110, z) - 4;
-    return [x, groundAt(x, z) + .3 * Math.min(1, 8 * Math.min(u, 1 - u)) - .04, z];
+    return [x, groundAt(x, z) + (.33 + .14 * fbm(x * .22, z * .26)) * Math.min(1, 8 * Math.min(u, 1 - u), 7 * (1 - v)) - .19, z];
   }, () => [1, 0, 0], 89);
   // 卵石滩两侧的草地直接画到地表，避免遮住贴地的草根和步道。
   for (let i = 0; i < (fine ? 260 : 60); i++) {
-    const z = 4 + noise(i, 11) ** 1.3 * 130, x = (noise(i, 12) - .5) * 62 - 6 * ease(10, 90, z);
-    const r = .12 + noise(i, 13) ** 4 * .75, tone = noise(i, 14);
-    m.ellipsoid(x, groundAt(x, z) + r * .2, z, r, r * .55, r * .75, tone > .6 ? 0x8d897f : tone > .25 ? 0x66645d : 0x45443f, 10, 5);
+    const z = 4 + noise(i, 11) ** 1.3 * 190, x = (noise(i, 12) - .5) * 62 + 21 * ease(96, 178, z);
+    const r = .12 + noise(i, 13) ** 4 * (z > 118 ? .18 : .75), tone = noise(i, 14);
+    m.ellipsoid(x, groundAt(x, z) + r * .2 + .08, z, r, r * .55, r * .75, tone > .6 ? 0x8d897f : tone > .25 ? 0x66645d : 0x45443f, 10, 5);
   }
   const landing = stair(m, face, groundAt, fine);
   trail(m, groundAt, [[36, 190], [48, 130], landing], { width: 2.2 });
@@ -439,7 +440,6 @@ export function kirkjufellsfoss(m, s, fine, groundAt) {
         { drop: top - groundAt(at, step + 2), fine, layers: 1, throwOut: .7 + 1.5 * noise(seed + k, 35), spread: .9, volume: volume * (.75 + .45 * noise(seed + k, 36)),
           silt: .3, width: .35 });
     }
-    boil(m, x + .4 * (noise(seed, 37) - .5), z + 2.6, width * .8, 2.2, groundAt(x, z + 3) + .42, fine);
   };
   strand(-7.6, -4.6, 3.8, .9, 310);
   strand(-.8, -5.2, 5.8, 1.15, 330);
@@ -456,10 +456,9 @@ export function kirkjufellsfoss(m, s, fine, groundAt) {
   }
   m.grid(12, 14, (u, v) => {
     const x = (u - .5) * mix(18, 10, v) - .8, z = mix(-5.2, -36, v);
-    return [x, Math.max(groundAt(x, z) + .1, mix(b + h + .1, groundAt(0, -34) + .2, v)), z];
-  }, 0x789094, 47);
-  boil(m, -.8, -1, 10, 4.5, groundAt(0, 2) + .3, fine);
-  creek(m, groundAt, { calm: .72, from: -2, reach: 34, fine, center: (z) => -1 + 22 * ease(2, 34, z), width: (z) => mix(20, 11, ease(0, 22, z)) });
+    return [x, Math.max(groundAt(x, z) + .1, mix(b + h + .1, groundAt(0, -34) + .2, v)) - 2 * ease(.43, 1, v) - 1.1 * ease(.33, .50, Math.abs(u - .5)), z];
+  }, 0x789094, 82);
+  fellPool(m, groundAt);
 }
 
 export function dettifoss(m, s, fine, groundAt) {
