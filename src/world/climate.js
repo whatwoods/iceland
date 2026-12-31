@@ -109,6 +109,7 @@ export function climate(texture, sun, light, ambient) {
     }
     const ice = u.winter.value, late = 1 - smooth(y, .02, .32);
     const dusk = 1 - smooth(y, -.06, .035), twilight = 1 - smooth(y, -.05, .09);
+    const blueDay = clear * (1 - smooth(amber, .1, .96));
     const gold = late * (1 - .75 * ice);
     // 以侧向天空为测光基准。把肩部与白平衡烘进五个方向的显示色，片元只做插值。
     const exposure = 6.6 * (.034 / Math.max(.001, entry[7])) ** .68;
@@ -120,6 +121,7 @@ export function climate(texture, sun, light, ambient) {
       const scale = exposure * (horizon ? 1 : 1.22);
       const map = c => Math.sqrt(1 - Math.exp(-scale * mix(l, c, chroma)));
       rgb.set(map(rgb.x), map(rgb.y), map(rgb.z));
+      // 白天用偏暖的近地霾过渡到蓝灰天空，保留低太阳时散射表的暖色。
       if (horizon) {
         rgb.x += (.027 + .085 * gold) * (1 - dusk);
         rgb.y += .045 * ice + .060 * twilight;
@@ -128,11 +130,17 @@ export function climate(texture, sun, light, ambient) {
         rgb.x += clear * (-.081 + amber * (.279 + .05 * forward));
         rgb.y += clear * (-.074 + .116 * amber);
         rgb.z += clear * (-.048 - amber * (.056 + .08 * forward));
+        rgb.x += .165 * blueDay;
+        rgb.y += .108 * blueDay;
+        rgb.z += .015 * blueDay;
       } else {
         rgb.x *= .95 - .24 * twilight;
         rgb.x -= (i === 4 ? .105 : .222) * clear;
         rgb.y -= (i === 4 ? .092 : .189 - .099 * amber) * clear;
         rgb.z += .11 * twilight - (i === 4 ? .014 : .091 - .044 * amber) * clear;
+        rgb.x += (.038 + .126 * ice) * blueDay;
+        rgb.y += (.087 + .122 * ice) * blueDay;
+        rgb.z += (.042 + .16 * ice) * blueDay;
       }
       rgb.lerp(i < 2 ? greySky : greyTop, cover * (1 - .58 * dusk));
     }
@@ -142,10 +150,15 @@ export function climate(texture, sun, light, ambient) {
     k[6].set(strength * (1.07 + .18 * gold * (1 - dusk)), strength, strength * (.91 - .16 * gold + .29 * twilight));
     k[5].lerp(cloudBase, clear);
     k[6].lerp(cloudLight, clear).lerp(cloudGold, amber * clear);
+    const twilightCloud = dusk * smooth(y, -.10, -.03) * (1 - cover);
+    k[5].lerp(dayBase, blueDay).addScaledVector(greyTop, .43 * twilightCloud);
+    k[6].lerp(dayCloud, blueDay).multiplyScalar(1 - .76 * twilightCloud);
     const flux = .21 * high[18] + .72 * high[19] + .07 * high[20];
     u.discTint.value.fromArray(high, 18).multiplyScalar(smooth(y, -.009, .004) / Math.max(.09, flux));
-    const phase = u.windTravel.value * .00015 - .47;
-    k[7].set(Math.cos(phase), Math.sin(phase), smooth(y, -.005, .043));
+    // 白天放大云场，减弱远处小片积云的重复感。投影缩放合入原有旋转矩阵。
+    const phase = u.windTravel.value * .00015 - .47 - .27 * blueDay;
+    const span = 1 - .26 * blueDay;
+    k[7].set(span * Math.cos(phase), span * Math.sin(phase), smooth(y, -.005, .043) - .24 * blueDay + .66 * twilightCloud);
     const beam = u.beamTint.value;
     beam.fromArray(high, 18).multiplyScalar(1 / Math.max(.19, flux));
     beam.lerp(whiteLight, .42 + .38 * ice).multiplyScalar(1 - .32 * ice);
@@ -157,6 +170,7 @@ export function climate(texture, sun, light, ambient) {
     f.lerp(blueHour, twilight * (1 - ice));
     f.lerp(greyFill, cover).lerp(clearFill, clear);
   }
+  const dayBase = new T.Vector3(.29, .335, .39), dayCloud = new T.Vector3(.82, .757, .644);
   const cloudBase = new T.Vector3(.134, .18, .241), cloudLight = new T.Vector3(1.20, 1.09, .93);
   const cloudGold = new T.Vector3(1.14, .85, .59);
   const noonLight = new T.Vector3(1.10, 1, .87), eveningLight = new T.Vector3(1.60, .90, .36);
@@ -225,7 +239,9 @@ export function climate(texture, sun, light, ambient) {
     // Three 的灯色是线性的，地形与道路的漫射乘在显示色上。
     const tint = u.directTint.value.copy(b);
     tint.lerp(whiteLight, .45 * clear * disc).multiplyScalar(day * direct * (.98 - .32 * clear + .27 * grazing));
-    u.ambientTint.value.copy(f).multiplyScalar(day * (1 - .36 * clear - .04 * grazing)).addScaledVector(nightFill, 1 - day).addScaledVector(auroraFill, u.curtain.value);
+    // 民用暮光期地面仍接收半球漫射光，直射光照常随日落消失。
+    const afterglow = .48 * (1 - disc) * smooth(sun.y, -.105, -.026) * (1 - overcast) * (1 - u.winter.value);
+    u.ambientTint.value.copy(f).multiplyScalar(day * (1 - .36 * clear - .04 * grazing + afterglow)).addScaledVector(nightFill, 1 - day).addScaledVector(auroraFill, u.curtain.value);
     const back = u.airBack.value.copy(u.skyK.value[0]).lerp(coolAir, .60 * (1 - overcast));
     const front = u.airSun.value.copy(u.skyK.value[1]).lerp(warmAir, .37 * warm);
     back.lerp(nightAir, 1 - day);
