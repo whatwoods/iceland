@@ -1,3 +1,9 @@
+export const atlasCell = `
+vec3 sampleCell(sampler2D atlasMap,vec2 cell,vec2 uv){
+  return textureGrad(atlasMap,(cell+.008+.984*fract(uv))*.5,dFdx(uv)*.492,dFdy(uv)*.492).rgb;
+}
+`;
+
 // 实拍式正射图集按米投影；悬挑外檐和朝上的湿岩使用不同苔盖。
 export const heroSurface = `
 // 哈帕低层能透过玻璃看到暗楼板与门厅，高处更多映出天空。
@@ -12,9 +18,7 @@ vec3 harpaPane(vec3 glass,vec3 light,vec2 face,vec2 back,float seed,float fold){
   pane*=tint*(.91+.15*dust)*(1.-.38*fold);
   return mix(pane,vec3(.084,.09,.09)*light,daylight*(.13+.45*lobby)*deck);
 }
-vec3 sampleCell(sampler2D atlasMap,vec2 cell,vec2 uv){
-  return textureGrad(atlasMap,(cell+.008+.984*fract(uv))*.5,dFdx(uv)*.492,dFdy(uv)*.492).rgb;
-}
+${atlasCell}
 vec3 heroColor(float k,vec2 face,vec3 surfaceNormal,vec3 local,vec3 V,float grain){
   vec2 st=face*.12;
   vec3 stone=sampleCell(heroAtlas,vec2(step(20.5,k),1.),st);

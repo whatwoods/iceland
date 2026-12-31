@@ -15,6 +15,7 @@ import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godaf
 import { gorge, stackSurface } from './site-nature.js';
 import { craterLake, poolWaterGLSL } from './landmark-pools.js';
 import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
+import { plungeMaterials } from './falls-face.js';
 import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
 import { quayBase } from './harbours.js';
@@ -702,13 +703,13 @@ export function* makeSite(s, level, geo, model) {
 }
 // 各瀑布水雾：落点处的宽、向下游的长、离落点前移多少、雾头高度、浓度（米）。
 const sprays = {
-  skogafoss: { width: 42, length: 52, out: 4, height: 22, strength: 1 },
+  skogafoss: { width: 55, length: 28, out: 5, height: 9, strength: .43 },
   seljalandsfoss: { width: 18, length: 32, out: 4, height: 13, strength: .85 },
   gullfoss: { width: 108, length: 14, out: 11, height: 9.5, strength: .8 },
   kirkjufellsfoss: { width: 17, length: 10, out: -1, height: 2.6, strength: .7 },
   svartifoss: { width: 6, length: 10, out: -8, height: 4, strength: .7 },
   hengifoss: { width: 16, length: 18, out: -8, height: 10, strength: .7 },
-  dettifoss: { width: 104, length: 150, out: 6, height: 24, strength: .9 },
+  dettifoss: { width: 92, length: 34, out: 10, height: 10.6, strength: .48 },
   godafoss: { width: 44, length: 26, out: -19, height: 5.5, strength: .75 },
 };
 function plumeGeometry(env) {
@@ -750,6 +751,7 @@ export function landmarks(scene, geo, env, jobs) {
     root = new T.Group(),
     mist = mistGeometry(env),
     plume = plumeGeometry(env);
+  const plunge = plungeMaterials(material);
   const water = material.clone();
   water.uniforms = material.uniforms;
   water.transparent = true;
@@ -888,7 +890,8 @@ export function landmarks(scene, geo, env, jobs) {
                 return;
               }
               if (!slot.mesh) {
-                slot.mesh = new T.Mesh(asset.geometry, [slot.paint || material, water]);
+                const river = s.id === 'skogafoss' || s.id === 'dettifoss';
+                slot.mesh = new T.Mesh(asset.geometry, river ? plunge : [slot.paint || material, water]);
                 slot.mesh.layers.enable(3);
                 if (['church', 'building', 'lighthouse'].includes(s.type)) slot.mesh.layers.enable(1);
                 root.add(slot.mesh);
