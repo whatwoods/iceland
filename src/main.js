@@ -1100,10 +1100,15 @@ async function startGame() {
     ui.show('drive');
   }
   // 第一次视锥裁剪会按距离改换材质，先记下渐隐版本。
-  const lavaMeshes = [];
+  const warmMeshes = new Map();
   scene.traverse(mesh => {
-    if (mesh.isInstancedMesh && mesh.geometry.hasAttribute('lavaTrait') && mesh.material.defines.FADE && !mesh.material.defines.FLEECE)
-      lavaMeshes.push([mesh.geometry, mesh.material]);
+    if (!mesh.isInstancedMesh) return;
+    // 流畅档跳过全场景编译。起步时视锥里可能还没有草簇、草墩或岩块。
+    const { geometry, material } = mesh;
+    if (profile === 'low' && (geometry.hasAttribute('tuftRank') || geometry.hasAttribute('bladeWidth') || geometry.hasAttribute('rockTrait')))
+      warmMeshes.set(material, geometry);
+    if (geometry.hasAttribute('lavaTrait') && material.defines.FADE && !material.defines.FLEECE)
+      warmMeshes.set(material, geometry);
   });
   function prepareWorld(root) {
     const previous = renderer.getRenderTarget();
@@ -1115,8 +1120,8 @@ async function startGame() {
         const warm = new T.Scene();
         warm.fog = scene.fog;
         warm.add(light.clone(), ambient.clone());
-        warm.add(sites.vik);
-        for (const [geometry, material] of lavaMeshes) {
+        warm.add(sites.vik, sites.harpa);
+        for (const [material, geometry] of warmMeshes) {
           const sample = new T.InstancedMesh(geometry, material, 1);
           sample.frustumCulled = false;
           warm.add(sample);
@@ -1124,9 +1129,9 @@ async function startGame() {
         renderer.render(warm, camera);
         for (const mesh of warm.children) if (mesh.isInstancedMesh) mesh.dispose();
         // 流畅档在非熔岩地区不常驻预热用的顶点缓冲和占位图。
-        if (profile === 'low') for (const [geometry, material] of lavaMeshes) {
+        if (profile === 'low') for (const [material, geometry] of warmMeshes) {
           const { mossMap, rockMap, pillows } = material.uniforms;
-          if (mossMap.value.image.width > 1) continue;
+          if (!mossMap || mossMap.value.image.width > 1) continue;
           geometry.dispose();
           for (const map of [mossMap, rockMap, pillows]) map.value.dispose();
         }
@@ -2289,6 +2294,8 @@ async function startGame() {
   const gl = renderer.getContext(),
     fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
   gl.flush();
+  // 趁首帧 GPU 提交期间初始化连击分数的本地数字格式。
+  (0).toLocaleString();
   if (device.pc) prepareOutput();
   if (fence) {
     let status;

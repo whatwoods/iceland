@@ -165,6 +165,7 @@ function siteMaterial(env) {
         return;
       }
       float sunshine=localSunlight(p);
+      #ifndef HARPA
       if(st.z>74.5&&st.z<77.5){
         // 黑瀑布的落叶与挂苔沿着枝头打散，溪岸的细枝保留到冬季。
         if(st.z<76.5){
@@ -263,10 +264,12 @@ function siteMaterial(env) {
         gl_FragColor=vec4(emitColor(haze(seen.rgb,-view,range,p.y)),seen.a);
         return;
       }
+      #endif
       vec3 projectionNormal=abs(normalize(objectNormal));
       vec2 face=projectionNormal.y>.64?local.xz:vec2(projectionNormal.x>projectionNormal.z?local.z:local.x,local.y);
       float grain=texture2D(field,face*.071).r;
       float kind=floor(st.z+.5);
+      #ifndef HARPA
       if(kind>.5 && kind<1.5) color*=.43+tile(vec2(0,1),face*.072)*1.23;
       if(kind>1.5 && kind<2.5 || (kind>10.5 && kind<11.5)){
         vec2 uv=vec2(local.x*.083,local.y*.042+seconds*.67);
@@ -317,7 +320,9 @@ function siteMaterial(env) {
         color=vec3(.79,.766,.696)*(.78+.27*grit+.14*rainMark-.25*foot-.39*rim);
       }
       if(kind>12.5)color*=.69+.43*grain;
+      #endif
       float alpha=1.;
+      #ifndef HARPA
       if(kind==7. || kind==17.){
         vec3 rapids=sampleCell(waterAtlas,vec2(1,0),local.xz*vec2(.083,.054)+vec2(grain*.87,-seconds*.11));
         color=kind==7.?mix(vec3(.50,.60,.58),vec3(.94,.96,.93),rapids.g):mix(vec3(.13,.22,.23),rapids*.77,smoothstep(.34,.82,rapids.g));
@@ -329,7 +334,9 @@ function siteMaterial(env) {
         color=mix(vec3(.72,.71,.66),vec3(.96,.95,.91),jet);
       }
       if(kind==53.)color=streetStone(local.xz,c,false,grain);
+      #endif
       if(kind>=54. && kind<=55.)color=forecourt(kind,c,kind==54.?face:local.xz,grain);
+      #ifndef HARPA
       if(kind==56.){
         // 外沿下接实地时常有两米高差。压顶石之下用错缝的玄武岩挡土，苔沿石缝攀上来。
         bool outer=st.x>.8, inner=st.x<.2, cap=st.x>=.6&&!outer;
@@ -396,6 +403,7 @@ function siteMaterial(env) {
         }
         color=fallsAutumn(color,vec2(p.x+siteOrigin.x,siteOrigin.y-p.z),1.-abs(norm.y),p.y,winter);
       }
+      #endif
       bool glass=(kind>=50. && kind<=52.) || kind==69.;
       vec3 lit=glass ? buildingGlass(kind,face,norm,view,sunshine) : illuminate(color,max(0.,dot(norm,sun)),sunshine);
       if(kind==62.||kind==73.||kind==74.){
@@ -405,6 +413,7 @@ function siteMaterial(env) {
       if(kind==55.)lit=plazaLight(local.xz,lit,color,view);
       if(daylight<.53 && (glass || kind==62.))
         lit+=buildingLight(kind,face)*(1.-smoothstep(.05,.53,daylight));
+      #ifndef HARPA
       if(kind==48.){
         // 池子是个浅碟：离岸线（tools/heroes/spring.py 的 shore）越远越深，水色只由深度决定，边上薄到看得见白色的硅华和池岸。
         float around=atan(st.y,st.x),rim=length(st.xy)/(1.+.11*sin(3.*around+.6)+.085*cos(5.*around)+.045*sin(9.*around));
@@ -438,6 +447,7 @@ function siteMaterial(env) {
       }
       if(winter>0.&&kind>=63.&&kind<75.&&abs(objectNormal.y)>.19)
         lit=mix(lit,snowLight(vec3(.80,.84,.87),lit,norm,sunshine,1.),winter*smoothstep(.23,.70,norm.y)*.9);
+      #endif
       gl_FragColor=vec4(emitColor(haze(lit,-view,length(p-cameraPosition),p.y)),alpha);
     }`,
   });
@@ -795,6 +805,13 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
     plume = plumeGeometry(env);
   const plunge = plungeMaterials(material);
   const vik = vikSample(material);
+  // Harpa 只用素色、玻璃、广场和灯带，避免 4× MSAA 下近景执行整套地标程序。
+  const hall = new T.ShaderMaterial({
+    uniforms: material.uniforms, vertexShader: material.vertexShader, fragmentShader: material.fragmentShader,
+    vertexColors: true, side: T.DoubleSide, defines: { HARPA: 1 },
+  });
+  const harpa = new T.Mesh(vik.geometry, hall);
+  harpa.frustumCulled = false;
   const columns = reliefMaterial(material, hexagonsGLSL);
   const fell = reliefMaterial(material, fellGLSL);
   const { lakeMirror, mirrorMatrix, mirrorValid, mirrorHeight, reflecting } = land;
@@ -839,7 +856,7 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
   materials.add(warm, warmWater);
   root.add(materials);
   return {
-    materials, vik,
+    materials, vik, harpa,
     get pending() {
       return pending;
     },
@@ -950,9 +967,11 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
               }
               if (!slot.mesh) {
                 const river = s.id === 'seljalandsfoss' || s.id === 'gullfoss' || s.id === 'skogafoss' || s.id === 'dettifoss' || s.id === 'fjadrargljufur';
-                const solid = s.type === 'sea_stack' ? stacks : s.type === 'columns' ? columns : slot.paint || material;
+                const solid = s.id === 'harpa' ? hall : s.type === 'sea_stack' ? stacks : s.type === 'columns' ? columns : slot.paint || material;
                 const cascade = s.id === 'kirkjufellsfoss';
                 slot.mesh = new T.Mesh(asset.geometry, river ? plunge : cascade ? [fell, plunge[1]] : [solid, water]);
+                // 先让街区写深度，避免在 4× MSAA 下反复着色被遮住的 Harpa 双面玻璃。
+                if (s.id === 'harpa') slot.mesh.renderOrder = 1;
                 slot.mesh.layers.enable(3);
                 if (['church', 'building', 'lighthouse'].includes(s.type)) slot.mesh.layers.enable(1);
                 root.add(slot.mesh);
