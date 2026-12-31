@@ -280,6 +280,14 @@ export function pavement(scene, world, jobs, climate) {
       }`,
     fragmentShader: pavementGLSL,
   });
+  // ford.update 晚于道路更新。绘制前按同一帧的河心选择程序，普通路段不编入河床和水面。
+  material.onBeforeRender = () => {
+    const dry = uniforms.fordCenter.value.x === 1e6;
+    if (material.defines.NO_FORD !== dry) {
+      material.defines.NO_FORD = dry;
+      material.needsUpdate = true;
+    }
+  };
   const mesh = roadMesh(material);
   const scatter = roadChips(mesh, uniforms, block);
   const boxes = [[], []], groups = [[], []];

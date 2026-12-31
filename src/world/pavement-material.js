@@ -700,15 +700,24 @@ void main(){
     gl_FragColor=vec4(emitColor(tint),1.);return;
   }
   bool bed=v.z>1.6&&v.z<1.8;
+  #ifdef NO_FORD
+  if(bed)discard;
+  #else
   // 提前返回的是最终像素，必须跳过道路的雾和车灯合成。
   bool fordSurface=v.z<1.5||(v.z>1.8&&v.z<1.9)||(bed&&v.x<.23)||(v.z>4.5&&abs(v.x)<.23);
   if(fordSurface&&fordInterior(local,local.y,gl_FragColor))return;
+  #endif
   vec3 V=normalize(cameraPosition-local),c,extra;
   float dist=length(cameraPosition-local),cover=0.;
   bool water=true;
+  #ifndef NO_FORD
   if(bed)c=riverbed(extra);
-  else shadeRoad(v,V,dist,c,extra,cover,water);
+  else
+  #endif
+  shadeRoad(v,V,dist,c,extra,cover,water);
+  #ifndef NO_FORD
   if(water)c=fordWater(c,local,V);
+  #endif
   c=haze(c,-V,dist*(1.-cover),local.y);
   gl_FragColor=vec4(finishColor(c,extra*airTransmit),1.);
 }`;
