@@ -42,11 +42,36 @@ function sheet(size, layers) {
   return [canvas, canvas.getContext('2d', { willReadFrequently: true })];
 }
 
+// 15–20 依次为草、苔、碎石、玄武岩、黑沙、山地草甸。每行是颜色、位移、GL 法线、AO/粗糙度。
+async function scanLayers(img, size, ctx, out) {
+  const [, temp] = sheet(size, 4);
+  const means = [88,155,109,177,127,137], spread = [17,40,20,27,5,33];
+  for (let i=0; i<6; i++) {
+    await new Promise(requestAnimationFrame);
+    for (let j=0; j<4; j++)
+      temp.drawImage(img,j*512,i*512,512,512,0,j*size,size,size);
+    const plane = j => temp.getImageData(0,j*size,size,size);
+    const color = plane(0), height = plane(1).data, normal = plane(2), arm = plane(3).data;
+    for (let k=0; k<color.data.length; k+=4) {
+      // 画布预乘会丢掉低 alpha 处的颜色，位移和遮蔽都用上半段。
+      color.data[k+3] = Math.max(128,192+27*(height[k]-means[i])/spread[i]);
+      normal.data[k+1] = 255-normal.data[k+1];
+      normal.data[k+2] = arm[k+1];
+      normal.data[k+3] = 128+(arm[k]>>1);
+    }
+    ctx.putImageData(color,0,(15+i)*size);
+    out.putImageData(normal,0,(15+i)*size);
+  }
+}
+
 // 颜色的 A 存高度，应答存法线、粗糙度和缝里的遮蔽。扫描材质用实测位移，其余从亮度估。
 async function groundMaps(size, preview) {
   const tail = preview ? '-preview' : '';
-  const [img, scans, cliff] = await Promise.all(['ground' + tail, 'response' + tail, 'hero-cliff'].map(image));
-  const [canvas, ctx] = sheet(size, 15), [answer, out] = sheet(size, 15);
+  const detailed = size >= 256, layers = detailed ? 21 : 15;
+  const [img, scans, cliff, strata] = await Promise.all([
+    image('ground' + tail), image('response' + tail), image('hero-cliff'), detailed && image('strata'),
+  ]);
+  const [canvas, ctx] = sheet(size, layers), [answer, out] = sheet(size, layers);
   const cell = img.width / 3, half = scans.width / 2, n = size * size, mask = size - 1;
   const height = new Float32Array(n), scale = size / 512;
   ctx.drawImage(cliff, 0, 4 * size, size, size);
@@ -114,7 +139,8 @@ async function groundMaps(size, preview) {
     out.drawImage(braidSwatch(), 0, braidLayer * size, size, size);
     hillsideSwatch(await image('hillside')).forEach((face, i) => out.drawImage(face, 0, (11 + i) * size, size, size));
   }
-  return [layered(canvas, size, 15, size >= 256 ? 6 : 1), layered(answer, size, 15, size >= 256 ? 2 : 1)];
+  if (detailed) await scanLayers(strata, size, ctx, out);
+  return [layered(canvas, size, layers, size >= 256 ? 6 : 1), layered(answer, size, layers, size >= 256 ? 2 : 1)];
 }
 
 // 路面近景单独一叠 1024 的图，只有高画质读；层序：碎石封层颜色和应答，路肩碎石颜色和应答。

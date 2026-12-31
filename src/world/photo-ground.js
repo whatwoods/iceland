@@ -1,6 +1,6 @@
 import layout from './imagery-layout.json';
 
-// 三角网格角点只平移纹理，保留风纹和岩层方向。显式导数避免过渡边界取错 mip。
+// 全岛真彩色和重点区域的高分辨率影像共用一张图。
 export const islandGLSL = `
 uniform sampler2D islandPhoto;
 vec3 islandColor(vec2 p,out vec2 detailUV){
@@ -34,32 +34,8 @@ vec3 surveyColor(vec3 ground,vec3 aerial,float strength){
  return mix(ground,tone*(.77+.81*grain),strength*smoothstep(.016,.07,luma));
 }
 `;
-// 在相机附近对局部米数求导。全岛坐标在车前会被舍入到同一个格点，
-// 退化的取样椭圆在部分各向异性过滤器上会返回无效颜色。
-export const footprintGLSL = `
-struct Footprint {vec2 uv;vec2 dx;vec2 dy;};
-Footprint footprint(vec2 uv){return Footprint(uv,dFdx(uv),dFdy(uv));}
-void tileFootprints(vec2 meters,vec2 tileOrigin,mat2 rot,vec4 macro,vec4 basin,float dist,
-                    out Footprint broadUV,out Footprint toneUV){
- vec2 startUV=rot*tileOrigin*.011;
- vec2 macroUV=rot*meters*.011+(macro.ar-.5)*.9+(basin.ra-.5)*2.;
- vec2 wanderUV=macroUV*.041+fract(startUV*.041);
- vec2 wanderDx=dFdx(wanderUV),wanderDy=dFdy(wanderUV);
- vec2 wander=vec2(0.);
- if(dist<155. && detailLevel>=.5)
-   wander=textureGrad(field,wanderUV,wanderDx,wanderDy).ra*(1.-smoothstep(80.,155.,dist));
- broadUV=footprint(macroUV+wander*2.8+fract(startUV));
- toneUV=footprint(macroUV*.126+wander+fract(startUV*.126));
-}
-vec3 macroLayer(Footprint f,int layer){
- return textureGrad(photoGround,vec3(f.uv,float(layer)),f.dx,f.dy).rgb;
-}
-`;
-export const photoGLSL = `
-uniform highp sampler2DArray photoResponse;
-${footprintGLSL}
-${islandGLSL}
-${surveyGLSL}float lakeBoundary(vec2 point,vec2 base,ivec4 ids,float water,vec2 surveyUV,vec3 color,float distanceToEye){
+export const lakeGLSL = `
+float lakeBoundary(vec2 point,vec2 base,ivec4 ids,float water,vec2 surveyUV,vec3 color,float distanceToEye){
  if(surveyUV.x<0.||distanceToEye<420.||water<=.005||water>=.995)return water;
  vec4 wet=vec4(equal(ids,ivec4(1)));
  float count=dot(wet,vec4(1.));
@@ -77,62 +53,32 @@ ${surveyGLSL}float lakeBoundary(vec2 point,vec2 base,ivec4 ids,float water,vec2 
  float strength=smoothstep(.002,.018,contrast)*smoothstep(420.,1150.,distanceToEye);
  return mix(water,match,strength*3.8*water*(1.-water));
 }
+`;
+// 只对局部坐标求导。原点按整公里跳动，两种频率的相位都在跳动前折回。
+export const footprintGLSL = `
+struct Footprint {vec2 uv;vec2 dx;vec2 dy;};
+Footprint footprint(vec2 uv){return Footprint(uv,dFdx(uv),dFdy(uv));}
+void tileFootprints(vec2 meters,vec2 anchor,mat2 turn,vec4 macro,vec4 basin,float dist,
+                    out Footprint a,out Footprint b){
+ a=footprint(meters/32.);
+ b=footprint(turn*meters/128.);
+ a.uv+=fract(anchor/32.);
+ b.uv+=fract(turn*mod(anchor,64000.)/128.);
+}
+vec4 scanFootprint(Footprint f,int layer){
+ return textureGrad(photoGround,vec3(f.uv,float(layer)),f.dx,f.dy);
+}
+vec3 macroLayer(Footprint f,int layer){return scanFootprint(f,layer).rgb;}
+`;
+export const photoGLSL = `
+uniform highp sampler2DArray photoResponse;
+${footprintGLSL}
+${surveyGLSL}
+#if LOW_TERRAIN == 1
+${islandGLSL}
+#endif
 vec2 jitter(vec2 p){
  vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
  q+=dot(q,q.yzx+33.33);return fract((q.xx+q.yz)*q.zy);
-}
-struct Sample {vec3 color;vec4 response;float height;};
-// 三个角点各平移一次。按权重和高度取胜，不做平均，石子和草茎不会糊；权重小的角点不取图。
-Sample scan(int layer,vec2 uv,vec2 gradientsX,vec2 gradientsY,Footprint broadUV,Footprint toneUV,float dist){
- Sample s=Sample(vec3(0.),vec4(.50,.50,.76,.92),0.);
- if(dist>=155. || detailLevel<.5){
-   vec4 c=textureGrad(photoGround,vec3(uv,float(layer)),gradientsX,gradientsY);
-   s.color=mix(c.rgb,macroLayer(broadUV,layer),.40);
-   s.height=(c.a-.50)*2.;
- }else{
- vec2 grid=vec2(xy.x-xy.y*.57735,xy.y*1.1547)*(.29*.68);
- vec2 base=floor(grid),f=fract(grid);
- float flip=step(1.,f.x+f.y);
- vec2 d=vec2(1.-2.*flip);
- f=mix(f,1.-f,flip);
- vec2 a=base+flip;
- vec3 weights=vec3(1.-f.x-f.y,f.x,f.y);
- float top=max(weights.x,max(weights.y,weights.z));
- vec4 c=vec4(0),r=vec4(0);float total=0.;
- // 沙、碎石和雪的取景放大一倍，近处才有颗粒；草和苔的原图已是实地大小。
- float zoom=(layer==1||layer==2||layer==7)?2.:1.;
- for(int i=0;i<3;i++){
-   if(weights[i]<top-.24)continue;
-   // ANGLE 的 D3D11 编译器会把动态索引的局部角点数组编译成无效字节码。
-   vec2 corner=i==0?a:i==1?a+vec2(d.x,0.):a+vec2(0.,d.y);
-   vec3 st=vec3(uv*zoom+jitter(corner),float(layer));
-   vec4 q=textureGrad(photoGround,st,gradientsX*zoom,gradientsY*zoom);
-   float k=max(0.,weights[i]-top+.24*(.35+.65*q.a));
-   k*=k;
-   c+=k*q;total+=k;
-   r+=k*textureGrad(photoResponse,st,gradientsX*zoom,gradientsY*zoom);
- }
- c/=total;r/=total;
- // 苔和草近看还要有绒毛和茎叶的粗细：同一层缩小四倍，只取高度
- if(zoom<1.5&&dist<34.){
-   float fuzz=textureGrad(photoGround,vec3(uv*4.,float(layer)),gradientsX*4.,gradientsY*4.).a*2.-1.5;
-   c.rgb*=1.+.62*fuzz*(1.-smoothstep(9.,34.,dist));
- }
- vec3 broadColor=macroLayer(broadUV,layer);
- vec3 landscapeTone=macroLayer(toneUV,layer);
- vec3 macro=mix(broadColor,landscapeTone,.32+.36*smoothstep(600.,4000.,dist));
- float broad=.06+.58*smoothstep(23.,490.,dist);
- // 缝隙压暗一点，正午没有影子时颗粒也立得起来
- c.rgb*=mix(1.,.80+.40*c.a,1.-smoothstep(8.,60.,dist));
- s.color=mix(c.rgb,macro,broad);s.response=r;s.height=(c.a-.50)*2.;
- if(dist>80.){
-   vec4 wide=textureGrad(photoGround,vec3(uv,float(layer)),gradientsX,gradientsY);
-   float fade=smoothstep(80.,155.,dist);
-   s.color=mix(s.color,mix(wide.rgb,broadColor,.40),fade);
-   s.response=mix(s.response,vec4(.50,.50,.76,.92),fade);
-   s.height=mix(s.height,(wide.a-.5)*2.,fade);
- }
- }
- return s;
 }
 `;

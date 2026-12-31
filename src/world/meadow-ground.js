@@ -80,7 +80,7 @@ export function cutHay(x, y) {
 }
 
 // 地面和草簇共用同一套底色。
-const turfGLSL = `
+export const turfGLSL = `
 float parcelSeed(ivec2 id){
  uint n=(uint(id.x)*1103515245u)^(uint(id.y)*12345u);
  n=(n^(n>>16))*2246822519u;
@@ -150,7 +150,7 @@ vec3 pastureColor(vec3 meadow,vec3 fieldInfo,float dry){
 `;
 
 export const toneUniforms = 'uniform sampler2D field;uniform float seconds,wind,winter,autumn,wetness,daylight,cloud;uniform vec3 sun;\n';
-// 草簇在顶点里按根的世界坐标取地面同一处的底色，噪声频率与 meadowTerrain 一致。
+// 草簇在顶点里按根的世界坐标取地面同一处的底色。
 export const turfToneGLSL = turfGLSL + `
 vec3 turfTone(vec2 xy,float colony,float exposed,vec2 habitat,float worked,float dist,out float dry){
  mat2 rot=mat2(.81,.586,-.586,.81);
@@ -258,90 +258,5 @@ export const meadowLowTerrain = `
  if(id==8&&baseLayer==2&&!parking&&(layer==2||d<360.)){
    townMap=surveyedYard(xy);
    if(layer==2)dry=mix(dry,townYard(xy,townMap,ground,aerialColor,grain,grain,texture(field,xy*.022).a,d),1.-snow);
- }
-`;
-
-export const meadowTerrain = `
- float grassyRelief=0.;
- float mossHabitat=0.;
- float urbanCover=urban*(1.-steep)*(1.-sandCover)*(1.-carpark);
- if(urbanCover>.008&&(bare>.008||dist<360.)){
-   vec3 mapped=surveyedYard(xy);
-   float yardCover=urbanCover*bare;
-   if(yardCover>.008){
-     vec3 grain=textureGrad(photoGround,vec3(baseUV,2.),du,dv).rgb;
-     float patchiness=clamp(.5*middle.r+.28*stones.r+.22*clods.a,0.,1.);
-     vec3 yard=townYard(xy,mapped,grain,aerialColor,clods.r,stones.a,patchiness,dist);
-     col=mix(col,yard,yardCover);
-     material.response.rg=mix(material.response.rg,vec2(.5),yardCover*.42);
-     grassyRelief=yardCover*(.035*clods.a+.071*stones.r)*(1.-smoothstep(45.,180.,dist));
-   }
-   pressTownSnow(col,snowCover,mapped,urbanCover,clods.r,dist);
- }
- float wild=weight(ids,w,6),farm=weight(ids,w,7),mossHeath=weight(ids,w,5);
- float grassLand=bare*(1.-steep)*(1.-sandCover)*(1.-max(sea,inland))*(1.-carpark)*(1.-hot);
- vec2 habitat=vegetationCover;
- // 林缘在粗地形三角网格内插值，用同一地点的地表纹理恢复非直线的边缘。
- habitat=clamp(habitat+habitat*(1.-habitat)*((middle.r-.5)*.83+(macro.a-.5)*.42),0.,1.);
- float nativeCover=max(habitat.r,habitat.g);
- mossHabitat=grassLand*min(moss,mossHeath)*nativeCover;
- float grassShare=wild*(1.-westLava*.65)+farm;
- float growth=(grassShare+mossHeath*nativeCover)*grassLand;
- if(growth>.012){
-   float worked=farm/max(.001,grassShare+mossHeath*nativeCover)*(1.-nativeCover);
-   float exposed=heathExposure(slope,altitude,terrainBend)*(1.-worked);
-   float rugged=smoothstep(.09,.17,slope)*smoothstep(.42,.75,exposed);
-   // 迎风坡的草从土块间长出，随地表起伏打断顺风的长纹。
-   vec2 comb=windBed*uvLocal+fract(windBed*origin)+(middle.ra-.5)*.20+(stones.ra-.5)*.07;
-   vec4 stems=texture(field,comb+(clods.ar-.5)*.11*rugged);
-   float thatch=stems.a;
-   float dry=smoothstep(.17,.86,.41*macro.r+.33*middle.r+.16*stems.r+.10*clods.a);
-   float dampTuft=smoothstep(.44,.73,.48*middle.g+.34*stones.r+.18*macro.a);
-   float pasture=dot(aerialColor,vec3(.25,.57,.18));
-   float footprint=max(length(du),length(dv))/.29;
-   float colony=meadowPatch(xy,footprint);
-   float tuft=smoothstep(.22,.77,.58*stems.r+.25*thatch+.17*stones.r);
-   vec3 canopy=groundPlants(colony,dry,tuft,exposed,habitat,dist);
-   vec3 fieldInfo=vec3(0.);
-   if(worked>.004){
-     fieldInfo=hayField(xy,footprint);
-     vec3 crop=pastureColor(canopy,fieldInfo,dry)*mix(vec3(1.),vec3(1.14,.84,.61),autumn*.69);
-     canopy=mix(canopy,crop,worked);
-   }
-   canopy*=.92+.14*middle.r+.09*thatch+clamp((pasture-.32)*.54,-.12,.19);
-   col=mix(col,canopy,growth*(.93-.41*smoothstep(95.,1150.,dist)));
-   float cut=worked*fieldInfo.x;
-   float nearLeaves=1.-smoothstep(16.,63.,dist);
-   if(nearLeaves*growth>.01){
-     // 跨边界直接用重复采样，避免斜视时较粗的 mip 混到别的叶层。
-     vec2 bed=uvLocal*.43+fract(mod(origin,100.)*.43)+(stones.ra-.5)*.044+(middle.ra-.5)*.16;
-     vec3 leaf=textureGrad(photoGround,vec3(bed,12.),du*(.43/.29),dv*(.43/.29)).rgb;
-     float dryLeaf=leaf.g-.48*leaf.r;
-     float glint=leaf.b-.51*leaf.r;
-     float windrow=(thatch-.5)*.14+(tuft-.5)*.11;
-     float lowSun=(1.-smoothstep(.19,.34,sun.y))*daylight;
-     float hummock=smoothstep(.29,.74,.45*clods.r+.36*stones.a+.19*stems.r);
-     float closeView=1.-smoothstep(4.,13.,dist);
-     float shade=.89+.16*leaf.r+(.75-.23*rugged)*glint+windrow+.13*(clods.r-.5);
-     shade+=closeView*(.11*(leaf.r-.57)+.06*glint+.19*(hummock-.5));
-     vec3 straw=vec3(.164,.095,.029)*dryLeaf*(1.-.72*cut-.26*habitat.g);
-     // 低日角时，草甸朝天的宽叶仍接收天空散射。压低叶根，保留草沟的暗部。
-     vec3 fill=vec3(.22,.31,.42)*lowSun*closeView*(1.-winter);
-     vec3 blades=col*(shade+fill)+straw;
-     // 裸岩坡的薄土上，根丛之间留出褐灰石隙。
-     float gravel=rugged*(1.-smoothstep(.28,.51,.41*clods.a+.27*clods.g+.32*stones.r));
-     vec3 earth=mix(substrate,vec3(.235,.188,.132),.73)*(.54+.64*clods.r);
-     blades=mix(blades,earth,gravel*.88);
-     col=mix(col,blades,growth*nearLeaves);
-     // 掠视时一个像素跨过几簇草，滤掉草根起伏产生的细长亮边。
-     float relief=1.-rugged*smoothstep(.04,.27,footprint);
-     grassyRelief+=growth*nearLeaves*relief*((.033+.084*rugged)*hummock+.026*clods.g-.045*gravel+.003*closeView*glint);
-   }
-   col*=1.+growth*(.16*(thatch-.5)+.11*(stones.a-.5))*(1.-smoothstep(65.,240.,dist));
-   material.response.rg=mix(material.response.rg,vec2(.5),growth*.66);
-   material.response.a=mix(material.response.a,.98,growth*.86);
-   material.response.b=mix(material.response.b,.63+.32*tuft,habitat.g*(1.-habitat.r)*growth);
-   grassyRelief+=growth*(.028*clods.a+.053*stones.a+.12*middle.r+.042*dampTuft)*(1.-.74*cut)*(1.-smoothstep(150.,600.,dist));
-   grassyRelief+=growth*(1.-worked)*(.074*tuft*(habitat.g+.55*habitat.r)+.073*colony*exposed)*(1.-smoothstep(85.,310.,dist));
  }
 `;
