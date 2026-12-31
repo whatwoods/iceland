@@ -443,11 +443,11 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           // 蓝湖一带的水面高于地面网格，草丛会浮在水上，不撒。
           if (Math.hypot(px - 330619, py - 379716) <= 900) continue;
           // 岩顶的苔由熔岩网格负责，低处潮湿的缝隙和苔原铺矮垫。
-          if (dense && bed > 1 && patch*flat > .25 && value < .28+.72*patch) {
+          if (dense && bed > 1 && (lava || patch*flat > .25 && value < .28+.72*patch)) {
             kind = 0;
             size = .78+.44*pick;
             cover[0] = plant.moss;
-            cover[1] = lava ? -1 : plant.heath;
+            cover[1] = lava ? plant.tussock : plant.heath;
             cover[2] = .16;
           } else if (!lava && value < .30) {
             kind = 0; size = .8;
