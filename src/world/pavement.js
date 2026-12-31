@@ -4,6 +4,7 @@ import { roadSample } from './ground.js';
 import { advice } from './advice.js';
 import { driverGuide, weatherScale } from '../drive/guide.js';
 import * as T from 'three';
+import { roadChips } from './road-chips.js';
 import { pavementGLSL } from './pavement-material.js';
 import { roadLayout, runStation, edgeLine } from './road-markings.js';
 import { foot } from './roads.js';
@@ -283,6 +284,7 @@ export function pavement(scene, world, jobs, climate) {
     fragmentShader: pavementGLSL,
   });
   const mesh = roadMesh(material);
+  const scatter = roadChips(mesh, uniforms, block);
   const boxes = [[], []], groups = [[], []];
   scene.add(mesh);
   let navigation = null, guide = null, paths;
@@ -953,6 +955,7 @@ export function pavement(scene, world, jobs, climate) {
         }
       }
       mesh.position.set(anchor[0] - ox, 0, oy - anchor[1]);
+      scatter(x-anchor[0], anchor[1]-y);
       uniforms.car.value.set(x - ox, carHeight, oy - y);
       uniforms.routeAt.value=navigation?.progress || 0;
       uniforms.routeLength.value=navigation?.length || 0;
