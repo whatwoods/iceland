@@ -103,7 +103,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   float looseJunction=junction?clamp((v.z+(junctionCenter?.39:.18))/.08,0.,1.):0.;
   float lat=junction?min(.88,abs(v.x)):abs(v.x);
   // 沟坡用本地地表着色，碎土只在靠路一端露出。上界包含陡坡、沟底和石屑。
-  if(earth && lat>.23)discard;
+  if(earth && lat>.30)discard;
   vec2 xy=vec2(local.x,-local.z)+origin;vec2 p=vec2(local.x,-local.z);
   vec2 tile=p+mod(origin,1000.);
   vec4 aggregate=texture2D(field,tile*.51);
@@ -133,7 +133,8 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   // 轮胎的抛光带有窄亮芯，前后车走线略有偏移。雪、冰仍按接触模型的原轮距计算。
   vec4 streak=texture2D(field,q*vec2(.19,.013));
   float pathGap=abs(abs(q.x-laneCenter+.13*(shoulder-.5))-.76)+.075*(streak.a-.5);
-  float tracks=wear*(1.-smoothstep(.02,.53,pathGap));
+  float traveled=smoothstep(.27,.66,.46*streak.a+.32*repair+.22*shoulder);
+  float tracks=wear*(1.-smoothstep(.012,.23+.09*streak.r,pathGap))*(.18+.82*traveled);
   vec3 N=cross(dFdx(local),dFdy(local)),across=vec3(0.);
   // 退化的细三角没有法线；立着的路缘石朝向镜头一侧，不能按上下翻
   N=dot(N,N)>1e-18?normalize(N):vec3(0.,1.,0.);
@@ -151,7 +152,6 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   float damp=0.,pools=0.,film=0.,rutWater=0.;
   c=vec3(.30);vec3 Nd=N;
   float relief=.5,cavity=1.,rough=.85,seal=0.,retro=0.,porous=0.;
-  float earthMix=.51*shoulder+.28*repair+.21*aggregate.r;
   float roadWidth=fwidth(v.x);
   bool terminalLot=apronEdge(xy)<0.;
   float grows=terminalLot?0.:(1.-roadData.w)*(1.-winter)*(1.-smoothstep(370.,580.,local.y))*(1.-.38*autumn);
@@ -188,11 +188,16 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       // 按贯通里程分施工段，新沥青的深色胶结料会逐渐露出浅灰骨料。
       float batch=fract(floor((q.y+.07*(chips-.5))/217.)*.618034+.13);
       float fresh=wear*(1.-smoothstep(.16,.39,batch));
-      float polish=tracks*(.66+.40*streak.r+.22*(repair-.5));
-      float drip=wear*(1.-smoothstep(.04,.50,fromLane))*(.5+.65*streak.a);
-      vec3 asphalt=mix(vec3(.343),tar.rgb,.87-.18*fresh)+.073*(h-.5)*close;
-      asphalt*=vec3(1.078,1.02,.951)*(1.026+.18*(repair-.5)+.12*(shoulder-.5)-.20*fresh);
-      asphalt*=1.+wear*(.105*(streak.r-.5)+.052*(streak.a-.5))+.105*polish-.105*drip;
+      float polish=tracks*(.44+.43*streak.r);
+      // 冷灰封层保留骨料的原始色差。街道和路口没有连续里程，避免每一段都判作新铺。
+      if(!graded)fresh=0.;
+      vec3 asphalt=mix(vec3(.343),tar.rgb,.92-.16*fresh)+.102*(h-.5)*close;
+      asphalt*=vec3(1.002,1.038,1.036)*(1.018+.17*(repair-.5)+.12*(shoulder-.5)-.154*fresh);
+      asphalt*=1.+wear*(.067*(streak.r-.5)+.038*(streak.a-.5))+.043*polish;
+      // 浅色石英只在露出的尖端闪光，随像素覆盖衰减。
+      float glint=smoothstep(.627,.815,h+.42*grain)*close;
+      asphalt+=.116*glint*(1.-fresh*.53);
+      if(!graded)asphalt*=1.32;
       cavity=mix(answer.a,1.,.48*polish);
       float flatten_=1.-.53*polish-.16*fresh;
       // 摊铺缝、横向温度裂缝和灌缝的沥青带
@@ -202,31 +207,36 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       float dryFilm=1.-smoothstep(.36,.65,rain);
       if(dryFilm>0.){
         float aaq=max(.004,.7*pixel);
-        float bend=.5*(shoulder-.5)+.16*(chips-.5);
-        float split_=divider-.16-.14*(shoulder-.5)-.017*(aggregate.a-.5);
-        joint=lanes>1.?stripeCoverage(abs(split_),.009,aaq)*smoothstep(.45,.66,earthMix):0.;
-        // 较长的细裂从轮迹内侧向外游移，窄于像素时按覆盖率衰减。
-        float splitLane=abs(q.x-laneCenter+.47+.41*(repair-.5)+.34*(shoulder-.5)+.08*(aggregate.r-.5)+.024*(chips-.5));
-        joint=max(joint,stripeCoverage(splitLane,.006,aaq)*smoothstep(.45,.67,repair+.24*(shoulder-.5)))*wear*(1.-fresh)*dryFilm;
-        float slab=floor(q.y/19.+.8*bend/19.),pick=hash(vec2(slab,5.));
-        float across_=abs(q.y+1.1*bend+.10*sin(q.x*2.3+pick*40.)-(slab+.3+.4*pick)*19.);
-        crack=dryFilm*wear*step(pick,.42)*(1.-smoothstep(.006,.014+aaq,across_))*min(1.,.02/aaq);
-        float band=dryFilm*wear*step(pick,.09)*(1.-smoothstep(.045,.060+aaq,across_+.03*(h-.5)));
-        float crazed=dryFilm*(1.-smoothstep(.03,.17,chips))*smoothstep(.60,.76,repair+.22*tracks-.1*lat)*close;
+        // 每段只有一处裂源。支缝从主缝分出，越靠尖端越细，远处按像素覆盖率消隐。
+        float slab=floor(q.y/19.),pick=hash(vec2(slab,5.));
+        float band=0.;
+        if(pick<.42 && pixel<.11){
+          float side=fract(pick*71.);
+          vec2 d=q-vec2((side-.5)*halfRoad*1.48,(slab+.23+.54*fract(pick*17.))*19.);
+          vec2 axis=pick<.21?vec2(1.,.23):vec2(-.19,1.);
+          float along=dot(d,axis),gap=dot(d,vec2(-axis.y,axis.x));
+          gap+=.31*(shoulder-.5)+.114*(chips-.5)+.042*(aggregate.a-.5)+.013*grain;
+          float tip=1.-smoothstep(.34,1.+1.15*side,abs(along));
+          float fork=abs(gap-along*(side>.5?.53:-.37)+.042*(chips-.5));
+          float aged=wear*(1.-fresh)*dryFilm*(1.-smoothstep(.035,.11,pixel));
+          joint=aged*stripeCoverage(fork,.005,aaq)*smoothstep(.0,.08,along)*(1.-smoothstep(.14,.62,along));
+          crack=aged*tip*stripeCoverage(abs(gap),.007,aaq);
+          if(fract(pick*23.)<.23)band=aged*tip*stripeCoverage(abs(gap)+.019*(h-.5),.025,aaq);
+        }
         vec3 fix=patchwork(q);fix.z*=dryFilm*wear*(1.-smoothstep(.78,.94,lat));
         float fd=fix.x+.05*(chips-.5);
         inside=fix.z*(1.-smoothstep(-aaq,aaq+.01,fd));float rim=fix.z*(1.-smoothstep(.025,.04+aaq,abs(fd)))*min(1.,.05/aaq);
         asphalt*=1.+inside*(fix.y>0.?.10:-.16);
-        joint*=1.-inside;crack*=1.-inside;crazed*=1.-inside;band*=1.-inside;
-        asphalt*=1.-.50*max(joint,max(crack,.36*crazed));
+        joint*=1.-inside;crack*=1.-inside;band*=1.-inside;
+        asphalt*=1.-.46*max(joint,crack);
         seal=max(band,.8*rim);
-        asphalt=mix(asphalt,vec3(.170,.168,.166)+.04*(h-.5),seal*.55);
+        asphalt=mix(asphalt,vec3(.188,.192,.198)+.11*(h-.5),seal*.65);
         flatten_*=1.-.7*seal;
       }
       vec3 crown=across*sign(v.x)*(.012*(lat-.48)+.18*smoothstep(.95,1.022,ballast)) * wear;
       vec3 ripple=vec3(shoulder-.5,0.,streak.r-.5)*.054;
       Nd=normalize(N+crown+ripple+vec3(answer.r-.5,0.,.5-answer.g)*1.34*flatten_);
-      rough=max(.24,mix(answer.b-.25*polish-.063*fresh+.09*(streak.a-.5),.44,seal));
+      rough=max(.24,mix(answer.b-.17*polish-.063*fresh+.09*(streak.a-.5),.44,seal));
       relief=h;
       // 标线涂在骨料顶上：磨损从石子尖开始，车轮压过的地方先露底。
       bool edgeStrip=v.z>.29 && v.z<.31;
@@ -234,7 +244,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       float dy=max(.035,fwidth(v.y));
       if((marked||edgeStrip||tunnelFloor) && (giveWay||abs(divider)<.09+roadWidth*halfRoad||lat>.78)){
         float aa=max(.002,roadWidth*halfRoad);
-        float ragged=.013*(aggregate.b-.5)+.023*(h-.5)*close+.011*(aggregate.a-.5);
+        float ragged=.008*grain+.029*(h-.5)*close+.006*(aggregate.a-.5);
         float center=stripeCoverage(abs(divider)+ragged,.060,aa);
         float style=laneData.z;
         float period=${dashPeriod.toFixed(1)};
@@ -253,9 +263,10 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
           float rimDist=edging>center*dash?(lat-1.)*halfRoad+inset:divider;
           float rimSign=edging>center*dash?sign(v.x):sideSign;
           float bevel=sign(rimDist)*rimSign*smoothstep(.038,.055,abs(rimDist)+ragged)*close;
-          float erosion=.44*(h-.5)+.52*(aggregate.a-.5)+.37*(aggregate.b-.5)+.15*(chips-.5);
-          float lost=smoothstep(.105,.214,erosion+.18*tracks+.11*(repair-.5)+.065*abs(bevel));
-          float coat=mix(.84-.28*tracks,1.-lost,close)*(1.-.90*max(inside,max(crack,joint)));
+          float fleck=textureGrad(field,tile*1.62,gx*1.62,gy*1.62).b;
+          float erosion=.49*(h-.5)+.72*(fleck-.5)+.28*grain+.22*(aggregate.a-.5);
+          float lost=smoothstep(.056,.196,erosion+.16*tracks+.045*(repair-.5)+.098*abs(bevel));
+          float coat=mix(.81-.25*tracks,1.-lost,close)*(1.-.90*max(inside,max(crack,joint)));
           float paint=stripe*coat*(1.-.08*wetness);
           retro=paint;
           asphalt=mix(asphalt,vec3(.88,.856,.792)*(.87+.15*h-.08*aggregate.r),paint);
@@ -269,24 +280,24 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       float track=v.z>1.2 && v.z<1.4?1.:0.;
       float drift=(repair-.5)*.32+(shoulder-.5)*.23;
       float wheelDist=abs(abs(q.x-laneCenter+drift)-.76)/3.3;
-      float wheel=(1.-smoothstep(.04,.17+.08*shoulder,wheelDist))*(.35+.65*smoothstep(.28,.62,.45*repair+.36*shoulder+.19*chips));
+      float wheel=(1.-smoothstep(.018,.116+.05*shoulder,wheelDist))*(.35+.65*smoothstep(.28,.62,.45*repair+.36*shoulder+.19*chips));
       if(junction)wheel*=.35*looseJunction;
       if(v.z<=.5)wheel=0.;
-      float loose=v.z<=.5?.9:clamp(.62*smoothstep(.02,.24,wheelDist)+.55*(shoulder-.42)+.30*(repair-.5)+.25*track+.12,0.,1.);
+      float loose=1.-wheel*(.76+.24*chips);
       vec4 bigC,bigR;
       gravel_(uvB,gx*.46,gy*.46,bigC,bigR);
       vec4 sr=bigR;
       float hs=bigC.a*2.-1.;
       vec3 stone=bigC.rgb*vec3(.979,1.,1.034);
-      if(v.z>.5){
+      if(v.z>.5&&wheel>.01){
         vec4 fineC=textureGrad(photoGround,vec3(uvB,13.),gx*.46,gy*.46);
         vec4 fineR=textureGrad(photoResponse,vec3(uvB,9.),gx*.46,gy*.46);
         float hf=fineC.a*2.-1.;
         float coarse=smoothstep(.32,.77,loose+.82*(hs-hf)*close);
         sr=mix(fineR,bigR,coarse);
         hs=mix(hf,hs,coarse);
-        stone=mix(fineC.rgb,stone,coarse);
-        stone*=vec3(1.14,1.16,1.18)*mix(1.08,.76,wheel);
+        // 轮下压实处仍是路肩的玄武岩，只填平石隙。
+        stone=mix(.70*stone+.30*fineC.rgb,stone,coarse)*(1.-.095*wheel);
       }
       vec2 tilt=(sr.rg-.5)*2.*(1.-.45*wheel);
       stone*=.94+.26*(repair-.5)+.21*(shoulder-.5)+.27*(hs-.5);
@@ -296,31 +307,41 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
         float ripple=(1.-smoothstep(.36,1.8,fwidth(phase)))*smoothstep(.48,.69,repair+.20*(shoulder-.5))*(.14+.65*wheel)*(1.-.6*track);
         vec3 flow=cross(across,N);
         tilt-=vec2(flow.x,-flow.z)*.20*ripple*cos(phase);
-        float ridge=clamp((q.x-laneCenter)*2.7,-1.,1.)*(1.-smoothstep(.23,.71,fromLane));
-        tilt+=vec2(across.x,-across.z)*sideSign*ridge*.16;
-        stone*=1.+.10*ripple*sin(phase);
-        float berm=(smoothstep(.05,.13,wheelDist)-smoothstep(.13,.26,wheelDist));
-        stone*=1.+.07*berm-.10*track*wheel;
-        hs+=.12*berm-.35*wheel;
-        // 山路涉水口的车辙即使雨停也会留水。
-        rutWater=wheel*(.13*track+.03);
-        pools=track*wheel*(1.-smoothstep(12.,56.,distance(local.xz,fordCenter)))*smoothstep(.24,.51,shoulder+.13*(streak.a-.5));
-        damp=pools;
+        float slope=wheelDist-.128+.034*(chips-.5);
+        float berm=(1.-smoothstep(.006,.084,abs(slope)))*(.83+.67*(shoulder-.5));
+        float flank=sign(q.x-laneCenter+drift)*sign(abs(q.x-laneCenter+drift)-.76)*sideSign;
+        tilt+=vec2(across.x,-across.z)*flank*clamp(slope*32.,-1.,1.)*.39*berm;
+        stone*=1.+.10*ripple*sin(phase)+berm*(.075+.33*(hs-.5));
+        hs+=.16*berm-.22*wheel;
+        // 雨停后只在浅滩附近的低洼处留水，不把整条压痕浸黑。
+        rutWater=wheel*(.11*track+.03);
+        pools=track*wheel*(1.-smoothstep(13.,60.,distance(local.xz,fordCenter)))*smoothstep(.44,.64,shoulder+.32*(streak.a-.5)+.19*(.5-hs));
+        damp=.22*pools;
       }
-      float broken=ballast-1.+.088*(hs-.5)*close+.026*(aggregate.a-.5);
+      if(graded&&v.z<.5&&grows>.01&&lat>1.){
+        float margin=(lat-1.)*halfRoad;
+        float roots=smoothstep(.23,.64,margin-.60*(shoulder-.5)-.37*(chips-.5)-.42*(hs-.5)*close);
+        vec3 leaf=textureGrad(photoGround,vec3(tile*.63,12.),gx*.63,gy*.63).rgb;
+        vec3 straw=mix(vec3(.197,.188,.098),vec3(.454,.38,.211),leaf.g)*(.62+.83*leaf.b);
+        stone=mix(stone,straw,roots*grows*leaf.r);
+      }
+      // 封层断口下的暗槽和上沿亮面共享同一条破碎轮廓。
+      float broken=ballast-1.+(.118*(hs-.5)-.068*(relief-.5))*close+.032*(aggregate.a-.5);
       float aa=clamp(.5*roadWidth,.005,.04);
       float over=v.z>.5?1.:junction?smoothstep(.25,.75,gravelMix+.6*(hs-.5)*close):
         smoothstep(-.016-aa,.016+aa,broken)*smoothstep(.94,.97,lat);
       if(graded && v.z<=.5){
-        float lip=1.-smoothstep(.0,.036+aa,abs(broken-.009));
-        stone*=1.-.34*lip;
-        tilt+=vec2(across.x,-across.z)*sign(v.x)*lip*.37;
+        float lip=(1.-smoothstep(.002,.019+aa,abs(broken-.009)))*close;
+        float face=(1.-smoothstep(.0,.013+aa,abs(broken+.013)))*close;
+        stone*=1.-.46*lip;
+        c*=1.+.24*face-.30*lip;
+        tilt+=vec2(across.x,-across.z)*sign(v.x)*lip*.68;
       }
       over=max(over,smoothstep(.03,.95,terminal+.18*(chips-.5)+.14*(hs-.5)*close)*step(.001,terminal));
       c=mix(c,stone,over);
       porous=over;
       cavity=mix(cavity,sr.a,over);
-      rough=mix(rough,.92,over);relief=mix(relief,hs,over);seal*=1.-over;
+      rough=mix(rough,.92-.22*wheel,over);relief=mix(relief,hs,over);seal*=1.-over;
       Nd=normalize(mix(Nd,normalize(N+vec3(tilt.x,0.,-tilt.y)*1.1),over));
       damp=max(damp,exposed*wetness*wheel*over*smoothstep(.38,.71,shoulder)*.82);
     }
@@ -334,6 +355,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       rough=mix(rough,.87,border);
       Nd=normalize(mix(Nd,N,.75*border));
     }
+    #ifndef DRY_ROAD
     // 水先灌满骨料的缝，石子尖最后没；补丁和灌缝带不吸水
     if(wetness>.001){
       float rainK=smoothstep(.08,.62,rain);
@@ -348,26 +370,27 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       pools=max(pools,smoothstep(threshold-aa,threshold+.11+aa,hollow+.07*(.55-relief)*close));
       damp=max(damp,exposed*wetness*max(pools,mix(.08+.67*film,.48+.52*film,rainK)))*(1.-.35*seal);
     }
-    c*=mix(1.,.56,damp)*mix(1.,.76,pools*exposed);
+    #endif
+    c*=mix(1.,.56,damp)*mix(1.,.76+.16*porous,pools*exposed);
     c*=mix(1.,cavity,(.85-.6*pools)*(1.-smoothstep(.03,.2,pixel)));
     Nd=normalize(mix(Nd,N,max(pools,smoothstep(.04,.30,pixel))));
   }
   if(earth){
     // 外缘的碎石散进原地表：高的石子先露头，轮廓跟着石子走。
     float channel=clamp((v.z-4.55)/.38,0.,1.);
-    float exposure=.11+.10*(shoulder-.5)+.096*(repair-.5)+.016*channel;
     float reach=detailLevel<.5?460.:detailLevel<1.5?620.:800.;
     float fade=1.-smoothstep(reach*.56,reach,dist);
-    if(terminalLot || lat>(exposure+.074)*fade || dist>=reach)discard;
+    // 砂砾随冲刷成舌状散进草里，只有高出根土的颗粒露在外面。
+    float lip=.076+.31*(shoulder-.5)+.24*(repair-.5)+.15*(chips-.5);
+    if(terminalLot || lat>(max(.045,lip)+.14)*fade || dist>=reach)discard;
     vec4 gravel,gr;gravel_(tile*.46,gx*.46,gy*.46,gravel,gr);
     float h=gravel.a*2.-1.;
-    float reachSoil=exposure+.038*(chips-.5)+.064*(h-.5)*close+.044*(aggregate.a-.5);
-    if(lat>max(.045,reachSoil)*fade)discard;
-    float root=smoothstep(.0,.125,lat+.036*(chips-.5)+.06*(.5-h)*close);
+    float tip=lip+.18*(h-.5)*close+.12*(aggregate.a-.5)+.08*grain;
+    if(lat>clamp(tip,.009,.30)*fade)discard;
+    float root=smoothstep(-.04,.096,lat-tip+.05);
     vec3 basalt=gravel.rgb*vec3(.979,1.,1.034)*(.94+.26*(repair-.5)+.21*(shoulder-.5)+.27*(h-.5));
-    // 松散石屑被褐色根土吞没，缝里露出实际地表。
-    vec3 loam=mix(vec3(.191,.177,.153),vec3(.26,.235,.165),grows);
-    c=mix(basalt,loam*(.67+.52*h+.25*aggregate.g),root*.83);
+    vec3 loam=mix(vec3(.214,.202,.185),vec3(.27,.243,.157),grows);
+    c=mix(basalt,loam*(.63+.60*h+.29*aggregate.g),root*.67);
     porous=1.;
     vec2 tilt=gr.rg-.5;
     Nd=normalize(N+vec3(tilt.x,0.,-tilt.y)*2.*(1.-smoothstep(.04,.30,pixel)));
@@ -378,6 +401,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   }
   // 地表温差上限为 0.8℃，超过 2℃ 时无法结冰。已积的雪和吹雪仍然单独保留。
   float cover_=0.,ice=0.;
+  #ifndef DRY_ROAD
   if(roadWx.y>0. || roadWx.w>=.03 || roadWx.x-.0065*local.y-1.5*deck<=2.){
     vec2 anchor=origin-vec2(500000.,400000.);
     bool loose_=v.z>.5&&v.z<1.5;
@@ -429,24 +453,27 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
         float s0=texture2D(field,along*vec2(.024,.116)).a,s1=texture2D(field,along*vec2(.125,.41)+.61).a;
         float streak=smoothstep(.36,.74,s0*.65+s1*.45);
         float patch_=smoothstep(.3,.7,.60*repair+.40*shoulder);
-        // 整条路压着一层白雪和冰，只有轮迹磨出深色，轮迹里还拖着细雪丝。
-        float gap=wheelGap+.022*(s0-.5)+.022*(aggregate.a-.5)+.014*(chips-.5);
-        float wheels=wear*(1.-smoothstep(.039,.083+.031*s1,gap));
+        // 雪泥从湿亮的辙底过渡到压实雪，远处把小于像素的雪块并入过渡带。
+        float aa=min(.065,.52*roadWidth*halfRoad/3.3);
+        float gap=wheelGap+.018*(s0-.5)+.012*(chips-.5);
+        float wheels=wear*(1.-smoothstep(.012,.119+.018*s1+aa,gap));
         float drift=smoothstep(.33,.70,.30*shoulder+.28*s1+.21*s0+.21*patch_+.10*(aggregate.a-.5));
-        wheels*=(.94-.34*drift)*(1.-.23*smoothstep(38.,210.,dist));
+        wheels*=(.94-.27*drift)*(1.-.23*smoothstep(38.,210.,dist));
         float packed_=clamp(.90+.07*streak+.07*patch_+.10*(aggregate.a-.5),0.,1.);
-        cover_=max(cover_,mix(packed_,.10+.42*smoothstep(.55,.9,s1*.6+streak*.5),wheels*(.90+.10*patch_))*snowing);
-        // 大雪封住柏油后，仍可从压实程度看出车辙。路口的交叉轮迹压低整片雪面的反光。
-        float rut=(.38*rs.w+.62*wheels)*(.88-.24*drift+.20*(crust.r-.5));
-        packedSnow=mix(packedSnow,vec3(.47,.52,.56),rut);
-        packedSnow*=vec3(.85,.867,.90)+.13*(streak-.5)-.09*(1.-wear);
-        // 雪辙的唇边有被轮胎推出的雪块，内侧在低阳光下留一条细阴影。
-        float rim=gap-.098-.015*(s1-.5);
-        float lump=wear*(1.-smoothstep(.003,.046,abs(rim)))*(1.-smoothstep(.025,.14,pixel));
+        float grains=clamp(.5+grain+.65*(crust.r-.5),0.,1.);
+        float slush=.42+.24*drift+.21*(grains-.5)+.09*(chips-.5);
+        float blanket=mix(packed_,slush,wheels);
+        cover_=max(cover_,blanket*snowing);
+        float rut=(.26*rs.w+.74*wheels)*(.91-.21*drift);
+        vec3 wetSnow=vec3(.621,.59,.54)*(.99+.34*(crust.a-.5)+.31*grain);
+        packedSnow=mix(packedSnow,wetSnow,rut);
+        packedSnow*=vec3(.886,.87,.855)+.13*(streak-.5)-.09*(1.-wear);
+        float rim=gap-.111-.024*(s1-.5);
+        float lump=wear*(1.-smoothstep(.003,.054+aa,abs(rim)))*(1.-smoothstep(.035,.19,pixel));
         float face=sign(q.x-laneCenter)*sign(fromLane-.76)*sideSign;
         float sunward=face*dot(across,sun);
-        float pile=lump*(.85+.65*(aggregate.a-.5)+.65*(crust.a-.5));
-        packedSnow*=.96+.15*(aggregate.a-.5)+(.16+.26*sunward*clamp(rim*52.,-1.,1.))*pile;
+        float pile=lump*(.72+.52*(grains-.5)+.60*(crust.a-.5));
+        packedSnow*=.96+.15*(aggregate.a-.5)+(.108+.20*sunward*clamp(rim*38.,-1.,1.))*pile;
         cover_=mix(cover_,1.,clamp(pile*snowing,0.,1.));
       }
       // 院落尽头没有贯通的车辙。压实的车道逐渐被与田野同色的新雪掩埋。
@@ -459,6 +486,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
     float blown=exposed*groundDrift(p,anchor,dist);
     c=mix(c,vec3(.83,.865,.885),blown*.72);cover_=max(cover_,blown*.72);Nd=normalize(mix(Nd,N,cover_*(side_>1.?.15:.8)));
   }
+  #endif
   if(v.z>1.5 && v.z<2.4){
     float alongWall=soffit?v.y:dot(xy,vec2(.69,.72));
     vec2 wall=soffit?tile:vec2(alongWall,local.y);
@@ -583,12 +611,14 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       float a2=rough*rough;a2*=a2;float k=nh*nh*(a2-1.)+1.;
       float lobe=.08*a2/(k*k)*(.04+.96*f5)/max(.25,nv+.35*max(0.,sun.y))*step(0.,sun.y);
       float gloss_=(1.-smoothstep(.36,.65,rain))*(1.-damp)*(1.-cover_)*(1.-.55*smoothstep(.86,.92,rough))*cavity;
-      float skySheen=(.048+.113*tracks+.055*seal)*g5+.057*g*g*tracks;
+      float skySheen=(.052+.052*tracks+.060*seal)*g5+.018*g*g*tracks;
       c=mix(c,(.28+.63*fillTint)*daylight,skySheen*gloss_*(1.-contactShadow));
       c+=mix(vec3(1.02,.98,.86),vec3(1.23,.87,.53),gold)*(1.-.85*cloud)*visibility*daylight*min(lobe,.38)*gloss_*(1.-contactShadow);
     }
   }
-  extra=vec3(0.);float glaze=ice*(1.-cover_);damp=max(damp*(1.-winter)*(1.-cover_),glaze*.95);
+  extra=vec3(0.);
+  #ifndef DRY_ROAD
+  float glaze=ice*(1.-cover_);damp=max(damp*(1.-winter)*(1.-cover_),glaze*.95);
   if(((v.z>=-.4 && v.z<1.5) || (earth && pools>.12)) && damp>.001){
     float downpour=smoothstep(.08,.62,rain);
     vec3 camber=graded||earth?vec3(0.):.024*clamp(v.x,-1.,1.)*across;
@@ -630,6 +660,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       extra+=lampGlint(local,lampN,V,alpha)*gloss*(.62+.9*chips*(1.-pools));
     }
   }
+  #endif
   if(headK.x>.001||lampN>.5){
     vec3 lampNormal=normalize(Nd+vec3(aggregate.r-.5,0.,aggregate.a-.5)*.06);
     // 原石骨料的明暗不会照透积雪。强灯下保留车辙和压实雪纹，避免硬亮的蜂窝斑。
@@ -677,15 +708,24 @@ void main(){
     gl_FragColor=vec4(emitColor(tint),1.);return;
   }
   bool bed=v.z>1.6&&v.z<1.8;
+  #ifdef NO_FORD
+  if(bed)discard;
+  #else
   // 提前返回的是最终像素，必须跳过道路的雾和车灯合成。
   bool fordSurface=v.z<1.5||(v.z>1.8&&v.z<1.9)||(bed&&v.x<.23)||(v.z>4.5&&abs(v.x)<.23);
   if(fordSurface&&fordInterior(local,local.y,gl_FragColor))return;
+  #endif
   vec3 V=normalize(cameraPosition-local),c,extra;
   float dist=length(cameraPosition-local),cover=0.;
   bool water=true;
+  #ifndef NO_FORD
   if(bed)c=riverbed(extra);
-  else shadeRoad(v,V,dist,c,extra,cover,water);
+  else
+  #endif
+  shadeRoad(v,V,dist,c,extra,cover,water);
+  #ifndef NO_FORD
   if(water)c=fordWater(c,local,V);
+  #endif
   c=haze(c,-V,dist*(1.-cover),local.y);
   gl_FragColor=vec4(finishColor(c,extra*airTransmit),1.);
 }`;
