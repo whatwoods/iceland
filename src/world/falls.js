@@ -873,8 +873,8 @@ function rapids(m, fine, rows, level, steps, ends, calm) {
     x, from: ends?.[0](x), to: ends?.[1](x),
     ridges: steps.map(([where, drop]) => ({
       drop,
-      start: where(x) + 5 * fbm(x * .19, drop * 7) + 2.2 * fbm(x * .61, drop * 5),
-      loose: Math.max(0, Math.min(1, .5 + 1.3 * fbm(x * .083, drop * 9 + 3))),
+      start: where(x) + 7 * fbm(x * .12, drop * 7) + 2.7 * fbm(x * .48, drop * 5),
+      loose: ease(-.39, .44, fbm(x * .059, drop * 9 + 3) + .3 * fbm(x * .21, drop)),
     })),
   });
   let bank, foam;
@@ -887,8 +887,11 @@ function rapids(m, fine, rows, level, steps, ends, calm) {
     foam = 0;
     for (const { start, drop, loose } of ridges) {
       const past = zz - start;
-      y -= drop * ease(-1.5 * loose, 2 + 8 * loose, past);
-      foam = Math.max(foam, ease(-1 - 2 * loose, .8 + 3 * loose, past) * (1 - ease(2 + 3 * loose, 9 + 14 * loose, past)) * (1 - .45 * loose));
+      // 总落差固定，缓坡把同一股水摊开，只有短陡坎下游翻白。
+      const span = 2.2 + 10 * loose;
+      y -= drop * ease(-.38 * span, .62 * span, past);
+      const impact = ease(.095, .43, drop / span);
+      foam = Math.max(foam, impact * ease(-.3 * span, .38 * span, past) * (1 - ease(.54 * span, 7 + 8 * impact, past)));
     }
     return [x, y, zz];
   }, (u, v) => [bank, foam, calm ? calm(v) : 0], 96);
