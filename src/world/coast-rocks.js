@@ -1,5 +1,5 @@
 // 南岸的岩石地标：雷尼斯的柱状玄武岩崖和海里的三组石柱。全部现算，不占包体。
-// 表面编号沿用地标材质：85 柱状节理，81 草坡。
+// 表面编号沿用地标材质：79 海岸岩壁，81 草坡，85 柱状节理。
 const column = 85;
 
 function hash(i, k = 0) {
@@ -127,12 +127,14 @@ vec3 coastColumn(vec3 world,inout vec3 N,vec3 paint,float dist){
   return paint*(.45+.9*tuft)*(.65+.7*clump);
  }
  float face=fract(st.x*3.5)*2.,seed=fract(paint.r*41.3+paint.g*17.1);
- float aa=fwidth(face)+.04;
+ float aa=7.*fwidth(st.x)+.018;
  float near=1.-smoothstep(90.,320.,dist);
  // 棱缝和横向节理。
  float joint=(1.-smoothstep(.0,.07+aa,min(face,1.-face)))*near;
- float run=world.y*(.55+.5*seed)+seed*13.;
- float cross=(1.-smoothstep(.0,.025+fwidth(run),abs(fract(run*.55)-.5)))*near*step(.55,fract(floor(run*.55)*.37+seed*7.));
+ // 相邻柱上同一层断口有小错动，水痕从断面往下延伸。
+ vec4 seam=texture2D(field,local.xy*vec2(.17,.31)+local.z*.09);
+ float run=world.y*(.69+.04*seed)+.67*seed+.19*seam.r+.062*local.x;
+ float fracture=(1.-smoothstep(.0,.018+.5*fwidth(run),abs(fract(run*.55)-.5)))*near*smoothstep(.32,.73,seam.a);
  // 用柱体的本地米坐标求差分。全岛坐标在近处只精确到约三厘米，
  // 会把棱面上的岩纹截成成排的色块。迎海面与侧面按自身切向展开。
  vec2 horizontal=normalize(vec2(objectNormal.z,-objectNormal.x)+vec2(.0001,0.));
@@ -141,10 +143,12 @@ vec3 coastColumn(vec3 world,inout vec3 N,vec3 paint,float dist){
  float g=dot(grit,vec3(.27,.61,.12));
  float wear=texture2D(field,q*vec2(.031,.047)).r,stain=texture2D(field,q*vec2(.11,.013)).a;
  // 风化壳每米的起伏为毫米级，不能把半米级的颗粒高度放大到单个像素。
- N=tilted(N,g*.027*near);
- vec3 c=paint*(.88+.40*g)*(.84+.34*wear)*(.90+.20*stain)*(1.-.38*joint)*(1.-.30*cross);
+ N=tilted(N,(g*.038-.012*fracture)*near);
+ float damp=1.-smoothstep(2.,9.,world.y+3.*(wear-.5)+2.*(seam.r-.5));
+ vec3 c=paint*(.65+.96*g)*(.71+.53*wear)*(.75+.46*stain)*(1.-.46*joint)*(1.-.52*fracture);
+ c*=mix(vec3(1.),vec3(.47,.53,.61),damp);
+ c*=.72+.28*smoothstep(.0,.35,st.y+.21*(seam.a-.5));
  c=mix(c,c*vec3(1.10,1.02,.86),smoothstep(.6,.85,wear)*.5);
- c*=mix(.72,1.,smoothstep(2.6,4.6,world.y+2.*(wear-.5)));
  return mix(c,vec3(.40,.37,.20)*(.6+.9*g),smoothstep(.6,.92,N.y)*smoothstep(.45,.7,stain)*smoothstep(9.,16.,world.y)*.8);
 }`;
 const basalt = 79, meadow = 81;
@@ -164,13 +168,14 @@ function column6(m, x, z, r, low, high, lean, tint, seed, segments, cap) {
       return [x + ox + c[0] + lean[0] * (y - low), y, z + oz + c[1] + lean[1] * (y - low)];
     }, () => tint, basalt);
     a = b;
+    if (s === segments - 1) break;
     sx = (hash(seed, s + 11) - .5) * r * .3;
     sz = (hash(seed, s + 17) - .5) * r * .3;
   }
   m.grid(6, 1, (u, v) => {
     const k = Math.round(u * 6), c = corners[k % 6 === 5 ? 0 : k % 5];
     const px = k === 5 ? Math.cos(4.5 * Math.PI / 3) * r : c[0], pz = k === 5 ? Math.sin(4.5 * Math.PI / 3) * r : c[1];
-    return [x + px * v + lean[0] * (high - low), high + (1 - v) * r * .3 * (hash(seed, 31) - .3), z + pz * v + lean[1] * (high - low)];
+    return [x + sx + px * v + lean[0] * (high - low), high + (1 - v) * r * .3 * (hash(seed, 31) - .3), z + sz + pz * v + lean[1] * (high - low)];
   }, () => cap || tint.map((c) => c * 1.3), cap ? meadow : basalt);
 }
 
@@ -239,8 +244,8 @@ export function basaltCliff(m, fine, groundAt) {
         low = arch;
       }
       const inside = d < 1 && j >= wall && top < arch + 6 ? .4 : 1;
-      const shade = (.80 + .36 * hash(id, 5)) * (.86 + .28 * value(u * .11, j * .2)) * inside;
-      column6(m, x, z, pitch * .58, low, top, lean, [.49 * shade, .462 * shade, .405 * shade], id, segments, cap);
+      const shade = (.91 + .18 * hash(id, 5)) * (.73 + .51 * value(u * .11, j * .2)) * inside;
+      column6(m, x, z, pitch * .58, low, top, lean, [.35 * shade, .354 * shade, .35 * shade], id, segments, cap);
       if (j === rows - 1) crest.push([u, z + lean[1] * (top - low), top]);
     }
     front = made;
