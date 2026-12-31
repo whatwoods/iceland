@@ -441,7 +441,9 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       float outM=(side_-1.)*halfRoad;
       float cut=clamp(.5+.82*salt+.32*(chips-.5),0.,1.);
       float slopeSnow=0.;
-      if(side_<1.){
+      c*=.81+.28*cut;
+      ice=0.;
+      if(side_<1.045){
         float lane=q.x-laneCenter;
         float toe=abs(lane+.091*(repair-.5)+.062*(shoulder-.5))-.76;
         float gap=abs(toe);
@@ -466,12 +468,10 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
         packedSnow=mix(powder,vec3(.604,.613,.619)*(.83+.35*cut),pressed);
         packedSnow*=1.-.45*printDepth+.13*loose-.23*shade*(.32+ridge);
         slopeSnow=sign(lane)*sign(toe)*sideSign*(ridge*clamp((edge-.10)*18.,-1.,1.)*.21-.056*pressed);
-        c*=.81+.28*cut;
         icyTrack=pressed*(.31+.69*frost)*(1.-.55*printDepth);
-        ice=0.;
       }
-      if(side_>.80){
-        float margin=smoothstep(.80,1.,side_);
+      if(side_>.775){
+        float margin=smoothstep(.82,.995,side_+.044*brokenEdge);
         // 风削出陡的内壁和长的背风坡，雪檐沿路时断时续。
         float lip=outM-.27-.47*(repair-.5)-.34*(shoulder-.5)-.16*brokenEdge-.17*(ribbon.a-.5);
         float bank=smoothstep(-.47,.02,lip)*(1.-smoothstep(.06,.96,lip));
@@ -481,7 +481,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
         float overhang=1.-smoothstep(.0,.062,abs(lip+.043+.056*(grit.r-.5)));
         float niche=1.-smoothstep(.0,.092,abs(lip+.16+.09*(grit.r-.5)));
         vec3 bankSnow=vec3(.79,.82,.845)*(1.+.085*heap+.23*salt+.14*overhang-.17*niche-.43*shade*bank);
-        cover_=mix(cover_,max(cover_,snowing*clamp(.91+.12*heap+.15*salt-.21*niche,.42,1.)),margin);
+        cover_=mix(cover_,clamp(.94+.11*heap+.11*salt-.14*niche,.58,1.),margin*snowing);
         packedSnow=mix(packedSnow,bankSnow,margin);
       }
       vec2 granules=(aggregate.rb-.5)*.33+(crumbs.ba-.5)*.31;

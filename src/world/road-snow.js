@@ -12,14 +12,14 @@ export function roadSnow(road, uniforms, block) {
     uniform vec2 fordCenter;
     uniform vec3 car;
     uniform float wind,seconds;
-    varying vec3 local,roundN;
+    varying vec3 local,roundN,flake;
     varying vec2 uvSnow;
     void main(){
       vec3 foot=(modelMatrix*vec4(base.xyz,1.)).xyz;
       float k=base.w;
       float fade=(1.-smoothstep(16.,37.,distance(foot,cameraPosition)))*
         (1.-smoothstep(29.,39.,distance(foot.xz,car.xz)))*smoothstep(40.,54.,distance(foot.xz,fordCenter));
-      local=foot;roundN=vec3(0.,1.,0.);`;
+      local=foot;flake=position;roundN=vec3(0.,1.,0.);`;
   function layer(name, points, indices, shape, surface, transparent) {
     const g = new T.InstancedBufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(points, 3));
@@ -30,7 +30,7 @@ export function roadSnow(road, uniforms, block) {
       uniforms, side: T.DoubleSide, transparent, depthWrite: !transparent, forceSinglePass: true,
       vertexShader: vertex + shape + 'gl_Position=projectionMatrix*viewMatrix*vec4(local,1.);}',
       fragmentShader: airGLSL + shadowGLSL + localSunlightGLSL + snowLightGLSL + `
-        varying vec3 local,roundN;
+        varying vec3 local,roundN,flake;
         varying vec2 uvSnow;
         void main(){
           ${surface}
@@ -56,20 +56,24 @@ export function roadSnow(road, uniforms, block) {
     vec2 p=position.xz;
     p.x+=p.y*(fract(k*67.)-.5)*.63;
     p.y*=.72+.49*fract(k*29.);
-    vec2 offset=dir*(p.x*(.06+.146*k))+tangent*(p.y*(.097+.236*k));
+    vec2 offset=dir*(p.x*(.079+.158*k))+tangent*(p.y*(.13+.235*k));
     roundN.xz=dir*(p.x+.19)+.63*tangent*p.y;
     roundN.y=.58+.58*position.y;
     local.xz+=offset*fade;
-    local.y+=fade*(dot(offset,slope.zw)+position.y*(.037+.121*k));
+    local.y+=fade*(dot(offset,slope.zw)+position.y*(.033+.105*k));
     uvSnow=vec2(position.y,k);
   `, `
-    vec2 st=local.xz+.26*local.y;
+    vec2 st=local.xz+vec2(.69,-.84)*local.y;
     vec4 ice=texture2D(field,st*.75);
     vec4 grains=texture2D(field,st*1.31);
     vec3 N=normalize(cross(dFdx(local),dFdy(local)));
-    N=normalize(.15*N+.85*roundN+.72*(ice.rba-.5)+.47*(grains.abr-.5));
+    // 切掉直棱，碎雪从薄边缺落，迎光面保留较完整的雪壳。
+    float frost=.64*ice.a+.36*grains.a;
+    float rim=dot(flake.xz,flake.xz)+.19*flake.y*flake.y;
+    if(rim>.46+.66*frost+.21*(grains.b-.5))discard;
+    N=normalize(.13*N+.87*roundN+1.10*(ice.rba-.5)+.73*(grains.abr-.5));
     float alpha=1.;
-    vec3 c=vec3(.765,.798,.839)*(.71+.24*uvSnow.x+.10*uvSnow.y+.27*(ice.a-.5)+.22*(grains.b-.5));
+    vec3 c=vec3(.765,.798,.839)*(.78+.17*uvSnow.x+.07*uvSnow.y+.42*(frost-.5)+.27*(grains.b-.5)-.054*rim);
   `, false);
   const spray = layer('snowSpray', [0,0,0, 0,1,0, 1,0,0, 1,1,0], [0,1,2,2,1,3], `
     float life=fract(seconds*(1.+k)+37.*k);
@@ -102,10 +106,10 @@ export function roadSnow(road, uniforms, block) {
         const d = ids[i+4], start = s.getY(a), stop = s.getY(c);
         const across = Math.hypot(p.getX(b)-p.getX(a), p.getZ(b)-p.getZ(a));
         if (across < .25) continue;
-        for (let j = Math.ceil(6*Math.min(start,stop)); j < 6*Math.max(start,stop) && count < limit; j++) {
+        for (let j = Math.ceil(8*Math.min(start,stop)); j < 8*Math.max(start,stop) && count < limit; j++) {
           let seed = Math.imul(j, 1597334677) ^ Math.imul(s.getX(a), 3812015801);
           seed = Math.imul(seed ^ (seed>>>16), 2246822519) >>> 0;
-          const t = (j/6-start)/(stop-start), u = .28+.53*(seed & 255)/255;
+          const t = (j/8-start)/(stop-start), u = .28+.53*(seed & 255)/255;
           const inner = t+u<=1, o = inner?a:d, r = inner?b:c, f = inner?c:b;
           const ux = p.getX(r)-p.getX(o), uz = p.getZ(r)-p.getZ(o), uy = p.getY(r)-p.getY(o);
           const vx = p.getX(f)-p.getX(o), vz = p.getZ(f)-p.getZ(o), vy = p.getY(f)-p.getY(o);
