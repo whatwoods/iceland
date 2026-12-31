@@ -66,7 +66,7 @@ vec3 uplandShingle(vec3 gravel,float amount,float broad,vec4 chips,float stone,f
  float grain=chips.a;
  float bank=smoothstep(.13,2.3,edge+.64*(grain-.5));
  float sorted=smoothstep(.27,.72,.58*broad+.42*grain+.21*(stone-.38));
- vec3 dry=mix(vec3(.39,.398,.404),vec3(.556,.558,.55),sorted);
+ vec3 dry=mix(vec3(.258,.226,.207),vec3(.406,.367,.331),sorted);
  // 细砾沿水流分选，高频用原来的颗粒通道。中远景按像素覆盖面积自然变平。
  float rough=.86+.28*stone+.19*grain+.59*(chips.b-.5)+.21*(chips.g-.37);
  return mix(gravel,dry*rough*(.88+.12*bank),amount);
@@ -415,8 +415,8 @@ void main(){
    w*=w; w/=dot(w,vec3(1.));
    mat2 turn=mat2(.6,-.8,.8,.6);
    vec4 top=textureGrad(photoGround,vec3(turn*q/183.,18.),turn*px/183.,turn*py/183.);
-   vec4 side=textureGrad(photoGround,vec3(vec2(q.y,-altitude)/127.,18.),vec2(px.y,-dh.x)/127.,vec2(py.y,-dh.y)/127.);
-   vec4 front=textureGrad(photoGround,vec3(vec2(q.x,-altitude)/149.,18.),vec2(px.x,-dh.x)/149.,vec2(py.x,-dh.y)/149.);
+   vec4 side=w.x<.006?top:textureGrad(photoGround,vec3(vec2(q.y,-altitude)/127.,18.),vec2(px.y,-dh.x)/127.,vec2(py.y,-dh.y)/127.);
+   vec4 front=w.z<.006?top:textureGrad(photoGround,vec3(vec2(q.x,-altitude)/149.,18.),vec2(px.x,-dh.x)/149.,vec2(py.x,-dh.y)/149.);
    vec4 face=side*w.x+top*w.y+front*w.z;
    mat2 strike=mat2(.96,.28,-.28,.96);
    vec4 debris=textureGrad(photoGround,vec3(strike*q/94.,17.),strike*px/94.,strike*py/94.);
@@ -431,7 +431,14 @@ void main(){
    seam*=smoothstep(-.16,.11,grain+pocket+cut)*(1.-smoothstep(2.,9.,span));
    float ledge=smoothstep(.017,.105,slope)*smoothstep(.25,.77,.43*(1.-plant)+.79*seam+pocket+grain+.74*cut);
    float basalt=1.-volcanicProvinces(xy).x;
-   col=mix(col,vec3(.218,.221,.23),hillside*ledge*basalt*.79);
+   // 东峡湾的缓阶积土留草，台阶前缘露出成层玄武岩。
+   float terraces=fjordCoast*smoothstep(26.,110.,dist);
+   if(terraces>.001){
+     float lip=sin(.119*bed+2.8*pocket+2.1*cut)*(1.-smoothstep(5.,14.,span));
+     float bench=smoothstep(.07,.62,.41+grain+1.13*cut-.24*seam-.38*slope+.14*lip+.47*terrainBend+.24*plant);
+     col=mix(col,mix(vec3(.149,.144,.127),vec3(.553,.491,.29),bench),terraces*hillside*.79);
+   }
+   col=mix(col,mix(vec3(.218,.221,.23),vec3(.173,.167,.145),terraces),hillside*ledge*basalt*(.79-.34*terraces));
    col*=1.+hillside*clamp(1.16*pocket+1.56*grain+.64*cut-.15*seam+.81*grit,-.39,.51);
    vec2 perturb=vec2(grain+cut,pocket+grit)*(.83+.59*ledge);
    n=normalize(n+vec3(-perturb.x,0.,perturb.y)*hillside*(1.-smoothstep(3400.,7000.,dist)));
@@ -544,6 +551,12 @@ void main(){
  lampBase=col;lampNormal=n;
  moonDiffuse=max(0.,dot(n,moon.xyz));
  col=mountainLight(col,diffuse,visibility,openSky);
+ // 背光时朝上的岩阶仍接收天光，雾和逆光光晕留给空气透视。
+ if(sun.y<.39&&hillside>.01){
+   float back=smoothstep(.48,.93,-dot(V,sun))*(1.-smoothstep(.08,.39,sun.y));
+   float shelf=hillside*smoothstep(200.,750.,dist)*openSky*(1.-cloud);
+   col+=back*shelf*daylight*vec3(.58,.61,.65)*max(vec3(0.),lampBase-.145);
+ }
  if(snowCover>0.){
    // 阴天直射光很弱，房檐和灯杆仍会遮挡雪地上方的部分天光。
    float snowSky=mix(1.,openSky,.35)*(1.-.18*urban*cloud*(1.-shadow));
@@ -647,14 +660,19 @@ void main(){
    // 借已有岸边卵石和浅水反光把石滩连到水底，支流沙洲仍按原掩模露出。
    float upland=inland>.02?volcanicProvinces(xy).x*(1.-winter):0.;
    if(inland>.02&&!lakeOnly||bars>.01){
-     vec3 shingle=dist<260.?textureGrad(photoGround,vec3(uvLocal*.51+fract(origin*.51),9.),dFdx(uvLocal)*.51,dFdy(uvLocal)*.51).rgb:vec3(.36,.35,.32);
+     // 裸露的高地砾滩用大颗粒扫描，保留掠视时横向仍能分辨的石子。
+     bool coarse=upland>.5&&bars>.01;
+     float scale=coarse?.123:.51;
+     float footprint=coarse?.307:.51/.29;
+     vec3 shingle=dist<260.?textureGrad(photoGround,vec3(uvLocal*scale+fract(origin*scale),coarse?17.:9.),du*footprint,dv*footprint).rgb:vec3(.36,.35,.32);
+     float grain=dot(shingle,vec3(.29,.59,.12));
      shingle=mix(shingle,vec3(dot(shingle,vec3(.33))),.4)*(.60+.34*macro.r+.30*middle.a);
      // 水道里的滩：冰川河是深色砾石，清水河的滩上长着草，露出原来的地面。
      if(bars>.01){
        float stone=dot(shingle,vec3(.33));
        vec3 gravel=barGravel(macro.r,vec4(middle.r,0.,0.,pebbly.a),stone,max(0.,waterEdge));
        gravel=uplandShingle(gravel,upland,middle.r,pebbly,stone,waterEdge);
-       gravel*=1.+upland*clamp(1.9*(stone-.235),-.48,.65)*(1.-smoothstep(85.,190.,dist));
+       gravel*=1.+upland*clamp(3.78*(grain-.288)+.81*(stone-.26),-.64,1.03)*(1.-smoothstep(76.,150.,dist));
        shingle=mix(shingle,gravel,min(1.,bars*2.)*max(max(.4,w.silt),upland));
      }
      // 水边一圈被浸湿的石子：越近水线越黑，和水底接上。

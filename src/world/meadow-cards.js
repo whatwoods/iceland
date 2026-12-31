@@ -540,6 +540,7 @@ void main(){
  vec2 fold=abs(groundLift.xy+groundLift.wz);
  float depth=${close ? '.071' : '.15'}+min(${close ? '.042' : '.092'},.29*max(fold.x,fold.y));
  p.y-=.02+(1.-uv.y)*depth;
+ ${close ? 'p.y+=tuftRise(fold,odd.x,uv.y,near)*tussock*margin*fade;' : ''}
  p.xz+=offset;
  pos=p;
  cell=vec4(kind,dry,seed,bladeOnly?2.:wave);

@@ -171,13 +171,21 @@ void main(){
  if(zones.x>.001){
    // 流纹岩的倾斜层面被沟谷切开，沟底露出灰绿蚀变岩，坡脚堆积浅灰砾。
    vec2 offset=p-vec2(497063.,387405.);
-   float strata=h+dot(offset,vec2(.14,-.06))+24.*(hill.a-.75)+9.*(chips.a-.75)+6.*dem.z;
-   float iron=.5+.32*sin(.211*strata)+.24*sin(.357*strata+.55);
-   float oxide=smoothstep(.31,.81,.5+.5*sin(.137*strata+1.1));
+   // 层面在横向起伏，蚀变斑在不同尺度上侵入原岩。
+   vec2 fold=textureLod(field,offset*.0021,1.).ra-.5;
+   vec2 stain=textureLod(field,offset*.0063,1.).ra-.5;
+   float strata=h+dot(offset,vec2(.14,-.06))+43.*fold.x+16.*stain.x+6.*dem.z;
+   float iron=.5+.26*sin(.211*strata)+.18*sin(.357*strata+.55)+.83*stain.x;
+   float oxide=smoothstep(.32,.82,.45+.24*sin(.137*strata+1.1)+.88*fold.y+.84*stain.y);
    vec3 rhy=mix(vec3(.579,.459,.267),vec3(.546,.346,.249),oxide);
-   rhy=mix(vec3(.307,.325,.269),rhy,smoothstep(.17,.71,iron-.34*channel+.84*(chips.a-.75)));
-   rhy*=1.+.12*shoulder-.11*hollow-.21*channel+.16*fan;
-   vec3 plain=mix(vec3(.37,.384,.388),grass,max(plant,smoothstep(.025,.15,grade)));
+   rhy=mix(vec3(.307,.325,.269),rhy,smoothstep(.16,.74,iron+.84*(chips.a-.75)));
+   float pale=smoothstep(.22,.56,fold.x-.56*stain.y+.23*shoulder);
+   rhy=mix(rhy,vec3(.557,.54,.493),pale);
+   float talus=smoothstep(.27,.94,max(channel,fan)+.28*hollow+.44*stain.y+.82*(hill.a-.75));
+   rhy=mix(rhy,mix(vec3(.301,.284,.245),vec3(.448,.428,.387),fan),.75*talus);
+   rhy=mix(rhy,vec3(dot(rhy,vec3(.27,.61,.12))),.15);
+   rhy*=.945+.12*shoulder-.08*hollow-.11*channel+.13*fan;
+   vec3 plain=mix(vec3(.312,.29,.259),grass*.74,max(plant,smoothstep(.025,.15,grade)));
    col=mix(col,mix(plain,rhy,smoothstep(.23,.57,grade+.08*shoulder)),zones.x);
  }
  col=mix(col,vec3(.531,.32,.172),zones.y*.65);
