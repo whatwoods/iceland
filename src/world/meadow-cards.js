@@ -44,7 +44,8 @@ function turf(ctx, random, o) {
     // 同一束叶分出暗面和受光面，俯倒的老叶偏干。
     const light = .04 + .18*depth + .65*random() + .14*dry;
     ink(ctx, light, dry);
-    blade(ctx, x, H - 3, Math.max(PAD - x, Math.min(W - PAD - x, reach)), rise, random() * o.sag, (o.width * (0.7 + 0.7 * random())));
+    const collar = H*(.04 + .19*depth*depth + .09*side*side);
+    blade(ctx, x, H - collar, Math.max(PAD - x, Math.min(W - PAD - x, reach)), rise*(1-collar/H), random()*o.sag, o.width*(.7+.7*random()));
   }
 }
 function stalk(ctx, x, reach, rise, width) {
@@ -251,7 +252,7 @@ const emergence = .95 - tuftBlend;
 // 近处是两张斜交的草簇加一根独立的长叶，远处一簇一张朝向相机的卡片。簇的次序是乱的，低档只画前一段。
 export function cardGeometry(close) {
   const position = [], uv = [], root = [], index = [], bare = [], span = cardSpan(close);
-  const tufts = close ? 13 : 12;
+  const tufts = close ? 16 : 14;
   const roots = meadowRoots(tufts);
   function put(x, y, z, u, v, rx, rz, seed, kind) {
     position.push(x, y, z); uv.push(u, v); root.push(rx, rz, seed, kind);
@@ -358,7 +359,10 @@ void main(){
  }
  bool bladeOnly=tuft.w>1.5, woody=kind>4.5&&kind<6.5;
  bool moss=kind==8.;
- if((moss&&(winter>.5||bladeOnly))||shoulder<.05||ctr.y<-9999.||fade<.02||kind<-.5||(bladeOnly&&kind>=4.&&kind<=6.)){gl_Position=vec4(2.,2.,2.,1.);return;}
+ if(shoulder<.05||fade<.02||kind<-.5||(moss&&winter>.5)||
+    (bladeOnly&&(moss||kind==4.||woody||(near>=17.&&winter<.5)))){
+   gl_Position=vec4(2.,2.,2.,1.);return;
+ }
  vec2 xy=worldOrigin+(root.xz+offset)*vec2(1.,-1.);
  float colony=meadowPatch(xy,0.),dry;
  if(kind==4.&&winter<.5){
@@ -472,7 +476,7 @@ void main(){
  // 盖住坡面三角形与草根插值之间的高度差。保留梢高，避免远处只剩悬空的底边。
  vec3 p=root+blade;
  vec2 fold=abs(groundLift.xy+groundLift.wz);
- float depth=${close ? '.079' : '.15'}+min(${close ? '.042' : '.092'},.29*max(fold.x,fold.y));
+ float depth=${close ? '.071' : '.15'}+min(${close ? '.042' : '.092'},.29*max(fold.x,fold.y));
  p.y-=.02+(1.-uv.y)*depth;
  p.xz+=offset;
  pos=p;
@@ -506,9 +510,9 @@ void main(){
    t=texture(meadowMap,leafUV,-.39);
    // 缩小后的叶尖只占一个像素的一部分。用预乘覆盖率恢复叶色，收掉图集两侧的孤立碎点。
    float side=abs(leafUV.x-.5);
-   float mask=t.a*(1.-smoothstep(.28,.475,side));
+   float mask=t.a*(1.-smoothstep(.23,.47,side));
    // 根颈参差入土，坡折处不显露卡片直边。
-   mask*=smoothstep(.02,.16,high+.10*(t.r-.48)-.47*side*side);
+   mask*=smoothstep(.035,.235,high+.24*(t.r-.48)-.77*side*side);
    float threshold=mix(.32,.145,smoothstep(2.,19.,range))*(1.-.32*high);
    if(cameraRange>0.)mask*=smoothstep(cameraRange*.63,cameraRange,1./gl_FragCoord.w);
    if(mask<threshold)discard;
@@ -534,13 +538,14 @@ void main(){
  }
  // 根部冷暗、叶尖受光，远处按同一地表色收敛。风浪改变叶面朝向和透光面积。
  float detail=1.-.76*away;
- float shade=.68+.43*rooted+detail*(1.18*(t.r-.55)+.29*(cell.z-.5)+.13*min(cell.w,1.)*rooted);
+ float shade=.60+.49*rooted+detail*(1.18*(t.r-.55)+.29*(cell.z-.5)+.13*min(cell.w,1.)*rooted);
  c*=mix(max(.19,shade),.94,away*.61);
+ c=mix(turf,c,smoothstep(.10,.34,high));
  if(t.b>.35&&winter<.5){
    if(kind==4){
      // 同株保留同一花色，轮生小花的上瓣与穗尖偏白。
-     vec3 petals=mix(vec3(.28,.21,.39),vec3(.235,.26,.439),cell.z);
-     c=mix(petals,vec3(.73,.70,.75),max(.74*t.g,step(.94,cell.z)*.77))*(.51+.77*t.r);
+     vec3 petals=mix(vec3(.285,.225,.36),vec3(.235,.255,.401),cell.z);
+     c=mix(petals,vec3(.73,.70,.75),max(.79*t.g,step(.967,cell.z)*.74))*(.51+.77*t.r);
    }
    if(kind==3)c=vec3(.84,.80,.71)*(.66+.43*t.r);
  }
