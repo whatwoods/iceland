@@ -188,6 +188,15 @@ export class Vehicle extends Motion {
               outgoingLight+=env*spec*mix(trim.y,1.,.28*wetBody)*(1.-.62*matte);
               outgoingLight=mix(outgoingLight,env*vec3(.114,.123,.136)*(.75+grazing)+vec3(.006,.009,.014)*daylight,roof);
               outgoingLight+=metalnessFactor*diffuseColor.rgb*fillTint*.18*(1.-roof)*daylight*(1.-tunnel.x);
+              // Jimny 的圆灯和格栅共用饰件，按灯腔半径分出导光圈和内侧透镜。
+              if(spareWheel.w>0. && panel.z>1.63){
+                vec2 bulb=vec2(abs(panel.x)-.46,panel.y-.84);
+                float radius=length(bulb);
+                float ring=1.-smoothstep(.003,.009,abs(radius-.073));
+                float projector=1.-smoothstep(.017,.032,radius);
+                float glint=smoothstep(-.012,.018,bulb.y);
+                outgoingLight+=vec3(.86,.94,1.)*(ring*(.58+.42*glint)+projector*(.11+.26*glint));
+              }
               if(spareWheel.w>0. && panel.x<-.50 && panel.z< -1.48 && panel.y>.65 && panel.y<1.18){
                 vec2 center=panel.y>1. ? vec2(-.543,1.134) : vec2(-.552,.741);
                 vec2 q=panel.xy-center;
