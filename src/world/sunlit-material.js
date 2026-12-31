@@ -28,6 +28,24 @@ const lampAdd = `
  }
  #endif
 #include <opaque_fragment>`;
+// 房屋等小物件用顶点算空气透视，避免低太阳下低地薄雾只覆盖地面。
+const objectAir = `
+uniform vec3 airBack,airSun,airDirection;
+uniform float airMist,groundMist;
+varying vec4 vAir;
+`;
+const scatter = `{
+ vec3 sight=vLampWorld-cameraPosition;
+ float range=length(sight);
+ float facing=.5+.5*dot(sight,airDirection)/max(.01,range);
+ float eye=max(0.,cameraPosition.y),land=max(0.,vLampWorld.y);
+ float valley=groundMist/((1.+.023*eye)*(1.+.023*land));
+ float aerosol=airMist*(.36+.64/((1.+.0016*eye)*(1.+.0016*land)));
+ float tau=range*(aerosol+.000027)+min(range,1500.)*valley*.32;
+ vec3 air=airBack+airSun*(facing*facing);
+ vAir=vec4(air*air,1.-exp(-tau));
+}`;
+
 export function sunlitMaterial(material, climate, lamps = true, retro = '') {
   const compile = material.onBeforeCompile.bind(material);
   const key = material.customProgramCacheKey.bind(material);
@@ -41,6 +59,22 @@ export function sunlitMaterial(material, climate, lamps = true, retro = '') {
     if (projected) {
       for (const k of shadowUniforms) shader.uniforms[k] = climate.u[k];
       shader.fragmentShader = carShadowGLSL + '\n' + shader.fragmentShader;
+    }
+    if (lamps && material.isMeshLambertMaterial) {
+      for (const k of ['airBack','airSun','groundMist']) shader.uniforms[k] = climate.u[k];
+      shader.uniforms.airDirection = climate.u.sun;
+      shader.uniforms.airMist = climate.u.mist;
+      shader.vertexShader = objectAir + shader.vertexShader.replace('#include <project_vertex>', '$&\n' + scatter);
+      shader.fragmentShader = 'varying vec4 vAir;\n' + shader.fragmentShader
+        .replace('#include <opaque_fragment>', 'outgoingLight=mix(outgoingLight,vAir.rgb,vAir.a);\n$&')
+        .replace('#include <fog_fragment>', '');
+    }
+    if (!lamps && material.isMeshStandardMaterial) {
+      // 保留清漆上的高光形状，抑制低角度日轮在粗糙车顶的极亮镜面峰值。
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `$&
+        vec3 specularSun=reflectedLight.directSpecular;
+        float peak=max(specularSun.r,max(specularSun.g,specularSun.b));
+        reflectedLight.directSpecular/=1.+.89*peak;`);
     }
     shader.uniforms.sunVisibilityMap = climate.u.sunVisibilityMap;
     shader.uniforms.sunVisibilityGrid = climate.u.sunVisibilityGrid;
