@@ -363,10 +363,10 @@ export function buildingMaterial(climate, maps) {
           paneTilt=paneTilt*vec2(.060,.045)+.010*(texture2D(field,inner*.31+family).ra-.5);
           float sill=boxCover(point+vec2(0.,halfHeight+.068),vec2(halfWidth+.115,.052),aa)*enough;
           float drip=boxCover(point+vec2(.018,halfHeight+.146),vec2(halfWidth+.095,.049),aa)*enough;
-          wall*=1.-.25*drip;
+          wall*=1.-.39*drip;
           // 窗套刷漆的平条，外沿一道落差。
           vec2 lipD=hole+mould-abs(point);
-          vec3 casingPaint=trim*(.98+.13*(streak.r-.5)+.09*(grit.r-.5))*(1.-.16*(1.-smoothstep(.006,.014+aa,min(lipD.x,lipD.y))));
+          vec3 casingPaint=trim*(.89+.13*(streak.r-.5)+.09*(grit.r-.5))*(1.-.16*(1.-smoothstep(.006,.014+aa,min(lipD.x,lipD.y))));
           wall=mix(wall,casingPaint,casing);
           // 窗洞侧壁：上沿最暗，迎光的一侧亮。
           wall=mix(wall,trim*(.40+.22*smoothstep(-halfHeight,halfHeight,-point.y)),window);
@@ -377,7 +377,7 @@ export function buildingMaterial(climate, maps) {
           }
           // 白天屋里比外面暗得多，只有贴着玻璃的窗帘接得到天光。
           float veil=max(blind,curtain);
-          vec3 seen=mix(deep*.16,roomColor*.75,veil);
+          vec3 seen=mix(deep*.23,roomColor*.58,veil);
           // 玻璃与木压条之间的密封条只在近景分辨得出。
           vec2 lip=sash-abs(inner)-(joinery?.052:.042);
           float seal=1.-smoothstep(.012-aa,.012+aa,min(lip.x,lip.y));
@@ -385,7 +385,12 @@ export function buildingMaterial(climate, maps) {
           float recess=boxCover(inner+toSun*.085,hole,aa+.01);
           float lintel=1.-.45*exp(-max(halfHeight-inner.y,0.)*9.);
           sunlight*=mix(1.,recess,pane);
-          wall=mix(wall,mix(seen,trim*(.93+.22*cross0),mullion)*lintel,pane);
+          // 横梃上缘受光，压条在玻璃上留一道暗线。
+          float bevel=(1.-smoothstep(.009,.014+aa,abs(inner.y-topY-bar)))*float(vent);
+          float barShade=boxCover(vec2(inner.x,inner.y-topY+.036),vec2(halfWidth,bar),aa+.01)*float(vent);
+          seen*=1.-.42*barShade;
+          vec3 sashPaint=trim*(.73+.57*bevel+.18*rim);
+          wall=mix(wall,mix(seen,sashPaint,mullion)*lintel,pane);
           glass=pane*(1.-mullion);
           float on=display?shopLight:step(publicFront?.41:.56,family)*float(!barn&&!garage);
           float lit=on*(1.-daylight);
@@ -488,6 +493,7 @@ export function buildingMaterial(climate, maps) {
           vec3 facet=tiltWall(normal,paneTilt,viewMatrix);
           vec3 ray=inverseTransformDirection(reflect(-view,facet),viewMatrix);
           vec3 sky=skyPhoto(ray,0.);
+          sky=mix(sky,vec3(dot(sky,vec3(.25,.60,.15))),.22);
           // 天际线以下映着对街的房子和路面。
           vec3 opposite=mix(vec3(.060,.066,.060),vec3(.135,.135,.128),smoothstep(-.10,.02,ray.y)*step(.05,skyline));
           vec3 environment=mix(opposite,sky*sky,smoothstep(skyline-.035,skyline+.035,ray.y));
@@ -498,11 +504,11 @@ export function buildingMaterial(climate, maps) {
             if(locality>.01){
               float b=dot(offset,ray), travel=-b+sqrt(max(1.,5184.-dot(offset,offset)+b*b));
               vec4 street=textureCube(carReflection,normalize(offset+ray*travel));
-              environment=mix(environment,(linearOutput>.5?street.rgb:pow(max(street.rgb,vec3(0.)),vec3(2.2))),street.a*locality*.55);
+              environment=mix(environment,(linearOutput>.5?street.rgb:pow(max(street.rgb,vec3(0.)),vec3(2.2))),street.a*locality*.64);
             }
           }
           environment+=vec3(.043,.078,.115)*smoothstep(-.45,.26,ray.y);
-          float fresnel=.37+.55*pow(1.-clamp(dot(normal,view),0.,1.),4.);
+          float fresnel=.285+.62*pow(1.-clamp(dot(normal,view),0.,1.),4.);
           outgoingLight=mix(outgoingLight,environment*(.075+daylight*.925),glass*fresnel*(1.-.67*lamp));
           outgoingLight+=vec3(1.,.86,.64)*glass*daylight*(1.-cloud)*2.6*sunlight*pow(max(0.,dot(ray,sun)),700.);
         }
