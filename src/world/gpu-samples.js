@@ -10,10 +10,10 @@ export function gpuSamples(gl) {
     run = null;
   }
   return {
-    // 最多排三帧。命令队列满时在动画回调之间等，避免随机阻塞在上传和绘制中。
+    // 最多排两帧。命令队列满时在动画回调之间等，避免随机阻塞在上传和绘制中。
     ready() {
-      if (queued.length < 3) return true;
-      if (gl.clientWaitSync(queued[0], 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+      if (queued.length < 2) return true;
+      if (gl.clientWaitSync(queued[0], gl.SYNC_FLUSH_COMMANDS_BIT, 0) === gl.TIMEOUT_EXPIRED) return false;
       gl.deleteSync(queued.shift());
       return true;
     },
