@@ -277,24 +277,24 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       float track=v.z>1.2 && v.z<1.4?1.:0.;
       float drift=(repair-.5)*.32+(shoulder-.5)*.23;
       float wheelDist=abs(abs(q.x-laneCenter+drift)-.76)/3.3;
-      float wheel=(1.-smoothstep(.04,.17+.08*shoulder,wheelDist))*(.35+.65*smoothstep(.28,.62,.45*repair+.36*shoulder+.19*chips));
+      float wheel=(1.-smoothstep(.018,.116+.05*shoulder,wheelDist))*(.35+.65*smoothstep(.28,.62,.45*repair+.36*shoulder+.19*chips));
       if(junction)wheel*=.35*looseJunction;
       if(v.z<=.5)wheel=0.;
-      float loose=v.z<=.5?.9:clamp(.62*smoothstep(.02,.24,wheelDist)+.55*(shoulder-.42)+.30*(repair-.5)+.25*track+.12,0.,1.);
+      float loose=1.-wheel*(.76+.24*chips);
       vec4 bigC,bigR;
       gravel_(uvB,gx*.46,gy*.46,bigC,bigR);
       vec4 sr=bigR;
       float hs=bigC.a*2.-1.;
       vec3 stone=bigC.rgb*vec3(.979,1.,1.034);
-      if(v.z>.5){
+      if(v.z>.5&&wheel>.01){
         vec4 fineC=textureGrad(photoGround,vec3(uvB,13.),gx*.46,gy*.46);
         vec4 fineR=textureGrad(photoResponse,vec3(uvB,9.),gx*.46,gy*.46);
         float hf=fineC.a*2.-1.;
         float coarse=smoothstep(.32,.77,loose+.82*(hs-hf)*close);
         sr=mix(fineR,bigR,coarse);
         hs=mix(hf,hs,coarse);
-        stone=mix(fineC.rgb,stone,coarse);
-        stone*=vec3(1.14,1.16,1.18)*mix(1.08,.76,wheel);
+        // 轮下压实处仍是路肩的玄武岩，只填平石隙。
+        stone=mix(.70*stone+.30*fineC.rgb,stone,coarse)*(1.-.095*wheel);
       }
       vec2 tilt=(sr.rg-.5)*2.*(1.-.45*wheel);
       stone*=.94+.26*(repair-.5)+.21*(shoulder-.5)+.27*(hs-.5);
@@ -304,16 +304,16 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
         float ripple=(1.-smoothstep(.36,1.8,fwidth(phase)))*smoothstep(.48,.69,repair+.20*(shoulder-.5))*(.14+.65*wheel)*(1.-.6*track);
         vec3 flow=cross(across,N);
         tilt-=vec2(flow.x,-flow.z)*.20*ripple*cos(phase);
-        float ridge=clamp((q.x-laneCenter)*2.7,-1.,1.)*(1.-smoothstep(.23,.71,fromLane));
-        tilt+=vec2(across.x,-across.z)*sideSign*ridge*.16;
-        stone*=1.+.10*ripple*sin(phase);
-        float berm=(smoothstep(.05,.13,wheelDist)-smoothstep(.13,.26,wheelDist));
-        stone*=1.+.07*berm-.10*track*wheel;
-        hs+=.12*berm-.35*wheel;
-        // 山路涉水口的车辙即使雨停也会留水。
-        rutWater=wheel*(.13*track+.03);
-        pools=track*wheel*(1.-smoothstep(12.,56.,distance(local.xz,fordCenter)))*smoothstep(.24,.51,shoulder+.13*(streak.a-.5));
-        damp=pools;
+        float slope=wheelDist-.128+.034*(chips-.5);
+        float berm=(1.-smoothstep(.006,.084,abs(slope)))*(.83+.67*(shoulder-.5));
+        float flank=sign(q.x-laneCenter+drift)*sign(abs(q.x-laneCenter+drift)-.76)*sideSign;
+        tilt+=vec2(across.x,-across.z)*flank*clamp(slope*32.,-1.,1.)*.39*berm;
+        stone*=1.+.10*ripple*sin(phase)+berm*(.075+.33*(hs-.5));
+        hs+=.16*berm-.22*wheel;
+        // 雨停后只在浅滩附近的低洼处留水，不把整条压痕浸黑。
+        rutWater=wheel*(.11*track+.03);
+        pools=track*wheel*(1.-smoothstep(13.,60.,distance(local.xz,fordCenter)))*smoothstep(.44,.64,shoulder+.32*(streak.a-.5)+.19*(.5-hs));
+        damp=.22*pools;
       }
       if(graded&&v.z<.5&&grows>.01&&lat>1.){
         float margin=(lat-1.)*halfRoad;
@@ -338,7 +338,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       c=mix(c,stone,over);
       porous=over;
       cavity=mix(cavity,sr.a,over);
-      rough=mix(rough,.92,over);relief=mix(relief,hs,over);seal*=1.-over;
+      rough=mix(rough,.92-.22*wheel,over);relief=mix(relief,hs,over);seal*=1.-over;
       Nd=normalize(mix(Nd,normalize(N+vec3(tilt.x,0.,-tilt.y)*1.1),over));
       damp=max(damp,exposed*wetness*wheel*over*smoothstep(.38,.71,shoulder)*.82);
     }
@@ -366,7 +366,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       pools=max(pools,smoothstep(threshold-aa,threshold+.11+aa,hollow+.07*(.55-relief)*close));
       damp=max(damp,exposed*wetness*max(pools,mix(.08+.67*film,.48+.52*film,rainK)))*(1.-.35*seal);
     }
-    c*=mix(1.,.56,damp)*mix(1.,.76,pools*exposed);
+    c*=mix(1.,.56,damp)*mix(1.,.76+.16*porous,pools*exposed);
     c*=mix(1.,cavity,(.85-.6*pools)*(1.-smoothstep(.03,.2,pixel)));
     Nd=normalize(mix(Nd,N,max(pools,smoothstep(.04,.30,pixel))));
   }
