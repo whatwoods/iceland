@@ -96,3 +96,5 @@ SOFTWARE.
 - 维克镇目标图以本作驾驶截图为基础生成，保存在 `docs/art-direction/`，用于同机位美术对照。
 
 `public/tex/rough-concrete.webp` 为 Poly Haven 的 [Rough Concrete](https://polyhaven.com/a/rough_concrete)（CC0）1K 漫反射扫描，转为 WebP，用于外墙砂浆和石基。
+
+`public/tex/meadow-fescue.webp` 的两层细草与羽状草穗由 OpenAI ImageGen 生成，用于草甸植被图集。
