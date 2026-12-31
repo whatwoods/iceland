@@ -4,7 +4,6 @@
 
 ## 自己的项目
 
-- `public/tex/moss.webp`：本作生成的无缝苔垫数据，三个通道分别记录团块高度、小簇起伏和绒头密度。
 - `src/foliage/`：听雨园（tingyuyuan）的树木生成、叶簇图集、叶片/树皮材质和风，经 `games/rain-foliage` 移植。改动：风支持实例化。
 - `src/core/`：驾驶内核（drive-core）0.14.4（9dd935a）的拷贝：车辆物理、驾驶层、碰撞、引擎和轮胎声、手柄、镜头、震动。
 - `src/audio/`：半岛环线的声音底子，加上本作的电机声、环境声和近旁声源。
@@ -92,6 +91,7 @@ SOFTWARE.
 
 ## 环境摄影素材
 
+- 熔岩网格 `src/world/lava-scans.js` 与烘焙图集 `public/tex/moss.webp` 使用 [Poly Haven CC0](https://polyhaven.com/license) 扫描模型。Kless Gyzen 的 [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01)、[Rock Moss Set 02](https://polyhaven.com/a/rock_moss_set_02)，Rico Cilliers 的 [Boulder 01](https://polyhaven.com/a/boulder_01)，Jenelle van Heerden 的 [Rock 09](https://polyhaven.com/a/rock_09)，以及 Greg Zaal 和 Jenelle van Heerden 的 [Namaqualand Boulders 01](https://polyhaven.com/a/namaqualand_boulders_01)。模型经重定向、减面、重新展 UV 和烘焙。图集的绒苔细节使用 ambientCG 的 [Moss 001](https://ambientcg.com/view?id=Moss001)（[CC0](https://docs.ambientcg.com/license/)）。
 - 地表图集 `strata.webp` 使用 Poly Haven 的[草地](https://polyhaven.com/a/grass_ground)、[苔岩](https://polyhaven.com/a/mossy_rock)、[碎石](https://polyhaven.com/a/rocky_gravel)、[岩地](https://polyhaven.com/a/aerial_rocks_04)、[湿沙](https://polyhaven.com/a/damp_beach_sand)和[岩间草甸](https://polyhaven.com/a/aerial_grass_rock)扫描材质，按冰岛地貌重新着色，均为 [CC0](https://polyhaven.com/license)。
 - 柏油、砂石路基、碎石和卵石使用 ambientCG 的 Asphalt015、Gravel043、Gravel040、Rocks006，均为 CC0。[柏油](https://ambientcg.com/a/Asphalt015) · [路基](https://ambientcg.com/a/Gravel043) · [碎石](https://ambientcg.com/a/Gravel040) · [卵石](https://ambientcg.com/a/Rocks006)
 - 云层取自 Poly Haven 的 CC0 实拍全景，日照和大气散射由程序计算。[Sunflowers](https://polyhaven.com/a/sunflowers_puresky) · [Aristea Wreck](https://polyhaven.com/a/aristea_wreck_puresky) · [Scythian Tombs](https://polyhaven.com/a/scythian_tombs_puresky) · [Overcast Soil](https://polyhaven.com/a/overcast_soil_puresky)
