@@ -474,11 +474,14 @@ vec3 mountainLight(vec3 color,float diffuse,float visibility,float openSky){
  vec3 ambient=illuminate(color,0.,visibility);
  // 远山背光面还有地面和天空的反光，只靠天空项会沉成一块深蓝。
  float range=distance(local,cameraPosition);
- float far=smoothstep(700.,3500.,range)*smoothstep(.02,.20,1.-normalize(landNormal).y);
+ float slope=smoothstep(.003,.085,1.-normalize(landNormal).y);
+ float far=smoothstep(700.,3500.,range)*slope;
  // 冬雪已有独立的月光响应。无雪暗坡按天空可见度留出一层漫反射。
  float dusk=(1.-smoothstep(.02,.42,daylight))*smoothstep(250.,1400.,range)*(1.-.82*winter);
  vec3 airFill=dusk*(.28+.72*far)*(.34+.66*openSky)*(vec3(.013,.022,.033)+.28*ambient);
- return illuminate(color,diffuse,visibility)+ambient*(openSky-1.)
-   +ambient*vec3(1.18,1.04,.82)*(.55*far*(1.-visibility*diffuse))+airFill;
+ // 低角度直射时，岩阶下缘和碎屑间的自遮挡增加。
+ float grazing=(1.-smoothstep(.08,.39,sun.y))*slope*(1.-cloud);
+ return illuminate(color,diffuse*(1.-.62*grazing),visibility)+ambient*(openSky-1.)
+   +ambient*(vec3(.23,.26,.32)*slope+vec3(.58,.51,.42)*far)*(1.-visibility*diffuse)*(1.-.64*grazing)+airFill;
 }
 `;
