@@ -340,7 +340,8 @@ void main(){
  float wetEdge=surf.wetEdge;
  if(inland>.001){
    if(!coastalPixel)dryTown=townDry(xy);
-   if(fallsDry(xy,altitude))inland=0.;
+   // 城镇百米格插值会延伸到湖边街区。水线外的庭院仍由陆地通道画材质和投影。
+   if(fallsDry(xy,altitude)||(inland<.40&&classAt(xy)==8.))inland=0.;
    inland*=(1.-dryTown)*(1.-lagoonShore*iceLagoonBank(altitude,middle.r,stones.a));
  }
  float tongue=smoothstep(10.,28.,altitude)*(1.-smoothstep(9000.,11000.,lagDist));
