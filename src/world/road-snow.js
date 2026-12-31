@@ -12,14 +12,14 @@ export function roadSnow(road, uniforms, block) {
     uniform vec2 fordCenter;
     uniform vec3 car;
     uniform float wind,seconds;
-    varying vec3 local,roundN,flake;
+    varying vec3 local,roundN;
     varying vec2 uvSnow;
     void main(){
       vec3 foot=(modelMatrix*vec4(base.xyz,1.)).xyz;
       float k=base.w;
       float fade=(1.-smoothstep(16.,37.,distance(foot,cameraPosition)))*
         (1.-smoothstep(29.,39.,distance(foot.xz,car.xz)))*smoothstep(40.,54.,distance(foot.xz,fordCenter));
-      local=foot;flake=position;roundN=vec3(0.,1.,0.);`;
+      local=foot;roundN=vec3(0.,1.,0.);`;
   function layer(name, points, indices, shape, surface, transparent) {
     const g = new T.InstancedBufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(points, 3));
@@ -30,7 +30,7 @@ export function roadSnow(road, uniforms, block) {
       uniforms, side: T.DoubleSide, transparent, depthWrite: !transparent, forceSinglePass: true,
       vertexShader: vertex + shape + 'gl_Position=projectionMatrix*viewMatrix*vec4(local,1.);}',
       fragmentShader: airGLSL + shadowGLSL + localSunlightGLSL + snowLightGLSL + `
-        varying vec3 local,roundN,flake;
+        varying vec3 local,roundN;
         varying vec2 uvSnow;
         void main(){
           ${surface}
@@ -47,33 +47,51 @@ export function roadSnow(road, uniforms, block) {
     return mesh;
   }
   // 内壁略向车道悬挑，外沿顺风逐渐落回地面。
-  const shelf = layer('snowLip', [
-    -.57,-.34,-.78, -.89,.59,-.46, -.26,1.,-.53, .95,-.31,-.83,
-    -.68,-.33,.59, -.96,.70,.36, .04,.83,.61, 1.18,-.35,.47,
-    -.09,-.23,-1.12, .13,-.26,1.02,
-  ], [0,1,4,1,5,4, 1,2,6,1,6,5, 2,3,6,3,7,6, 8,1,0,8,2,1,8,3,2, 9,4,5,9,5,6,9,6,7], `
+  const points = [-.19,1.,.08], indices = [];
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, x = Math.cos(a), z = Math.sin(a);
+    const j = 1 + 2*i, n = 1 + 2*((i+1)%8);
+    points.push(.62*x-.28, .61-.15*x+.08*Math.sin(3*a), .67*z, x+.12, -.2, z);
+    indices.push(0,n,j, j,n,n+1, j,n+1,j+1);
+  }
+  // 同一批实例带一块滚落的碎雪，局部 x 偏移三格以区分雪脊与碎块。
+  const chip = points.length / 3;
+  points.push(3,1.,.1);
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    points.push(3 + Math.cos(a), -.17, Math.sin(a));
+    indices.push(chip, chip+1+(i+1)%6, chip+1+i);
+  }
+  const shelf = layer('snowLip', points, indices, `
     vec2 dir=slope.xy,tangent=vec2(-dir.y,dir.x);
-    vec2 p=position.xz;
-    p.x+=p.y*(fract(k*67.)-.5)*.63;
+    bool chip=position.x>1.5;
+    vec2 p=position.xz-vec2(chip?3.:0.,0.);
+    uvSnow=vec2(position.y,length(p));
+    p*=.84+.29*fract(k*37.+dot(p,vec2(.37,.61)));
+    p.x+=p.y*(fract(k*67.)-.5)*.76;
     p.y*=.72+.49*fract(k*29.);
-    vec2 offset=dir*(p.x*(.079+.158*k))+tangent*(p.y*(.13+.235*k));
+    float size=chip?.035+.053*fract(17.*k):.038+.178*k;
+    vec2 offset=size*(dir*p.x+tangent*p.y*1.38);
+    if(chip)offset-=dir*(.10+.32*fract(73.*k));
     roundN.xz=dir*(p.x+.19)+.63*tangent*p.y;
     roundN.y=.58+.58*position.y;
     local.xz+=offset*fade;
-    local.y+=fade*(dot(offset,slope.zw)+position.y*(.033+.105*k));
-    uvSnow=vec2(position.y,k);
+    local.y+=fade*(dot(offset,slope.zw)+position.y*size*.55);
+
   `, `
     vec2 st=local.xz+vec2(.69,-.84)*local.y;
     vec4 ice=texture2D(field,st*.75);
-    vec4 grains=texture2D(field,st*1.31);
-    vec3 N=normalize(cross(dFdx(local),dFdy(local)));
-    // 切掉直棱，碎雪从薄边缺落，迎光面保留较完整的雪壳。
-    float frost=.64*ice.a+.36*grains.a;
-    float rim=dot(flake.xz,flake.xz)+.19*flake.y*flake.y;
-    if(rim>.46+.66*frost+.21*(grains.b-.5))discard;
-    N=normalize(.13*N+.87*roundN+1.10*(ice.rba-.5)+.73*(grains.abr-.5));
+    vec4 grains=texture2D(field,st*3.7);
+    // 把细碎的断口留在下缘，坡脚随雪泥压暗。用连续法线保留雪壳的散射。
+    float frost=.68*(ice.a-.5)+.32*(grains.a-.5);
+    float height=uvSnow.x+.44*frost;
+    if(height<-.035||uvSnow.y>.86+.66*frost+.22*(grains.b-.5))discard;
+    float foot=1.-smoothstep(.0,.42,height);
+    vec3 N=normalize(roundN+.59*(ice.rba-.5)+.45*(grains.abr-.5));
+    float lee=1.-smoothstep(-.18,.38,dot(N,sun));
     float alpha=1.;
-    vec3 c=vec3(.765,.798,.839)*(.78+.17*uvSnow.x+.07*uvSnow.y+.42*(frost-.5)+.27*(grains.b-.5)-.054*rim);
+    vec3 c=mix(vec3(.79,.815,.84),vec3(.65,.73,.845),lee);
+    c*=.94+.08*height-.13*foot+.50*frost+.32*(grains.b-.5);
   `, false);
   const spray = layer('snowSpray', [0,0,0, 0,1,0, 1,0,0, 1,1,0], [0,1,2,2,1,3], `
     float life=fract(seconds*(1.+k)+37.*k);
@@ -109,7 +127,9 @@ export function roadSnow(road, uniforms, block) {
         for (let j = Math.ceil(8*Math.min(start,stop)); j < 8*Math.max(start,stop) && count < limit; j++) {
           let seed = Math.imul(j, 1597334677) ^ Math.imul(s.getX(a), 3812015801);
           seed = Math.imul(seed ^ (seed>>>16), 2246822519) >>> 0;
-          const t = (j/8-start)/(stop-start), u = .28+.53*(seed & 255)/255;
+          // 犁碎的小块散在靠车道一侧，大块留在雪脊。
+          const size = (seed>>>8)/16777216;
+          const t = (j/8-start)/(stop-start), u = (size < .34 ? .025 : .24)+.53*(seed & 255)/255;
           const inner = t+u<=1, o = inner?a:d, r = inner?b:c, f = inner?c:b;
           const ux = p.getX(r)-p.getX(o), uz = p.getZ(r)-p.getZ(o), uy = p.getY(r)-p.getY(o);
           const vx = p.getX(f)-p.getX(o), vz = p.getZ(f)-p.getZ(o), vy = p.getY(f)-p.getY(o);
@@ -119,7 +139,7 @@ export function roadSnow(road, uniforms, block) {
           const px = p.getX(o)+l*ux+m*vx, pz = p.getZ(o)+l*uz+m*vz;
           if ((px-x)**2+(pz-z)**2 > reach*reach) continue;
           const bulge = .64+.21*Math.sin(j*.057)+.15*Math.sin(j*.19);
-          base.setXYZW(count,px,p.getY(o)+l*uy+m*vy,pz,bulge*(seed>>>8)/16777216);
+          base.setXYZW(count,px,p.getY(o)+l*uy+m*vy,pz,bulge*size);
           const width = (inner?1:-1)*Math.hypot(ux,uz);
           slope.setXYZW(count++,ux/width,uz/width,(uy*vz-uz*vy)/area,(ux*vy-uy*vx)/area);
         }
