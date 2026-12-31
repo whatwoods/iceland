@@ -90,6 +90,8 @@ vec3 riverbed(out vec3 extra){
   return illuminate(c,max(.05,dot(Nd,sun)),visibility);
 }
 
+// 涉水区内已直接写出成品颜色，主函数不再覆盖。
+bool fordDone=false;
 void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cover,out bool water){
   bool giveWay=v.z>1.8&&v.z<1.9;
   if(giveWay)v.z=0.;
@@ -118,7 +120,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   float deck=mod(floor(laneData.w*.5),2.);
   bool tunnelFloor=(v.z>.42 && v.z<.46)||(v.z>1.42 && v.z<1.46);
   if(!graded && !tunnelFloor && deck<.5 && v.z>=0. && v.z<1.5 && lat>verge+.095*(aggregate.a-.48))discard;
-  if((abs(v.z)<1.5||earth)&&fordInterior(local,local.y,gl_FragColor))return;
+  if((abs(v.z)<1.5||earth)&&fordInterior(local,local.y,gl_FragColor)){fordDone=true;return;}
   bool drivable=v.z>=-.4 && v.z<1.5;
   float halfRoad=max(1.,laneData.x),lanes=max(1.,laneData.y);
   float sideSign=laneData.w>=4.?-1.:1.;
@@ -692,7 +694,7 @@ void main(){
     c=vec3(0.);
     extra=toScene(vec3(.28))*headLight(local,vec3(0.,1.,0.),0.);
   }else if(bed)c=riverbed(extra);
-  else shadeRoad(v,V,dist,c,extra,cover,water);
+  else{shadeRoad(v,V,dist,c,extra,cover,water);if(fordDone)return;}
   if(water)c=fordWater(c,local,V);
   c=haze(c,-V,dist*(1.-cover),local.y);
   gl_FragColor=vec4(finishColor(c,extra*airTransmit),1.);
