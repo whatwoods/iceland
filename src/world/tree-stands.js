@@ -67,7 +67,7 @@ export function treeStands(ground, x, y, tier, add) {
   };
   function tree(kind, px, py, base, height, width, rotation, seed, reach = 0, low = Math.min(reach, 410)) {
     if (inWater(px, py)) return;
-    add(
+    return add(
       kind,
       px,
       py,
@@ -94,7 +94,7 @@ export function treeStands(ground, x, y, tier, add) {
     // 低档市中心的建筑批次可能满载，只依赖 nearFirst 先登记的 256 米范围。
     const reach = vik ? radius : windowReach(px, py, tier, hx, hy, street ? 0 : tier ? 380 : 256);
     const low = vik ? 410 : !tier ? reach : windowReach(px, py, 0, hx, hy, street ? 0 : 256);
-    tree(form, px, py, base, height * scale, crown, angle + seed * 2.3, seed, reach, low);
+    return tree(form, px, py, base, height * scale, crown, angle + seed * 2.3, seed, reach, low);
   }
   const hit = {};
   function occupiesRoad(px, py, clearance) {

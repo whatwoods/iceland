@@ -216,6 +216,7 @@ function bridgeFinish(mesh) {
       '#include <begin_vertex>', `
       #include <begin_vertex>
       vRail=vec4(bridgePart,position.y,abs(normal.x),abs(normal.x)>.5?position.z:position.x);
+      if(bridgePart==5.)vRail.yz=position.xz;
       if(bridgePart==4.)transformed.xz*=.93-.28*position.y;`);
     s.fragmentShader = 'varying vec4 vRail;\n' + s.fragmentShader.replace('#include <shadowmap_pars_fragment>', buildingShadow + `
       #ifdef getShadow
@@ -231,7 +232,11 @@ function bridgeFinish(mesh) {
       if(vRail.x>.5&&vRail.x<3.5) fadeRange*=1.-smoothstep(1.1,2.2,abs(vViewPosition.x));
       ${cameraDiscard.replace(/cameraRange/g, 'fadeRange')}`).replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
-      if(vRail.x>3.5){
+      if(vRail.x>4.5){
+        float rim=max(abs(vRail.y),abs(vRail.z));
+        float root=smoothstep(.10,.46,length(vRail.yz));
+        diffuseColor.rgb=mix(diffuseColor.rgb*(.19+.74*root+.28*grime.b),vec3(.16,.16,.145),smoothstep(.393,.42,rim));
+      }else if(vRail.x>3.5){
         float glint=1.-smoothstep(.06,.26,abs(vRail.w+.18));
         float grimeFoot=1.-smoothstep(-.48,-.26,vRail.y+.12*grime.r);
         diffuseColor.rgb*=.78+.60*glint-.43*grimeFoot;
@@ -408,6 +413,7 @@ function buildingOrder(capacity) {
     if (target.style) permute(target.style, 1);
     else {
       permute(info, 2);
+      permute(target.grades, 4);
       permute(style, 3);
     }
     permute(radii, 1);
@@ -587,6 +593,8 @@ export function objects(scene, ground, jobs, climate) {
   const walls = buildingMaterial(climate, facade);
   const wallBox = new T.BoxGeometry();
   const wallInfo = new T.InstancedBufferAttribute(new Float32Array(3200 * 2), 2);
+  const grades = new T.InstancedBufferAttribute(new Float32Array(3200*4),4);
+  wallBox.setAttribute('wallGrades',grades);
   wallBox.setAttribute('buildingInfo',wallInfo);
   const wallStyle = new T.InstancedBufferAttribute(new Float32Array(3200 * 3), 3);
   wallBox.setAttribute('buildingStyle', wallStyle);
@@ -594,6 +602,8 @@ export function objects(scene, ground, jobs, climate) {
   const roofLimits = { roof: 3200, hip: 3200, utility: 1800, glass: 600 };
   const gables = roofLimits.roof + roofLimits.utility + roofLimits.glass;
   const trees = treeModels(climate, jobs);
+  // 额外槽位只供树池和立管，原有实体和庭院仍按原容量分配。
+  const boxLimit = 6000;
   const batches = {};
   const curbPaint = rivalMaterial(climate);
   for (const [key, geometry, material, max] of [
@@ -605,7 +615,7 @@ export function objects(scene, ground, jobs, climate) {
       [far ? 'far-' + kind : kind, roofGeometry(kind === 'roof' ? 'gable' : kind, far), roofPaint, limit])),
     ...Object.entries({ flat: 3200, mono: 1200, barrel: 420, tank: 320, spire: 80 })
       .map(([kind, limit]) => [kind, roofGeometry(kind), roofPaint, limit]),
-    ['box', box, fittingMaterial(climate), 6000],
+    ['box', box, fittingMaterial(climate), boxLimit + 1536],
     ['fence', new T.BoxGeometry(1, 1, 1, 1, 1, 4), fenceMaterial(climate), 3600],
     ['tunnelLamp', new T.BoxGeometry(), tunnelLightMaterial(), 320],
     ['board', board, mat, 256],
@@ -677,13 +687,15 @@ export function objects(scene, ground, jobs, climate) {
       range: instanceRange(mesh),
     };
   }
+  staging.walls.grades = new Float32Array(grades.array.length);
   const order = buildingOrder(gables);
   const treeLOD = treePlacements(batches);
   let slots = new Float32Array(uvSlot.count), warnData = new Float32Array(warnSlot.count), wallData = new Float32Array(wallInfo.array.length);
   let styleData = new Float32Array(wallStyle.array.length);
   let bridgeData = new Uint8Array(bridgePart.count);
   function* build(x, y, id, tier) {
-    const poleDetails = [], lampsNext = [], parkedNext = [], markers = [], clearNext = new Set(), curbsNext = new Map();
+    let boxCapacity = boxLimit;
+    const treePits = [], poleDetails = [], lampsNext = [], parkedNext = [], markers = [], clearNext = new Set(), curbsNext = new Map();
     const solids = fixtureSolids(batches, climate.u.seconds, fallen, x, y);
     const bridges = new Map();
     bridgeData.fill(0);
@@ -713,7 +725,7 @@ export function objects(scene, ground, jobs, climate) {
         if (Math.max(Math.abs(px-x), Math.abs(py-y)) > 480 + .5 * (w+d)) k = 'far-' + k;
       }
       const group = treeLOD.groups[k], i = counts[k];
-      if (!group && i === batches[k].instanceMatrix.count) return;
+      if (!group && i === (k==='box' ? boxCapacity : batches[k].instanceMatrix.count)) return;
       temp.position.set(px - x, z, y - py);
       temp.scale.set(w, h, d);
       temp.rotation.set(pitch, a, 0, 'YXZ');
@@ -729,7 +741,7 @@ export function objects(scene, ground, jobs, climate) {
       if (k === 'board' || k === 'warn') {
         // 道路标志整组登记，商店门楣还要检查底板是否写入。
         const shop = k === 'board' && tint >= streetSlots;
-        const pole = shop && counts.box === batches.box.instanceMatrix.count ? -1 : counts.box - 1;
+        const pole = shop && counts.box === boxLimit ? -1 : counts.box - 1;
         if (k === 'board') {
           slots[i] = tint;
           if (shop) fixtures.shop(px, py, homeX, homeY, pole, i);
@@ -926,7 +938,7 @@ export function objects(scene, ground, jobs, climate) {
         if (!lights) continue;
         for (const [east, north] of decodePoints(lights)) {
           const px = east * .25, py = north * .25;
-          if ((px-x)**2 + (py-y)**2 > streetRange**2 || counts.box + 4 > batches.box.instanceMatrix.count) continue;
+          if ((px-x)**2 + (py-y)**2 > streetRange**2 || counts.box + 4 > boxLimit) continue;
           const hit = ground.roadHit(px, py, 15, {});
           if (!hit || hit.d < hit.s.half + .62 || junctionClearance(ground.roads, hit.s, px, py) < .65) continue;
           const z = ground.contact(px, py, ground.roadHeight(hit.s, hit.t)).h;
@@ -970,7 +982,7 @@ export function objects(scene, ground, jobs, climate) {
           if ((nearest && nearest.d < nearest.s.half + 0.35) || junctionClearance(ground.roads,s,px,py)<.65) continue;
           const z = ground.roadHeight(s, t) + 0.15;
           if (k % 3 === 0) {
-            if (counts.box + 2 > batches.box.instanceMatrix.count || blocksLane(ground, px, py, z, z+4.6)) continue;
+            if (counts.box + 2 > boxLimit || blocksLane(ground, px, py, z, z+4.6)) continue;
             const lx = px - p.nx*sign*.18, ly = py - p.ny*sign*.18;
             const lamp = [lx, ly, z + 4.62];
             lampsNext.push(lamp);
@@ -982,7 +994,10 @@ export function objects(scene, ground, jobs, climate) {
             add('box', lx, ly, z + 4.65, 0.48, 0.17, 0.34, -a, 0xaca999);
           } else {
             const height = 6.2 + (k % 5) * 0.54;
-            planting.garden(px, py, z, height, height*.76, k, true);
+            if (planting.garden(px, py, z, height, height*.76, k, true) && distance<205) {
+              const h=ground.contact(px,py,z);
+              if (h.sidewalk) treePits.push([px,py,h.h,-Math.atan2(p.ny,-p.nx)]);
+            }
           }
           if (distance <= parkingRange && k % 3 !== 0 && s.len > 10 && t > 0.1 && t < 0.86) {
             const v = curbSpace(ground, s, t, sign, parkedNext, previousCurbs, curbsNext);
@@ -1130,9 +1145,11 @@ export function objects(scene, ground, jobs, climate) {
         solids.prop('marker', counts.marker-1, px, py, z-.03, { radius:.075, top:z+1.24, material:'plastic', mass:4 });
     }
     const wallLimit = tier === 0 ? 750 : 3200;
-    function wall(px, py, bottom, top, w, d, a, tint, foot, doorSide, kind, units, levels) {
+    function wall(px, py, bottom, top, w, d, a, tint, foot, doorSide, kind, units, levels, corners) {
       const i = counts.walls;
       if (i >= wallLimit) return;
+      if (corners) staging.walls.grades.set(corners,4*i);
+      else staging.walls.grades.fill(bottom,4*i,4*i+4);
       wallData[i*2] = foot;
       wallData[i*2+1] = doorSide;
       styleData[i*3] = kind;
@@ -1148,7 +1165,7 @@ export function objects(scene, ground, jobs, climate) {
         ground.geo.type(px + 170 * Math.cos(i * .785), py + 170 * Math.sin(i * .785)) === 0));
       return shore.get(k);
     }
-    const architecture = { x, y, capital, tier, ground, add, wall, coastal, plots: new Map(), street: [], yard: [], parking: parkedNext };
+    const architecture = { x, y, capital, tier, ground, add, wall, coastal, plots: new Map(), street: [], yard: [], trim: [], parking: parkedNext };
     yield* dressStreets(architecture);
     for (const row of nearFirst(x, y, tier === 0 ? 820 : 1850)) {
       if (id !== version) break;
@@ -1162,7 +1179,7 @@ export function objects(scene, ground, jobs, climate) {
         if (row[14] === false || Math.floor(identity) % 3 !== 0) continue;
       }
       // 整栋决定是否绘制细部，避免批次在半座门廊或爬梯处截断。
-      architecture.detail = counts.box < batches.box.instanceMatrix.count - 320;
+      architecture.detail = counts.box < boxLimit - 320;
       architecture.spareWall = counts.walls + 1 < wallLimit;
       homeX = px; homeY = py;
       // 多翼屋顶有共面部分，整栋按母楼中心排序，以保留各翼的原始先后关系。
@@ -1190,12 +1207,12 @@ export function objects(scene, ground, jobs, climate) {
     }
     // 院内装饰按户使用剩余名额，不能挤掉带碰撞的栏杆或只画半截台阶。
     for (const parts of architecture.yard) {
-      if (counts.box + parts.length > batches.box.instanceMatrix.count) continue;
+      if (counts.box + parts.length > boxLimit) continue;
       for (const args of parts) add(...args);
     }
     // 杆上附件最后写，不能占用实体的名额。
     for (const { px, py, z, yaw, power, sign } of poleDetails) {
-      if (counts.box + 3 > batches.box.instanceMatrix.count) break;
+      if (counts.box + 3 > boxLimit) break;
       fixtures.accessory(px, py, counts.box);
       if (power) {
         add('box', px, py, z+6.72, 1.38, .10, .11, yaw, 0x626661);
@@ -1207,6 +1224,16 @@ export function objects(scene, ground, jobs, climate) {
         add('box', u, v, z+.91, .31,.10,.36,yaw,0x171e1e);
         add('box', u, v, z+.99, .38,.06,.43,yaw,0x58625e);
       }
+    }
+    boxCapacity = batches.box.instanceMatrix.count;
+    for (const [px, py, z, yaw] of treePits) {
+      if (counts.box >= boxCapacity) break;
+      bridgeData[counts.box] = 5;
+      add('box',px,py,z-.022,.72,.16,1.02,yaw,0x51483a);
+    }
+    for (const parts of architecture.trim) {
+      if (counts.box + parts.length > boxCapacity) break;
+      for (const args of parts) add(...args);
     }
     yield* planting.populate();
     if (id !== version) return;
@@ -1238,6 +1265,8 @@ export function objects(scene, ground, jobs, climate) {
     uploadInstances(warnSlot, counts.warn);
     [uvSlot.array, slots] = [slots, uvSlot.array];
     uploadInstances(uvSlot, counts.board);
+    [grades.array,staging.walls.grades]=[staging.walls.grades,grades.array];
+    uploadInstances(grades, counts.walls);
     [wallInfo.array,wallData]=[wallData,wallInfo.array];
     uploadInstances(wallInfo, counts.walls);
     [wallStyle.array, styleData]=[styleData, wallStyle.array];
