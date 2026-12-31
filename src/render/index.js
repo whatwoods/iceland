@@ -54,7 +54,8 @@ void main(){
   vec3 lo=min(c,min(min(a,b),min(d,e))),hi=max(c,max(max(a,b),max(d,e)));
   // 历史图用五次取样的三次插值，移动时不会一帧比一帧糊。
   vec2 at=old/uOutputTexel,mid=floor(at-.5)+.5,q=at-mid;
-  vec2 w0=q*(-.5+q*(1.-.5*q)),w1=1.+q*q*(-2.5+1.5*q),w2=q*(.5+q*(2.-1.5*q)),w3=q*q*(-.5+.5*q),w=w1+w2;
+  vec2 lobes=.5*q*(1.-q),w0=lobes*(q-1.),w3=-lobes*q,w=1.+lobes;
+  vec2 w2=q*(.5+q*(2.-1.5*q));
   vec2 p0=(mid-1.)*uOutputTexel,p1=(mid+w2/w)*uOutputTexel,p3=(mid+2.)*uOutputTexel;
   vec4 anchor=texture2D(uHistory,p1);
   vec4 top=texture2D(uHistory,vec2(p1.x,p0.y)),bottom=texture2D(uHistory,vec2(p1.x,p3.y));
@@ -78,8 +79,10 @@ void main(){
   // 近采样保留纹理，偏离像素中心时按梯度复位。只沿运动方向混入相邻路面，车身不拉丝。
   vec3 dx=a+b-2.*c,dy=d+e-2.*c;
   vec2 blur=motion*motion*(uShutter/max(travel,1.))*smoothstep(16.,324.,travel);
+  // 锐化在时域积累前复用四邻域，限制反差，避免再读四遍全尺寸历史图。
+  vec3 detail=clamp(-.095*(dx+dy),-.12*(c+.01),.15*(c+.01));
   c+=.20*((b-a)*delta.x+(e-d)*delta.y)+dx*blur.x+dy*blur.y;
-  c=clamp(c,lo,hi);
+  c=clamp(c+detail,lo*.92,min(hi*1.08,vec3(.98)));
   gl_FragColor=vec4(it(mix(c,safe,k)),owner);
 }`;
 // 逆深度在平面上线性。中心和两端必须落在对称的完整像素上，避免半分辨率采样在像素边界来回取整，把平地误判为凹角。
@@ -137,26 +140,19 @@ void main(){vec2 d=(at.xy-vUv)*.062;vec3 c=vec3(0.);float k=1.;vec2 p=vUv+d*nois
 for(int i=0;i<12;i++){c+=textureLod(t,p,0.).rgb*k;p+=d;k*=.90;}
 gl_FragColor=vec4(c*at.z,1.);}`;
 const FINAL = CLEAN + `varying vec2 vUv;uniform sampler2D tScene,tBloom,tEye,tDepth;uniform vec2 uFocus;uniform highp sampler3D tLook;
-uniform vec4 uK;uniform float uSharp,uTime,uAspect;
+uniform vec4 uK;uniform float uTime,uAspect;
 ${curveGLSL}
 float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 void main(){
   // TAA 已重建到画布尺寸，关闭 TAA 时场景本身就和画布等大。
   ivec2 p=ivec2(gl_FragCoord.xy);
   vec3 c=clean(texelFetch(tScene,p,0).rgb);
-  if(uSharp>0.){
-    // 限幅避免逆光山脊和车窗出现亮圈。
-    vec2 stepUV=1./vec2(textureSize(tScene,0));
-    float defocus=0.;
-    if(uFocus.x>0.){
-      float z=texture2D(tDepth,vUv).r;
-      defocus=1.-smoothstep(uFocus.x,uFocus.y,1.-z);
-    }
-    vec2 r=(.65+.76*defocus)*stepUV;
+  if(uFocus.x>0.){
+    float d=1.-smoothstep(uFocus.x,uFocus.y,1.-texture2D(tDepth,vUv).r);
+    vec2 r=(1.5*d)/vec2(textureSize(tScene,0));
     vec3 n=(texture2D(tScene,vUv+r).rgb+texture2D(tScene,vUv-r).rgb
       +texture2D(tScene,vUv+vec2(r.x,-r.y)).rgb+texture2D(tScene,vUv+vec2(-r.x,r.y)).rgb)*.25;
-    vec3 edge=c-n;
-    c+=clamp(edge,-.26*(c+.01),.32*(c+.01))*uSharp*(1.-defocus)-edge*(.42*defocus);
+    c=mix(c,n,.42*d);
   }
   c+=textureLod(tBloom,vUv,0.).rgb*uK.y;
   // 眼睛的快慢适应，加上白天整体测光：背阴的山谷提亮一点，雪地压一点，夜里不动。
@@ -185,7 +181,7 @@ export function createPost(renderer) {
   const down = mat(DOWN, { t: null, e: new T.Vector2(), th: 0 });
   const up = mat(UP, { t: null, e: new T.Vector2(), k: .8 }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor });
   const rays = mat(RAYS, { t: null, at: new T.Vector3() }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor }), glare = new T.Vector4();
-  const final = mat(FINAL, { tScene: null, tBloom: null, tEye: null, tDepth: null, uFocus: new T.Vector2(), tLook: lookTable(), uK: new T.Vector4(1.12, .062, .095, .004), uSharp: 0, uTime: 0, uAspect: 1 });
+  const final = mat(FINAL, { tScene: null, tBloom: null, tEye: null, tDepth: null, uFocus: new T.Vector2(), tLook: lookTable(), uK: new T.Vector4(1.12, .062, .095, .004), uTime: 0, uAspect: 1 });
   let main = null, a, b, shade = null, chain = [], tier = { taa: false, samples: 0, bloom: 0 }, w = 0, h = 0;
   const meter = new T.WebGLRenderTarget(64, 64, { ...wide, depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter });
   const one = { ...wide, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter };
@@ -327,7 +323,11 @@ export function createPost(renderer) {
         [a, b] = [b, a]; frame++;
       }
       const src = tier.taa ? a.texture : main.texture;
-      lum.uniforms.t.value = src; pass(lum, meter);
+      // 适应时间最短也要 270 ms。测光图隔帧更新，曝光增益仍按每帧时长平滑跟进。
+      if (!tier.taa || still || frame % 3 === 1) {
+        lum.uniforms.t.value = src;
+        pass(lum, meter);
+      }
       const m = eyeMat.uniforms; m.t.value = meter.texture; m.o.value = e0.texture; m.dt.value = dt; m.day.value = T.MathUtils.smoothstep(daylight, .3, .9);
       pass(eyeMat, e1, () => {
         let from = src;
@@ -350,9 +350,9 @@ export function createPost(renderer) {
           draw(up, chain[i - 1]);
         }
         const f = final.uniforms;
-        f.tScene.value = src; f.tBloom.value = chain[0]?.texture || null; f.tEye.value = e1.texture; f.uSharp.value = tier.taa ? .53 : 0;
+        f.tScene.value = src; f.tBloom.value = chain[0]?.texture || null; f.tEye.value = e1.texture;
         f.tDepth.value = tier.taa && photo ? main.depthTexture : null;
-        f.uFocus.value.set(photo ? camera.near/500 : 0, camera.near/90); f.uTime.value = still ? 0 : time;
+        f.uFocus.value.set(tier.taa && photo ? camera.near/500 : 0, camera.near/90); f.uTime.value = still ? 0 : time;
         draw(final, null);
       });
       m.reset.value = 0; [e0, e1] = [e1, e0];
