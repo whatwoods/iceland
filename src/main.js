@@ -217,7 +217,7 @@ async function startGame() {
   const postTier = (tier) => ({
     on: tier !== 'low' && post.supported, taa: tier === 'high',
     samples: tier === 'high' ? 0 : 4, bloom: tier === 'high' ? 5 : 4,
-    pixels: scenePixels(chip, settings.sharp),
+    pixels: scenePixels(chip, settings.sharp, adaptive.limited),
   });
   post.setTier(postTier(profile));
   const sunlight = createSunlight(renderer, geo, env);
@@ -2033,6 +2033,7 @@ async function startGame() {
     ui.tick(now, !transferring && ['chase', 'near', 'hood', 'cockpit'].includes(mode));
     generatePeak = Math.max(generatePeak, generateMs);
     const measureScene = free && profile === 'high' && post.on && ui.screen === 'drive' && !transferring && !postcardSession;
+    if (adaptive.limitScene(measureScene ? dtMs : 0)) post.setTier(postTier(profile));
     if (!transferring || (!geo.pending.size && !sites.pending && !jobs.queue.length)) {
       if (transferring) {
         car.endView();
