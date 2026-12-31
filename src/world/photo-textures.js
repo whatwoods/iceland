@@ -67,9 +67,9 @@ async function scanLayers(img, size, ctx, out) {
 // 颜色的 A 存高度，应答存法线、粗糙度和缝里的遮蔽。扫描材质用实测位移，其余从亮度估。
 async function groundMaps(size, preview) {
   const tail = preview ? '-preview' : '';
-  const detailed = size >= 256, layers = 21;
+  const layers = 21;
   const [img, scans, cliff, strata] = await Promise.all([
-    image('ground' + tail), image('response' + tail), image('hero-cliff'), detailed && image('strata'),
+    image('ground' + tail), image('response' + tail), image('hero-cliff'), !preview && image('strata'),
   ]);
   const [canvas, ctx] = sheet(size, layers), [answer, out] = sheet(size, layers);
   const cell = img.width / 3, half = scans.width / 2, n = size * size, mask = size - 1;
@@ -82,7 +82,7 @@ async function groundMaps(size, preview) {
     await new Promise(requestAnimationFrame);
     ctx.drawImage(foamSwatch(Math.min(256, size)), 0, foamLayer * size, size, size);
   }
-  if (!preview && size >= 256) ctx.drawImage(turfSwatch(), 0, 12 * size, size, size);
+  if (!preview) ctx.drawImage(turfSwatch(), 0, 12 * size, size, size);
   else {
     ctx.fillStyle = 'rgb(128,128,128)';
     ctx.fillRect(0, 12 * size, size, size);
@@ -139,15 +139,15 @@ async function groundMaps(size, preview) {
     out.drawImage(braidSwatch(), 0, braidLayer * size, size, size);
     hillsideSwatch(await image('hillside')).forEach((face, i) => out.drawImage(face, 0, (11 + i) * size, size, size));
   }
-  if (detailed) await scanLayers(strata, size, ctx, out);
+  if (!preview) await scanLayers(strata, size, ctx, out);
   else {
-    // 首屏和切出低档时，扫描图还没到，用对应地貌的小图占位。
+    // 首屏时，扫描图还没到，用对应地貌的小图占位。
     [3, 0, 2, 8, 1, 3].forEach((layer, i) => {
       for (const c of [ctx, out])
         c.drawImage(c.canvas, 0, layer*size, size, size, 0, (15+i)*size, size, size);
     });
   }
-  return [layered(canvas, size, layers, size >= 256 ? 6 : 1), layered(answer, size, layers, size >= 256 ? 2 : 1)];
+  return [layered(canvas, size, layers, size === 512 ? 6 : size === 128 ? 4 : 1), layered(answer, size, layers, size === 512 ? 2 : 1)];
 }
 
 // 路面近景单独一叠 1024 的图，只有高画质读；层序：碎石封层颜色和应答，路肩碎石颜色和应答。

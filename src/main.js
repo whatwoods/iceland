@@ -292,7 +292,7 @@ async function startGame() {
     const p = ford.u.fordCenter.value;
     return mode === 'cockpit' || (camera.position.x - p.x) ** 2 + (camera.position.z - p.y) ** 2 <= 52 ** 2;
   });
-  land.lowDetail(profile === 'low');
+  land.lowDetail(profile !== 'high');
   atmosphere(scene, env);
   const life = roadLife(scene, ground, env, jobs);
   const sites = landmarks(scene, geo, env, jobs, ground, land.uniforms);
@@ -560,7 +560,7 @@ async function startGame() {
       0.4 * env.u.daylight.value + 0.014,
       0.46 * env.u.daylight.value + 0.023,
     );
-    env.u.movingClouds.value = +(effects.cloudShadows && tier > 0);
+    env.u.movingClouds.value = +effects.cloudShadows;
     detail.update(car.x, car.y, ox, oy, tier, active, effects.groundCover, boot || transferring || (fixedClock && !auto && Math.abs(car.speed) < .01));
     gpu.trace?.('cover');
     life.render(car, ox, oy, postcardSession ? 0 : dt, tier, active, env.season(), 0);

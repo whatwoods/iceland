@@ -476,6 +476,7 @@ void main(){
  // 砾肩外沿只留短草，向沟底渐高。车身下的根贴地压倒。
  float margin=smoothstep(.04,.95+.43*odd.y,shoulder);
  grow*=.18+.82*margin;
+ if(grassLevel<2.&&!yard)turf*=sparseLight(xy,grassLevel,kind,local*(2./span),odd.z,fade);
  if(near<4.&&nearCar[0].w>.5){
    vec2 d=root.xz+offset-nearCar[0].xz;
    vec2 q=abs(vec2(dot(d,nearWay[0].yx),dot(d,nearWay[0].xy*vec2(1.,-1.))))-nearWay[0].zw;
@@ -588,6 +589,7 @@ void main(){
    float mask=t.a*(1.-smoothstep(cell.y<0.?.18:.35,.505,side));
    // 根颈参差入土，坡折处不显露卡片直边。
    mask*=smoothstep(.01,.19,high+.32*(t.r-.48)-.52*side*side);
+   if(detailLevel<.5&&cell.x<3.&&cell.y>=0.)mask*=smoothstep(.015,.47,high+.52*(t.r-.46)-1.55*side*side);
    float threshold=mix(.32,.215,smoothstep(3.,19.,range))*(1.-.19*high);
    if(cameraRange>0.)mask*=smoothstep(cameraRange*.63,cameraRange,1./gl_FragCoord.w);
    if(mask<threshold)discard;

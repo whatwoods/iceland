@@ -157,7 +157,7 @@ void main(){
  vec3 grass=mix(vec3(.305,.343,.17),vec3(.563,.478,.275),dry);
  // 新熔岩的凹陷露出深色碎石；苔面入秋后也比野草灰绿。
  float cushion=smoothstep(.62,.85,.67*turf.a+.33*hill.a+.09*shoulder);
- vec3 lichen=mix(vec3(.163,.162,.132),vec3(.49,.50,.34),cushion);
+ vec3 lichen=lichenTone(cushion);
  grass=mix(grass,lichen*(1.-.06*west),moss);
  if(cover(ids,w,7)>.01)grass=mix(grass,pastureColor(grass,hayField(p,spacing),dry),.46*cover(ids,w,7));
  vec3 stone=mix(vec3(.289,.294,.285),vec3(.45,.43,.385),.35+.65*hollow);
@@ -267,7 +267,7 @@ export function groundCache(uniforms, sampling) {
       }
     }));
   }
-  return function update(renderer, revision) {
+  return function update(renderer, revision, low) {
     const c = uniforms.center.value;
     const map = uniforms.photoResponse.value;
     if (previous !== map || survey !== uniforms.islandPhoto.value) {
@@ -284,7 +284,9 @@ export function groundCache(uniforms, sampling) {
     let budget = 64;
     // 从外向内填充，全图共用一个就绪下限，避免每个片元循环查找。
     uniforms.firstSoil.value = levels.length-1;
-    for (let i=levels.length-1; i>=0; i--) {
+    // 低档用 2.5 米环覆盖脚下，草根和地表都不再读或更新最细一环。
+    if (low) ready[0] = levels[0].rows = levels[0].refresh = 0;
+    for (let i=levels.length-1; i>=(low ? 1 : 0); i--) {
       const l = levels[i], step = steps[i];
       const x = Math.floor(c.x/step) - size/2, y = Math.floor(c.y/step) - size/2;
       if (Math.max(Math.abs(l.x-x),Math.abs(l.y-y)) > size/2) l.rows = l.refresh = 0;

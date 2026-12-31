@@ -89,6 +89,11 @@ export function cutHay(x, y) {
 
 // 地面和草簇共用同一套底色。
 export const turfGLSL = `
+vec3 lichenTone(float cushion){
+ return mix(vec3(.163,.162,.132),vec3(.49,.50,.34),cushion);
+}
+// 直出画布缺少中间调提升，草尖和草床共用同一补偿。
+const vec3 directGround=vec3(1.14,1.13,1.17);
 vec3 mownGrass(float patchiness){
  return mix(vec3(.313,.389,.189),vec3(.397,.446,.246),patchiness);
 }
@@ -175,6 +180,20 @@ float tuftRise(vec2 fold,float seed,float tip,float dist){
  float crest=min(.059,.45*max(fold.x,fold.y));
  return (.024+tip*(.098+crest)*(.72+.56*seed))*clamp(2.-dist*.145,0.,1.);
 }
+// 稀疏的苔草少了周围亮梢，按草根所在的苔垫覆盖率补光。
+vec3 sparseLight(vec2 xy,float level,float kind,vec2 unitPos,float seed,inout float fade){
+ if(kind<3.){
+   float fringe=smoothstep(.38,1.,max(abs(unitPos.x),abs(unitPos.y)));
+   fade*=1.-(1.-.5*level)*fringe*(.29+.69*seed);
+ }
+ float moss=0.;
+ if(level<1.&&soilReady[1]>.99){
+   float mask=textureLod(soilCache,soilAddress(1,xy,vec2(0.))+vec2(2./3.,0.),0.).a;
+   moss=max(0.,(128.-255.*mask)/127.);
+ }
+ vec3 tips=vec3(1.+.080*(1.-abs(level-1.)));
+ return mix(directGround*(1.+.78*moss),tips,min(level,1.));
+}
 vec3 turfTone(vec2 xy,float colony,float exposed,vec2 habitat,float worked,float dist,out float dry){
  if(soilReady[1]>.99){
    vec2 d=abs(xy-soilCenter);
@@ -192,7 +211,7 @@ vec3 turfTone(vec2 xy,float colony,float exposed,vec2 habitat,float worked,float
    leaf*=mix(vec3(1.),canopyShade(sun.y,cloud),soil.a);
    return leaf*vec3(.99,1.,.99)*(1.+fringe+scatter*(1.-smoothstep(6.,13.,dist)));
  }
- // 低档与首屏没有环形缓存，用同一套植被类型估色。
+ // 首屏环形缓存还没填满时按植被类型估色。
  dry=smoothstep(.17,.86,textureLod(field,xy*.0068,1.).r);
  vec3 canopy=groundPlants(colony,dry,.5,exposed,habitat,dist);
  if(worked>.001)canopy=pastureColor(canopy,hayField(xy,0.),dry)*mix(vec3(1.),vec3(1.14,.84,.61),autumn*.69);
@@ -276,35 +295,4 @@ vec3 townYard(vec2 point,vec3 mapped,vec3 gravel,vec3 aerial,float grit,float we
  c+=turf*mapped.r+asphalt*mapped.g+path*mapped.b;
  return surveyColor(c,aerial,(1.-mapped.r)*(1.-residential)*(.14+.23*smoothstep(60.,450.,eyeDistance)));
 }
-`;
-
-export const meadowLowTerrain = `
- float mossHabitat=0.;
- if((layer==3||layer==0)&&(id==5||id==6||id==7)&&snow<.95){
-   vec2 habitat=vegetationCover;
-   float growth=id==5?max(habitat.r,habitat.g):1.;
-   if(id==5)mossHabitat=growth*(1.-smoothstep(.12,.32,1.-N.y));
-   if(growth>.015){
-     vec4 litter=texture(field,windBed*groundMeters+fract(windBed*origin)+(broad.ra-.5)*.17);
-     float straw=.62*grain+.23*broad.a+.15*litter.r;
-     float colony=meadowPatch(xy,plantPixel);
-     float exposed=heathExposure(1.-N.y,altitude,terrainBend);
-     float tuft=smoothstep(.22,.77,.68*litter.r+.32*litter.a);
-     vec3 canopy=groundPlants(colony,straw,tuft,exposed,habitat,d);
-     if(id==7){
-       vec3 crop=pastureColor(canopy,hayField(xy,plantPixel),straw)*mix(vec3(1.),vec3(1.14,.84,.61),autumn*.69);
-       canopy=mix(crop,canopy,max(habitat.r,habitat.g));
-     }
-     dry=mix(dry,canopy,(1.-snow)*growth*(.80-.38*smoothstep(160.,1150.,d)));
-     // 低档没有逐层草叶。贴近地面时，用现有的草叶底色和枯枝噪声补回草根遮光。
-     float undergrowth=(1.-smoothstep(4.,14.,d))*(1.-smoothstep(.004,.036,1.-N.y));
-     float groundLight=clamp(.804-.105*(1.-smoothstep(2.5,4.9,d))+.31*(litter.b-.5)+.35*(ground.g-.30),.57,1.03);
-     dry*=mix(1.,groundLight,undergrowth*growth*(1.-snow));
-   }
- }
- vec3 townMap=vec3(0.);
- if((id==8&&baseLayer==2||id==6&&baseLayer==3)&&!parking&&layer!=7){
-   float yardWeight=residentialCover(xy,float(id),townMap);
-   if(yardWeight>0.)dry=mix(dry,townYard(xy,townMap,ground,aerialColor,grain,grain,texture(field,xy*.022).a,d),yardWeight*(1.-snow));
- }
 `;

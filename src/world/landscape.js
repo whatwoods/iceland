@@ -525,7 +525,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
   scene.onBeforeRender = (renderer) => {
     if (!dirty) return;
     dirty = false;
-    bake(renderer, geo.version);
+    bake(renderer, geo.version, climate.u.detailLevel.value === 0);
   };
   const shader = { glslVersion: T.GLSL3, vertexShader: terrainVertex, fragmentShader: terrainFragment };
   const terrainMaterial = new T.ShaderMaterial({ ...shader, uniforms });
@@ -557,7 +557,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
   // 洞顶和主地形共用材质。主地形先写入本相机的裁面，否则 Three 会沿用上一幅倒影的值。
   lid.renderOrder = terrain.renderOrder + .1;
   terrain.add(lid);
-  // 重用本次裁出的索引和变换。低档仍一次画完，倒影和调试图不再画水。
+  // 重用本次裁出的索引和变换。倒影和调试图不再画水。
   const water = (material) => new T.ShaderMaterial({
     ...shader, uniforms: material.uniforms, defines: { LOW_TERRAIN: 0, WATER_PASS: 1 },
     // 陆地刚写入的等深像素跳过水面。预绘有正偏移，不会挡住陆地丢弃的水域。
@@ -565,7 +565,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
   });
   const wetTerrain = water(terrainMaterial), wetPatch = water(patchMaterial);
   function drawWater(renderer, scene, camera, grid, material, group) {
-    if (material !== this.material || material.defines.LOW_TERRAIN ||
+    if (material !== this.material ||
         uniforms.reflecting.value || uniforms.debugMap.value) return;
     const wet = material === patchMaterial ? wetPatch : wetTerrain;
     renderer.renderBufferDirect(camera, scene, grid, wet, this, group);
@@ -589,16 +589,19 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
       }
       return volume;
     },
-    lowDetail(on) {
-      if (on) uniforms.soilReady.value.fill(0);
-      for (const material of [terrainMaterial, patchMaterial]) {
+    lowDetail(low) {
+      // 预热可以临时请求流畅档。实际绘制时流畅和均衡共享程序，精致保留完整采样。
+      const on = low || climate.u.detailLevel.value < 2;
+      for (const material of [terrainMaterial, patchMaterial, wetTerrain, wetPatch]) {
         if (material.defines.LOW_TERRAIN === +on) continue;
         material.defines.LOW_TERRAIN = +on;
         material.needsUpdate = true;
       }
     },
     update(x, y, ox, oy, heading) {
-      dirty = !terrainMaterial.defines.LOW_TERRAIN;
+      const tier = climate.u.detailLevel.value;
+      if (terrainMaterial.defines.LOW_TERRAIN !== +(tier < 2)) this.lowDetail(tier === 0);
+      dirty = true;
       const cover = ground.beds[1].cover;
       if (cover !== currentCover) {
         if (currentCover) lid.geometry.dispose();
