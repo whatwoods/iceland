@@ -1,10 +1,11 @@
 // 试玩：把每个页面都拍一遍。node tools/play-ui.mjs <phone|pc> <new|mid|end> <输出目录> [dist] [存档 json]
+import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire('/opt/')('playwright');
-const [ui = 'phone', kind = 'mid', out = 'shots', root = new URL('../dist', import.meta.url).pathname] = process.argv.slice(2);
+const [ui = 'phone', kind = 'mid', out = 'shots', root = fileURLToPath(new URL('../dist', import.meta.url))] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.json': 'application/json', '.woff2': 'font/woff2' };
 const server = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'); fs.readFile(path.join(root, u), (e, b) => { r.writeHead(e ? 404 : 200, { 'content-type': mime[path.extname(u)] || 'application/octet-stream' }); r.end(b); }); });

@@ -1,4 +1,5 @@
 // 比赛的检查：熔岩第一道、越野线、对手守不守自己车的本事、杯赛限车、极光、旧成绩作废、首赛。node tools/race-check.mjs，约一分钟。
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { drive, events, island } from './play-lib.mjs';
 const { Race, GLOW, bounds, bodyOverlap } = await import('../src/game/race.js');
@@ -65,7 +66,7 @@ ok('同帧轻擦不能冲掉之前的重撞', touch(0, 1, 20, 0, 0.9) >= 0.9);
 
 // ===== 越野线 =====
 const wild = all.filter(e => e.points);
-const lines = spawnSync(process.execPath, [new URL('./race-lines.mjs', import.meta.url).pathname, '--check', wild.map(e => e.id).join(',')], { encoding: 'utf8' });
+const lines = spawnSync(process.execPath, [fileURLToPath(new URL('./race-lines.mjs', import.meta.url)), '--check', wild.map(e => e.id).join(',')], { encoding: 'utf8' });
 ok('所有越野线无深水、房屋和过陡横坡', lines.status === 0, lines.stdout.trim());
 for (const e of wild) ok('发车点在线头上 ' + e.id, Math.hypot(e.start[0] - e.points[0][0], e.start[1] - e.points[0][1]) < 2);
 

@@ -1,6 +1,7 @@
 // 同一个驾驶员、同一把尺子重算牌线，再给每场的对手定配速。真物理从头跑到尾，可以重复跑。
 // node tools/race-tune.mjs [medals|rivals|all] [赛事号,…]，两个进程一起跑，全部约十五分钟；加 --dry 只看不写。
 // 用 m3-content.mjs 重新生成 events.js 以后：先 race-lines.mjs，再跑它。名路十场只报数，不改。
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 
@@ -15,7 +16,7 @@ const file = new URL('../src/generated/events.js', import.meta.url);
 if (!part) {
   const { default: data } = await import(file), rows = [];
   await Promise.all(['0/2', '1/2'].map((k) => new Promise((done) => {
-    const child = spawn(process.execPath, [new URL(import.meta.url).pathname, what, only, '--part=' + k], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn(process.execPath, [fileURLToPath(new URL(import.meta.url)), what, only, '--part=' + k], { stdio: ['ignore', 'pipe', 'inherit'] });
     let text = '';
     child.stdout.on('data', (b) => { text += b; for (let i; (i = text.indexOf('\n')) >= 0; text = text.slice(i + 1)) { const v = JSON.parse(text.slice(0, i)); rows.push(v); console.log(v.say); } });
     child.on('close', done);

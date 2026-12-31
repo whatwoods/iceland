@@ -1,13 +1,14 @@
 // 试玩：从新存档起按“下一步”一路开。只点玩家点得到的按钮，车用真物理开（时间加速）。
 // node tools/play-main.mjs <存档目录> <现实秒数> [倍速] [水平] [phone|pc] [dist]
 // 存档目录留着，下次接着开。每行开头是游戏内时间（不含菜单）。日志追加到 <存档目录>/log.txt，截图在同一处。
+import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { install } from './play-pilot.mjs';
 const { chromium } = createRequire('/opt/')('playwright');
-const [dir, limit = '240', rate = '20', skill = '.7', ui = 'phone', root = new URL('../dist', import.meta.url).pathname] = process.argv.slice(2);
+const [dir, limit = '240', rate = '20', skill = '.7', ui = 'phone', root = fileURLToPath(new URL('../dist', import.meta.url))] = process.argv.slice(2);
 fs.mkdirSync(dir, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.json': 'application/json', '.woff2': 'font/woff2' };
 const server = http.createServer((q, r) => {

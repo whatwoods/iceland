@@ -4,6 +4,7 @@
 // 环境变量 ZOPFLI=1 试跑时快些。
 // 用法：node tools/sync-cars.mjs [车模库目录] [只重做哪几台，逗号分隔]。车模库里改了车就重跑。
 // 文件：4 字节头长、JSON 头（chunks）、deflate 流。
+import { fileURLToPath } from 'node:url';
 import { tailLights } from './rear-lamps.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { inflateRawSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { decodeVertex, decodeIndex, walk, readChunks, GRID, COLOR, MIRROR, SEEN, FRONT, UPSIDE } from '../src/car-mesh.js';
 const zopfli = createRequire(import.meta.url)('@gfx/zopfli');
-const library = path.resolve(process.argv[2] || new URL('../../car-models', import.meta.url).pathname);
+const library = path.resolve(process.argv[2] || fileURLToPath(new URL('../../car-models', import.meta.url)));
 // 和车模库共用同版 meshopt 编码器。
 const { MeshoptEncoder } = await import(createRequire(path.join(library,'package.json')).resolve('meshoptimizer'));
 await MeshoptEncoder.ready;

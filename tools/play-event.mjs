@@ -1,12 +1,13 @@
 // 试玩：浏览器里跑一场，车用真物理。node tools/play-event.mjs <phone|pc> <输出目录> <赛事:车[:水平[:选项json]]>…
 // 选项：lane 躲熔岩时偏右几米，rate 倍速，snaps 在这些里程截图，again 再来几次。
+import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { install } from './play-pilot.mjs';
 const { chromium } = createRequire('/opt/')('playwright');
-const [ui, out, ...jobs] = process.argv.slice(2), root = process.env.DIST || new URL('../dist', import.meta.url).pathname;
+const [ui, out, ...jobs] = process.argv.slice(2), root = process.env.DIST || fileURLToPath(new URL('../dist', import.meta.url));
 fs.mkdirSync(out, { recursive: true });
 const mime = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.json': 'application/json', '.woff2': 'font/woff2' };
 const server = http.createServer((q, r) => { const u = decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'); fs.readFile(path.join(root, u), (e, b) => { r.writeHead(e ? 404 : 200, { 'content-type': mime[path.extname(u)] || 'application/octet-stream' }); r.end(b); }); });
