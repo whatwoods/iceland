@@ -491,6 +491,11 @@ void main(){
    urban=1.;
    vec3 mapped=surveyedYard(xy);
    vec3 yard=townYard(xy,mapped,col,col,stones.a,clods.r,plant,dist);
+   if(dist<100.){
+     vec3 lawn=textureGrad(photoGround,vec3(uvLocal*.41+fract(origin*.41),15.),px*.41,py*.41).rgb;
+     float blades=dot(lawn,vec3(.25,.63,.12));
+     yard*=1.+clamp(2.6*(blades-.34),-.29,.36)*(1.-mapped.g-mapped.b)*(1.-smoothstep(48.,100.,dist));
+   }
    col=mix(col,yard,bare);
    pressTownSnow(col,snowCover,mapped,1.,clods.r,dist);
  }
