@@ -70,7 +70,7 @@ void winterField(inout vec3 col,inout vec3 N,vec2 metres,float amount,float dist
    float flank=(texture(field,st+vec2(0.,.008)).a-wave.a)*face;
    float flutes=(texture(field,uv+vec2(0.,.006)).a-cuts.a)*smoothstep(.32,.65,level);
    N=normalize(N+vec3(.410,0.,.912)*(flank*1.55+flutes*.81)*detail);
-   crust*=1.+detail*(.083*ridge-.065*face+.12*(cuts.r-.5)+.17*(chips.b-.5));
+   crust*=1.+detail*(.064*ridge-.042*face+.12*(cuts.r-.5)+.17*(chips.b-.5));
  }
  col=mix(col,crust,amount);
 }
