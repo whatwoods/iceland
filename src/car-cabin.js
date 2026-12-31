@@ -8,43 +8,78 @@ function cabinSurface(shader, tunnel) {
     vec3 offset=(modelMatrix*vec4(position,1.)).xyz-cabinWorld[3].xyz;
     cockpitPoint.xyz=offset*mat3(cabinWorld);
     cockpitPoint.w=step(.1,distance(modelMatrix[3].xyz,cabinWorld[3].xyz));`);
-  shader.fragmentShader = 'varying vec4 cockpitPoint;uniform vec2 cabinTunnel;\n' + shader.fragmentShader
-    .replace('#include <lights_physical_fragment>', `
-      vec3 pos=cockpitPoint.xyz;
+  // 图集里已有烘焙遮蔽。用窗户的立体角近似舱内光照，避免室外直射穿过车顶。
+  shader.fragmentShader = `
+    uniform sampler2D map;
+    uniform vec4 leatherGrain;
+    uniform mat4 cabinWorld;
+    uniform float daylight;
+    uniform vec2 cabinTunnel;
+    varying vec2 vMapUv,vGrain,vFinish;
+    varying vec3 vViewPosition,vNormal;
+    varying vec4 cockpitPoint,vDial;
+    #ifdef CABIN_LAMPS
+      varying vec3 vCabinLight;
+    #endif
+    void main(){
+      vec3 base=texture2D(map,vMapUv).rgb;
+      vec3 V=normalize(vViewPosition);
+      vec3 N=normalize(vNormal);
+      if(dot(N,V)<0.)N=-N;
+      vec3 p=cockpitPoint.xyz;
       float wheel=cockpitPoint.w;
-      float tone=dot(diffuseColor.rgb,vec3(.25,.6,.15));
-      float headliner=smoothstep(.12,.33,-vDial.w);
-      float brightTrim=smoothstep(.23,.49,tone)*(1.-headliner);
-      float hard=1.-smoothstep(.017,.076,tone);
-      metalnessFactor=max(metalnessFactor,.73*brightTrim);
-      roughnessFactor=mix(mix(.76,.39,hard),.53,wheel);
-      roughnessFactor=mix(roughnessFactor,.24,brightTrim);
-      #include <lights_physical_fragment>`)
-    .replace('#include <opaque_fragment>', `
-      // 束光沿车窗方向衰减，反射在车身坐标系中计算，方向盘转动时光源不跟转。
-      vec3 N=normal*(mat3(viewMatrix)*mat3(cabinWorld));
-      vec3 R=reflect(-geometryViewDir,normal)*(mat3(viewMatrix)*mat3(cabinWorld));
-      float side=smoothstep(.09,.72,abs(pos.x));
-      float top=smoothstep(-.30,.14,-vDial.w);
-      float windowLight=(.30+.44*top+.37*side)*(1.-.89*headliner);
-      float facing=.5+.5*N.y;
-      float access=smoothstep(.003,.082,tone);
-      float occlusion=mix(.32,1.,access)*(.67+.33*facing);
-      float openLight=daylight*(1.-.9*cabinTunnel.x);
-      float rolloff=.12+.51*roughnessFactor;
-      float skylight=smoothstep(.28-rolloff,.70+rolloff,R.y)*smoothstep(-.5,.65,R.z);
-      float sideLight=smoothstep(.69-rolloff,1.+rolloff,abs(R.x))*smoothstep(-.32,.4,R.y);
-      float windowSheen=(skylight+.83*sideLight)*(.14+.86*rim*rim);
-      windowSheen*=mix(.24+.38*access,1.,wheel);
-      float gloss=1.-roughnessFactor;
-      vec3 fill=vec3(.72,.85,1.)*openLight*windowLight;
-      outgoingLight*=.73+.27*occlusion;
-      outgoingLight+=fill*(diffuseColor.rgb*(.045+.22*facing)*occlusion+
-        (.005+.006*facing)*(.55+.45*access)+windowSheen*(.042+.43*gloss*gloss)*grain);
-      outgoingLight+=brightTrim*fill*(.014+.29*skylight+.22*sideLight);
-      float dialFalloff=.012/(.012+dot(vDial.xyz,vDial.xyz));
-      outgoingLight+=vec3(.012,.026,.043)*dialFalloff*(1.-.54*daylight);
-      #include <opaque_fragment>`);
+      float tone=dot(base,vec3(.25,.6,.15));
+      float top=smoothstep(.16,.36,-vDial.w)*(1.-wheel);
+      float cloth=max(top,smoothstep(.75,.95,vFinish.x))*(1.-vFinish.y);
+      float chrome=max(vFinish.y,smoothstep(.27,.57,tone))*(1.-cloth);
+      float hard=(1.-smoothstep(.019,.095,tone))*(1.-wheel);
+      float rough=mix(mix(mix(.69,.42,hard),.54,wheel),.92,cloth);
+      rough=mix(rough,.22,chrome);
+
+      // 图集角落的皮纹是高度场。按像素覆盖衰减，避免远处或掠射角出现亮点。
+      vec2 uv=vGrain*.63;
+      float fade=1.-smoothstep(.038,.116,length(fwidth(uv)));
+      vec2 grainUV=leatherGrain.xy+abs(fract(uv*.5)*2.-1.)*leatherGrain.zw;
+      float bump=texture2D(map,grainUV).r-.5;
+      vec2 slope=vec2(dFdx(bump),dFdy(bump))*fade*(1.-chrome);
+      float grain=bump*fade*(1.-chrome);
+      N=normalize(N-vec3(slope,0.)*(.32-.21*hard));
+      mat3 toCabin=mat3(viewMatrix)*mat3(cabinWorld);
+      vec3 n=N*toCabin;
+      vec3 r=reflect(-V,N)*toCabin;
+      float rim=1.-clamp(dot(N,V),0.,1.);
+      float side=smoothstep(.13,.79,abs(p.x));
+      float height=smoothstep(-.28,.18,-vDial.w);
+      float sky=daylight*(1.-.91*cabinTunnel.x);
+      float window=(.19+.81*height)*(.64+.56*side);
+      float up=.5+.5*n.y;
+      float light=window*(.19+.81*up);
+      float access=smoothstep(.001,.070,tone);
+      float spread=.08+.55*rough;
+      float front=smoothstep(.48-spread,.64+spread,r.y)*smoothstep(-.6,.68,r.z);
+      float flank=smoothstep(.74-spread,1.+spread,abs(r.x))*smoothstep(-.32,.46,r.y);
+      float sheen=(front+.83*flank)*(.26+.52*rim*rim);
+      float gloss=1.-rough;
+      vec3 fill=vec3(.71,.85,1.)*sky;
+      vec3 skin=base*(1.+grain*mix(.15,.28,cloth));
+      vec3 color=skin*(.024+fill*(.048+.47*light));
+      color+=fill*window*(.003+.008*up+.005*access);
+      color+=fill*sheen*(.030+.39*gloss*gloss)*(.44+.56*access);
+      color=mix(color,skin*.037+fill*(.027+.23*front+.21*flank+.041*up),chrome);
+      // 顶棚的漫反射由窗边向内衰减，保留纤维掠射时的微亮。
+      vec3 fabric=skin*(.018+fill*(.051+.058*side+.045*up+.018*rim));
+      color=mix(color,fabric,cloth);
+      #ifdef CABIN_LAMPS
+        color+=vCabinLight*(skin*.48+gloss*(.014+.05*rim*rim));
+      #endif
+      float d2=dot(vDial.xyz,vDial.xyz);
+      float facing=max(0.,dot(N,vDial.xyz)*inversesqrt(.003+d2));
+      float spill=smoothstep(-.33,-.08,vDial.w)*.085/(.085+d2);
+      color+=vec3(.09,.15,.21)*(skin*(.46+.76*facing)+.043+.056*up)*spill*(1.-daylight);
+      gl_FragColor=vec4(color,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`;
 }
 
 // 复用外窗顶点，独立绘制范围。车内只映出仪表台上沿与侧窗透光，避免遮住道路。
@@ -74,10 +109,10 @@ function innerGlass(car) {
       varying vec3 ray;
       varying float forward;
       void main(){
-        float edge=smoothstep(.22,.84,abs(ray.x));
-        float dash=1.-smoothstep(.015,.105,abs(ray.y+.69-.13*ray.x*ray.x));
+        float edge=smoothstep(.28,.85,abs(ray.x));
+        float dash=1.-smoothstep(.012,.12,abs(ray.y+.69-.13*ray.x*ray.x));
         float light=daylight*(1.-.9*tunnel.x);
-        gl_FragColor=vec4(vec3(.15,.19,.24),forward*light*(.011+.073*edge+.051*dash));
+        gl_FragColor=vec4(vec3(.15,.16,.18),forward*light*(.006+.029*edge+.036*dash));
         #include <colorspace_fragment>
       }`,
   }));
@@ -106,7 +141,7 @@ export function lightCabin(car, cabin) {
     mat.customProgramCacheKey = () => key + '|cabinDepth';
     mat.onBeforeCompile = (shader, renderer) => {
       compile(shader, renderer);
-      if (mesh.geometry.attributes.finish) cabinSurface(shader, car.finish.tunnel);
+      if (mat.isMeshStandardMaterial && mesh.geometry.attributes.finish) cabinSurface(shader, car.finish.tunnel);
       shader.vertexShader = shader.vertexShader.replace('#include <logdepthbuf_vertex>', `
         #include <logdepthbuf_vertex>
         gl_Position.z-=.12*(gl_Position.w-gl_Position.z);`);
