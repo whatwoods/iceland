@@ -1,3 +1,5 @@
+import { photoTextures } from './world/photo-textures.js';
+
 export const profiles = {
   low: { scale: .44, detail: 0 },
   mid: { scale: .74, detail: 1 },
@@ -81,4 +83,46 @@ export function adaptiveTier() {
       return tiers[next];
     },
   };
+}
+
+// 生成地面和水面图集时只用到图片解码和二维画布。工作线程独占这两个适配器。
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
+  self.onmessage = ({ data: { tier, base } }) => {
+    buildMaps(tier, base).catch(error => self.postMessage({ error: String(error) }));
+  };
+  async function buildMaps(tier, base) {
+    self.document = { createElement: () => new self.OffscreenCanvas(1, 1) };
+    self.Image = class extends self.OffscreenCanvas {
+      constructor() { super(1, 1); }
+      set src(path) {
+        fetch(new URL(path, base)).then(r => r.blob()).then(blob => createImageBitmap(blob)).then(img => {
+          this.width = img.width;
+          this.height = img.height;
+          this.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0);
+          img.close();
+          this.onload();
+        }).catch(this.onerror);
+      }
+    };
+    self.requestAnimationFrame = resolve => queueMicrotask(resolve);
+    const maps = await photoTextures();
+    await maps.change(tier);
+    const layers = [];
+    for (const name of ['photoGround', 'photoResponse', 'cloudPhoto', 'islandPhoto', 'lichenPhoto', 'cabinPhoto', 'roadDetail']) {
+      const t = maps.u[name].value;
+      const { depth } = t.image;
+      const canvas = depth ? t.image.data : t.image;
+      const { width, height } = canvas;
+      const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+      let data = new Uint8Array(pixels.buffer);
+      canvas.width = 0;
+      if (name === 'cloudPhoto') {
+        for (let i = 0; i < width * height; i++) data[i] = pixels[i * 4];
+        data = data.slice(0, width * height);
+      }
+      const { wrapS, wrapT, anisotropy, format, minFilter, magFilter, generateMipmaps } = t;
+      layers.push({ name, data, width, height, depth, options: { flipY: t.flipY, wrapS, wrapT, anisotropy, format, minFilter, magFilter, generateMipmaps } });
+    }
+    self.postMessage(layers, layers.map(layer => layer.data.buffer));
+  }
 }

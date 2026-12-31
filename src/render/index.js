@@ -252,6 +252,18 @@ export function createPost(renderer) {
   return {
     supported: half, info: { calls: 0, triangles: 0 },
     get on() { return !!tier.on; }, get target() { return main; },
+    // 中间通道输出线性颜色，最后一次合成输出到画布，必须分开编译。
+    prepareBloom(target) {
+      const previous = renderer.getRenderTarget();
+      try {
+        renderer.setRenderTarget(target);
+        renderer.compile(new T.Mesh(quad.geometry, [lum, eyeMat, down, up]), flat);
+        renderer.setRenderTarget(null);
+        renderer.compile(new T.Mesh(quad.geometry, final), flat);
+      } finally {
+        renderer.setRenderTarget(previous);
+      }
+    },
     setTier(next) {
       const on = next.on && half;
       if (tier.on === on && tier.taa === next.taa && tier.samples === next.samples && tier.bloom === next.bloom && tier.pixels === next.pixels) return resize();
