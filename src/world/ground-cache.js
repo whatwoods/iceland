@@ -102,7 +102,7 @@ void main(){
  float west=mossyLava(p);
  float moss=clamp(cover(ids,w,5)+west*(rock+.65*cover(ids,w,6)),0.,1.);
  float gravel=clamp(rock*(1.-west)+urban+zones.y,0.,1.);
- vec4 hill=stoneSample(q,370.,20.);
+ vec4 hill=stoneSample(q,325.,18.);
  vec4 chips=stoneSample(mat2(.80,.60,-.60,.80)*q,63.,17.);
  vec4 turf=stoneSample(q,15.,20.);
  float hollow=smoothstep(.006,.19,-dem.z);
@@ -121,7 +121,7 @@ void main(){
        *(1.-smoothstep(.47,.71,grade))*(.47+.53*runoff);
  }
  float bed=h+dot(q,vec2(-.021,.013));
- float band=(sin(bed*.278)+.48*sin(bed*.657)+.32*sin(bed*.103))*(1.-smoothstep(4.,22.,spacing*grade));
+ float band=(sin(bed*.196)+.43*sin(bed*.657)+.47*sin(bed*.103))*(1.-smoothstep(4.,22.,spacing*grade));
  float path=0.;
  if(grade>.06&&grade<.48&&spacing<4.){
    float stepH=abs(fract((bed+.65*hill.a)/4.7)-.5)*4.7;
@@ -129,14 +129,14 @@ void main(){
       *(1.-smoothstep(.28,.48,grade))*smoothstep(.70,.84,turf.a)*(1.-hollow);
  }
  float exposure=grade+.14*shoulder-.105*hollow+.46*(hill.a-.75)+.28*(chips.a-.75);
- float cliff=smoothstep(.54,1.11,exposure+.17*band);
+ float cliff=smoothstep(.48,.98,exposure+.10*band);
  float debris=incline*smoothstep(.15,.58,grade+.23*hollow+.64*(chips.a-.75));
  float scree=max(max(debris*(.15+.62*hollow),gravel*(1.-.41*incline)),max(.69*fan,.71*channel));
- float dry=clamp(.51+1.7*(hill.a-.75)+1.35*(turf.a-.75)+.24*shoulder-.26*hollow,0.,1.);
- float ash=smoothstep(.26,.84,scree+1.52*(chips.a-turf.a));
+ float dry=clamp(.51+1.16*(hill.a-.75)+.97*(turf.a-.75)+.24*shoulder-.26*hollow,0.,1.);
+ float ash=smoothstep(.28,.86,scree+1.16*(chips.a-turf.a));
  float plant=(1.-ash)*(1.-cliff)*(1.-sand);
  if(panel==1){
-   vec2 micro=(turf.rg-.5)*.9+(hill.rg-.5)*1.6+(chips.rg-.5)*(.45+.65*ash);
+   vec2 micro=(turf.rg-.5)*.9+(hill.rg-.5)*1.24+(chips.rg-.5)*(.45+.65*ash);
    vec3 bump=normalize(N+vec3(micro.x,0.,-micro.y));
    float ao=skyAt(p)*(.94-.14*hollow-.16*channel+.46*(turf.a-.75)+.26*(chips.a-.75));
    result=vec4(bump.xz*.5+.5,mix(chips.b,turf.b,plant),ao);
@@ -144,21 +144,24 @@ void main(){
  }
  float block=dot(chips.rgb,vec3(.27,.6,.13));
  float luma=dot(survey,vec3(.27,.6,.13));
- vec3 grass=mix(vec3(.233,.258,.128),vec3(.59,.526,.30),dry);
- grass=mix(grass,vec3(.339,.34,.202)*(.46+.68*dry),moss*.84);
+ vec3 grass=mix(vec3(.234,.257,.142),vec3(.547,.472,.299),dry);
+ // 新熔岩的凹陷露出深色碎石；苔面入秋后也比野草灰绿。
+ float cushion=smoothstep(.59,.91,.67*turf.a+.33*hill.a+.09*shoulder);
+ vec3 lichen=mix(vec3(.119,.117,.105),vec3(.35,.339,.214),cushion);
+ grass=mix(grass,lichen*(1.-.21*west),moss);
  if(cover(ids,w,7)>.01)grass=mix(grass,pastureColor(grass,hayField(p,spacing),dry),.46*cover(ids,w,7));
  vec3 stone=mix(vec3(.198,.19,.177),vec3(.391,.36,.30),.35+.65*hollow);
  stone*=.62+1.3*block;
  vec3 col=mix(grass,stone,ash);
- col=mix(col,vec3(.192,.184,.166)*(.68+block+.19*band),.95*cliff);
+ col=mix(col,vec3(.198,.191,.179)*(.65+block+.11*band),.92*cliff);
  col=mix(col,vec3(.40,.33,.24),plant*path*.81);
  col=mix(col,vec3(.123,.12,.121)*(.73+block),sand);
  float mineral=smoothstep(.1,.84,ash+.62*cliff+.16*incline);
- vec3 rhy=mix(vec3(.237,.226,.204),vec3(.591,.372,.231),clamp(.41+.17*band+1.7*(hill.a-.75),0.,1.));
+ vec3 rhy=mix(vec3(.237,.226,.204),vec3(.55,.384,.265),clamp(.41+.17*band+1.31*(hill.a-.75),0.,1.));
  col=mix(col,rhy,zones.x*min(1.,mineral+.25*incline));
  col=mix(col,vec3(.531,.32,.172),zones.y*.65);
- col*=clamp(1.03+.72*(luma-.28)+1.62*(turf.r-.44)+1.05*(hill.r-.44)+.64*(chips.a-.75),.59,1.52);
- result=vec4(col,plant);
+ col*=clamp(1.03+.72*(luma-.28)+1.18*(turf.r-.44)+.91*(hill.r-.38)+.65*(chips.a-.75),.59,1.52);
+ result=vec4(col,plant*(1.-.82*moss));
 }`;
 
 export const readCacheGLSL = `
@@ -212,8 +215,10 @@ export function groundCache(uniforms, sampling) {
   uniforms.soilCache = { value: target.texture };
   const scene = new T.Scene(), camera = new T.Camera();
   const geometry = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1));
-  const rect = new T.InstancedBufferAttribute(new Float32Array(256*4), 4);
-  const address = new T.InstancedBufferAttribute(new Float32Array(256*4), 4);
+  // 每级两条新带、一条高程重采带。每个轴最多拆成两段加一条过滤边。
+  const capacity = steps.length * 3 * 3 * 3 * 3;
+  const rect = new T.InstancedBufferAttribute(new Float32Array(capacity*4), 4);
+  const address = new T.InstancedBufferAttribute(new Float32Array(capacity*4), 4);
   geometry.setAttribute('rect', rect);
   geometry.setAttribute('address', address);
   const quad = new T.Mesh(geometry, new T.ShaderMaterial({
@@ -223,7 +228,7 @@ export function groundCache(uniforms, sampling) {
   quad.frustumCulled = false;
   scene.add(quad);
   let count, previous, version, survey;
-  const levels = steps.map(() => ({ x:0, y:0, rows:0 }));
+  const levels = steps.map(() => ({ x:0, y:0, rows:0, refresh:0 }));
   function strip(i, left, bottom, right, top) {
     if (left >= right || bottom >= top) return;
     wrapped(left, right, (x,u,w) => wrapped(bottom, top, (y,v,h) => {
@@ -237,7 +242,7 @@ export function groundCache(uniforms, sampling) {
     const c = uniforms.center.value;
     const map = uniforms.photoResponse.value;
     if (previous !== map || survey !== uniforms.islandPhoto.value) {
-      for (const level of levels) level.rows = 0;
+      for (const level of levels) level.rows = level.refresh = 0;
       previous = map;
       survey = uniforms.islandPhoto.value;
     }
@@ -273,6 +278,7 @@ export function groundCache(uniforms, sampling) {
       l.x=x; l.y=y;
       ready.setComponent(i, Math.min(1,ready.getComponent(i)+.25));
     }
+    budget = Math.min(8, budget);
     for (let i=0; i<levels.length && budget; i++) {
       const l = levels[i];
       if (!l.refresh) continue;

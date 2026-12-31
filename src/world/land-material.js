@@ -383,39 +383,42 @@ void main(){
    float bed=altitude+dot(q,vec2(-.021,.013));
    float x=up.x*up.x,y=up.y*up.y;
    float east=x*x/(x*x+y*y);
-   vec2 st=vec2(q.y,bed)*vec2(.0021,.0031);
-   vec2 uv=vec2(q.x,bed)*vec2(.0033,.0031);
-   vec4 a=textureGrad(photoResponse,vec3(st,11.),vec2(px.y*.0021,dh.x*.0031),vec2(py.y*.0021,dh.y*.0031));
-   vec4 b=textureGrad(photoResponse,vec3(uv,11.),vec2(px.x*.0033,dh.x*.0031),vec2(py.x*.0033,dh.y*.0031));
+   // 两个垂直投影共用岩层高度，横向按坡向分配，陡面不拉长水平纹理。
+   vec2 st=vec2(q.y,bed)/157.,uv=vec2(q.x,bed)/112.;
+   vec4 a=textureGrad(photoGround,vec3(st,18.),vec2(px.y,dh.x)/157.,vec2(py.y,dh.y)/157.);
+   vec4 b=textureGrad(photoGround,vec3(uv,18.),vec2(px.x,dh.x)/112.,vec2(py.x,dh.y)/112.);
    vec4 face=mix(b,a,east);
-   float ledge=smoothstep(.06,.65,face.b+.17*(1.-plant));
-   float pocket=face.a-.808;
-   float contour=1.-smoothstep(.02,.08+min(.4,fwidth(bed)*.08),abs(fract(bed*.09375)-.5));
-   contour*=1.-smoothstep(1.,3.,fwidth(bed));
-   vec3 rock=vec3(.164,.159,.148)*(.81+.56*face.g);
-   col=mix(col,rock,hillside*ledge*.83);
-   col*=1.+hillside*(1.91*pocket-.18*contour+.43*(face.g-.5));
-   vec2 perturb=vec2((b.r-.502)*(1.-east),(a.r-.502)*east)+up*(face.g-.502);
-   n=normalize(n+vec3(-perturb.x,0.,perturb.y)*hillside*(1.-smoothstep(1600.,5300.,dist)));
+   float grain=dot(face.rgb,vec3(.28,.60,.12))-.31;
+   float pocket=face.a-.75;
+   float span=abs(dh.x)+abs(dh.y);
+   float layerHeight=bed*.033+.23*sin(bed*.061)+.46*pocket;
+   float seam=1.-smoothstep(.02,.18+min(.26,span*.031),abs(fract(layerHeight)-.5));
+   seam*=smoothstep(.02,.19,slope)*smoothstep(-.16,.13,grain+pocket)*(1.-smoothstep(2.,8.,span));
+   float ledge=smoothstep(.54,.91,.61*(1.-plant)+pocket+.73*grain+.20*seam);
+   vec3 rock=vec3(.182,.175,.169)*(.95+grain);
+   col=mix(col,rock,hillside*ledge*.62);
+   col*=1.+hillside*clamp(1.17*pocket-.11*seam+1.33*grain,-.52,.68);
+   vec2 perturb=vec2((b.a-.75)*(1.-east),(a.a-.75)*east)+up*grain;
+   n=normalize(n+vec3(-perturb.x,0.,perturb.y)*hillside*(1.-smoothstep(1300.,4100.,dist)));
  }
  // 剪裁环负责地貌分布，采样足迹内的石屑与草根仍由扫描图提供。
  if(dist<4800.&&bare>.01){
-   float level=smoothstep(100.,680.,dist);
+   float level=smoothstep(55.,490.,dist);
    vec4 dune=scanFootprint(groundUV,20);
    vec4 clast=scanFootprint(rockUV,17);
    float speck=dot(clast.rgb,vec3(.27,.62,.11))-.289;
    float glint=dot(dune.rgb,vec3(.25,.65,.10))-.386;
-   float detail=clamp((glint*2.6+1.26*(dune.a-.75))*(1.-level*.58)
-                +(speck*1.65+1.29*(clast.a-.75))*(.27+.88*level),-.56,.71);
-   col*=1.+bare*detail*(1.-smoothstep(2450.,4800.,dist));
+   float detail=clamp((glint*2.06+.45*(dune.a-.75))*(1.-level*.78)
+                +(speck*1.42+.67*(clast.a-.75))*(.35+.75*level),-.56,.71);
+   col*=1.+bare*detail*(1.-.52*hillside)*(1.-smoothstep(2450.,4800.,dist));
  }
- if(dist<170.&&bare>.01){
+ if(dist<170.&&bare>.01&&hillside<.999){
    float layer=sandCover>.5?19.:plant>.5?(soil.color.r<.29?16.:15.):cliff>.5?18.:17.;
    vec2 uv=uvLocal*.29+fract(mod(origin,100.)*.29);
    vec4 grain=textureGrad(photoGround,vec3(uv,layer),du,dv);
    vec4 response=textureGrad(photoResponse,vec3(uv,layer),du,dv);
-   float fine=(1.-smoothstep(36.,170.,dist))*bare;
-   float avg=layer==17.?.29:layer==18.?.112:.38;
+   float fine=(1.-smoothstep(36.,170.,dist))*bare*(1.-hillside);
+   float avg=layer==17.?.29:layer==18.?.31:.38;
    float tone=dot(grain.rgb,vec3(.28,.58,.14));
    col*=1.+fine*clamp(1.23*(tone/avg-1.)+1.36*(grain.a-.75)+.99*(response.a-.89),-.52,.65);
    n=normalize(n+vec3(response.r-.5,0.,.5-response.g)*1.12*fine);
@@ -441,9 +444,19 @@ void main(){
  col*=1.-wet*(.31-.21*sand)*(1.-snowCover);
  if(port>0.)col=mix(col,quayPaving(xy,middle.r),port*(1.-smoothstep(14.,26.,fringe))*bare);
  if(max(ice,snowCover)>.01){
-   col=mix(col,vec3(.77,.80,.83)*(.91+.18*stones.a),snowCover);
+   // 厚雪盖住岩土起伏，风蚀雪壳另用细颗粒法线。
+   n=normalize(mix(n,normalize(landNormal),snowCover*.82));
+   col=mix(col,vec3(.73,.75,.77)*(.94+.12*stones.a),snowCover);
    frozenLand(col,n,xy,snowCover,ice,dist,vec4(stones.ra,clods.ra));
-   openSky=mix(openSky,1.,snowCover*.55);
+   if(dist<130.&&snowCover>.01){
+     vec3 uv=vec3(uvLocal*.58+fract(mod(origin,100.)*.58),7.);
+     vec4 powder=textureGrad(photoGround,uv,du*2.,dv*2.);
+     vec4 response=textureGrad(photoResponse,uv,du*2.,dv*2.);
+     float shell=snowCover*(1.-smoothstep(35.,130.,dist));
+     n=normalize(n+vec3(response.r-.5,0.,.5-response.g)*1.29*shell);
+     col*=1.+shell*(.43*(powder.a-.75)+.49*(response.a-.94));
+   }
+   openSky=mix(openSky,1.,snowCover*.42);
  }
  float reliefHeight=0.;
  silicaSinter(col,reliefHeight,xy,stones,clods,bare);

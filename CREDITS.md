@@ -91,7 +91,7 @@ SOFTWARE.
 
 ## 环境摄影素材
 
-- 地表图集 `strata.webp` 使用 Poly Haven 的[草地](https://polyhaven.com/a/grass_ground)、[苔岩](https://polyhaven.com/a/mossy_rock)、[碎石](https://polyhaven.com/a/rocky_gravel)、[暗岩](https://polyhaven.com/a/dark_rock)、[湿沙](https://polyhaven.com/a/damp_beach_sand)和[岩间草甸](https://polyhaven.com/a/aerial_grass_rock)扫描材质，按冰岛地貌重新着色，均为 [CC0](https://polyhaven.com/license)。
+- 地表图集 `strata.webp` 使用 Poly Haven 的[草地](https://polyhaven.com/a/grass_ground)、[苔岩](https://polyhaven.com/a/mossy_rock)、[碎石](https://polyhaven.com/a/rocky_gravel)、[岩地](https://polyhaven.com/a/aerial_rocks_04)、[湿沙](https://polyhaven.com/a/damp_beach_sand)和[岩间草甸](https://polyhaven.com/a/aerial_grass_rock)扫描材质，按冰岛地貌重新着色，均为 [CC0](https://polyhaven.com/license)。
 - 柏油、砂石路基、碎石和卵石使用 ambientCG 的 Asphalt015、Gravel043、Gravel040、Rocks006，均为 CC0。[柏油](https://ambientcg.com/a/Asphalt015) · [路基](https://ambientcg.com/a/Gravel043) · [碎石](https://ambientcg.com/a/Gravel040) · [卵石](https://ambientcg.com/a/Rocks006)
 - 云的形状和明暗取自 Kloofendal 48d、Evening Road 01、Overcast Soil 三组全景（天空底色由程序计算），均为 CC0。[积云](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) · [高积云](https://polyhaven.com/a/evening_road_01_puresky) · [阴天](https://polyhaven.com/a/overcast_soil_puresky)
 - 维克镇目标图以本作驾驶截图为基础生成，保存在 `docs/art-direction/`，用于同机位美术对照。

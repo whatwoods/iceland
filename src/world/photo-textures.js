@@ -45,7 +45,7 @@ function sheet(size, layers) {
 // 15–20 依次为草、苔、碎石、玄武岩、黑沙、山地草甸。每行是颜色、位移、GL 法线、AO/粗糙度。
 async function scanLayers(img, size, ctx, out) {
   const [, temp] = sheet(size, 4);
-  const means = [88,155,109,177,127,137], spread = [17,40,20,27,5,33];
+  const means = [88,155,109,143,127,137], spread = [17,40,20,49,5,33];
   for (let i=0; i<6; i++) {
     await new Promise(requestAnimationFrame);
     for (let j=0; j<4; j++)
