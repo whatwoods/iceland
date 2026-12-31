@@ -65,3 +65,35 @@ vec3 wetShore(inout vec3 N,vec3 view,bool beach){
   return mix(colour+sky*(wet*.085*glint),shallow,water*(beach?.41:.77));
 }
 `;
+
+export function blackShore(m, grade) {
+  m.grid(108, 36, (u, v) => {
+    const x = 180 * (u - .5), z = 6 + v * 49;
+    const edge = Math.min(1, 14 * Math.min(u, v, 1 - u, 1 - v));
+    return [x, grade(x, z) + .26 * edge - .15, z];
+  }, 0xffffff, 89);
+}
+
+export const hexagonsGLSL = shingleGLSL + `
+vec3 relief(inout vec3 N,vec3 view){
+  if(st.z==89.)return wetShore(N,view,true);
+  vec2 q=abs(objectNormal.y)>.7?local.xz:vec2(local.x+.57*local.z,local.y);
+  vec4 weather=texture(field,q*vec2(.116,.032));
+  if(c.g>1.55*c.b){
+    float grass=texture(photoGround,vec3(q*.24,3.)).g;
+    return mix(vec3(.163,.212,.104),vec3(.34,.36,.184),weather.a)*(.54+1.46*grass);
+  }
+  float grain=texture(photoGround,vec3(q*.27,2.)).g;
+  float crack=fract(local.y*.43+.49*weather.r+1.63*floor(local.x*1.2));
+  float joint=1.-smoothstep(.0,.029,min(crack,1.-crack));
+  N=tilted(N,.034*grain-.009*joint);
+  float damp=smoothstep(-7.,-1.,local.y+2.*weather.a);
+  vec3 colour=mix(vec3(.46,.5,.55),vec3(.91,.92,.95),damp)*c;
+  // 洞口的背衬接收滩面的散射光，柱缝在洞底仍然可辨。
+  float cave=(1.-smoothstep(7.3,10.8,abs(local.x+34.)))*(1.-smoothstep(1.6,3.8,local.y));
+  float flute=fract(1.26*local.x+.14*weather.a);
+  vec3 inside=vec3(.092,.105,.118)*(.59+.64*flute)*(.52+.48*smoothstep(.0,.08,flute));
+  colour=mix(colour,inside,cave);
+  return colour*(.63+1.08*grain)*(.64+.63*weather.r)*(1.-.23*joint);
+}
+`;

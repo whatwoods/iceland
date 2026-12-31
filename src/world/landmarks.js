@@ -15,6 +15,7 @@ import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godaf
 import { gorge, gorgeBed, stackSurface } from './site-nature.js';
 import { craterLake, poolWaterGLSL } from './landmark-pools.js';
 import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
+import { blackShore, hexagonsGLSL } from './hero-banks.js';
 import { plungeMaterials } from './falls-face.js';
 import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
@@ -528,7 +529,9 @@ export function* makeSite(s, level, geo, model) {
       return [dx * s.cs + dy * s.sn, dx * s.sn - dy * s.cs];
     });
   } else if (s.type === 'columns') {
-    basaltCliff(m, fine, (u, v) => elev(u, v) - base);
+    const grade = (u, v) => elev(u, v) - base;
+    basaltCliff(m, fine, grade);
+    blackShore(m, grade);
   } else if (s.id === 'solheimasandur-dc3') {
     // 残骸底板的最低点原先仍离沙面约 9 厘米。把机腹埋入黑沙，舷窗与破口保持在地表以上。
     base -= .30;
@@ -747,12 +750,44 @@ const decorated = sites.filter(
 function relicLevel(distance, current) {
   return distance < (current === 2 ? 110 : 80) ? 2 : 1;
 }
+function reliefMaterial({ uniforms, vertexShader }, surface) {
+  return new T.ShaderMaterial({
+    uniforms, vertexShader, vertexColors: true, side: T.DoubleSide,
+    fragmentShader: airGLSL + localSunlightGLSL + snowLightGLSL + `
+      uniform highp sampler2DArray photoGround;
+      uniform sampler2D waterAtlas;
+      uniform vec2 siteOrigin;
+      uniform float cameraRange,ditherPhase;
+      varying vec3 st,p,local,n,objectNormal,axisX,c;
+      ${atlasCell}
+      ${fallsGLSL}
+      ${surface}
+      void main(){
+        ${cameraDiscard}
+        vec3 ray=p-cameraPosition;
+        float dist=length(ray);
+        vec3 view=ray/dist,N=normalize(n);
+        N=faceforward(N,view,N);
+        vec3 albedo=relief(N,view);
+        float light=localSunlight(p);
+        vec3 lit=illuminate(albedo,.40+.65*max(0.,dot(N,sun)),light);
+        if(winter>0.){
+          vec3 ice=vec3(.80,.84,.87);
+          float drift=texture(field,local.xz*.08).a;
+          float snow=smoothstep(.37,.78,N.y+.41*(drift-.5))*smoothstep(1.,5.,p.y);
+          lit=mix(lit,snowLight(ice,illuminate(ice,.78,light),N,light,1.),snow*winter);
+        }
+        gl_FragColor=vec4(emitColor(haze(lit,view,dist,p.y)),1.);
+      }`,
+  });
+}
 export function landmarks(scene, geo, env, jobs) {
   const material = siteMaterial(env),
     root = new T.Group(),
     mist = mistGeometry(env),
     plume = plumeGeometry(env);
   const plunge = plungeMaterials(material);
+  const columns = reliefMaterial(material, hexagonsGLSL);
   const stacks = new T.ShaderMaterial({
     uniforms: material.uniforms, vertexShader: material.vertexShader,
     vertexColors: true, side: T.DoubleSide,
@@ -904,7 +939,7 @@ export function landmarks(scene, geo, env, jobs) {
               }
               if (!slot.mesh) {
                 const river = s.id === 'skogafoss' || s.id === 'dettifoss' || s.id === 'fjadrargljufur';
-                const solid = s.type === 'sea_stack' ? stacks : slot.paint || material;
+                const solid = s.type === 'sea_stack' ? stacks : s.type === 'columns' ? columns : slot.paint || material;
                 slot.mesh = new T.Mesh(asset.geometry, river ? plunge : [solid, water]);
                 slot.mesh.layers.enable(3);
                 if (['church', 'building', 'lighthouse'].includes(s.type)) slot.mesh.layers.enable(1);
