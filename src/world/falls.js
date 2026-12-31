@@ -343,9 +343,9 @@ export function skogafoss(m, s, fine, groundAt) {
   }, () => [1, 0, 0], 89);
   // 卵石滩两侧的草地直接画到地表，避免遮住贴地的草根和步道。
   for (let i = 0; i < (fine ? 260 : 60); i++) {
-    const z = 4 + noise(i, 11) ** 1.3 * 130, x = (noise(i, 12) - .5) * 62 - 6 * ease(10, 90, z);
-    const r = .12 + noise(i, 13) ** 4 * .75, tone = noise(i, 14);
-    m.ellipsoid(x, groundAt(x, z) + r * .2, z, r, r * .55, r * .75, tone > .6 ? 0x8d897f : tone > .25 ? 0x66645d : 0x45443f, 10, 5);
+    const z = 4 + noise(i, 11) ** 1.3 * 190, x = (noise(i, 12) - .5) * 62 + 21 * ease(96, 178, z);
+    const r = .12 + noise(i, 13) ** 4 * (z > 118 ? .18 : .75), tone = noise(i, 14);
+    m.ellipsoid(x, groundAt(x, z) + r * .2 + .08, z, r, r * .55, r * .75, tone > .6 ? 0x8d897f : tone > .25 ? 0x66645d : 0x45443f, 10, 5);
   }
   const landing = stair(m, face, groundAt, fine);
   trail(m, groundAt, [[36, 190], [48, 130], landing], { width: 2.2 });
