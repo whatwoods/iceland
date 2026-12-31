@@ -126,6 +126,40 @@ vec3 squared(vec3 c){return c*c;}
 #if LOW_TERRAIN != 1
 ${shoreMirrorGLSL}
 #endif
+#if LOW_TERRAIN != 1
+// 外海没有可见的河床、拍岸浪和近岸倒影。保留风浪图的二阶矩，远处只剩未解析的粗糙度。
+vec3 offshoreLight(vec3 V,float visibility){
+ vec2 p=vec2(local.x,-local.z),dx=dFdx(p),dy=dFdy(p);
+ float px=max(length(dx),length(dy));
+ float breeze=.46+.76*wind;
+ Waves waves=waterWaves(p,dx,dy,vec3(.61,.79,.70)*breeze,seconds);
+ vec2 slope=waves.tilt;
+ float rough=waves.rough+.0006+.01*rain;
+ vec3 N=waveNormal(slope);
+ float angle=clamp(mix(V.y,dot(V,N),.72),.02,1.);
+ vec3 R=waveMirror(V,N,rough);
+ vec3 k,deep=deepWater(vec3(.30,.080,.070),vec3(.0040,.0058,.0070),k);
+ vec3 body=illuminate(sqrt(deep),.30+.62*max(0.,sun.y),visibility);
+ vec3 color=sqrt(mix(body*body,squared(horizonColor(R)),waterFresnel(angle,rough)));
+ if(daylight>.01)color+=glitterTone()*visibility*sunGlitter(V,sun,slope,rough);
+ if(daylight<.6&&moon.w>.01)color+=vec3(.62,.72,.88)*moon.w*(1.-daylight)*(1.-cloud*.9)*.55*sunGlitter(V,moon.xyz,slope,rough);
+ float caps=3.84e-6*pow(max(0.,2.+15.*wind),3.41);
+ float top=1.02-.62*sqrt(caps*2.);
+ float white=mix(smoothstep(top-.05,top+.08,waves.crest)*.85,caps,smoothstep(3.,30.,px));
+ if(white>.01&&px<2.){
+   vec3 froth=textureGrad(photoGround,vec3(p*.18+fract(mod(origin,100.)*.18),10.),dx*.18,dy*.18).rgb;
+   white=mix(smoothstep(.96-white,1.1-white,froth.r),white,smoothstep(.12,2.,px));
+ }
+ return mix(color,foamLight(.5,visibility),white);
+}
+bool offshorePixel(vec3 V,float dist,out vec4 result){
+ if(altitude>=1.1||coastal.y<.86||shoreAt(xy)>-178.||classAt(xy)!=0.||harbourCalm(xy)>.0)return false;
+ moonDiffuse=max(0.,moon.y);
+ vec3 sea=offshoreLight(V,localSunlight(local));
+ result=vec4(emitColor(haze(sea,-V,dist,altitude)),1.);
+ return true;
+}
+#endif
 /** 任何天然水面的颜色。under 是水底已经打好光的颜色（岸边用）；foamy 传入浪花覆盖率。 */
 vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,float foamy,float bubbles,vec2 lean,vec4 macro){
  vec2 p=vec2(local.x,-local.z),anchor=origin-vec2(500000.,400000.),dx=dFdx(p),dy=dFdy(p);
@@ -282,13 +316,20 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
 #endif
  if(amount>.015){
-   // 海里的泡沫顺着岸线排开，网眼沿岸拉长两倍；河里顺流拉长。
+   // 泡沫在海里沿岸拉长，在河里沿流向拉长。
    vec2 run=open>.01?shoreRun(xy):w.flow;
    mat2 F=mat2(run.x*.72,-run.y,run.y*.72,run.x);
    float grain,lace=open>.01||river>.24?foamLace(F*p,F*anchor,F*dx,F*dy,amount,grain):foamLace(p,anchor,dx,dy,amount,grain);
    lace=mix(lace,amount,.55*streamMix);
    c=mix(c,foamLight(grain,visibility),min(1.,lace));
  }
+#if LOW_TERRAIN != 1
+ // 过渡带留在普通海面分支，岸距扰动不超过八米。
+ if(open>.0&&w.fringe< -120.&&w.fetch>.60){
+   float blend=open*smoothstep(120.,168.,-w.fringe)*smoothstep(.60,.86,w.fetch);
+   c=mix(c,offshoreLight(V,visibility),blend);
+ }
+#endif
  return c;
 }
 // 冲上滩又退回去的一层薄水：上冲时前沿一道厚沫，退下时沫被拉成丝，水退尽的湿沙短时间像镜子。
