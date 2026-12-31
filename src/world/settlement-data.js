@@ -1,5 +1,5 @@
 import extra from '../generated/settlements.js';
-import additions from '../generated/settlement-houses.js';
+import additions from './hero-street.js';
 import places from '../generated/places.js';
 import { towns } from './itineraries.js';
 import { project } from './projection.js';
@@ -375,7 +375,7 @@ export function* surveySettlements(ground) {
     // 弧顶铁皮谷仓。
     if (n % 3 === 0) put(15, 8.6, 6, 4.1);
   }
-  for (const [x, y, w, d, angle, paint] of walkHouses) add(x, y, w, d, angle, 1, paint);
+  for (const [x, y, w, d, angle, paint] of walkHouses.slice(0, 2)) add(x, y, w, d, angle, 1, paint);
   // 塞济斯菲厄泽的木屋资料缺得多，沿街按两排补齐。
   const [sx, sy] = project(65.2616, -14.0085);
   for (const s of [...ground.roads.segments(sx, sy, 400)]) {

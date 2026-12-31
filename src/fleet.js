@@ -130,7 +130,7 @@ function* prepared(file, cache, decode) {
   return state.data;
 }
 function* nearParts(file) {
-  const chunks = yield* readChunks(yield* inflateSteps(file.stream, file.size), file.chunks);
+  const chunks = yield* readChunks(yield* inflateSteps(file.stream, file.size), file.chunks, file.id);
   const data = [];
   for (const part of new Set(chunks.map((c) => c.part))) {
     const mesh = yield* mergeChunks(chunks.filter(c=>c.part===part),part==='lens');
@@ -142,6 +142,7 @@ function* nearParts(file) {
         if (finish[i*4+2] && position[i*3+2] < .12) {
           const k=i*channels;
           if (color[k+1]*1.48 >= color[k] && color[k+2]*2 >= color[k]) finish[i*4+2]=0;
+          else finish[i*4+2]=128;
         }
         if ((i&8191)===8191) yield;
       }

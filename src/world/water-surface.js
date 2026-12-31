@@ -227,9 +227,9 @@ float foamLace(vec2 p,vec2 anchor,vec2 dx,vec2 dy,float amount,out float grain){
  vec3 a=textureGrad(photoGround,vec3(p/7.9+fract(anchor/7.9)+warp*.05,${foamLayer}.),dx/7.9,dy/7.9).rgb;
  vec3 b=textureGrad(photoGround,vec3(p.yx/2.3+fract(anchor.yx/2.3)-warp*.12,${foamLayer}.),dx.yx/2.3,dy.yx/2.3).rgb;
  grain=b.g;
- float hold=.66*a.r+.24*b.r+.10*b.g,soft=.07+.10*amount,edge=1.02-1.10*amount;
+ float hold=.49*a.r+.27*b.r+.24*b.g,soft=.038+.090*smoothstep(.025,.18,px),edge=.91-.88*amount;
  float cut=smoothstep(edge-soft,edge+soft,hold);
- return mix(cut*(.72+.28*smoothstep(edge,edge+.45,hold)),amount*.92,smoothstep(.14,1.1,px));
+ return mix(cut*(.68+.32*smoothstep(edge,edge+.23,hold)),amount*.92,smoothstep(.14,1.1,px));
 }
 // 雨点打出的涟漪：每格一滴，圆环向外扩散，返回坡度。
 vec2 rainRings(vec2 p,vec2 anchor,float t){

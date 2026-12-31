@@ -21,15 +21,18 @@ float carContact(vec3 pos){
    // 玩家车身跟随轮下坡面。轮胎暗部只贴承重轮，按各自胎宽、滚动半径和转向旋转。
    float level=at.y+underCar.z+dot(pos.xz-at.xz,underCar.xy);
    float lift=smoothstep(.09,.46,bellyHeight);
-   float body=(.80-.23*lift)*(1.-smoothstep(-.32-.23*lift,.35+.24*lift,d));
+   float spread=.17*lift+.14*(1.-smoothstep(.04,.68,sun.y));
+   float body=(.89-.19*lift)*(1.-smoothstep(-.30-spread,.46+spread,d));
    body*=1.-.24*smoothstep(.62,1.08,max(side/way.z,along/way.w));
-   float shade=body*(.18+.57*underCar.w)*(1.-smoothstep(.10,.78,abs(pos.y-level)));
+   float shade=body*(.12+.72*underCar.w)*(1.-smoothstep(.10,.78,abs(pos.y-level)));
    for(int j=0;j<4;j++){
     vec4 foot=treadAt[j],axes=treadAxes[j];
     if(foot.w<=0.)continue;
     vec3 gap=pos-foot.xyz;
     vec2 q=vec2(dot(gap.xz,axes.xy),dot(gap.xz,vec2(-axes.y,axes.x)))*axes.zw;
-    float footSoft=(1.-smoothstep(.08,1.74,dot(q,q)))*(1.-smoothstep(.045,.25,abs(gap.y)));
+    float r2=dot(q,q);
+    float footSoft=(1.-smoothstep(.045,.25,abs(gap.y)))*
+      (1.-.64*smoothstep(.10,1.26,r2)-.36*smoothstep(.18,3.7,r2));
     shade=max(shade,foot.w*footSoft);
    }
    light*=1.-at.w*shade;
@@ -79,8 +82,8 @@ export function roadCars(u) {
     for (let i = 0; i < 4; i++) {
       if (!visible || !tyreContact(car, i, ox, oy, foot)) { feet[i].w = 0; continue; }
       const f = Math.min(1, Math.sqrt(foot.load));
-      feet[i].set(foot.x, foot.y, foot.z, (.74 + .18 * f) * Math.min(1, 4 * f));
-      axes[i].set(foot.fx, foot.fz, 1 / (.085 + .64 * foot.radius), 1 / (.056 + .62 * foot.width));
+      feet[i].set(foot.x, foot.y, foot.z, (.81 + .17 * f) * Math.min(1, 4 * f));
+      axes[i].set(foot.fx, foot.fz, 1 / (.10 + .68 * foot.radius), 1 / (.072 + .63 * foot.width));
       const dx = -foot.nx / Math.max(.5, foot.ny), dz = -foot.nz / Math.max(.5, foot.ny);
       gx += dx; gz += dz; loaded++;
       height += foot.y - car.h - dx * (foot.x - at[0].x) - dz * (foot.z - at[0].z);

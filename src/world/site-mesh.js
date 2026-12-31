@@ -14,6 +14,7 @@ export const finish = {
   roof: 9,
   grass: 10,
   jet: 11,
+  lime: 12,
 };
 export class SiteMesh {
   constructor() {

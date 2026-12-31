@@ -40,7 +40,7 @@ export function* architecture(m, s, detail, grade, geo) {
         [21, 3.9, 3.9],
       ],
       24,
-      white,
+      white, f.lime,
     );
     m.rings(
       0,
@@ -1020,7 +1020,7 @@ vec3 buildingGlass(float kind,vec2 face,vec3 N,vec3 V,float sunshine){
     float foyer=(.22+.41*ceiling+.36*line)*(.58+.42*backing)*(1.-.92*max(pier,diagonal));
     float lobby=1.-smoothstep(4.,18.,face.y+id.x*.11);
     glass+=night*(led*(1.-.75*lobby)+vec3(.86,.576,.32)*foyer*(.12+.89*lobby));
-    return mix(glass*(1.-fold*.24)*vec3(.71,.79,.82),vec3(.09,.115,.12)*light,frame*.81);
+    return mix(harpaPane(glass,light,face,back,seed,fold),vec3(.09,.115,.12)*light,frame*.81);
 
   }
   float fres=pow(1.-max(0.,dot(V,N)),3.);

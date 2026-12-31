@@ -275,6 +275,9 @@ void main(){
  if(reflecting && altitude<mirrorHeight+.35)discard;
  vec3 V=normalize(cameraPosition-local),n=normalize(landNormal);
  float dist=length(cameraPosition-local);
+#ifdef WATER_PASS
+ if(fordInterior(local,altitude,pixel)||offshorePixel(V,dist,pixel))return;
+#endif
  vec2 uvLocal=vec2(local.x,-local.z);
  vec2 du=dFdx(uvLocal)*.29,dv=dFdy(uvLocal)*.29;
  Soil soil=soilAt(xy,n,uvLocal);
@@ -345,19 +348,7 @@ void main(){
 #else
  if(wetPixel)discard;
 #endif
- bool fordOnly=false;
-#ifdef WATER_PASS
- // 涉水口内部完全由 fordWater 覆盖，只在岸边保留底材。
- if(dot(toFord,toFord)<1400.&&winter<.01&&headK.x<.002&&lampN<.5){
-   float stream=dot(toFord,fordAxis);
-   vec2 shape=fordShape(stream,dot(toFord,vec2(-fordAxis.y,fordAxis.x)));
-   fordOnly=abs(stream)<36.&&shape.x<shape.y-.4;
- }
-#endif
- if(fordOnly){
-   inland=0.;
-   seaCover=0.;
- }else if(openWaterOnly){
+ if(openWaterOnly){
   inland=float(lakeOnly);
   if(!reflecting)visibility=localSunlight(local);
   col=lampBase=waterBed(visibility);

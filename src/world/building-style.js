@@ -11,7 +11,7 @@ const oldQuarters = [
 const centers = towns.map(([, lat, lon]) => project(lat, lon));
 const capital = [358000, 407500];
 
-const vivid = [0x843a30, 0xb39250, 0x44768f, 0x466a4b, 0x2f3335, 0xd8d5ca, 0xd3cfbf, 0x6b91a3, 0xc8b06a, 0x35525f, 0xd9d6cc, 0x728a68, 0x6e3c35, 0xb3bfc1, 0xcfc6ad, 0x8f9a9a];
+const vivid = [0x843a30, 0xa78e5a, 0x527689, 0x546d59, 0x2f3335, 0xd8d5ca, 0xd3cfbf, 0x76909b, 0xb9a875, 0x35525f, 0xd9d6cc, 0x728a68, 0x6e3c35, 0xb3bfc1, 0xcfc6ad, 0x8f9a9a];
 const pale = [0xd9d7cd, 0xd5d1c0, 0xcfd4d0, 0xd8cfb4, 0xc6ccc6, 0xdad8d0, 0xc9bfa6, 0xb7c3c6];
 const muted = [0xdad8ce, 0xd6cfb9, 0xcfcdc4, 0xd8c9a2, 0xc2c8c6, 0xdcdad2, 0xb7b4a9, 0xd3d5d0, 0x7c8080, 0xc9b594, 0xd9d6cc, 0xb8c4c9, 0xcbbfae];
 const industry = [0x9da3a1, 0x7f8c90, 0xb5b6ab, 0x6b7573, 0xc4c3b8, 0x57748a, 0x8d9089];
@@ -110,7 +110,7 @@ vec3 cladding(float skin,vec2 p,vec3 paint,float seed,float foot,vec4 wear,vec4 
   float luma=dot(paint,vec3(.25,.60,.15));
   // 朝天的一面先褪色，褪得不匀。
   vec3 c=mix(paint,vec3(luma)*.42+paint*.66,(.10+.34*age)*smoothstep(.25,.80,wear.a*.55+run.r*.45));
-  c*=.90+.20*wear.r;
+  c*=.975+.05*wear.r;
   float splash=exp(-max(foot,0.)*2.6);
   tilt=vec2(0.);
   if(skin<.5||(skin>2.5&&skin<3.5)){
@@ -137,8 +137,8 @@ vec3 cladding(float skin,vec2 p,vec3 paint,float seed,float foot,vec4 wear,vec4 
     float drip=exp(-max(-nail.y,0.)*9.)*step(nail.y,0.)*(1.-smoothstep(.006,.020+px,abs(nail.x)))*(1.-smoothstep(.006,.03,px));
     c=mix(c,vec3(.20,.20,.19),dot1*.7);
     float loss=run.r*.70+wear.a*.22+.17*bleed+.13*splash;
-    float rust=smoothstep(.92-.31*age*age,1.12-.25*age*age,loss)*(wide?.45:.7);
-    rust+=drip*.55*age*step(.45,wear.a);
+    float rust=smoothstep(.90-.30*age*age,1.10-.24*age*age,loss)*(wide?.45:.7);
+    rust+=drip*.65*age*step(.45,wear.a)+bleed*age*.24*smoothstep(.54,.74,run.r);
     c=rustOn(c,rust,grit.b);
     c*=1.-.10*wet;
   }else if(skin>1.5&&skin<2.5){
@@ -159,13 +159,12 @@ vec3 cladding(float skin,vec2 p,vec3 paint,float seed,float foot,vec4 wear,vec4 
     bool bare=skin>3.5;
     tilt=(vec2(grit.b,grit.r)-.5)*(bare?.26:.42)*k;
     c=bare?mix(c,vec3(luma)*vec3(.98,.99,.96),.55):c;
-    c*=1.+(bare?.16:.24)*(grit.b-.5)*k+.13*(grit.r-.5);
-    float patch1=smoothstep(.56,.60,wear.a);
-    c*=1.-.055*patch1*step(.4,age);
+    c*=1.+(bare?.16:.24)*(grit.b-.5)*k+.045*(grit.r-.5);
+
     float crack=(1.-smoothstep(.02,.055+py*3.,wear.g))*smoothstep(.52,.72,wear.a)*step(.5,age);
     c*=1.-.24*crack*k;
     float soot=smoothstep(.46,.88,run.r);
-    c*=1.-(.10+.17*age)*soot;
+    c*=1.-(.046+.075*age)*soot;
     c=mix(c,vec3(.115,.125,.085),.36*splash*smoothstep(.35,.8,run.r+.25*wear.r));
     if(bare){
       vec2 form=vec2(p.x/2.44,p.y/1.22),joint=abs(fract(form+.5)-.5)*vec2(2.44,1.22);

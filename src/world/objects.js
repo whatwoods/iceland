@@ -1,3 +1,4 @@
+import { fenceMaterial, markerMaterial, tunnelLightMaterial, weatherSign } from './fixture-material.js';
 import { TUNNEL_SPACING, tunnelSpan } from './road-tunnel.js';
 import { warningBend } from './road-markings.js';
 import { roadJoinNormal, junctionClearance, junctionEnd } from './road-junction.js';
@@ -39,19 +40,6 @@ for (const p of places.fords) {
   if (!fordGrid.has(k)) fordGrid.set(k, []);
   fordGrid.get(k).push(p);
 }
-// 围栏桩和铁丝的顶上按同一个冬天量积一点雪。
-function snowCapped(climate) {
-  const material = new T.MeshLambertMaterial();
-  material.onBeforeCompile = (s) => {
-    s.uniforms.winter = climate.u.winter;
-    s.vertexShader = 'varying float vCap;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vCap=position.y;');
-    s.fragmentShader = 'uniform float winter;varying float vCap;\n' + s.fragmentShader.replace('#include <color_fragment>',
-      '#include <color_fragment>\n diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.84,.88),winter*smoothstep(.40,.46,vCap));');
-  };
-  material.customProgramCacheKey = () => 'snowCapped';
-  return material;
-}
-
 export function* localFords(x, y, r) {
   for (let j = Math.floor((y - r) / 256); j <= Math.floor((y + r) / 256); j++)
     for (let i = Math.floor((x - r) / 256); i <= Math.floor((x + r) / 256); i++)
@@ -224,9 +212,12 @@ function bridgeFinish(mesh) {
   m.customProgramCacheKey = () => key + '|bridge';
   m.onBeforeCompile = (s, r) => {
     compile(s, r);
-    s.vertexShader = 'attribute float bridgePart;varying vec3 vRail;\n' + s.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\n vRail=vec3(bridgePart,position.y,abs(normal.x));');
-    s.fragmentShader = 'varying vec3 vRail;\n' + s.fragmentShader.replace('#include <shadowmap_pars_fragment>', buildingShadow + `
+    s.vertexShader = 'attribute float bridgePart;varying vec4 vRail;\n' + s.vertexShader.replace(
+      '#include <begin_vertex>', `
+      #include <begin_vertex>
+      vRail=vec4(bridgePart,position.y,abs(normal.x),abs(normal.x)>.5?position.z:position.x);
+      if(bridgePart==4.)transformed.xz*=.93-.28*position.y;`);
+    s.fragmentShader = 'varying vec4 vRail;\n' + s.fragmentShader.replace('#include <shadowmap_pars_fragment>', buildingShadow + `
       #ifdef getShadow
         #undef getShadow
         float railShadow(sampler2D sm,vec2 size,float strength,float bias,float radius,vec4 coord){
@@ -237,16 +228,22 @@ function bridgeFinish(mesh) {
       #endif`).replace(cameraDiscard, `
       // 相机两旁的栏杆不会挡住车身。仅在车身投影附近保留原有近景渐隐。
       float fadeRange=cameraRange;
-      if(vRail.x>.5) fadeRange*=1.-smoothstep(1.1,2.2,abs(vViewPosition.x));
+      if(vRail.x>.5&&vRail.x<3.5) fadeRange*=1.-smoothstep(1.1,2.2,abs(vViewPosition.x));
       ${cameraDiscard.replace(/cameraRange/g, 'fadeRange')}`).replace('#include <normal_fragment_maps>', `
       #include <normal_fragment_maps>
-      if(vRail.x>1.5&&vRail.z>.5){
+      if(vRail.x>3.5){
+        float glint=1.-smoothstep(.06,.26,abs(vRail.w+.18));
+        float grimeFoot=1.-smoothstep(-.48,-.26,vRail.y+.12*grime.r);
+        diffuseColor.rgb*=.78+.60*glint-.43*grimeFoot;
+      }else if(vRail.x>1.5&&vRail.z>.5){
         float weight=1.-smoothstep(.055,.26,fwidth(vRail.y));
         float ridge=sin(12.56637*vRail.y);
         normal=normalize(normal+viewMatrix[1].xyz*(.83*ridge*weight));
         // 镀锌板中部背光凹槽在阴天也能看清，卷边反光沿立面连续。
         float crease=1.-smoothstep(.015,.115,abs(vRail.y));
-        diffuseColor.rgb*=1.+weight*(.21*ridge-.36*crease+.15*vRail.y);
+        float skyRim=smoothstep(.15,.86,ridge);
+        diffuseColor.rgb*=.86+weight*(.23*ridge-.38*crease+.18*vRail.y);
+        diffuseColor.rgb+=weight*skyRim*vec3(.082,.103,.122)*(.67+.6*grime.b);
       }`);
   };
   return part;
@@ -255,9 +252,7 @@ function bridgeFinish(mesh) {
 // 冰岛的路边桩：淡黄色扁桩，顶端斜切，靠顶一段白色反光片。
 function stika() {
   const m = new SiteMesh();
-  m.box(0, 0, 0, 1, .74, 1, 0xe0ad22);
-  m.box(0, .74, 0, 1.04, .15, 1.06, 0xe6eaea);
-  m.box(0, .89, 0, 1, .11, 1, 0xe0ad22);
+  m.box(0, 0, 0, 1, 1, 1, 0xb6780c);
   const g = m.geometry(), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) if (p.getY(i) > .99) p.setY(i, 1 + p.getX(i) * .09);
   g.computeVertexNormals();
@@ -577,6 +572,7 @@ export function objects(scene, ground, jobs, climate) {
   const warnSlot = new T.InstancedBufferAttribute(new Float32Array(96), 1);
   plateBoard.setAttribute('signSlot', warnSlot);
   plateMat.onBeforeCompile = (s) => {
+    weatherSign(s, climate);
     s.fragmentShader = 'varying float hazard;\n' + s.fragmentShader.replace('#include <map_fragment>',
       '#include <map_fragment>\nif(!gl_FrontFacing && hazard<.5) diffuseColor.rgb=vec3(.27,.30,.29);');
     s.vertexShader = 'attribute float signSlot;varying float hazard;\n' + s.vertexShader.replace('#include <uv_vertex>', `
@@ -603,15 +599,15 @@ export function objects(scene, ground, jobs, climate) {
   for (const [key, geometry, material, max] of [
     ...parkedCars.flatMap((id) => ['parked-', 'parkedlo-'].map((key) => [key + id, new T.BufferGeometry(), curbPaint, 60])),
     ...trees.batches,
-    ['marker', marker, new T.MeshLambertMaterial({ vertexColors: true }), 2400],
+    ['marker', marker, markerMaterial(climate), 2400],
     ['walls', wallBox, walls, 3200],
     ...Object.entries({ roof: gables, hip: roofLimits.hip }).flatMap(([kind, limit]) => [false, true].map(far =>
       [far ? 'far-' + kind : kind, roofGeometry(kind === 'roof' ? 'gable' : kind, far), roofPaint, limit])),
     ...Object.entries({ flat: 3200, mono: 1200, barrel: 420, tank: 320, spire: 80 })
       .map(([kind, limit]) => [kind, roofGeometry(kind), roofPaint, limit]),
     ['box', box, fittingMaterial(climate), 6000],
-    ['fence', new T.BoxGeometry(), snowCapped(climate), 3600],
-    ['tunnelLamp', new T.BoxGeometry(), new T.MeshBasicMaterial({color:0xffedc9}), 320],
+    ['fence', new T.BoxGeometry(1, 1, 1, 1, 1, 4), fenceMaterial(climate), 3600],
+    ['tunnelLamp', new T.BoxGeometry(), tunnelLightMaterial(), 320],
     ['board', board, mat, 256],
     ['warn', plateBoard, plateMat, 96],
   ]) {
@@ -631,6 +627,10 @@ export function objects(scene, ground, jobs, climate) {
   const uvSlot = new T.InstancedBufferAttribute(new Float32Array(256), 1);
   board.setAttribute('signSlot', uvSlot);
   mat.onBeforeCompile = (s) => {
+    weatherSign(s, climate);
+    // 普通路牌的杆和面板共轴登记，牌面贴在杆的来车侧。
+    s.vertexShader = s.vertexShader.replace('plateUV=uv;', `plateUV=uv;
+      if(signSlot<${streetSlots}.)transformed.z+=.053;`);
     s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>',
       '#include <map_fragment>\nif(!gl_FrontFacing) diffuseColor.rgb=vec3(.27,.30,.29);');
     s.vertexShader =
@@ -642,7 +642,7 @@ export function objects(scene, ground, jobs, climate) {
   };
   const fixtures = fixtureFade(batches, climate.u.seconds), fallen = new Map();
   for (const material of new Set(Object.values(batches).map(mesh => mesh.material))) {
-    if (!material.isMeshBasicMaterial) sunlitMaterial(material, climate, true, material === mat || material === plateMat ? '1.3' : material === batches.marker.material ? '(.6+4.*step(.55,diffuseColor.b))' : '');
+    if (!material.isMeshBasicMaterial) sunlitMaterial(material, climate, true, material === mat || material === plateMat ? '1.3' : material === batches.marker.material ? '(.16+5.*step(.50,diffuseColor.b))' : '');
     if (material !== curbPaint) fadeScenery(material);
   }
   const bridgePart = bridgeFinish(batches.box);
@@ -683,7 +683,7 @@ export function objects(scene, ground, jobs, climate) {
   let styleData = new Float32Array(wallStyle.array.length);
   let bridgeData = new Uint8Array(bridgePart.count);
   function* build(x, y, id, tier) {
-    const lampsNext = [], parkedNext = [], markers = [], clearNext = new Set(), curbsNext = new Map();
+    const poleDetails = [], lampsNext = [], parkedNext = [], markers = [], clearNext = new Set(), curbsNext = new Map();
     const solids = fixtureSolids(batches, climate.u.seconds, fallen, x, y);
     const bridges = new Map();
     bridgeData.fill(0);
@@ -846,6 +846,7 @@ export function objects(scene, ground, jobs, climate) {
       // 双面桥头板的杆顶接到板底，余下的杆长埋入路肩。
       const poleTop = kind === 'warn' && Math.abs(slot) === WARNING.hazard ? plateBottom : z+poleHeight;
       if (!add('box', px, py, poleTop-poleHeight*.5, size, poleHeight, size, yaw, 0x9b9f9c)) return;
+      bridgeData[pole] = 4;
       add(kind, cx, cy, z+center, w, h, 1, yaw, slot);
       solids.prop(kind, index, px, py, z, { pole, top:z+poleHeight, radius:size*.6, yaw, cx, cy, width,
         plateBottom, plateTop, material:'metal', mass:12+width*h*6 });
@@ -934,6 +935,8 @@ export function objects(scene, ground, jobs, climate) {
           const lamp = [px + 1.62*dx, py + 1.62*dy, z + 7.86];
           fixtures.lamp(px, py, lamp, counts.box, 4);
           lampsNext.push(lamp);
+          if (!hit.s.edge.street) poleDetails.push({ px, py, z, yaw, power:true });
+          bridgeData[counts.box] = 4;
           add('box', px, py, z + 3.7, .15, 8.1, .15, yaw, 0x747c7c);
           add('box', px, py, z + .14, .26, .93, .26, yaw, 0x525858);
           add('box', px + dx*.73, py + dy*.73, z + 7.76, 1.54, .105, .11, yaw, 0x858e8f);
@@ -972,6 +975,8 @@ export function objects(scene, ground, jobs, climate) {
             const lamp = [lx, ly, z + 4.62];
             lampsNext.push(lamp);
             fixtures.lamp(px, py, lamp, counts.box);
+            if (k % 9 === 0) poleDetails.push({ px, py, z, yaw:-a, sign });
+            bridgeData[counts.box] = 4;
             add('box', px, py, z + 2.3, 0.105, 4.6, 0.105, -a, 0x545955);
             solids.posts.push({ x:px, y:py, z, radius:.10, top:z+4.6 });
             add('box', lx, ly, z + 4.65, 0.48, 0.17, 0.34, -a, 0xaca999);
@@ -1121,7 +1126,7 @@ export function objects(scene, ground, jobs, climate) {
       if (id !== version) return;
       const { px, py, z, yaw } = markers[i];
       if (solids.onRail(px, py, z)) continue;
-      if (add('marker', px, py, z - .03, .14, 1.22, .11, yaw))
+      if (add('marker', px, py, z - .03, .098, 1.22, .042, yaw))
         solids.prop('marker', counts.marker-1, px, py, z-.03, { radius:.075, top:z+1.24, material:'plastic', mass:4 });
     }
     const wallLimit = tier === 0 ? 750 : 3200;
@@ -1187,6 +1192,21 @@ export function objects(scene, ground, jobs, climate) {
     for (const parts of architecture.yard) {
       if (counts.box + parts.length > batches.box.instanceMatrix.count) continue;
       for (const args of parts) add(...args);
+    }
+    // 杆上附件最后写，不能占用实体的名额。
+    for (const { px, py, z, yaw, power, sign } of poleDetails) {
+      if (counts.box + 3 > batches.box.instanceMatrix.count) break;
+      fixtures.accessory(px, py, counts.box);
+      if (power) {
+        add('box', px, py, z+6.72, 1.38, .10, .11, yaw, 0x626661);
+        for (const side of [-.54,.54])
+          add('box', px+side*Math.cos(yaw), py+side*Math.sin(yaw), z+6.86, .09,.19,.09,yaw,0x3b4647);
+      } else {
+        const u=px+sign*.215*Math.cos(yaw), v=py+sign*.215*Math.sin(yaw);
+        add('box', u, v, z+.61, .34,.52,.39,yaw,0x384645);
+        add('box', u, v, z+.91, .31,.10,.36,yaw,0x171e1e);
+        add('box', u, v, z+.99, .38,.06,.43,yaw,0x58625e);
+      }
     }
     yield* planting.populate();
     if (id !== version) return;

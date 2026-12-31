@@ -18,7 +18,9 @@ Surf surfAt(vec2 xy,float coast,float fetch,float t){
  float s=max(0.,-coast);w.offshore=s;
  float travel=s<300.?3.333*(sqrt(.6*s+1.)-1.):41.5+(s-300.)/13.4;
  vec4 bend=textureLod(field,q*.0009+.37,2.);
- float F=(t+travel)/swellT+1.5*(bend.a-.5)+.5*(bend.r-.5),n=floor(F),f=F-n;
+ // 岸距带来的弧形长锋上，较短的峰段先冲出去，两侧随后合拢。
+ float curl=textureLod(field,q*.0051,1.).a-.5;
+ float F=(t+travel)/swellT+1.5*(bend.a-.5)+.5*(bend.r-.5)+.19*curl,n=floor(F),f=F-n;
  w.age=f*swellT;w.ahead=(1.-f)*swellT;
  float top=(.06+3.*fetch*sqrt(fetch))*(.80+.34*wind),depth=s*.058;
  w.height=surfHeight(q,n);w.last=surfHeight(q,n-1.);w.next=surfHeight(q,n+1.);
@@ -41,14 +43,19 @@ Surf surfAt(vec2 xy,float coast,float fetch,float t){
 vec2 swashUV(mat2 axes,vec2 p,vec2 anchor,float inside,Surf w,out vec2 phase){
  phase=(axes*anchor)*vec2(.50,1.);
  vec2 q=(axes*p)*vec2(.50,1.);
- q.y+=.72*w.ebb*inside-.35*w.reach;
+ q.y+=.32*w.ebb*clamp(inside,0.,3.)-.21*w.reach;
  return q;
 }
 // 一道浪在横截面上的样子：前坡陡、后坡缓；破了以后是矮一截、拖着长尾巴的水墙。x 是离浪峰的米数，朝岸为负。
 float surfCrest(float x,float height,float broken,float s,float grain){
  float H=min(height,.72*(.058*s)+.22)*(1.-.30*broken);
- float w=x<0.?mix(1.7,6.5,smoothstep(20.,120.,s)):mix(13.,9.,broken);
- H*=w/max(w,grain);x/=max(w,grain);return H*exp(-x*x);
+ float steep=smoothstep(.16,.68,height)*smoothstep(4.,16.,s);
+ float w=x<0.?mix(1.35,6.5,smoothstep(20.,120.,s)):mix(13.,8.,broken);
+ // 卷起的唇部向前探，下面留一道窄而暗的浪槽。像素盖过浪唇时合回主浪。
+ float roll=steep*(1.-smoothstep(1.,3.,grain))*(.24+.76*broken);
+ float lip=(x+.52)/.71,trough=(x+1.96)/1.20;
+ float mainWave=x/max(w,grain);
+ return H*(w/max(w,grain)*exp(-mainWave*mainWave)+roll*(.34*exp(-lip*lip)-.21*exp(-trough*trough)));
 }
 float surfLift(Surf w,float grain){
  float c=sqrt(.6*w.offshore+1.),edge=smoothstep(0.,7.,w.offshore)*(1.-smoothstep(110.,190.,w.offshore));
@@ -63,8 +70,9 @@ float surfFoam(Surf w){
  float c=sqrt(.6*w.offshore+1.);
  // 三列浪各自按浪高碎成白沫。相邻浪头的破碎程度交叉时也不截断整段浪脊。
  vec3 spill=vec3(w.brokenNext,w.broken,w.brokenLast)*smoothstep(vec3(.12),vec3(.70),vec3(w.next,w.height,w.last));
- float front=spill.x*exp(-pow(w.ahead*c/1.5,2.));
- float trail=spill.y*(.62*exp(-w.age/1.5)+.56*exp(-w.age/5.5))+spill.z*.56*exp(-(w.age+swellT)/5.5);
+ float lip=w.ahead*c;
+ float front=spill.x*(.84*exp(-lip*lip*.63)+.32*exp(-1.8*(lip-.79)*(lip-.79)));
+ float trail=spill.y*(.60*exp(-w.age/.83)+.36*exp(-w.age/4.6))+spill.z*.36*exp(-(w.age+swellT)/4.6);
  return min(1.,max(front,trail))*smoothstep(0.,1.5,w.offshore)*(1.-smoothstep(120.,190.,w.offshore));
 }
 // 外海涌浪：两列斜交的长浪，返回 (高度, 坡度)。

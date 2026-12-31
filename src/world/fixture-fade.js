@@ -50,6 +50,10 @@ export function fixtureFade(batches, clock) {
     lamp(x, y, source, pole, count = 2) {
       record(x, y, windowReach(x, y, 0), windowReach(x, y, 1), pieces, pole, count, -1, source);
     },
+    accessory(x, y, pole) {
+      const reach = Math.min(80, windowReach(x, y, 0), windowReach(x, y, 1));
+      record(x, y, reach, reach, pieces, pole, 3);
+    },
     shop(x, y, homeX, homeY, pole, panel) {
       const d = windowReach(x, y, 0, homeX, homeY, 238);
       record(x, y, d, d, pieces, pole, pole < 0 ? 0 : 1, panel);

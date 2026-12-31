@@ -134,7 +134,7 @@ const undo = (v) => (v >>> 1) ^ -(v & 1);
 
 // 一块：[部位, 标志, nv, ni, 索引流长, 粗糙, 金属, 灯, r, g, b, 透明]。颜色是线性 0–255。
 // 标志带 SEEN 的块在流的末尾另有逐面标记：从驾驶位看得到的是 1，镜像那一半接在后面。
-export function* readChunks(raw, chunks) {
+export function* readChunks(raw, chunks, id) {
   let at = 0;
   const from = chunks.map((c) => { const o = at; at += c[2] * 6; return o; });
   const normals = chunks.map((c) => { const o = at; at += c[2] * 2; return o; });
@@ -159,6 +159,20 @@ export function* readChunks(raw, chunks) {
       ao[v] = (p < 0 ? 0 : (ao[p] + ao[q]) >> 1) + undo(raw[os + i]);
       i++;
     });
+    // 整块解完再移出陷入钣金的尾标，避免改变后续顶点的预测值。坐标单位是毫米。
+    if (part === 'detail' && metal === 255 && (id === 'D' || id === 'turbo')) {
+      for (let j = 0; j < pos.length; j += 3) {
+        const x = Math.abs(pos[j]), y = pos[j + 1], z = pos[j + 2];
+        if (id === 'D' && z < -1520 && x > 330 && y >= 670 && y < 750) pos[j + 2] -= 7;
+        if (id === 'turbo' && z < -2180 && x < 150 && y >= 670 && y < 710) pos[j + 2] -= 6;
+      }
+    }
+    // R8 后格栅内衬复用了前脸的白色材质。
+    if (id === 'r8' && part === 'detail' && rough === 179 && rgb) {
+      for (let j = 0; j < pos.length; j += 3) {
+        if (pos[j + 2] < -1800 && pos[j + 1] > 440) rgb.fill(9, j, j + 3);
+      }
+    }
     out.push({ part, seen: null, front: !!(flags & FRONT), mirror: !!(flags & MIRROR), nv, idx, pos, nor, ao, rgb: tinted ? rgb : null, rough, metal, lamp, tint: [r, g, b], alpha });
   }
   for (const [n, c] of out.entries()) if (chunks[n][1] & SEEN) c.seen = raw.subarray(at, at += Math.ceil(c.idx.length / 3 * (c.mirror ? 2 : 1) / 8));
