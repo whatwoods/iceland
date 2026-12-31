@@ -7,12 +7,14 @@ function nordic(r, g, b, out, i) {
   const dark = 1 - unit(l * 2.15);
   const shoulder = unit((l - .48) * 2.7);
   const mid = unit((l - .22) / .24);
-  const lift = .145 * mid * mid * (3 - 2 * mid);
+  // 只抬低中灰，接触阴影和亮云两端保留余量。
+  const toe = unit((l - .044) / .116);
+  const lift = .145 * mid * mid * (3 - 2 * mid) + .205 * toe * toe * (1 - unit((l - .16) / .18)) ** 2;
   const contrast = .55 * (l - .47) + .46 * dark ** 7 + lift - .58 * shoulder * shoulder - .125 * shoulder - .48 * dark * (1 - dark);
   const saturation = .96 - .12 * shoulder - .08 * dark;
   function curve(x) {
     x = l + (x - l) * saturation;
-    return x + x * (1 - x) * contrast;
+    return x + x * (1 - x) * contrast - .29 * shoulder * shoulder * (1 - l);
   }
   // 黄绿和青绿按色相分开处理，灰阶、尾灯、车漆高光不跟着草地偏黄。
   const grass = Math.max(0, Math.min(g - b, g - r + .38 * (g - b)));
