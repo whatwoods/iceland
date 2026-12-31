@@ -201,10 +201,6 @@ export function climate(texture, sun, light, ambient) {
     let y = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(a);
     // 夏季把地平线下的浅暮光压到地平线上方，保留北方午夜长光。
     if (season === 'summer') y = Math.max(0.013, y + 0.055 * Math.exp(-Math.max(0, y) * 8));
-    // 冬季延长低角度晨光，保留方位角、正午高度和傍晚日落时间。
-    if (season === 'winter' && a < 0) {
-      y += Math.cos(lat) * Math.cos(decl) * (1 - Math.cos(a)) * .93 * smooth(hour, 4, 9);
-    }
     sun
       .set(
         -Math.cos(decl) * Math.sin(a),
