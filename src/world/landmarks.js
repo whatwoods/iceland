@@ -17,6 +17,7 @@ import { craterLake, poolWaterGLSL } from './landmark-pools.js';
 import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { blackShore, hexagonsGLSL } from './hero-banks.js';
 import { bridgeEdge, fellGLSL } from './hero-kirkjufell.js';
+import { vikGarden, vikSample } from './hero-vik.js';
 import { plungeMaterials } from './falls-face.js';
 import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
@@ -513,6 +514,7 @@ export function* makeSite(s, level, geo, model, ground) {
       }
     }
     yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base, geo);
+    if (s.id === 'vikurkirkja') yield* vikGarden(m, s, base, ground, fine);
     if (s.id === 'hallgrimskirkja') squareBeds(m, (x, z) => elev(x, z) - base);
   } else if (s.type === 'arch') {
     base = 0;
@@ -527,6 +529,9 @@ export function* makeSite(s, level, geo, model, ground) {
     // 石柱按滩上看过去的位置摆（视线朝向 125°），不挪地标坐标。
     const [tx, ty] = project(63.40054, -19.03811), aim = 125 * Math.PI / 180;
     seaStacks(m, fine, (right, away) => {
+      // 外柱沿黑沙滩的视线向海伸出，错开维克一侧遮住柱顶的岬角。
+      if (right > 50) { right += 32; away += 128; }
+      else if (away > 50) away += 26;
       const dx = tx + Math.cos(aim) * right + Math.sin(aim) * away - s.x, dy = ty - Math.sin(aim) * right + Math.cos(aim) * away - s.y;
       return [dx * s.cs + dy * s.sn, dx * s.sn - dy * s.cs];
     });
@@ -709,9 +714,9 @@ export function* makeSite(s, level, geo, model, ground) {
 }
 // 各瀑布水雾：落点处的宽、向下游的长、离落点前移多少、雾头高度、浓度（米）。
 const sprays = {
-  skogafoss: { width: 55, length: 28, out: 5, height: 9.5, strength: .44 },
-  seljalandsfoss: { width: 18, length: 32, out: 4, height: 13, strength: .85 },
-  gullfoss: { width: 108, length: 14, out: 11, height: 9.5, strength: .8 },
+  skogafoss: { width: 55, length: 28, out: 5, height: 9.5, strength: .44, mode: 1 },
+  seljalandsfoss: { width: 32, length: 25, out: 6, height: 13.5, strength: .76, lift: -.5, mode: -1 },
+  gullfoss: { width: 94, length: 14, out: 10, height: 12.6, strength: 1.19, lift: 9, mode: -1 },
   kirkjufellsfoss: { width: 17, length: 8, out: -1, height: 1.92, strength: .39, lift: 1.37 },
   svartifoss: { width: 6, length: 10, out: -8, height: 4, strength: .7 },
   hengifoss: { width: 16, length: 18, out: -8, height: 10, strength: .7 },
@@ -789,6 +794,7 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
     mist = mistGeometry(env),
     plume = plumeGeometry(env);
   const plunge = plungeMaterials(material);
+  const vik = vikSample(material);
   const columns = reliefMaterial(material, hexagonsGLSL);
   const fell = reliefMaterial(material, fellGLSL);
   const { lakeMirror, mirrorMatrix, mirrorValid, mirrorHeight, reflecting } = land;
@@ -833,7 +839,7 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
   materials.add(warm, warmWater);
   root.add(materials);
   return {
-    materials,
+    materials, vik,
     get pending() {
       return pending;
     },
@@ -898,7 +904,7 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
                   slot.paint = new T.ShaderMaterial({
                     uniforms: { ...material.uniforms, bakedFace: { value: bake } },
                     vertexShader: material.vertexShader,
-                    fragmentShader: material.fragmentShader,
+                    fragmentShader: s.id === 'vikurkirkja' ? vik.material.fragmentShader : material.fragmentShader,
                     side: T.DoubleSide,
                     vertexColors: true,
                   });
@@ -943,7 +949,7 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
                 return;
               }
               if (!slot.mesh) {
-                const river = s.id === 'skogafoss' || s.id === 'dettifoss' || s.id === 'fjadrargljufur';
+                const river = s.id === 'seljalandsfoss' || s.id === 'gullfoss' || s.id === 'skogafoss' || s.id === 'dettifoss' || s.id === 'fjadrargljufur';
                 const solid = s.type === 'sea_stack' ? stacks : s.type === 'columns' ? columns : slot.paint || material;
                 const cascade = s.id === 'kirkjufellsfoss';
                 slot.mesh = new T.Mesh(asset.geometry, river ? plunge : cascade ? [fell, plunge[1]] : [solid, water]);
@@ -1006,8 +1012,10 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
         if (fall) {
           if (falls >= plume.at.count) continue;
           const spray = { width: Math.min(150, s.size.width_m) * .9, length: h * .5, out: h * .12, height: h * .2, strength: .8, ...sprays[s.id] };
-          const base = Math.min(geo.base(s.x, s.y), geo.base(s.x + s.sn * (h * 0.9 + 6), s.y - s.cs * (h * 0.9 + 6)));
-          plume.at.setXYZW(falls, s.x + s.sn * spray.out, base + (spray.lift ?? .3), -s.y + s.cs * spray.out, s.id === 'skogafoss' ? 1 : 0);
+          const at = z => geo.base(s.x + s.sn * z, s.y - s.cs * z);
+          // 深槽的最低点在两岸之间，与地标网格取同一基准。
+          const base = Math.min(at(0), at(h * .9 + 6), spray.mode < 0 ? Math.min(at(h * .5 + 4), at(h * .28 + 4)) : Infinity);
+          plume.at.setXYZW(falls, s.x + s.sn * spray.out, base + (spray.lift ?? .3), -s.y + s.cs * spray.out, spray.mode ?? 0);
           plume.shape.setXYZW(falls, spray.width / 2, spray.length, spray.height, spray.strength);
           plume.axis.setXY(falls++, s.cs, s.sn);
           continue;

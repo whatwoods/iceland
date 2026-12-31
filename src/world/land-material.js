@@ -5,6 +5,8 @@ import { apronPaintGLSL } from './airport-apron.js';
 import { fallsDesertGLSL } from './falls-ground.js';
 import { basaltGLSL } from './basalt.js';
 import { localSunlightGLSL } from './sunlight.js';
+import { iceSwash } from './hero-diamond.js';
+import { myvatn, myvatnBank, lakeReflection } from './hero-myvatn.js';
 import { fellSlope } from './hero-kirkjufell.js';
 import { mountainLightGLSL } from './mountain-light.js';
 import { mineralPools } from './geothermal.js';
@@ -185,6 +187,7 @@ void main(){
  float lagDist=distance(xy,vec2(637702.,397165.));
  float lagoonShore=1.-smoothstep(1600.,4800.,lagDist);
  float inland=soil.mask.r*(1.-smoothstep(.002,.048,slope));
+ ${myvatn}
  float groundType=(soil.mask.a*255.-128.)/127.;
  float sandCover=max(0.,groundType),moss=max(0.,-groundType);
  // 岸线仍逐像素取样，只在整格远离海岸时跳过。
@@ -513,6 +516,7 @@ void main(){
    col=mix(illuminate(gravel,diffuse,visibility),col,snowCover);
  }
 #endif
+ ${myvatnBank}
  vec2 sk=xy-vec2(474557.9,336455.6);
  float riverAlong=dot(sk,vec2(-.551,-.834)),across=dot(sk,vec2(.834,-.551));
  float bend=riverAlong*.31+8.*sin(riverAlong*.019);
@@ -558,7 +562,7 @@ void main(){
    col=mix(col,horizonColor(reflect(-V,n)),film*waterFresnel(V.y,.08));
  }else
 #endif
- if(water>.015){
+ if(water>.015&&stillLake<1.){
    Water w;
    w.inland=inland;w.sea=inland>.5?0.:sea;w.fringe=fringe;w.fetch=coastal.y;w.calm=calm;
    w.channel=0.;w.silt=0.;
@@ -646,8 +650,10 @@ void main(){
    }
    water*=1.-bars;
  }
+ ${lakeReflection}
  if(nearFord)col=fordColor(col,local,V,course,fordEdge);
 #endif
+ ${iceSwash}
  col*=carContact(local);
  float covered=smoothstep(.45,.55,water);
  vec3 extra=groundLamp(mix(lampBase,mix(waterGlow,waterAlbedo,waterIsIce),covered),snowCover*(1.-covered))*headLight(local,lampNormal,.12+.22*winter);

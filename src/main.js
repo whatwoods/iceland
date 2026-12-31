@@ -1115,6 +1115,7 @@ async function startGame() {
         const warm = new T.Scene();
         warm.fog = scene.fog;
         warm.add(light.clone(), ambient.clone());
+        warm.add(sites.vik);
         for (const [geometry, material] of lavaMeshes) {
           const sample = new T.InstancedMesh(geometry, material, 1);
           sample.frustumCulled = false;

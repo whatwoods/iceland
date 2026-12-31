@@ -46,7 +46,10 @@ void main(){
  float pit=a.b*w.x+b.b*w.y+c.b*w.z,grit=a.a*w.x+b.a*w.y+c.a*w.z;
  vec3 slope=vec3(0.,a.g-.5,a.r-.5)*w.x+vec3(b.r-.5,0.,b.g-.5)*w.y+vec3(c.r-.5,c.g-.5,0.)*w.z;
  // 搁浅的冰断面是平的：按屏幕导数取面法线，棱才清楚。
- if(drifting<.5){vec3 facet=normalize(cross(dFdx(p),dFdy(p)));N=normalize(mix(N,facet*sign(dot(facet,N)),.7));}
+ if(drifting<.5){
+   vec3 facet=normalize(cross(dFdx(p),dFdy(p)));
+   N=normalize(mix(N,facet*sign(dot(facet,N)),.44+.48*smoothstep(.22,.77,pit)));
+ }
  vec3 S=N;
  float glass=(1.-drifting)*smoothstep(.62,.8,k.z);
  N=normalize(N+slope*(drifting>.5?.82:.54+.26*glass));
@@ -133,11 +136,24 @@ void main(){
   vec3 rind=mix(vec3(.36,.65,.72),vec3(.81,.86,.87),.73*frost+.27*bubble);
   lit=mix(lit,illuminate(rind,clamp(.45+.55*dot(N,sun),0.,1.),sunlight),milk*.85);
   lit=mix(lit,illuminate(vec3(.09),.4,sunlight),min(1.,ash*.6+grime*.7));
-  float beads=smoothstep(.62,.95,texture2D(icePit,(inner.zy+inner.x*.5)/tile*1.7+k.w).a);
-  lit+=vec3(.50,.66,.72)*daylight*(fissure*.58+beads*.16)*(1.-.63*milk)*(1.-ash);
-  float polish=glass*(1.-.76*milk)*(1.-ash)*(.72+.56*pit);
+  // 近表面的裂片和深层气泡分别按折射点定位，绕着冰走时可见视差。
+  vec2 trapped=(inner.zy+inner.x*vec2(.45,-.38))/tile;
+  vec4 beads=texture(icePit,trapped*1.7+k.w);
+  vec4 split=texture(field,trapped*.87+k.w+.044*beads.rg);
+  float hair=abs(split.a+.14*split.r-.59);
+  float seam=1.-smoothstep(.002,.009+min(.028,fwidth(hair)),hair);
+  float fracture=seam*smoothstep(.31,.72,cracks.a)*smoothstep(.22,.64,split.r);
+  float air=smoothstep(.66,.92,beads.a)*(.25+.75*split.r);
+  vec2 cell=(inner.xy+vec2(.38,-.27)*inner.z)*39./tile;
+  vec2 jitter=textureLod(field,floor(cell)*.053,0.).ar-.5;
+  float bead=length(fract(cell)-.5-.62*jitter);
+  float bubbles=(1.-smoothstep(.051,.152,bead))*(1.-smoothstep(.13,.66,max(fwidth(cell.x),fwidth(cell.y))));
+  bubbles*=smoothstep(.34,.83,beads.r+.42*jitter.y);
+  lit+=vec3(.61,.75,.82)*daylight*(fissure*.71+air*.33+bubbles*.96+fracture*.65)*(1.-.55*milk)*(1.-ash);
+  lit*=.90+.12*smoothstep(.26,.72,pit)+.09*smoothstep(.5,.61,split.a);
+  float polish=(.29+.71*glass)*(1.-.76*milk)*(1.-ash)*(.72+.56*pit);
   float bevel=smoothstep(.15,.75,ridge);
-  lit=mix(lit,sky,.05+.8*rim+.09*polish*bevel);
+  lit=mix(lit,sky,.045+.67*rim+.24*polish*bevel);
   lit+=vec3(.16,.20,.22)*(rim+(.6+.54*polish)*bevel)*daylight;
   lit*=1.-.32*hollow*(1.-milk);
   float heel=1.-smoothstep(-.13,.32,above/size+.11*(pit-.5));
@@ -175,14 +191,15 @@ void main(){
  gl_FragColor=vec4(emitColor(haze(c,-V,dist,p.y)),a);}`;
 
 // 冰块脚下的湿沙：化出来的水膜，掠射时映天，正对时只是更黑。
-const wetVertex = `varying vec2 q,meters;varying vec3 p;
+const wetVertex = `varying vec2 q,meters;varying vec3 p;varying vec3 offset;
 void main(){
  q=position.xz;
  vec4 at=instanceMatrix*vec4(position,1.);
  meters=at.xz;
+ offset=vec3(at.xz-instanceMatrix[3].xz,length(instanceMatrix[0].xyz)/3.2);
  p=(modelMatrix*at).xyz;
  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`;
-const wetFragment = airGLSL + `varying vec2 q,meters;varying vec3 p;
+const wetFragment = airGLSL + `varying vec2 q,meters;varying vec3 p;varying vec3 offset;
 void main(){
  vec3 V=normalize(cameraPosition-p);float dist=length(cameraPosition-p);
  vec4 n=texture2D(field,meters*.42);
@@ -192,8 +209,15 @@ void main(){
  float fres=.05+.95*pow(1.-up,4.);
  vec3 R=vec3(-V.x,abs(V.y)+.03+(n.g-.5)*.12,-V.z);
  vec3 c=mix(vec3(.012,.015,.018)*daylight,horizonColor(normalize(R)),fres*.8);
- // 冰的浅蓝色也映在水膜里。
- c+=vec3(.09,.14,.16)*daylight*(1.-smoothstep(.15,.55,length(q)));
+ // 沿视线反向推到冰块的竖直截面，融水纹路打散倒影。
+ vec2 dir=normalize(V.xz+vec2(.0001));
+ vec2 from=offset.xy/offset.z;
+ float along=dot(from,dir);
+ float h=along*V.y/max(.08,length(V.xz));
+ float iceRadius=length(vec2(dot(from,vec2(-dir.y,dir.x)),h)+.34*(n.ra-.5));
+ float ice=smoothstep(.08,.55,along)*(1.-smoothstep(.59,1.08,iceRadius));
+ vec3 tint=mix(vec3(.07,.14,.16),vec3(.52,.68,.73),smoothstep(.1,1.,iceRadius)*(.61+.71*n.a));
+ c=mix(c,tint*daylight,ice*(.37+.46*fres));
  gl_FragColor=vec4(emitColor(haze(c,-V,dist,p.y)),a*.9*(1.-winter));}`;
 
 // 整数边界两侧的三角面重合。碎冰在最远处还可从 0 连续退到 -1。
@@ -731,6 +755,17 @@ export function icebergs(scene, ground, climate) {
       beach.list[beach.list.length - 1].brash = r < .24;
       if (r > .24) dampen(x, y, height, r);
     }
+    // 退潮时小冰碴沿湿痕聚成断带，沿用同一批碎冰实例。
+    for (let i = 0; i < 88; i++) {
+      const x = view[0] - shore[0] + (hash(i, 88, 1) - .5) * 27;
+      const y = view[1] - shore[1] + .38 * x - 5.6 - hash(i, 84, 4) ** 2 * 5;
+      const h = ground.geo.base(shore[0] + x, shore[1] + y);
+      const r = .052 + .111 * hash(i, 80, 9);
+      const chip = record(5 + i % 2, x, y, h + .11 * r, [r, r * .76, r * .83],
+        [.4, i * 2.4, .25], [.28, 0, .31, hash(i, 3, 18)], hash(i, 42, 5));
+      chip.brash = true;
+      beach.list.push(chip);
+    }
     // 浪线和水边：按离岸距离找，冰块半泡在水里，拳头大的碎渣混在白沫里。
     for (let i = 0, made = 0; i < 30000 && made < 420; i++) {
       const near = i < 20000;
@@ -757,10 +792,17 @@ export function icebergs(scene, ground, climate) {
     // 冰脚下一圈泡透的沙，映着天和冰。
     function dampen(x, y, height, r) {
       if (patches >= wetCount) return;
-      d.position.set(x, height + .012, -y);
+      d.position.set(x, height + .021, -y);
       d.rotation.set(0, patches * 2.4, 0);
       d.scale.set(r * 3.2, 1, r * 2.5);
       d.updateMatrix();
+      // 薄水膜沿沙滩实际坡度倾斜，避免在冰块两侧被地面切成直边。
+      const px = shore[0] + x, py = shore[1] + y;
+      const dx = (ground.geo.base(px+r, py) - ground.geo.base(px-r, py)) / (2*r);
+      const dz = (ground.geo.base(px, py-r) - ground.geo.base(px, py+r)) / (2*r);
+      const a = d.matrix.elements;
+      a[1] = dx * a[0] + dz * a[2];
+      a[9] = dx * a[8] + dz * a[10];
       wet.setMatrixAt(patches++, d.matrix);
     }
   }
