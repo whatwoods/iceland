@@ -1,3 +1,4 @@
+import { streetFinish, tunnelFinish } from './fixture-paving.js';
 import { dashPeriod } from './road-markings.js';
 import { apronGLSL, apronPaintGLSL } from './airport-apron.js';
 import { fordGLSL } from './ford.js';
@@ -562,6 +563,7 @@ void main(){
     c=mix(vec3(.47,.465,.45),vec3(.57,.56,.53),.5*chips+.5*cast_)*(.72+.80*pit.g)*seam;
     Nd=N;
   }
+  ${streetFinish}${tunnelFinish}
   // 人行道上积雪，踩实处露一点灰；路缘石立面留着。
   if((v.z<-.5 && v.z>-5.) || (v.z>-.4 && v.z<0. && lat>1.)){
     float walk_=N.y<.5?0.:winter*smoothstep(.02,.35,roadWx.y)*(.80+.14*smoothstep(.15,.85,shoulder+.4*(repair-.5)));
