@@ -107,10 +107,7 @@ ${shoreMirrorGLSL}
 vec3 offshoreLight(vec3 V,float visibility){
  vec2 p=vec2(local.x,-local.z),dx=dFdx(p),dy=dFdy(p);
  float px=max(length(dx),length(dy));
- // 远处用风向拉开的亮暗条带保留未解析的小波，云影与陆地共用天气坐标。
- vec2 windUV=windBasis*p*.0037+wavePhase[4]-seconds*vec2(.00279,.00155);
- float gust=textureLod(field,windUV*vec2(1.,3.),clamp(log2(max(.001,px)*1.4),0.,7.)).a;
- float breeze=(.46+.76*wind)*(.76+.48*gust);
+ float breeze=.46+.76*wind;
  Waves waves=waterWaves(p,dx,dy,vec3(.61,.79,.70)*breeze,seconds);
  vec2 slope=waves.tilt;
  float rough=waves.rough+.0006+.01*rain;
@@ -126,15 +123,24 @@ vec3 offshoreLight(vec3 V,float visibility){
  float top=1.02-.62*sqrt(caps*2.);
  float white=mix(smoothstep(top-.05,top+.08,waves.crest)*.85,caps,smoothstep(3.,30.,px));
  if(white>.01&&px<2.){
-   vec3 froth=textureGrad(photoGround,vec3(p*.18+fract(mod(origin,100.)*.18),10.),dx*.18,dy*.18).rgb;
-   white=mix(smoothstep(.96-white,1.1-white,froth.r),white,smoothstep(.12,2.,px));
+   float froth=textureLod(photoGround,vec3(p*.18+fract(mod(origin,100.)*.18),10.),log2(max(.001,px)*96.)).r;
+   white=mix(smoothstep(.96-white,1.1-white,froth),white,smoothstep(.12,2.,px));
  }
- float far=smoothstep(45.,380.,length(cameraPosition-local));
- float light=1.-.27*far*(1.-cloudShade(xy));
- return mix(color,foamLight(.5,visibility),white)*light*(1.+far*.36*(gust-.5));
+ // 远方的风带和云影无需在镜头下的近水重算。
+ float dist=length(cameraPosition-local);
+ if(dist>45.){
+   vec2 uv=windBasis*p*.0037+wavePhase[4]-seconds*vec2(.00279,.00155);
+   float gust=textureLod(field,uv*vec2(1.,3.),clamp(log2(max(.001,px)*1.4),0.,7.)).a;
+   color*=1.+smoothstep(45.,380.,dist)*(.36*(gust-.5)-.27*(1.-cloudShade(xy)));
+ }
+ return white>.001?mix(color,foamLight(.5,visibility),white):color;
+}
+// 两遍使用同一判定，陆地通道就能在读取地表缓存前剔除整片外海。
+bool offshoreWater(){
+ return altitude<1.1&&coastal.y>=.86&&shoreAt(xy)<=-178.&&classAt(xy)==0.&&harbourCalm(xy)<=.0;
 }
 bool offshorePixel(vec3 V,float dist,out vec4 result){
- if(altitude>=1.1||coastal.y<.86||shoreAt(xy)>-178.||classAt(xy)!=0.||harbourCalm(xy)>.0)return false;
+ if(!offshoreWater())return false;
  moonDiffuse=max(0.,moon.y);
  vec3 sea=offshoreLight(V,localSunlight(local));
  result=vec4(emitColor(haze(sea,-V,dist,altitude)),1.);
@@ -150,6 +156,8 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  w.silt*=1.-glacierAt.x;w.channel*=1.-glacierAt.x;
  float open=w.sea*(1.-w.inland)*(1.-w.calm),river=w.channel*w.inland,lake=w.inland*(1.-w.channel);
  float streak=.5,streamMix=0.,gust=.5;
+ // 在岸距扰动之前就过渡到外海参数，只求一次浪坡。
+ float ocean=open*smoothstep(120.,168.,-w.fringe)*smoothstep(.60,.86,w.fetch);
  // 高地冰川河的石脊仍被薄水盖住。沿用水道图，不让浅滩改变干湿边界。
  float ridge=0.,riffle=.5;
  float melt=river*w.silt*smoothstep(130.,210.,local.y);
@@ -199,7 +207,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
      vec3 still=mix(vec3(0.,.030,.085)*(.45+.9*ruffle),vec3(.05,.32,.58)*(.22+1.02*ruffle)*(.55+.9*wind),breeze);
      vec3 windStrength=mix(still,mix(still,vec3(.61,.79,.70)*(.46+.76*wind)*(.72+.42*ruffle),smoothstep(.02,.45,w.fetch)*.9+.1),open);
      float glacial=w.inland*max(glacierAt.x,glacierAt.y);
-     windStrength*=1.-.45*glacial;
+     windStrength=mix(windStrength*(1.-.45*glacial),vec3(.61,.79,.70)*(.46+.76*wind),ocean);
      strength=mix(windStrength,strength,river);
    }
    Waves calm=waterWaves(p,dx,dy,strength,seconds);
@@ -210,8 +218,8 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
      streak=mix(.5,streak,streamMix);
    }else waves=calm;
  }
- vec2 tilt=waves.tilt+lean;
- if(open>.01&&px<22.)tilt+=open*w.fetch*openSwell(xy,seconds).yz*(1.-smoothstep(6.,22.,px));
+ vec2 tilt=waves.tilt+lean*(1.-ocean);
+ if(open>.01&&px<22.)tilt+=(1.-ocean)*open*w.fetch*openSwell(xy,seconds).yz*(1.-smoothstep(6.,22.,px));
  float shower=rain*(1.-smoothstep(14.,46.,dist));
  if(shower>.02)tilt+=rainRings(p,anchor,seconds)*.17*shower;
  vec3 wake=dist<60.?carWake(local.xz):vec3(0.);tilt+=vec2(wake.x,-wake.y);
@@ -245,8 +253,8 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
      a=mix(a,vec3(.95,.105,.030),pool);b=mix(b,vec3(2.),pool);
    }
    // 破浪打进水里的气泡只散射不吸收，加进海水就是浪后那片青绿；离岸近的再混进翻起的黑沙。
-   float stir=open*exp(-max(0.,-w.fringe)*.055);
-   b+=vec3(.22)*bubbles+vec3(.030,.028,.024)*stir;a+=vec3(.06,.075,.11)*stir;
+   float stir=(1.-ocean)*open*exp(-max(0.,-w.fringe)*.055);
+   b+=vec3(.22)*bubbles*(1.-ocean)+vec3(.030,.028,.024)*stir;a+=vec3(.06,.075,.11)*stir;
    vec3 k,deep=deepWater(a,b,k);
    // 车灯照进清水里几乎不回来，只有浑水会亮。
    waterGlow=deep*.6;
@@ -255,7 +263,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
    float depth=open>.5||w.sea>.5?max(0.,-w.fringe)*.058:mix(lakeDepth,streamDepth,smoothstep(.18,.79,river));
 
    vec3 through=exp(-k*depth*(1.15+1./sqrt(1.-.56*(1.-V.y*V.y))));
-   through*=1.-smoothstep(94.,190.,-w.fringe)*float(w.inland==0.);
+   through*=1.-smoothstep(94.,168.,-w.fringe)*float(w.inland==0.);
    light+=.32*turbid;
    body=illuminate(sqrt(deep),light,visibility);
    float bedSeen=max(through.r,max(through.g,through.b));
@@ -306,7 +314,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
  // 太阳低的时候，太阳周围那团亮天也映在水上，铺成比日光本身宽得多的一片暖色。
  float path=sunGlitter(V,sun,tilt,rough);
- if(gold>.01)path+=.34*gold*sunGlitter(V,sun,tilt*.6,rough+.035);
+ if(gold>.01)path+=(1.-ocean)*.34*gold*sunGlitter(V,sun,tilt*.6,rough+.035);
  c+=glitterTone()*visibility*path*(1.-reflectedShare);
  if(daylight<.6&&moon.w>.01)c+=vec3(.62,.72,.88)*moon.w*(1.-daylight)*(1.-cloud*.9)*.55*sunGlitter(V,moon.xyz,tilt,rough);
 
@@ -328,22 +336,27 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
    // 泡沫在海里沿岸拉长，在河里沿流向拉长。
    vec2 run=open>.01?shoreRun(xy):w.flow;
    mat2 F=mat2(run.x*.72,-run.y,run.y*.72,run.x);
-   float grain,lace=open>.01||river>.24?foamLace(F*p,F*anchor,F*dx,F*dy,amount,grain):foamLace(p,anchor,dx,dy,amount,grain);
+   if(open<=.01&&river<=.24)F=mat2(1.);
+   float grain,lace=foamLace(F*p,F*anchor,F*dx,F*dy,amount,grain);
    lace=mix(lace,amount,.55*streamMix);
    c=mix(c,foamLight(grain,visibility),min(1.,lace));
  }
 #if LOW_TERRAIN != 1
- // 过渡带留在普通海面分支，岸距扰动不超过八米。
  if(w.sea>.01&&dist>65.){
    float breeze=w.sea*(1.-w.calm)*smoothstep(65.,520.,dist);
    c*=1.+breeze*(.34*(gust-.5)-.24*(1.-cloudShade(xy)));
  }
- if(open>.0&&w.fringe< -120.&&w.fetch>.60){
-   float blend=open*smoothstep(120.,168.,-w.fringe)*smoothstep(.60,.86,w.fetch);
-   c=mix(c,offshoreLight(V,visibility),blend);
- }
 #endif
  return c;
+}
+// 过渡带由上层海水负责浪花，只补水膜反射，避免同一像素画两次碎沫。
+vec3 swashBed(vec3 sand,Surf s,float coast,vec3 V,float grit,float amount){
+ float reach=s.reach-coast+.55*(grit-.5);
+ float film=smoothstep(-.19,.22,reach);
+ float wet=1.-smoothstep(s.reach-.3,max(s.reach,s.wetEdge)+2.6,coast);
+ float F=pow(clamp(1.-V.y,0.,1.),4.);
+ float reflectance=mix(wet*(.026+.7*F),.02+.91*F,film);
+ return sqrt(mix(squared(sand),squared(horizonColor(-V)),amount*reflectance));
 }
 // 冲上滩又退回去的一层薄水：上冲时前沿一道厚沫，退下时沫被拉成丝，水退尽的湿沙短时间像镜子。
 vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float visibility,float amount){
@@ -357,13 +370,15 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
  float exposed=(1.-smoothstep(s.reach-.3,max(s.reach,s.wetEdge)+2.6,coast+.8*rip.y))*(1.-film)*amount;
  float up=clamp(V.y,0.,1.);
  vec3 ray=reflect(-V,normalize(vec3(rip.x*.10*film,1.,rip.y*.10*film)));ray.y=max(.02,ray.y);
- vec3 sky=LOW_TERRAIN==1?horizonColor(ray):skyColor(normalize(ray),visibility);
+ float blend=smoothstep(1.8,5.,coast+.45*rip.y);
+ vec3 sky=horizonColor(ray);
+ if(LOW_TERRAIN!=1&&blend*daylight>.0)sky=mix(sky,skyPhoto(ray,0.),blend*daylight);
  float F=.02+.98*pow(1.-up,5.);
  // 水膜先把沙浸黑，再映天。
  vec3 c=mix(sand,sand*.72,film);
  c=sqrt(mix(squared(c),squared(sky),clamp(film*F+exposed*(.031+.94*pow(1.-up,3.8))*(.75+.50*rip.y),0.,1.)));
  // 太阳低的时候，湿沙和水膜朝太阳那一溜是亮的。
- c+=glitterTone()*visibility*(film*sunGlitter(V,sun,rip*.10,.0060)+(film+exposed)*(.35+.35*gold)*sunGlitter(V,sun,rip*.05,.022));
+ c+=glitterTone()*visibility*(film+exposed*.47)*sunGlitter(V,sun,rip*.08,.012);
  if(film>.01){
    vec2 along=shoreRun(xy),toShore=vec2(along.y,-along.x);
    float pull=s.ebb*.32;
