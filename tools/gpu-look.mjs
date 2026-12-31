@@ -19,7 +19,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const lock = path.join(os.tmpdir(), 'iceland-gpu-lock');
 for (let held = false; !held;) {
   try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx' }); held = true; } catch {
-    try { process.kill(+fs.readFileSync(lock, 'utf8'), 0); await wait(500); } catch (e) { if (e.code === 'ESRCH' ) fs.rmSync(lock, { force: true }); else await wait(500); }
+    try { process.kill(+fs.readFileSync(lock, 'utf8'), 0); await wait(60); } catch (e) { if (e.code === 'ESRCH' ) fs.rmSync(lock, { force: true }); else await wait(60); }
   }
 }
 process.on('exit', () => fs.rmSync(lock, { force: true }));
