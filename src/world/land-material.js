@@ -5,6 +5,7 @@ import { apronPaintGLSL } from './airport-apron.js';
 import { fallsDesertGLSL } from './falls-ground.js';
 import { basaltGLSL } from './basalt.js';
 import { localSunlightGLSL } from './sunlight.js';
+import { iceSwash } from './hero-diamond.js';
 import { myvatn, myvatnBank, lakeReflection } from './hero-myvatn.js';
 import { fellSlope } from './hero-kirkjufell.js';
 import { mountainLightGLSL } from './mountain-light.js';
@@ -652,6 +653,7 @@ void main(){
  ${lakeReflection}
  if(nearFord)col=fordColor(col,local,V,course,fordEdge);
 #endif
+ ${iceSwash}
  col*=carContact(local);
  float covered=smoothstep(.45,.55,water);
  vec3 extra=groundLamp(mix(lampBase,mix(waterGlow,waterAlbedo,waterIsIce),covered),snowCover*(1.-covered))*headLight(local,lampNormal,.12+.22*winter);
