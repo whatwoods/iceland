@@ -239,7 +239,7 @@ async function startGame() {
     road = pavement(scene, ground, jobs, env);
   // 车身和街景先写深度，被它们挡住的路面无需计算车辙和倒影。地形在第 8 层。
   road.mesh.renderOrder = 7;
-  for (const mesh of [land.mesh, land.patch]) terrainDepth(mesh, camera, () => profile === 'high');
+  terrainDepth(land.mesh, camera, () => profile === 'high');
   land.lowDetail(profile === 'low');
   atmosphere(scene, env);
   const life = roadLife(scene, ground, env, jobs);
