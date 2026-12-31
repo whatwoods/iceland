@@ -92,7 +92,8 @@ void main(){
     dir=vec2(-dir.y,dir.x);
     if(any(greaterThan(abs(delta),room)))continue;
     vec2 rise=(vec2(inverseZ(p+delta),inverseZ(p-delta))-near)*z*z;
-    vec2 same=1.-smoothstep(vec2(reach*1.2),vec2(reach*2.6),abs(rise));
+    // 跨过车身等深度断层的采样要提前淡出，避免在地上留下离散的暗点。
+    vec2 same=1.-smoothstep(vec2(reach*.5),vec2(reach*1.5),abs(rise));
     float bend=(rise.x+rise.y)*.5*same.x*same.y;
     dark+=clamp((bend-.004*z*reach)/reach*1.7,0.,1.);
   }
@@ -319,7 +320,9 @@ export function createPost(renderer) {
         {
           const { near, far } = camera, m = shadeMat.uniforms;
           // 深度 = far/(far-near)·(1 - near/z)，反过来直接得 1/z。
-          m.uDepth.value = main.depthTexture; m.uLens.value.set(far / (far - near), (far - near) / (far * near), e[5] * .5); m.uTurn.value = still ? (i * .61803) % 1 : (frame * 3 % 8) / 8;
+          m.uDepth.value = main.depthTexture; m.uLens.value.set(far / (far - near), (far - near) / (far * near), e[5] * .5);
+          // 实时保留每像素的固定方向，TAA 的邻域裁剪会截掉跨帧旋转所需的历史。拍照在同帧内累积。
+          m.uTurn.value = still ? (i * .61803) % 1 : 0;
           u.uShade.value = shade.texture; u.uShadeK.value = .8;
         }
         u.uColor.value = main.texture; u.uDepth.value = main.depthTexture; u.uHistory.value = a.texture;
