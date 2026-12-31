@@ -16,10 +16,8 @@ float sunlightCoverage(vec2 uv){
  vec2 r=abs(uv-.5);
  return 1.-smoothstep(.415,.495,max(r.x,r.y));
 }
-// 遮挡高度横跨 RG 两字节。部分设备的 RGBA8 硬件插值会先把每个通道
-// 舍入为整字节，高字节一跳就是 256 / 24 米。半浮点不可用时用四个原样本插值。
+// 高度横跨 RG 两通道，半浮点过滤也会在阴影边界产生阶梯。只在半影内需要完整精度。
 vec4 sunlightSample(vec2 uv){
- if(sunVisibilityGrid.z>=0.)return texture(sunVisibilityMap,uv);
  ivec2 last=textureSize(sunVisibilityMap,0)-1;
  vec2 p=clamp(uv*vec2(last+1)-.5,vec2(0.),vec2(last)),f=fract(p);
  ivec2 a=ivec2(p),b=min(a+1,last);
@@ -28,6 +26,12 @@ vec4 sunlightSample(vec2 uv){
  return mix(lo,hi,f.y);
 }
 float mappedSunlight(vec2 uv,float height){
+ if(sunVisibilityGrid.z>=0.){
+   vec4 coarse=textureLod(sunVisibilityMap,uv,0.);
+   float d=24000.*coarse.b*coarse.b;
+   float gap=height+96.+sunVisibilityGrid.w*d-dot(coarse.rg,vec2(65280.,255.))/24.;
+   if(abs(gap)>min(120.,2.5+.008*d)+2.)return gap>0.?coarse.a:0.;
+ }
  vec4 sampleLight=sunlightSample(uv);
  float distanceM=24000.*sampleLight.b*sampleLight.b;
  float ceiling=dot(sampleLight.rg,vec2(65280.,255.))/24.-96.-sunVisibilityGrid.w*distanceM;

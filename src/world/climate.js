@@ -125,14 +125,14 @@ export function climate(texture, sun, light, ambient) {
         rgb.y += .045 * ice + .060 * twilight;
         rgb.z += .10 * ice + .08 * twilight;
         rgb.lerp(greySky, .62 * ice);
-        rgb.x += clear * (.035 + amber * (.195 + .025 * forward));
-        rgb.y += clear * (.076 - .012 * amber);
-        rgb.z += clear * (.125 - amber * (.23 + .08 * forward));
+        rgb.x += clear * (-.081 + amber * (.279 + .05 * forward));
+        rgb.y += clear * (-.074 + .116 * amber);
+        rgb.z += clear * (-.048 - amber * (.056 + .08 * forward));
       } else {
         rgb.x *= .95 - .24 * twilight;
-        rgb.x -= .136 * clear;
-        rgb.y -= (.05 + .047 * amber) * clear;
-        rgb.z += .11 * twilight + (.047 - .099 * amber) * clear;
+        rgb.x -= (i === 4 ? .105 : .222) * clear;
+        rgb.y -= (i === 4 ? .092 : .189 - .099 * amber) * clear;
+        rgb.z += .11 * twilight - (i === 4 ? .014 : .091 - .044 * amber) * clear;
       }
       rgb.lerp(i < 2 ? greySky : greyTop, cover * (1 - .58 * dusk));
     }
@@ -144,8 +144,8 @@ export function climate(texture, sun, light, ambient) {
     k[6].lerp(cloudLight, clear).lerp(cloudGold, amber * clear);
     const flux = .21 * high[18] + .72 * high[19] + .07 * high[20];
     u.discTint.value.fromArray(high, 18).multiplyScalar(smooth(y, -.009, .004) / Math.max(.09, flux));
-    const phase = u.windTravel.value * .00015;
-    k[7].set(Math.cos(phase), Math.sin(phase), .5 + .5 * Math.sin(phase * 2.3));
+    const phase = u.windTravel.value * .00015 - .47;
+    k[7].set(Math.cos(phase), Math.sin(phase), smooth(y, -.005, .043));
     const beam = u.beamTint.value;
     beam.fromArray(high, 18).multiplyScalar(1 / Math.max(.19, flux));
     beam.lerp(whiteLight, .42 + .38 * ice).multiplyScalar(1 - .32 * ice);
@@ -157,8 +157,8 @@ export function climate(texture, sun, light, ambient) {
     f.lerp(blueHour, twilight * (1 - ice));
     f.lerp(greyFill, cover).lerp(clearFill, clear);
   }
-  const cloudBase = new T.Vector3(.34, .40, .49), cloudLight = new T.Vector3(.98, .891, .781);
-  const cloudGold = new T.Vector3(.94, .65, .40);
+  const cloudBase = new T.Vector3(.134, .18, .241), cloudLight = new T.Vector3(1.20, 1.09, .93);
+  const cloudGold = new T.Vector3(1.14, .85, .59);
   const noonLight = new T.Vector3(1.10, 1, .87), eveningLight = new T.Vector3(1.60, .90, .36);
   const snowLight = new T.Vector3(1.72, 1.13, .44), clearFill = new T.Vector3(.405, .47, .592);
   const blueHour = new T.Vector3(.49, .57, .69);
@@ -224,8 +224,8 @@ export function climate(texture, sun, light, ambient) {
     u.groundMist.value = day * (.00092 * still * (1 - smooth(sun.y, .05, .36)) + .00021 * overcast);
     // Three 的灯色是线性的，地形与道路的漫射乘在显示色上。
     const tint = u.directTint.value.copy(b);
-    tint.lerp(whiteLight, .45 * clear * disc).multiplyScalar(day * direct * (.98 - .255 * clear + .21 * grazing));
-    u.ambientTint.value.copy(f).multiplyScalar(day * (1 - .32 * clear - .055 * grazing)).addScaledVector(nightFill, 1 - day).addScaledVector(auroraFill, u.curtain.value);
+    tint.lerp(whiteLight, .45 * clear * disc).multiplyScalar(day * direct * (.98 - .32 * clear + .27 * grazing));
+    u.ambientTint.value.copy(f).multiplyScalar(day * (1 - .36 * clear - .04 * grazing)).addScaledVector(nightFill, 1 - day).addScaledVector(auroraFill, u.curtain.value);
     const back = u.airBack.value.copy(u.skyK.value[0]).lerp(coolAir, .60 * (1 - overcast));
     const front = u.airSun.value.copy(u.skyK.value[1]).lerp(warmAir, .37 * warm);
     back.lerp(nightAir, 1 - day);
@@ -366,26 +366,27 @@ vec4 cloudVeil(vec3 v,float mu){
 #else
  skyBlur=min(skyBlur,max(0.,log2(float(textureSize(cloudPhoto,0).x)/64.)));
 #endif
- float layer=mix(.01+.05*flow.z,1.,broken);
  float a=0.,s=0.;
  if(heavy<1.){
-   if(layer<1.){
+   if(broken<1.){
      a=cloudTap(uv,vec2(0.));
      // 去掉实拍云隙里的薄雾底色，暮光时留住较薄的云层。
-     float clearDay=smoothstep(-.005,.043,sun.y);
-     a=mix(a,a*a*smoothstep(.65,1.,a),clearDay);
+     a*=a;
+     a=mix(a,a*a,flow.z);
      s=cloudTap(uv,vec2(1.,0.));
-     vec2 high=.5+.46*p-vec2(.075,.034)*h*flow.y;
+     vec2 high=.5+.40*p-vec2(.075,.034)*h*flow.y;
      float cirrus=cloudTap(high,vec2(0.,2.));
-     float veil=(1.-a)*mix(.065+.40*cirrus,.13*smoothstep(.38,.9,cirrus),clearDay);
+     float veil=(1.-a)*mix(.065+.40*cirrus,.31*cirrus*cirrus,flow.z);
      s=mix(s,.27+.43*cirrus,veil/max(.001,a+veil));
      a+=veil;
    }
-   vec2 bank=.5+.46*p-vec2(.11,.05)*h*flow.y;
-   float density=cloudTap(bank,vec2(0.,1.));
-   float lightness=cloudTap(bank,vec2(1.,1.));
-   a=mix(a,density,layer);
-   s=mix(s,lightness,layer);
+   if(broken>0.){
+     vec2 bank=.5+.46*p-vec2(.11,.05)*h*flow.y;
+     float density=cloudTap(bank,vec2(0.,1.));
+     float lightness=cloudTap(bank,vec2(1.,1.));
+     a=mix(a,density,broken);
+     s=mix(s,lightness,broken);
+   }
  }
  if(heavy>0.){
    float deck=cloudTap(uv,vec2(1.,2.));
@@ -394,8 +395,9 @@ vec4 cloudVeil(vec3 v,float mu){
    s=mix(s,deck,heavy);
  }
  float glow=1./(1.+16.*max(0.,1.-mu));
- float silver=(1.-a)*glow*(.46+glow);
- vec3 lit=skyK[5]+skyK[6]*(s*(.60+.51*s)+silver+.14*glow);
+ float silver=glow*(.09+.29*s);
+ float contrast=mix(.60+.51*s,.39+1.01*s,flow.z*(1.-broken));
+ vec3 lit=skyK[5]+skyK[6]*(s*contrast+silver);
  return vec4(lit,a);
 }
 vec3 skyPhoto(vec3 v,float drift){
@@ -416,7 +418,7 @@ float cloudShade(vec2 xy){
  float cover=smoothstep(.33,.88,cloud);
  // 晴天薄云先投下较宽的半影，最厚处仍有一部分直射光透过。
  float mass=textureLod(field,weatherUV(layer),2.7).r;
- float opacity=smoothstep(.43-.13*cover,.76-.12*cover,mass);
+ float opacity=smoothstep(.29+.01*cover,.55+.09*cover,mass);
  return 1.-opacity*(.57+.23*cover);
 }`;
 
@@ -486,11 +488,11 @@ vec3 auroraSky(vec3 v,float phase){
 vec3 skyColor(vec3 v,float sunDiscVisibility){
  float h=max(.001,v.y),mu=clamp(dot(v,sun),-1.,1.),cover=smoothstep(.37,.81,cloud);
  vec4 veil=cloudVeil(v,mu);
- float depth=h/(h+mix(.027,.012,cover));
+ float depth=h/(h+mix(.022,.012,cover));
  vec3 base=mix(clearSky(h,mu),veil.rgb,veil.a*depth);
  float disc=smoothstep(.999915,.999946,mu);
  float halo=1./(1.+110.*(1.-mu));
- float transmission=1.-veil.a*(.66+.34*cover);
+ float transmission=1.-veil.a*(.48+.52*cover);
  base+=discTint*sunDiscVisibility*transmission*(disc*1.8+.31*halo);
  if(sand>0.)base=mix(base,vec3(.62,.55,.44)*(.72+.45*dot(base,vec3(.3,.6,.1))),sand*(.45+.40*exp(-4.*h)));
  if(daylight<.999){

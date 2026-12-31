@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { curveGLSL, linearOutput, sceneColorType } from './scene-color.js';
+import { curveGLSL, linearOutput, sceneColorType, sunRaysGLSL as RAYS } from './scene-color.js';
 import { lookTable } from './looks.js';
 import { ditherPhase } from '../world/camera-fade.js';
 
@@ -134,12 +134,6 @@ gl_FragColor=vec4(c,1.);}`;
 const UP = `varying vec2 vUv;uniform sampler2D t;uniform vec2 e;uniform float k;
 vec3 g(float x,float y){return textureLod(t,vUv+vec2(x,y)*e,0.).rgb;}
 void main(){gl_FragColor=vec4((g(.64,.64)+g(-.64,.64)+g(.64,-.64)+g(-.64,-.64))*.25*k,1.);}`;
-// 云缝和山脊边的光柱：把泛光的亮部沿太阳方向拉长。只在精致档、太阳在画面附近时画。
-const RAYS = `varying vec2 vUv;uniform sampler2D t;uniform vec3 at;
-float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
-void main(){vec2 d=(at.xy-vUv)*.062;vec3 c=vec3(0.);float k=1.;vec2 p=vUv+d*noise(gl_FragCoord.xy);
-for(int i=0;i<12;i++){c+=textureLod(t,p,0.).rgb*k;p+=d;k*=.90;}
-gl_FragColor=vec4(c*at.z,1.);}`;
 const FINAL = CLEAN + `varying vec2 vUv;uniform sampler2D tScene,tBloom,tEye,tDepth;uniform vec2 uFocus;uniform highp sampler3D tLook;
 uniform vec4 uK;uniform float uTime,uAspect;
 ${curveGLSL}
@@ -233,6 +227,7 @@ export function createPost(renderer) {
     main = new T.WebGLRenderTarget(w, h, { ...wide, samples: tier.samples, resolveDepthBuffer: tier.taa, depthTexture: tier.taa ? new T.DepthTexture(w, h) : null });
     if (tier.taa) {
       // 当前帧只读像素中心，重投影的历史图仍需双线性过滤。
+      rays.uniforms.tDepth = { value: main.depthTexture };
       main.texture.minFilter = main.texture.magFilter = T.NearestFilter;
       a = new T.WebGLRenderTarget(nw, nh, { ...wide, depthBuffer: false });
       b = a.clone();

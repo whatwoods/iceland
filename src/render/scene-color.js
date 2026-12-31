@@ -40,3 +40,21 @@ export const eotf = (d) => d <= .04045 ? d / 12.92 : ((d + .055) / 1.055) ** 2.4
 export const oetf = (x) => x <= .0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - .055;
 export const toScene = (d) => { const x = eotf(unit(d)); return x < knee ? x : knee - (1 - knee) * Math.log(Math.max(.02, (1 - x) / (1 - knee))); };
 export const toDisplay = (x) => oetf(x < knee ? x : 1 - (1 - knee) * Math.exp((knee - x) / (1 - knee)));
+
+// 泛光包含车漆和灯光。仅让天空亮部产生光柱，近景同时遮住光柱的落点。
+export const sunRaysGLSL = `varying vec2 vUv;uniform sampler2D t,tDepth;uniform vec3 at;
+float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
+void main(){
+ float depth=1.-textureLod(tDepth,vUv,0.).r;
+ if(depth>.003){gl_FragColor=vec4(0.);return;}
+ vec2 d=(at.xy-vUv)*.062;
+ vec2 p=vUv+d*noise(gl_FragCoord.xy);
+ vec3 c=vec3(0.);
+ float k=at.z*(1.-smoothstep(.00003,.003,depth));
+ for(int i=0;i<12;i++){
+   float sky=step(1.,textureLod(tDepth,p,0.).r);
+   c+=textureLod(t,p,0.).rgb*(sky*k);
+   p+=d;k*=.90;
+ }
+ gl_FragColor=vec4(c,1.);
+}`;
