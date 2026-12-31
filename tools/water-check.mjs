@@ -787,15 +787,22 @@ uniform mat4 viewMatrix,projectionMatrix;
   for (let i = 0; i < gl.getProgramParameter(ice, gl.ACTIVE_ATTRIBUTES); i++)
     iceSlots += gl.getActiveAttrib(ice,i).type === gl.FLOAT_MAT4 ? 4 : 1;
   gl.deleteProgram(ice);
-  const rows = [0, 1].map((low) => {
-    const program = link('in vec3 position;in vec2 uv;\n' + vertex, fragment, low);
+  // 正面地形和水面分开链接，均衡档另有提前写深度的河槽。
+  const rows = [
+    ['精致地形', 0, '', 14], ['流畅和均衡地形', 1, '', 13],
+    ['精致水面', 0, '#define WATER_PASS', 12],
+    ['流畅及补丁水面', 1, '#define WATER_PASS', 11],
+    ['均衡水面', 1, '#define WATER_PASS\n#define SEPARATE_FORD', 11],
+    ['均衡河槽', 1, '#define FORD_PASS', 7],
+  ].map(([name, low, flags, limit]) => {
+    const program = link(flags + '\nin vec3 position;in vec2 uv;\n' + vertex, flags + '\n' + fragment, low);
     const textures = [];
     for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
       const u = gl.getActiveUniform(program, i);
       if (samplers.has(u.type)) for (let n = 0; n < u.size; n++) textures.push(u.name);
     }
     gl.deleteProgram(program);
-    return textures;
+    return { name, low, limit, textures };
   });
   // 东部隧道口。旧坐标的差分会归零，局部坐标的差分应保持非零且灰色图集始终返回灰色。
   const triangle = `
@@ -1032,9 +1039,10 @@ if (process.argv.includes('--gpu')) {
     console.log('冰体形变顶点属性', iceSlots, '/ 16');
     console.log('倒影岸线 257 档覆盖率最大颜色误差，显示色与线性色，量程 255',mirrorErrors);
     assert(mirrorErrors.every(e => e < 1.1), '倒影透明边界溢亮');
-    for (const [i, textures] of rows.entries()) {
-      console.log(i ? '低档' : '高档', textures.length, '个采样器', textures.join(' '));
-      assert(textures.length > 0 && textures.length <= (i ? 11 : 14));
+    for (const { name, low, limit, textures } of rows) {
+      console.log(name, textures.length, '个采样器', textures.join(' '));
+      assert(textures.length > 0 && textures.length <= limit && limit <= 14);
+      if (low) assert(!textures.includes('lakeMirror'));
     }
     console.log('地表取样', { count, anisotropy, control, flat, invalid });
     assert(control > 0 && flat === 0 && invalid === 0);
