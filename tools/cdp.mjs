@@ -76,6 +76,8 @@ export async function withBrowser(run) {
     [...args, 'about:blank'],
     { stdio: 'ignore' },
   );
+  // 脚本被中断时也要带走浏览器，否则它会一直占着显卡。
+  if (chrome) process.once('exit', () => chrome.kill());
   const ended = chrome && new Promise((resolve) => chrome.once('exit', resolve));
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let ws, shared;
