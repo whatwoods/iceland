@@ -159,10 +159,18 @@ export function* readChunks(raw, chunks, id) {
       ao[v] = (p < 0 ? 0 : (ao[p] + ao[q]) >> 1) + undo(raw[os + i]);
       i++;
     });
-    // Jimny 尾门在 -1526 mm，字标背板陷入钣金。整块解完再移，避免改变后续顶点的预测值。
-    if (id === 'D' && part === 'detail' && metal === 255) {
+    // 整块解完再移出陷入钣金的尾标，避免改变后续顶点的预测值。坐标单位是毫米。
+    if (part === 'detail' && metal === 255 && (id === 'D' || id === 'turbo')) {
       for (let j = 0; j < pos.length; j += 3) {
-        if (pos[j + 2] < -1520 && Math.abs(pos[j]) > 330 && pos[j + 1] >= 670 && pos[j + 1] < 750) pos[j + 2] -= 7;
+        const x = Math.abs(pos[j]), y = pos[j + 1], z = pos[j + 2];
+        if (id === 'D' && z < -1520 && x > 330 && y >= 670 && y < 750) pos[j + 2] -= 7;
+        if (id === 'turbo' && z < -2180 && x < 150 && y >= 670 && y < 710) pos[j + 2] -= 6;
+      }
+    }
+    // R8 后格栅内衬复用了前脸的白色材质。
+    if (id === 'r8' && part === 'detail' && rough === 179 && rgb) {
+      for (let j = 0; j < pos.length; j += 3) {
+        if (pos[j + 2] < -1800 && pos[j + 1] > 440) rgb.fill(9, j, j + 3);
       }
     }
     out.push({ part, seen: null, front: !!(flags & FRONT), mirror: !!(flags & MIRROR), nv, idx, pos, nor, ao, rgb: tinted ? rgb : null, rough, metal, lamp, tint: [r, g, b], alpha });
