@@ -564,9 +564,19 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
     depthFunc: T.LessDepth,
   });
   const wetTerrain = water(terrainMaterial), wetPatch = water(patchMaterial);
+  const channel = new T.ShaderMaterial({
+    ...shader, uniforms, defines: { LOW_TERRAIN: 1, FORD_PASS: 1 }, depthFunc: T.LessDepth,
+  });
+  let warmed = false;
   function drawWater(renderer, scene, camera, grid, material, group) {
     if (material !== this.material ||
         uniforms.reflecting.value || uniforms.debugMap.value) return;
+    // 均衡档先写入完全覆盖的河槽，复杂水面程序用严格深度测试跳过同一批像素。
+    // 首帧也实绘一次，预热 MSAA 管线。
+    if (wetTerrain.defines.SEPARATE_FORD && material === terrainMaterial && (!warmed || uniforms.fordCenter.value.x !== 1e6)) {
+      renderer.renderBufferDirect(camera, scene, grid, channel, this, group);
+      warmed = true;
+    }
     const wet = material === patchMaterial ? wetPatch : wetTerrain;
     renderer.renderBufferDirect(camera, scene, grid, wet, this, group);
   }
@@ -590,8 +600,13 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
       return volume;
     },
     lowDetail(low) {
-      // 预热可以临时请求流畅档。实际绘制时流畅和均衡共享程序，精致保留完整采样。
+      // 预热可以临时请求流畅档。流畅和均衡共用底材，只有均衡主网格把河槽单独画。
       const on = low || climate.u.detailLevel.value < 2;
+      const separate = !low && climate.u.detailLevel.value < 2;
+      if (wetTerrain.defines.SEPARATE_FORD !== separate) {
+        wetTerrain.defines.SEPARATE_FORD = separate;
+        wetTerrain.needsUpdate = true;
+      }
       for (const material of [terrainMaterial, patchMaterial, wetTerrain, wetPatch]) {
         if (material.defines.LOW_TERRAIN === +on) continue;
         material.defines.LOW_TERRAIN = +on;

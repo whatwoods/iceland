@@ -144,6 +144,11 @@ bool underPatch(){
 vec3 waterBed(float visibility){return illuminate(vec3(.17,.168,.162),.6,visibility);}
 ${braidCoverGLSL}
 ${readCacheGLSL}
+#ifdef FORD_PASS
+void main(){
+ if(underPatch()||!fordInterior(local,altitude,pixel))discard;
+}
+#else
 void main(){
  if(underPatch())discard;
  if(debugMap){pixel=vec4(palette[int(classAt(xy))],1);return;}
@@ -152,7 +157,9 @@ void main(){
  float dist=length(cameraPosition-local);
 #ifdef WATER_PASS
 #if LOW_TERRAIN == 1
+#ifndef SEPARATE_FORD
  if(fordInterior(local,altitude,pixel))return;
+#endif
 #else
  if(fordInterior(local,altitude,pixel)||offshorePixel(V,dist,pixel))return;
 #endif
@@ -666,4 +673,5 @@ void main(){
  col=haze(col,-V,dist,altitude);
  pixel=vec4(finishColor(col,extra*airTransmit),1);
 }
+#endif
 `;
