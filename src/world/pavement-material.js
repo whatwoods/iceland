@@ -103,7 +103,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   float looseJunction=junction?clamp((v.z+(junctionCenter?.39:.18))/.08,0.,1.):0.;
   float lat=junction?min(.88,abs(v.x)):abs(v.x);
   // 沟坡用本地地表着色，碎土只在靠路一端露出。上界包含陡坡、沟底和石屑。
-  if(earth && lat>.23)discard;
+  if(earth && lat>.30)discard;
   vec2 xy=vec2(local.x,-local.z)+origin;vec2 p=vec2(local.x,-local.z);
   vec2 tile=p+mod(origin,1000.);
   vec4 aggregate=texture2D(field,tile*.51);
@@ -307,6 +307,13 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
         pools=track*wheel*(1.-smoothstep(12.,56.,distance(local.xz,fordCenter)))*smoothstep(.24,.51,shoulder+.13*(streak.a-.5));
         damp=pools;
       }
+      if(graded&&v.z<.5&&grows>.01&&lat>1.){
+        float margin=(lat-1.)*halfRoad;
+        float roots=smoothstep(.23,.64,margin-.60*(shoulder-.5)-.37*(chips-.5)-.42*(hs-.5)*close);
+        vec3 leaf=textureGrad(photoGround,vec3(tile*.63,12.),gx*.63,gy*.63).rgb;
+        vec3 straw=mix(vec3(.197,.188,.098),vec3(.454,.38,.211),leaf.g)*(.62+.83*leaf.b);
+        stone=mix(stone,straw,roots*grows*leaf.r);
+      }
       float broken=ballast-1.+.088*(hs-.5)*close+.026*(aggregate.a-.5);
       float aa=clamp(.5*roadWidth,.005,.04);
       float over=v.z>.5?1.:junction?smoothstep(.25,.75,gravelMix+.6*(hs-.5)*close):
@@ -355,19 +362,19 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   if(earth){
     // 外缘的碎石散进原地表：高的石子先露头，轮廓跟着石子走。
     float channel=clamp((v.z-4.55)/.38,0.,1.);
-    float exposure=.11+.10*(shoulder-.5)+.096*(repair-.5)+.016*channel;
     float reach=detailLevel<.5?460.:detailLevel<1.5?620.:800.;
     float fade=1.-smoothstep(reach*.56,reach,dist);
-    if(terminalLot || lat>(exposure+.074)*fade || dist>=reach)discard;
+    // 砂砾随冲刷成舌状散进草里，只有高出根土的颗粒露在外面。
+    float lip=.076+.31*(shoulder-.5)+.24*(repair-.5)+.15*(chips-.5);
+    if(terminalLot || lat>(max(.045,lip)+.14)*fade || dist>=reach)discard;
     vec4 gravel,gr;gravel_(tile*.46,gx*.46,gy*.46,gravel,gr);
     float h=gravel.a*2.-1.;
-    float reachSoil=exposure+.038*(chips-.5)+.064*(h-.5)*close+.044*(aggregate.a-.5);
-    if(lat>max(.045,reachSoil)*fade)discard;
-    float root=smoothstep(.0,.125,lat+.036*(chips-.5)+.06*(.5-h)*close);
+    float tip=lip+.18*(h-.5)*close+.12*(aggregate.a-.5)+.08*grain;
+    if(lat>clamp(tip,.009,.30)*fade)discard;
+    float root=smoothstep(-.04,.096,lat-tip+.05);
     vec3 basalt=gravel.rgb*vec3(.979,1.,1.034)*(.94+.26*(repair-.5)+.21*(shoulder-.5)+.27*(h-.5));
-    // 松散石屑被褐色根土吞没，缝里露出实际地表。
-    vec3 loam=mix(vec3(.191,.177,.153),vec3(.26,.235,.165),grows);
-    c=mix(basalt,loam*(.67+.52*h+.25*aggregate.g),root*.83);
+    vec3 loam=mix(vec3(.214,.202,.185),vec3(.27,.243,.157),grows);
+    c=mix(basalt,loam*(.63+.60*h+.29*aggregate.g),root*.67);
     porous=1.;
     vec2 tilt=gr.rg-.5;
     Nd=normalize(N+vec3(tilt.x,0.,-tilt.y)*2.*(1.-smoothstep(.04,.30,pixel)));
