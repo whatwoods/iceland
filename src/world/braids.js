@@ -9,7 +9,7 @@ function rng(seed) {
 }
 
 /** R 离水边的米数（128 是水边，每米 4 级，向滩上为正），G 有没有水（缩小后就是水面占比），B 滩有多老。 */
-function braidTile() {
+function* buildTile() {
   if (tile) return tile;
   const random = rng(20411), span = (a, b) => a + (b - a) * random(), threads = [], dx = along / size;
   const wander = (low, high, gain) => {
@@ -22,6 +22,7 @@ function braidTile() {
   const lay = (line) => { threads.push(line); for (const [x, y] of line) columns[x].push(y); };
   // 主流：三股，宽窄差好几倍，常常撞到一起。
   for (const base of [95, 360, 600]) {
+    yield;
     const path = wander(1, 17, 66), wide = wander(3, 24, 13), line = [];
     for (let x = 0; x < size; x++) line.push([x, base + path(x), Math.max(1.8, (base === 360 ? 11 : 6) + wide(x))]);
     lay(line);
@@ -38,6 +39,7 @@ function braidTile() {
   for (const [count, shortest, longest, thin, thick, sway, spread] of [[42, 240, 620, 1.4, 5.5, 24, 210], [120, 80, 320, .7, 2.2, 15, 90]]) {
     const parents = threads.length;
     for (let i = 0; i < count; i++) {
+      yield;
       const line = threads[Math.floor(random() * parents)], [x0, y0] = line[Math.floor(random() * line.length)];
       const aim = span(-spread, spread), steps = Math.round(Math.max(span(shortest, longest), 1.7 * Math.abs(aim)) / dx);
       const y1 = near((x0 + steps) % size, y0, aim);
@@ -51,9 +53,10 @@ function braidTile() {
     }
   }
   const edge = new Float32Array(size * size).fill(reach), old = new Float32Array(size * size).fill(1), dy = across / size;
-  threads.forEach((line, index) => {
+  for (const [index, line] of threads.entries()) {
     const share = index < 3 ? 1 : .45;
     for (let k = 0; k < line.length; k++) {
+      if (k % 32 === 0) yield;
       const [x, y, half] = line[k], a = line[Math.max(0, k - 1)], b = line[Math.min(line.length - 1, k + 1)];
       const c = 1 / Math.hypot(1, (b[1] - a[1]) / (2 * dx)), far = (half + reach * 1.6) / c;
       for (let j = Math.floor((y - far) / dy); j <= (y + far) / dy; j++) {
@@ -62,21 +65,32 @@ function braidTile() {
         old[i] = Math.min(old[i], Math.max(0, d) / (reach * 1.6 * share));
       }
     }
-  });
-  tile = new Uint8ClampedArray(size * size * 4);
+  }
+  const result = new Uint8ClampedArray(size * size * 4);
   for (let i = 0; i < size * size; i++) {
-    tile[i * 4] = Math.round(128 + 4 * edge[i]);
-    tile[i * 4 + 1] = 255 * Math.min(1, Math.max(0, .5 - edge[i] / 2));
-    tile[i * 4 + 2] = 255 * old[i];
-    tile[i * 4 + 3] = 255;
+    if (i % 4096 === 0) yield;
+    result[i * 4] = Math.round(128 + 4 * edge[i]);
+    result[i * 4 + 1] = 255 * Math.min(1, Math.max(0, .5 - edge[i] / 2));
+    result[i * 4 + 2] = 255 * old[i];
+    result[i * 4 + 3] = 255;
+  }
+  tile = result;
+  return tile;
+}
+
+// 物理和水文图层要同步读完整水道，画面先用到时则分帧生成。
+function braidTile() {
+  if (!tile) {
+    const work = buildTile();
+    while (!work.next().done) {}
   }
   return tile;
 }
-export function braidSwatch() {
+export function* braidSwatch() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { willReadFrequently: true }), image = ctx.createImageData(size, size);
-  image.data.set(braidTile());
+  image.data.set(yield* buildTile());
   ctx.putImageData(image, 0, 0);
   return canvas;
 }
