@@ -149,19 +149,11 @@ vec3 reconstruct(){
       +texture2D(tScene,vUv+vec2(r.x,-r.y)).rgb+texture2D(tScene,vUv+vec2(-r.x,r.y)).rgb)*.25;
     return mix(c,n,.42*focus);
   }
-  // 每轴四个三次权重合成两次线性采样。保持权重和为一，重心恰好落在输出像素中心。
-  vec2 p=vUv*size-.5,q=fract(p);
-  vec2 a=1.-q,w=a*a*a*.152,z=q*q*q*.152,left=a-w+z;
-  vec2 mid=floor(p)+.5;
-  vec2 lo=(mid-w/left)/size,hi=(mid+1.+z/(1.-left))/size;
-  // 拍照预览用同一组采样点扩大远景弥散圈。
-  if(uFocus.x>0.){
-    vec2 radius=focus/size;
-    lo-=(1.-left)*radius;
-    hi+=left*radius;
-  }
-  return mix(mix(texture2D(tScene,hi).rgb,texture2D(tScene,vec2(lo.x,hi.y)).rgb,left.x),
-    mix(texture2D(tScene,vec2(hi.x,lo.y)).rgb,texture2D(tScene,lo).rgb,left.x),left.y);
+  // 四个双线性取样点对称跨过场景像素边界，抵消相邻输出像素的周期性反差。
+  // 拍照预览只在远景拉开间距。
+  vec2 a=(.39+.39*focus)/size,b=vec2(a.x,-a.y);
+  return (texture2D(tScene,vUv+a).rgb+texture2D(tScene,vUv-a).rgb
+        +texture2D(tScene,vUv+b).rgb+texture2D(tScene,vUv-b).rgb)*.25;
 }
 void main(){
   vec3 c=reconstruct();
@@ -239,7 +231,7 @@ export function createPost(renderer) {
     const scale = still || !tier.taa ? 1 : Math.min(1, Math.sqrt(tier.pixels / (nw * nh)));
     const width = Math.max(1, Math.round(nw * scale)), height = Math.max(1, Math.round(nh * scale));
     const upscale = width !== nw || height !== nh;
-    taa.uniforms.uGain.value = upscale ? .74 : .095;
+    taa.uniforms.uGain.value = upscale ? .76 : .095;
     final.uniforms.uScale.value = +upscale;
     final.uniforms.uAspect.value = nw / nh;
     if (main && width === w && height === h) return;
