@@ -30,7 +30,7 @@ const tabs = [
     flip('shadows', '影子', '流畅档不画'),
     flip('reflection', '水面和车身倒影', '只在精致档有'),
     flip('groundCover', '草和野花', '关掉能省不少'),
-    flip('cloudShadows', '云影', '流畅档不画'),
+    flip('cloudShadows', '云影'),
     flip('precipitation', '雨雪飞沙', '只关画面，路面照样湿滑'),
     { name: '全屏', act: () => (document.fullscreenElement ? '退出全屏' : '全屏显示'), run: (x) => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).then(x.render, x.render), when: () => !!document.fullscreenEnabled },
   ] },
