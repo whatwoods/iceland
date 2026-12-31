@@ -637,7 +637,7 @@ async function startGame() {
     const dir = env.u.keyDir.value;
     renderer.shadowMap.needsUpdate = !!env.u.nearShadow.value && (moving || shadowMoving ||
       shadowRevision !== scenery.revision || animalShadow !== hadAnimal ||
-      ((animalShadow || scenery.hasWoodland) && (phase % 2 === 0 || dtMs > 25)) ||
+      ((animalShadow || scenery.hasWoodland) && (phase % 2 === (env.u.roadMirrorOn.value ? 1 : 0) || dtMs > 25)) ||
       shadowAt.distanceToSquared(car.body.position) > 2.25 || shadowDir.distanceToSquared(dir) > .000001 ||
       Math.abs(shadowView.dot(camera.quaternion)) < .9998);
     if (renderer.shadowMap.needsUpdate) {
@@ -691,7 +691,7 @@ async function startGame() {
       : Math.min(1, Math.max(0, highLevel + dt * (farBeam ? 3.6 : -7.2)));
     return highLevel * highLevel * (3 - 2 * highLevel);
   }
-  let reflectionFrame = 0;
+  let reflectionFrame = 0, waterDue = false;
   const wetAt = new T.Vector3(Infinity, 0, 0), wetView = new T.Quaternion();
   let wetNext = 0;
   function wetPass(refresh, now) {
@@ -1780,8 +1780,20 @@ async function startGame() {
     }),
   });
   perf.level(settings.perf);
-  function tick(now) {
-    if (!gpu.ready()) return void requestAnimationFrame(tick);
+  let frameInterval = 0;
+  function waitForGPU() {
+    // 空的动画回调可能让浏览器休眠一整个刷新周期。队列满时按近期帧间隔估算下次检查时间。
+    const delay = Math.max(1, frameInterval - (performance.now() - previous) - 1);
+    setTimeout(tick, delay);
+  }
+  function tick() {
+    const free = !document.hidden && settings.frameCap === 'max';
+    if (!gpu.ready()) {
+      if (free) waitForGPU();
+      else requestAnimationFrame(tick);
+      return;
+    }
+    const now = performance.now();
     if (settings.frameCap !== 'max') {
       const beat = 1000 / +settings.frameCap;
       if (now < frameDue - 2) return void requestAnimationFrame(tick);
@@ -1791,6 +1803,7 @@ async function startGame() {
     gpu.trace?.('start', tickAt, now);
     dtMs = previous ? now - previous : 0;
     previous = now;
+    if (dtMs > 0) frameInterval += .08 * (Math.min(dtMs, 40) - frameInterval);
     const dt = Math.min(0.09, dtMs / 1000);
     const generationStart = performance.now();
     geo.stream(car.x, car.y);
@@ -2020,7 +2033,7 @@ async function startGame() {
         gpu.trace?.('ui');
         const drawAt = performance.now();
         gpu.begin();
-        // 偶数帧分给湿路和近影，奇数帧错开水面与车漆。
+        // 湿路使用偶数帧，树影与动物近影在湿路时改到奇数帧。
         const cycle = reflectionFrame++ % 72, phase = cycle % 24;
         updateSunlight(phase);
         gpu.trace?.('shadows');
@@ -2029,14 +2042,17 @@ async function startGame() {
         // 停车时探针仍按整轮更新六面，避免固定跳帧饿死其中一面。
         const parked = Math.abs(car.speed) < .3 && mode !== 'photo';
         reflections.update(car.body, streetReflection(), transferring, parked && cycle >= 24 ? 0 : phase);
-        rearGlass(car, camera, profile === 'high' && post.on && effects.reflection && mode === 'cockpit', performance.now(), transferring);
-        wetPass(phase % 2 === 0, now);
+        const rear = rearGlass(car, camera, profile === 'high' && post.on && effects.reflection && mode === 'cockpit', performance.now(), transferring);
+        // 后视镜按时间到期，撞上水面刷新时把水面顺延一帧，湿路急转仍可立即刷新。
+        const water = waterDue || (phase % 6 === 3 && !rear);
+        waterDue = phase % 6 === 3 && rear;
+        wetPass(phase % 2 === 0 && !rear && !water, now);
         mirror(
           camera,
           car.x,
           car.y,
           profile === 'high' && effects.reflection && mode !== 'surface',
-          transferring || phase % 6 === 3,
+          transferring || water,
         );
         gpu.trace?.('mirrors');
         renderWorld();
@@ -2103,7 +2119,8 @@ async function startGame() {
       debugAt = now;
     }
     gpu.trace?.('end');
-    requestAnimationFrame(tick);
+    if (free && !gpu.ready()) waitForGPU();
+    else requestAnimationFrame(tick);
   }
   const leave = () => { save(); flushSave(); };
   addEventListener('pagehide', leave);
