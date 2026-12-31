@@ -67,7 +67,8 @@ void main(){
   vec2 motion=(vUv-old)/uTexel;
   float reject=min(1.,dot(abs(hist-safe),vec3(.7,1.4,.4)));
   float travel=dot(motion,motion);
-  float k=uWeight*(1.-.65*reject)*(1.-.38*smoothstep(.25,36.,travel));
+  // 静止边缘跨八相位积累，移动六个场景像素后只留约一半历史。
+  float k=uWeight*(1.-.65*reject)*(1.-.443*smoothstep(.25,36.,travel));
   vec2 delta=center-atPixel;
   k=mix(k,.96,smoothstep(.035,.46,dot(delta,delta)));
   // 雨丝、雪、水花把覆盖率写进 alpha（大于 1 的部分），这些像素多用当前帧。
@@ -307,7 +308,7 @@ export function createPost(renderer) {
         if (racers.length) rivalHistory();
         u.uScene.value.multiplyMatrices(last, inv);
         if (car?.visible) u.uLocal.value.copy(car.matrixWorld).invert().multiply(inv); else u.uLocal.value.multiplyScalar(0);
-        u.uWeight.value = !still && frame && eye.distanceToSquared(camera.position) < 25 ? .8 : 0;
+        u.uWeight.value = !still && frame && eye.distanceToSquared(camera.position) < 25 ? .89 : 0;
         u.uShutter.value = still || photo ? 0 : shutter;
         u.uStill.value = still ? i / (i + 1) : 0;
         {
