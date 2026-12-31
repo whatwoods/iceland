@@ -1104,6 +1104,22 @@ async function startGame() {
     renderer.setRenderTarget(post.target);
     try {
       renderer.compile(root, camera, scene);
+      if (root === scene && post.target) {
+        // Metal 首次绘制才建立管线。保留主场景的灯光、雾和顶点布局，避免预热出不同程序。
+        const warm = new T.Scene();
+        warm.fog = scene.fog;
+        warm.add(light.clone(), ambient.clone());
+        scene.traverse(mesh => {
+          if (!mesh.isInstancedMesh || !mesh.geometry.hasAttribute('lavaTrait')) return;
+          const { FADE, FLEECE } = mesh.material.defines;
+          if (!FADE || FLEECE) return;
+          const sample = new T.InstancedMesh(mesh.geometry, mesh.material, 1);
+          sample.frustumCulled = false;
+          warm.add(sample);
+        });
+        renderer.render(warm, camera);
+        for (const mesh of warm.children) if (mesh.isInstancedMesh) mesh.dispose();
+      }
     } finally {
       renderer.setRenderTarget(previous);
     }
