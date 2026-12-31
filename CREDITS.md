@@ -94,3 +94,5 @@ SOFTWARE.
 - 柏油、砂石路基、碎石和卵石使用 ambientCG 的 Asphalt015、Gravel043、Gravel040、Rocks006，均为 CC0。[柏油](https://ambientcg.com/a/Asphalt015) · [路基](https://ambientcg.com/a/Gravel043) · [碎石](https://ambientcg.com/a/Gravel040) · [卵石](https://ambientcg.com/a/Rocks006)
 - 云的形状和明暗取自 Kloofendal 48d、Evening Road 01、Overcast Soil 三组全景（天空底色由程序计算），均为 CC0。[积云](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) · [高积云](https://polyhaven.com/a/evening_road_01_puresky) · [阴天](https://polyhaven.com/a/overcast_soil_puresky)
 - 维克镇目标图以本作驾驶截图为基础生成，保存在 `docs/art-direction/`，用于同机位美术对照。
+
+`public/tex/rough-concrete.webp` 为 Poly Haven 的 [Rough Concrete](https://polyhaven.com/a/rough_concrete)（CC0）1K 漫反射扫描，转为 WebP，用于外墙砂浆和石基。

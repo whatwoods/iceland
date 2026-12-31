@@ -43,7 +43,8 @@ export function rainbowWalk(m, grade) {
     return [x, grade(x, z) + lift * (1 - shoulder) - shoulder * .09, z];
   }
   const edges = [-3.84, -3.16, -2.16, -1.44, -.72, 0, .72, 1.44, 2.16, 3.16, 3.84];
-  const tones = [0x736e66, 0x99958e, ...rainbow, 0x99958e, 0x736e66];
+  // 景点网格直接读线性色，不能把街面实例的 sRGB 色值原样送进去。
+  const tones = [0x38362f, 0x56534e, 0x89191b, 0xb13a10, 0xb08d10, 0x135025, 0x123977, 0x362052, 0x56534e, 0x38362f];
   for (let i = 0; i < tones.length; i++) {
     const x = u => edges[i + u];
     m.grid(1, 38, (u, v) => vertex(x(u), 8.36 + v * 76), tones[i], rainbowPaving);

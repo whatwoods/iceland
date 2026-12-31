@@ -1,4 +1,4 @@
-import { portalProfile, tunnelSpan, tunnelSides } from './road-tunnel.js';
+import { tunnelArch as arch, portalProfile, tunnelSpan, tunnelSides } from './road-tunnel.js';
 import { detailInner } from './grid.js';
 import { roadSample } from './ground.js';
 import { advice } from './advice.js';
@@ -151,9 +151,6 @@ function guidePaths(route) {
   }
   return paths;
 }
-
-// 隧道内壁的拱形断面：横向按半宽，纵向是米。
-const arch = [[-1, 0], [-1, 2.3], [-.93, 3.35], [-.75, 4.15], [-.45, 4.72], [0, 4.92], [.45, 4.72], [.75, 4.15], [.93, 3.35], [1, 2.3], [1, 0]];
 
 // 原索引已按地图格排列。连续 128 个三角形为一块，不改接缝、路口和引导带的覆盖次序。
 const block = 128 * 3, cluster = 16;
@@ -815,7 +812,7 @@ export function pavement(scene, world, jobs, climate) {
             for (let i = 0; i < arch.length; i++) {
               const [o, h] = arch[i];
               const rim = Math.max(-1, Math.min(1, o / .75)) * (side + ((o < 0 ? negative : positive).tight ? .32 : .92));
-              const crown = h < 2 ? h : h < 3 ? 2.8 : h < 4 ? 4.3 : 5.55;
+              const crown = Math.min(5.55, h * 1.31);
               emit(o * side, h, out * .48, 2.42);
               emit(rim, crown, out * .48, 2.42);
               emit(rim, crown, -out * .12, 2.42);

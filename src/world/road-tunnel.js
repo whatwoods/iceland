@@ -8,6 +8,12 @@ import { lightSlots } from './light-slots.js';
 
 export const TUNNEL_SPACING = 12;
 
+// 拱脚和净空不动，椭圆在两侧与竖墙相切。
+export const tunnelArch = [[-1, 0], ...Array.from({ length:25 }, (_, i) => {
+  const t = Math.PI*i/24;
+  return [-Math.cos(t), 2.3 + 2.62*Math.sin(t)];
+}), [1, 0]];
+
 // 一座隧道可能被路网拆成好几条边。直通时累计到出口，地下岔口只报到分岔处的距离。
 // 顶灯、车上的光照和路面纹理共用同一个起算位置。两条独立的同名隧道仍各自起算。
 const spans = new WeakMap();
