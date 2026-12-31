@@ -148,8 +148,8 @@ function treeMaterials(map, climate) {
           float green=decid*(1.-winter)+needle;
           float crown=clamp(.27+.67*treePart.y+.12*treePart.z,0.,1.);
           float leafGrey=dot(diffuseColor.rgb,vec3(.27,.59,.14));
-          vec3 foliage=mix(diffuseColor.rgb,leafGrey*vec3(.84,1.,1.02),.42);
-          diffuseColor.rgb=mix(diffuseColor.rgb,foliage*(.38+.61*crown)*vec3(.84,.90,1.12),green);
+          vec3 foliage=mix(diffuseColor.rgb,leafGrey*vec3(.98,1.04,.70),.22);
+          diffuseColor.rgb=mix(diffuseColor.rgb,foliage*(.42+.62*crown)*vec3(1.,.94,.86),green);
           float frost=winter*smoothstep(.30,.95,crown)*mix(.28,.54,needle);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.72,.76),frost);
         `,
@@ -174,7 +174,7 @@ function treeMaterials(map, climate) {
           vec3 leafLight=vec3(.23,.27,.18)*(.53*daylight);
           #if NUM_DIR_LIGHTS > 0
             vec3 scatter=vec3(.23,.27,.18)*(.87*lightWrap)+vec3(.52,.64,.33)*transmit*(1.-.35*needle);
-            leafLight+=scatter*directionalLights[0].color*(.29*vLocalSunlight);
+            leafLight+=scatter*directionalLights[0].color*(.40*vLocalSunlight);
           #endif
           outgoingLight+=diffuseColor.rgb*green*(.48+.52*crown)*leafLight;
           if(treePart.x<.5){
