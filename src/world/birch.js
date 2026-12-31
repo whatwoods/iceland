@@ -40,6 +40,7 @@ function treeMaterials(map, climate) {
             diffuseColor.a=clamp(diffuseColor.a*scale+(grit-.5)*.42*min(1.,leafLod),0.,1.);
           }
           else diffuseColor.a=1.;
+          if(diffuseColor.a<=alphaTest)discard;
           // 大小和地面锚点保持不动。树梢、树干和投影在同一段视距内逐渐退去。
           if(treePresence.x<1.){
             // 每四个像素各用一个阈值，随机旋转次序，避免树梢渐隐时出现成排的斜线。
@@ -83,6 +84,7 @@ function treeMaterials(map, climate) {
           treePresence.x=canopy(dist,baseReach);
           if(blend>0.)treePresence.x=mix(treePresence.x,canopy(dist,treeLevel<1.?middle:treeReach.x),blend);
           if(treeReach.y>seconds)treePresence.x*=1.-smoothstep(0.,.24,treeReach.y-seconds);
+          if(treePresence.x<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
           vec2 origin=mod(instanceMatrix[3].xz,vec2(192.));
           float phase=dot(origin,vec2(.083,.126)), height=clamp(position.y+.5,0.,1.);
           float habit=fract(phase*.377+length(instanceMatrix[1].xyz)*.311);
@@ -106,6 +108,8 @@ function treeMaterials(map, climate) {
             mat4 mv=modelViewMatrix*instanceMatrix;
             vec3 axis=normalize(mat3(mv)*normal);
             facing=smoothstep(.10,.68,abs(isOrthographic?axis.z:dot(axis,normalize(mv[3].xyz))));
+            // 最亮叶片的覆盖率上限也只有 1.4 * facing + .21。
+            if(facing<=.20){gl_Position=vec4(2.,2.,2.,1.);return;}
           }
           treePart=vec4(treeSurface,height,habit,facing);
         `,
@@ -115,14 +119,22 @@ function treeMaterials(map, climate) {
         shader.fragmentShader = varying + 'uniform float ditherPhase,winter;\n' + shader.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>' + coverage);
         return;
       }
+      // 每个叶片的秋色和常绿树色固定，避免在重叠的树冠像素反复计算。
+      shader.vertexShader = 'uniform float autumn;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+          float decid=float(treeSurface==1.||treeSurface==3.||treeSurface==5.);
+          float needle=float(treeSurface==2.||treeSurface==4.);
+          vColor.rgb*=mix(vec3(1.),treePart.z<.3?vec3(1.95,.62,.28):mix(vec3(1.62,.80,.30),vec3(2.02,1.06,.34),treePart.z),decid*autumn);
+          vColor.rgb*=mix(vec3(1.),mix(vec3(.90,.96,.86),vec3(1.16,1.13,1.04),treePart.z),needle);
+          vColor.rgb*=mix(vec3(1.),mix(vec3(.84,.94,1.08),vec3(1.16,1.09,.87),treePart.z),decid*(1.-winter)*(1.-autumn));
+          #include <project_vertex>
+      `);
       shader.fragmentShader =
         varying +
-        'uniform float autumn,winter,daylight; uniform vec3 sun;\n' +
+        'uniform float winter,daylight; uniform vec3 sun;\n' +
         shader.fragmentShader
           .replace('#include <alphatest_fragment>', `
           // 树梢像素的覆盖率已经错开，按斑点间的导数再软化一遍会把冬枝截断。
           diffuseColor.a=smoothstep(alphaTest,alphaTest+.08,diffuseColor.a);
-          if(diffuseColor.a<=0.)discard;
           `)
           .replace(
             '#include <color_fragment>',
@@ -133,9 +145,6 @@ function treeMaterials(map, climate) {
           float needle=float(abs(treePart.x-2.)<.2||abs(treePart.x-4.)<.2);
           float green=decid*(1.-winter)+needle;
           float crown=clamp(.27+.67*treePart.y+.12*treePart.z,0.,1.);
-          diffuseColor.rgb*=mix(vec3(1.),treePart.z<.3?vec3(1.95,.62,.28):mix(vec3(1.62,.80,.30),vec3(2.02,1.06,.34),treePart.z),decid*autumn);
-          diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.90,.96,.86),vec3(1.16,1.13,1.04),treePart.z),needle);
-          diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.84,.94,1.08),vec3(1.16,1.09,.87),treePart.z),decid*(1.-winter)*(1.-autumn));
           float frost=winter*smoothstep(.30,.95,crown)*mix(.28,.54,needle);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.72,.76),frost);
         `,
