@@ -231,6 +231,9 @@ export function roofMaterial(climate) {
           float loss=run.r*.72+patina.a*.24+.16*bleed;
           float rust=smoothstep(.90-.30*age*age,1.10-.24*age*age,loss)*(tone==6.?.95:.75);
           paint=rustOn(paint,rust,grit.b);
+          paint=mix(paint,vec3(luma),.27);
+          float edgeShade=smoothstep(.58,1.,abs(roofCoord.z)/max(gableHalf,.1));
+          paint*=1.06-.31*edgeShade+.11*(finishPhase-.5);
           paint*=1.-.22*ridge*step(.5,fract(finishPhase*13.));
           diffuseColor.rgb=paint*(1.-.24*wetness);
           if(skylight>.5&&gableHalf>2.4){
@@ -296,6 +299,7 @@ export function roofMaterial(climate) {
         float det=dot(dx,gx);
         vec3 gradient=(gx*dFdx(coating)+gy*dFdy(coating))*sign(det)/max(abs(det),.000001);
         normal=normalize(normal-clamp(gradient,vec3(-.34),vec3(.34))*(1.-snow));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.26,.60,.14))),.12);
         if(upright)normal=tiltWall(normal,wallTilt,viewMatrix);
         `)
         .replace(

@@ -111,7 +111,9 @@ function treeMaterials(map, climate) {
             // 最亮叶片的覆盖率上限也只有 1.4 * facing + .21。
             if(facing<=.20){gl_Position=vec4(2.,2.,2.,1.);return;}
           }
+          float shell=smoothstep(.08,.48,length(position.xz));
           treePart=vec4(treeSurface,height,habit,facing);
+          if(treeSurface>.5&&treeSurface<2.5)treePart.y=height*.61+.39*shell;
         `,
           );
       if (material === depth) {
@@ -145,6 +147,9 @@ function treeMaterials(map, climate) {
           float needle=float(abs(treePart.x-2.)<.2||abs(treePart.x-4.)<.2);
           float green=decid*(1.-winter)+needle;
           float crown=clamp(.27+.67*treePart.y+.12*treePart.z,0.,1.);
+          float leafGrey=dot(diffuseColor.rgb,vec3(.27,.59,.14));
+          vec3 foliage=mix(diffuseColor.rgb,leafGrey*vec3(.84,1.,1.02),.42);
+          diffuseColor.rgb=mix(diffuseColor.rgb,foliage*(.38+.61*crown)*vec3(.84,.90,1.12),green);
           float frost=winter*smoothstep(.30,.95,crown)*mix(.28,.54,needle);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.72,.76),frost);
         `,
@@ -169,10 +174,13 @@ function treeMaterials(map, climate) {
           vec3 leafLight=vec3(.23,.27,.18)*(.53*daylight);
           #if NUM_DIR_LIGHTS > 0
             vec3 scatter=vec3(.23,.27,.18)*(.87*lightWrap)+vec3(.52,.64,.33)*transmit*(1.-.35*needle);
-            leafLight+=scatter*directionalLights[0].color*(.435*vLocalSunlight);
+            leafLight+=scatter*directionalLights[0].color*(.29*vLocalSunlight);
           #endif
           outgoingLight+=diffuseColor.rgb*green*(.48+.52*crown)*leafLight;
-          if(treePart.x<.5)outgoingLight+=diffuseColor.rgb*daylight*vec3(.077,.091,.082);
+          if(treePart.x<.5){
+            outgoingLight+=diffuseColor.rgb*daylight*vec3(.047,.051,.052);
+            outgoingLight*=.37+.63*smoothstep(.0,.17,treePart.y);
+          }
           #include <opaque_fragment>
         `,
           );

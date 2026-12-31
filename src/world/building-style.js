@@ -69,9 +69,9 @@ export function finish(kind, area, where, n, harbour) {
     win = 0;
     roof = pick([red, red, brick, green, black], dice);
   } else if (where === 'old') {
-    const small = area < 250;
-    wall = small ? pick(dice % 100 < 30 ? muted : vivid, dice) : pick(roll < 22 ? vivid : muted, dice);
-    clad = small ? (roll < 74 ? 0 : roll < 88 ? 2 : 1) : 1;
+    const small = area < 250 || (area < 350 && (kind===1 || kind===11));
+    wall = small ? pick(dice % 100 < 14 ? muted : vivid, dice) : pick(roll < 22 ? vivid : muted, dice);
+    clad = small ? (roll < 87 ? 0 : roll < 94 ? 2 : 1) : 1;
     win = small || roll < 60 ? 0 : 2;
     roof = pick(roofMix.old, roll);
   } else if (where === 'suburb') {
@@ -85,7 +85,7 @@ export function finish(kind, area, where, n, harbour) {
     roof = pick(roofMix.farm, dice);
   } else {
     wall = roll < 34 ? pick(vivid, dice) : pick(pale, dice);
-    clad = area > 420 ? 1 : roll < 44 ? 0 : roll < 84 ? 1 : 2;
+    clad = area > 420 ? 1 : roll < 64 ? 0 : roll < 84 ? 1 : 2;
     win = kind === 2 ? 2 : 1;
     roof = pick(roofMix.town, roll);
   }

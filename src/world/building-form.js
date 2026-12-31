@@ -206,6 +206,7 @@ export function drawBuilding(row, ctx, kindOnly = false) {
   const raised = where === 'old' && home && !splitWing &&
     (!street || normalDistance - (front % 2 ? width : depth) / 2 - street.s.half > 2.9);
   const z = plot.z + (raised ? 0.5 + 0.11 * (seed % 4) : 0);
+  const grades = near ? [] : null;
   let bottom = Math.min(z, ground.height(px, py)) - 0.48;
   // 远房只按中心定墙底会露出下坡侧。裙基延伸至当前地形三角面，楼面和屋顶不动。
   if (distance >= (tier ? 1050 : 320)) {
@@ -219,7 +220,9 @@ export function drawBuilding(row, ctx, kindOnly = false) {
       for (let j = -1; j <= 1; j += step) {
         const u = (i * width) / 2,
           v = (j * depth) / 2;
-        bottom = Math.min(bottom, ground.height(px + u * cos + v * sin, py + u * sin - v * cos) - 0.36);
+        const grade = ground.height(px + u * cos + v * sin, py + u * sin - v * cos);
+        if (grades && i && j) grades.push(grade);
+        bottom = Math.min(bottom, grade - 0.36);
       }
   }
   // 岸线资料比码头粗：仍落在海面上的房子垫一块水泥码头。
@@ -364,7 +367,7 @@ export function drawBuilding(row, ctx, kindOnly = false) {
     primary ? front : -1,
     look.code,
     units,
-    setback ? levels - 1 : levels,
+    setback ? levels - 1 : levels, grades,
   );
   const overhang = kind === 3 || kind === 4 ? 0.28 : kind === 7 ? 0.25 : utility ? 0.45 : 0.52;
 
@@ -404,6 +407,25 @@ export function drawBuilding(row, ctx, kindOnly = false) {
       sd = depth * (depth > width ? 0.84 : 0.76);
     wall(px, py, shoulder + 0.12, top, sw, sd, a, tint, 0, -1, look.code, 1, 1);
     part('flat', 0, 0, top, Math.max(sw, sd) + 0.24, 0.24, Math.min(sw, sd) + 0.24, tint);
+  }
+  // 平屋顶女儿墙的金属压顶和排水立管放在装饰队列，给有碰撞的物件留出名额。
+  if (near && primary && !splitWing && roof === 'flat' && length>8 && span>5) {
+    const parts = [], metal = 0x525853;
+    for (const side of [-1,1]) {
+      const along=side*(length/2-.17), across=span/2+.087;
+      for (const face of [-1,1]) {
+        const x=px+along*rc+face*across*rs, y=py+along*rs-face*across*rc;
+        const base=ground.height(x,y)+.09, high=shoulder-.04;
+        if (base>=high) continue;
+        parts.push(['box',x,y,(base+high)/2,.115,high-base,.117,roofAngle,metal]);
+        for (let h=base+.56; h<high; h+=2.7)
+          parts.push(['box',x,y,h,.148,.058,.18,roofAngle,0x343839]);
+        parts.push(['box',x,y,high-.09,.20,.20,.24,roofAngle,metal]);
+      }
+      parts.push(['box',px+side*rs*across,py-side*rc*across,shoulder-.056,length+.29,.13,.17,roofAngle,metal]);
+      parts.push(['box',px+side*rc*(length/2+.086),py+side*rs*(length/2+.086),shoulder-.056,.17,.13,span+.14,roofAngle,metal]);
+    }
+    ctx.trim.push(parts);
   }
   if (
     decorate &&
