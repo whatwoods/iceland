@@ -55,15 +55,15 @@ void main(){
  // 火山灰：随冰层倾斜的细黑线成组出现；脏冰整片发灰黑，只有棱上露白。
  // 大冰山上的灰层是又细又密、连得起来的平行线，不是大块斑。
  float big=drifting*smoothstep(5.,11.,size);
- float wob=stripe*(3.1+5.5*big)+.55*broad.r+.12*broad.a+.13*streak.a+.085*pit+k.w*5.;
- float thin=ashBand(wob,.017+.054*streak.a);
+ float wob=stripe*(2.6+3.8*big)+.74*broad.r+.16*broad.a+.13*streak.a+.085*pit+k.w*5.;
+ float thin=ashBand(wob,.018+.069*streak.a);
  float layer=fract(sin(floor(wob)*12.9898+k.w*78.)*437.585);
  thin*=mix(1.,mix(.08+.92*smoothstep(.42,.92,layer),.38,smoothstep(.4,1.,fwidth(wob))),big);
  float wide=ashBand(wob*.41+.3,.04+.084*broad.a);
  float gate=smoothstep(.60-.36*k.y,.78-.36*k.y,streak.r*.7+broad.a*.3);
  // 带子是碎的：一段浓一段断，边上撒着灰粒。
  float broke=smoothstep(.32,.69,streak.a*.33+broad.r*.25+pit*.23+grit*.19);
- float ash=clamp((thin*(.9-.2*big)+wide*(.56-.38*big))*mix(gate,.35+.5*smoothstep(.35,.7,broad.a),big)*mix(.14+1.03*broke,.45+.5*broke,big)*smoothstep(.15,.55,k.y),0.,1.);
+ float ash=clamp((thin*(.9-.2*big)+wide*(.60-.25*big))*mix(gate,.35+.5*smoothstep(.35,.7,broad.a),big)*mix(.14+1.03*broke,.45+.5*broke,big)*smoothstep(.15,.55,k.y),0.,1.);
  // 积灰留在朝上的凹窝；融水冲过的硬棱和崩口会重新露出青冰。
  float grime=smoothstep(.84,1.,k.y)*smoothstep(.43,.88,broad.r+.23*(.47-pit)+.17*S.y+.26*(streak.a-.5)-.12*cav);
  float facing=clamp(dot(N,V),0.,1.),rim=1.-facing;rim*=rim;rim*=rim;
@@ -82,11 +82,11 @@ void main(){
   float dense=clamp(k.x*.72+.55*hollow+.18*(1.-smoothstep(-.35,.25,S.y))+.5*(broad.a-.55)-.14*ridge
                    +big*(.18*(strata-.5)+.12*wet-.08*frost),0.,1.);
   vec3 ice=mix(vec3(.735,.775,.79),vec3(.60,.755,.80),smoothstep(.18,.55,dense));
-  ice=mix(ice,vec3(.34,.62,.71),smoothstep(.58,.88,dense));
-  ice=mix(ice,vec3(.13,.40,.52),smoothstep(.86,1.,dense));
+  ice=mix(ice,vec3(.28,.55,.63),smoothstep(.58,.88,dense));
+  ice=mix(ice,vec3(.09,.32,.42),smoothstep(.86,1.,dense));
   ice=mix(ice,vec3(.845,.87,.89),weather);
   ice*=.88+.22*pit+.08*ridge+.10*(streak.a-.5);
-  ice=mix(ice,vec3(.19,.18,.165)*(.6+.8*grit),ash*.84);
+  ice=mix(ice,vec3(.19,.18,.165)*(.6+.8*grit),ash*.95);
   ice=mix(ice,mix(vec3(.13,.125,.115),vec3(.52,.53,.51),min(1.,pit*grit*1.9)),grime*.9);
   float clean=(1.-ash)*(1.-grime);
   ice*=1.-.20*(1.-smoothstep(.0,.20,above));
@@ -98,15 +98,17 @@ void main(){
   // 透光：逆光时冰的薄边、棱脊和蓝冰面亮成青蓝；阴天也有一点。
   float shell=clamp(rim*1.6+.75*ridge+.45*(1.-smoothstep(.05,.45,above/size)),0.,1.);
   float back=through*through*(.3+.7*sunlight)+.12;
-  lit+=vec3(.04,.34,.44)*daylight*back*shell*(.35+.65*dense)*clean*(1.-weather*.55);
+  lit+=vec3(.055,.39,.46)*daylight*back*shell*(.35+.65*dense)*clean*(1.-weather*.55);
   lit*=1.-.22*hollow*(1.-k.x);
-  lit=mix(lit,sky,(.04+.5*rim)*(.35+.65*k.x)*clean*(1.-weather*.8));
+  // 水线附近有一层薄水膜，朝下的反射取湖水的暗色。
+  vec3 reflection=mix(sky*vec3(.24,.36,.41),sky,smoothstep(-.17,.13,reflectedUp));
+  lit=mix(lit,reflection,(.045+.54*rim+.19*wet)*(.42+.58*k.x+.30*wet)*clean*(1.-weather*.8));
  }else{
   // 搁浅的冰：清冰像玻璃，透出背后的天和黑沙；气泡和风化面发白。
   vec3 D=refract(-V,N,.763);
   // 折射光穿过薄边可见天空，向下落到冰底时透出湿沙。背向天空的断面反射暗滩。
   float edge=clamp(.75*rim+.45*ridge,0.,1.);
-  float bottom=smoothstep(.0,.48,-D.y-.12*above/size);
+  float bottom=smoothstep(-.13,.37,-D.y-.12*above/size);
   vec3 sand=vec3(.053,.051,.05)*(.25+.75*daylight)*(.68+.62*broad.a);
   vec3 behind=mix(horizonColor(normalize(vec3(D.x,abs(D.y)+.05,D.z))),sand,bottom*(1.-edge*.55));
   sky=mix(sky,sand,glass*.78*(1.-smoothstep(-.34,.18,reflectedUp)));
@@ -120,13 +122,13 @@ void main(){
   float depth=size*(.3+.7*facing)*(1.-.58*edge);
   vec3 absorb=exp(-vec3(.34,.10,.07)*depth);
   // 最清的冰像水晶：里面黑得能看见沙，只靠凹面的反光和棱上的亮边显形。
-  lit=behind*absorb*(.78+.21*glass)+mix(vec3(.20,.34,.38),vec3(.065,.12,.15),glass)*daylight*(.55+.5*facing+.9*through*sunlight);
+  lit=behind*absorb*(.78+.21*glass)+mix(vec3(.20,.34,.38),vec3(.037,.08,.094),glass)*daylight*(.55+.5*facing+.9*through*sunlight);
   float dimple=smoothstep(.10,.42,abs(dot(slope,vec3(.9,.7,-1.))));
   lit=mix(lit,horizonColor(normalize(vec3(R.x+slope.x*2.,abs(R.y+slope.y)+.15,R.z+slope.z*2.)))*1.15,dimple*glass*.32);
   lit+=vec3(.55,.60,.62)*daylight*glass*smoothstep(.78,.95,grit)*(.5+.5*facing);
   // 厚冰只在朝天风化面和密集的气泡层泛白。崩口及贴近湿沙的融化带露出深蓝的断面。
   float frost=smoothstep(.24,.82,.35*cracks.r+.39*pit+.26*broad.a+.23*S.y-.46*hollow);
-  float milk=clamp((1.-k.z)*(1.-glass)*(.29+.53*frost)+.31*bubble+.21*smoothstep(.62,.9,pit)+.22*ridge,0.,1.);
+  float milk=clamp((1.-k.z)*(1.-glass)*(.26+.50*frost)+.21*bubble+.17*smoothstep(.62,.9,pit)+.19*ridge,0.,1.);
   milk*=.69+.31*smoothstep(-.25,.22,above/size);
   vec3 rind=mix(vec3(.36,.65,.72),vec3(.81,.86,.87),.73*frost+.27*bubble);
   lit=mix(lit,illuminate(rind,clamp(.45+.55*dot(N,sun),0.,1.),sunlight),milk*.85);
@@ -137,11 +139,13 @@ void main(){
   float bevel=smoothstep(.15,.75,ridge);
   lit=mix(lit,sky,.05+.8*rim+.09*polish*bevel);
   lit+=vec3(.16,.20,.22)*(rim+(.6+.54*polish)*bevel)*daylight;
-  lit*=1.-.25*hollow*(1.-milk);
+  lit*=1.-.32*hollow*(1.-milk);
+  float heel=1.-smoothstep(-.13,.32,above/size+.11*(pit-.5));
+  lit*=1.-heel*(.32+.28*bottom);
  }
- float glint=max(0.,dot(sun,reflect(-V,N)));glint*=glint;glint*=glint;glint*=glint;glint*=glint;
+ float glint=clamp(dot(sun,reflect(-V,N)),0.,1.);glint*=glint;glint*=glint;glint*=glint;glint*=glint;
  float shine=glint*glint;
- lit+=vec3(1.,.94,.84)*(drifting>.5?.17:.87*shine)*shine*daylight*sunlight*(1.-ash)*(1.-cloud*.8);
+ lit+=vec3(1.,.94,.84)*(drifting>.5?.09+.52*shine:1.08*shine)*shine*daylight*sunlight*(1.-ash)*(1.-cloud*.8);
  // 天光、透光和镜面反光叠加后保住冰层高光的细节，避免输出前先截白。
  vec3 bright=max(vec3(0.),lit-.84);
  lit-=bright*bright/(.16+bright);
@@ -719,7 +723,7 @@ export function icebergs(scene, ground, climate) {
       const big = hash(i, 2, 5);
       const r = i >= 620 ? .26 + big ** 2 * .95 : i % 4 ? .08 + big ** 3 * .55 : .34 + big ** 3 * 1.35;
       const tall = .8 + .55 * hash(i, 4, 43);
-      beach.list.push(record(5 + (hash(i, 7, 2) < .5 ? 0 : 1), x, y, height + r * tall * .16,
+      beach.list.push(record(5 + (hash(i, 7, 2) < .5 ? 0 : 1), x, y, height + r * tall * .075,
         [r * (.85 + .6 * hash(i, 3, 41)), r * tall, r * (.7 + .4 * hash(i, 8, 3))],
         [.35 * Math.sin(i), i * 2.4, .3 * Math.cos(i * 1.7)],
         [.3, hash(i, 9, 9) < .12 ? .6 : 0, hash(i, 10, 4) < .16 ? .14 : hash(i, 10, 4) < .84 ? .95 : .55 + .3 * hash(i, 11, 4), hash(i, 5, 77)], hash(i, 6, 23)));
