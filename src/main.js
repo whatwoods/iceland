@@ -239,7 +239,12 @@ async function startGame() {
     road = pavement(scene, ground, jobs, env);
   // 车身和街景先写深度，被它们挡住的路面无需计算车辙和倒影。地形在第 8 层。
   road.mesh.renderOrder = 7;
-  for (const mesh of [land.mesh, land.patch]) terrainDepth(mesh, camera, () => profile === 'high');
+  // 只有低视点座舱和涉水区的遮挡收益抵得上重画网格。
+  terrainDepth(land.mesh, camera, () => {
+    if (profile !== 'high') return false;
+    const p = ford.u.fordCenter.value;
+    return mode === 'cockpit' || (camera.position.x - p.x) ** 2 + (camera.position.z - p.y) ** 2 <= 52 ** 2;
+  });
   land.lowDetail(profile === 'low');
   atmosphere(scene, env);
   const life = roadLife(scene, ground, env, jobs);

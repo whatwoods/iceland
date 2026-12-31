@@ -90,8 +90,6 @@ vec3 riverbed(out vec3 extra){
   return illuminate(c,max(.05,dot(Nd,sun)),visibility);
 }
 
-// 涉水区内已直接写出成品颜色，主函数不再覆盖。
-bool fordDone=false;
 void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cover,out bool water){
   bool giveWay=v.z>1.8&&v.z<1.9;
   if(giveWay)v.z=0.;
@@ -120,7 +118,6 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   float deck=mod(floor(laneData.w*.5),2.);
   bool tunnelFloor=(v.z>.42 && v.z<.46)||(v.z>1.42 && v.z<1.46);
   if(!graded && !tunnelFloor && deck<.5 && v.z>=0. && v.z<1.5 && lat>verge+.095*(aggregate.a-.48))discard;
-  if((abs(v.z)<1.5||earth)&&fordInterior(local,local.y,gl_FragColor)){fordDone=true;return;}
   bool drivable=v.z>=-.4 && v.z<1.5;
   float halfRoad=max(1.,laneData.x),lanes=max(1.,laneData.y);
   float sideSign=laneData.w>=4.?-1.:1.;
@@ -679,22 +676,15 @@ void main(){
     vec3 tint=mix(mix(vec3(.13,.64,.99),vec3(.99,.60,.13),smoothstep(1.,3.5,over)),vec3(.98,.15,.065),smoothstep(3.5,7.,over));
     gl_FragColor=vec4(emitColor(tint),1.);return;
   }
-  bool bed=v.z>1.6&&v.z<1.8,submerged=false;
-  vec2 deltaFord=local.xz-fordCenter;
-  if((bed||v.z< -2.8||(v.z>4.5&&v.z<5.))&&dot(deltaFord,deltaFord)<2704.){
-    float stream=dot(deltaFord,fordAxis);
-    vec2 shore=fordShape(stream,dot(deltaFord,vec2(-fordAxis.y,fordAxis.x)));
-    // 水面完全遮住路基时，fordWater 不再混入岸上底色。
-    submerged=shore.x<shore.y-.4&&abs(stream)<33.&&(!bed||v.x<.23);
-  }
+  bool bed=v.z>1.6&&v.z<1.8;
+  // 提前返回的是最终像素，必须跳过道路的雾和车灯合成。
+  bool fordSurface=v.z<1.5||(v.z>1.8&&v.z<1.9)||(bed&&v.x<.23)||(v.z>4.5&&abs(v.x)<.23);
+  if(fordSurface&&fordInterior(local,local.y,gl_FragColor))return;
   vec3 V=normalize(cameraPosition-local),c,extra;
   float dist=length(cameraPosition-local),cover=0.;
   bool water=true;
-  if(submerged){
-    c=vec3(0.);
-    extra=toScene(vec3(.28))*headLight(local,vec3(0.,1.,0.),0.);
-  }else if(bed)c=riverbed(extra);
-  else{shadeRoad(v,V,dist,c,extra,cover,water);if(fordDone)return;}
+  if(bed)c=riverbed(extra);
+  else shadeRoad(v,V,dist,c,extra,cover,water);
   if(water)c=fordWater(c,local,V);
   c=haze(c,-V,dist*(1.-cover),local.y);
   gl_FragColor=vec4(finishColor(c,extra*airTransmit),1.);
