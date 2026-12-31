@@ -1789,10 +1789,14 @@ async function startGame() {
   });
   perf.level(settings.perf);
   let frameInterval = 0;
+  const tickChannel = new MessageChannel();
+  tickChannel.port1.onmessage = tick;
+  const scheduleTick = () => tickChannel.port2.postMessage(0);
   function waitForGPU() {
     // 空的动画回调可能让浏览器休眠一整个刷新周期。队列满时按近期帧间隔估算下次检查时间。
     const delay = Math.max(1, frameInterval - (performance.now() - previous) - 1);
-    setTimeout(tick, delay);
+    // 用消息结束嵌套定时器链，避免第二次检查被浏览器强制推迟四毫秒。
+    setTimeout(scheduleTick, delay);
   }
   function tick() {
     const free = !document.hidden && settings.frameCap === 'max';
@@ -2028,6 +2032,7 @@ async function startGame() {
     document.body.classList.toggle('film', film.on);
     ui.tick(now, !transferring && ['chase', 'near', 'hood', 'cockpit'].includes(mode));
     generatePeak = Math.max(generatePeak, generateMs);
+    const measureScene = free && profile === 'high' && post.on && ui.screen === 'drive' && !transferring && !postcardSession;
     if (!transferring || (!geo.pending.size && !sites.pending && !jobs.queue.length)) {
       if (transferring) {
         car.endView();
@@ -2129,6 +2134,8 @@ async function startGame() {
     }
     gpu.trace?.('end');
     if (free && !gpu.ready()) waitForGPU();
+    // 不限帧精致档即使队列已空也不等屏幕下一拍，避免把 60 Hz 的等待当成显卡过载。
+    else if (measureScene) setTimeout(scheduleTick, 1);
     else requestAnimationFrame(tick);
   }
   const leave = () => { save(); flushSave(); };
