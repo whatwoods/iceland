@@ -1,4 +1,5 @@
 import { createConvoy } from './convoy.js';
+import { terrainDepth } from './render/terrain-depth.js';
 import { createPost } from './render/index.js';
 import './compat.js';
 import { cameraRange } from './world/camera-fade.js';
@@ -238,6 +239,7 @@ async function startGame() {
     road = pavement(scene, ground, jobs, env);
   // 车身和街景先写深度，被它们挡住的路面无需计算车辙和倒影。地形在第 8 层。
   road.mesh.renderOrder = 7;
+  for (const mesh of [land.mesh, land.patch]) terrainDepth(mesh, camera, () => profile === 'high');
   land.lowDetail(profile === 'low');
   atmosphere(scene, env);
   const life = roadLife(scene, ground, env, jobs);
@@ -490,11 +492,14 @@ async function startGame() {
     const tier = profiles[profile].detail;
     env.u.detailLevel.value = tier;
     land.update(car.x, car.y, ox, oy, car.heading);
+    gpu.trace?.('terrain');
     const roadStart = performance.now();
     road.update(car.x, car.y, ox, oy, car.h, car.heading, car.wheels[0], car.body.visible || mode === 'hood' || mode === 'cockpit', car.speed, car);
+    gpu.trace?.('road');
     sceneryLevel.value = boot || transferring || settings.quality !== 'auto' ? tier
       : sceneryStep(sceneryLevel.value, tier, Math.min(.075,dt));
     scenery.update(car.x, car.y, ox, oy, tier);
+    gpu.trace?.('town');
     generateMs += performance.now() - roadStart;
     const active = mode !== 'surface';
     scene.fog.density = env.u.mist.value * 0.83;
@@ -505,12 +510,15 @@ async function startGame() {
     );
     env.u.movingClouds.value = +(effects.cloudShadows && tier > 0);
     detail.update(car.x, car.y, ox, oy, tier, active, effects.groundCover, boot || transferring || (fixedClock && !auto && Math.abs(car.speed) < .01));
+    gpu.trace?.('cover');
     life.render(car, ox, oy, postcardSession ? 0 : dt, tier, active, env.season(), 0);
 
+    gpu.trace?.('traffic');
     // 流畅档先交付车辆和道路，再把附近地标加入分帧生成队列。
     if (!boot || profile !== 'low') sites.update(car.x, car.y, ox, oy, tier, active);
     bergs(car.x, car.y, ox, oy, active, boot || transferring ? 0 : Math.min(.075, dt));
     steam(car.x, car.y, ox, oy, active);
+    gpu.trace?.('sites');
     const wet = car.water > 0.025;
     car.finish.wetBody.value = wet
       ? 1
@@ -616,19 +624,21 @@ async function startGame() {
       (mode === 'photo' && alt < 32 && scenery.hasBuildings));
   }
   const shadowAt = new T.Vector3(), shadowDir = new T.Vector3(), shadowView = new T.Quaternion();
-  let shadowRevision = -1, shadowMoving = false, animalShadow = false, rivalShadow = false;
+  let shadowRevision = -1, shadowMoving = false, hadAnimal = false, animalShadow = false, rivalShadow = false;
   function updateSunlight(phase = 0) {
     scene.updateMatrixWorld();
     // 玩家车影单独跟车。其余近影只在静态路段短暂复用，最后一个动态物体离开也要清图。
-    const moving = !!(rivalShadow || roadside?.scene || convoy?.visibleCars.length || animalShadow);
+    const moving = !!(rivalShadow || roadside?.scene || convoy?.visibleCars.length);
     const dir = env.u.keyDir.value;
     renderer.shadowMap.needsUpdate = !!env.u.nearShadow.value && (moving || shadowMoving ||
-      shadowRevision !== scenery.revision || phase % (scenery.hasWoodland ? 2 : 6) === 0 ||
+      shadowRevision !== scenery.revision || animalShadow !== hadAnimal ||
+      ((animalShadow || scenery.hasWoodland) && (phase % 2 === 0 || dtMs > 25)) ||
       shadowAt.distanceToSquared(car.body.position) > 2.25 || shadowDir.distanceToSquared(dir) > .000001 ||
       Math.abs(shadowView.dot(camera.quaternion)) < .9998);
     if (renderer.shadowMap.needsUpdate) {
       shadowRevision = scenery.revision;
       shadowMoving = moving;
+      hadAnimal = animalShadow;
       shadowAt.copy(car.body.position);
       shadowDir.copy(dir);
       shadowView.copy(camera.quaternion);
@@ -677,10 +687,20 @@ async function startGame() {
     return highLevel * highLevel * (3 - 2 * highLevel);
   }
   let reflectionFrame = 0;
-  function wetPass(refresh) {
+  const wetAt = new T.Vector3(Infinity, 0, 0), wetView = new T.Quaternion();
+  let wetNext = 0;
+  function wetPass(refresh, now) {
     const show = car.body.visible;
     markCars(car, litCars, ox, oy, camera.position, show || mode === 'hood' || mode === 'cockpit');
-    const hit = car.hit, on = profile !== 'low' && hit && env.u.wetness.value > .12 && env.u.winter.value < .5 && car.surface < 2 && !hit.s.edge.attr[5];
+    const hit = car.hit, on = effects.reflection && profile !== 'low' && hit && env.u.wetness.value > .12 && env.u.winter.value < .5 && car.surface < 2 && !hit.s.edge.attr[5];
+    // 镜像矩阵随纹理保存。低速直行复用，急转、换镜头和纵坡变化立即刷新。
+    refresh = transferring || !env.u.roadMirrorOn.value || (refresh && now >= wetNext) ||
+      wetAt.distanceToSquared(camera.position) > 1.44 || Math.abs(wetView.dot(camera.quaternion)) < .99995;
+    if (on && refresh) {
+      wetNext = now + 28;
+      wetAt.copy(camera.position);
+      wetView.copy(camera.quaternion);
+    }
     let slope = 0, tx = 0, tz = -1, h = car.h;
     if (on) {
       const s = hit.s, dt = Math.min(.5, 6 / s.len), a = Math.max(0, hit.t - dt), b = Math.min(1, hit.t + dt);
@@ -696,7 +716,11 @@ async function startGame() {
   function renderWorld(still = 0) {
     terrainGrid(profile === 'low');
     detail.cull(camera);
-    post.render(scene, camera, car.body, { dt: Math.min(.1, dtMs / 1000), time: performance.now() / 1000, daylight: env.u.daylight.value, still, sun });
+    gpu.trace?.('cull');
+    post.render(scene, camera, car.body, { dt: Math.min(.1, dtMs / 1000), time: performance.now() / 1000, daylight: env.u.daylight.value, still, sun,
+      sunlight: 1 - T.MathUtils.smoothstep(env.u.cloud.value, .45, .95),
+      photo: mode === 'photo' && settings.sharp !== 'high',
+      shutter: mode === 'photo' ? 0 : .13 * settings.shake * T.MathUtils.smoothstep(Math.abs(car.speed), 12, 33) });
   }
   function stats() {
     const [lat, lon] = unproject(car.x, car.y),
@@ -1752,19 +1776,24 @@ async function startGame() {
   });
   perf.level(settings.perf);
   function tick(now) {
+    if (!gpu.ready()) return void requestAnimationFrame(tick);
     if (settings.frameCap !== 'max') {
       const beat = 1000 / +settings.frameCap;
       if (now < frameDue - 2) return void requestAnimationFrame(tick);
       frameDue = Math.max(frameDue + beat, now);
     }
     const tickAt = performance.now();
+    gpu.trace?.('start', tickAt, now);
     dtMs = previous ? now - previous : 0;
     previous = now;
     const dt = Math.min(0.09, dtMs / 1000);
     const generationStart = performance.now();
     geo.stream(car.x, car.y);
     ground.update(car.x, car.y);
-    jobs.run(travelBudget(car.speed,dt));
+    gpu.trace?.('stream');
+    // 长帧后不把积压一次补完，给最后一段不可拆开的生成工作留余量。
+    jobs.run(Math.min(1.6, travelBudget(car.speed, dt)));
+    gpu.trace?.('jobs', jobs.totals);
     generateMs = performance.now() - generationStart;
     // 加速验收时限制跨瓦片的积压，画面里的常驻生成任务不能挡住赛事时钟。
     const streamingRace = game.race && playRate > 1 && geo.pending.size > 9;
@@ -1793,6 +1822,7 @@ async function startGame() {
       game.screen.rewind(rewind.back, rewind.left);
       if (stop) stopRewind();
     }
+    gpu.trace?.('input');
     const physicsAt = performance.now();
     let simulatedTime = 0;
     while (accumulator >= STEP) {
@@ -1868,6 +1898,7 @@ async function startGame() {
       }
       accumulator -= STEP;
     }
+    gpu.trace?.('physics');
     timings.physicsMs=performance.now()-physicsAt;
     if (!postcardSession && nav && !drive && !game.race && !rewind.on && simulatedTime > 0) {
       follow(nav, car.x, car.y);
@@ -1944,12 +1975,13 @@ async function startGame() {
     const frozen = ui.screen === 'pause' || ui.screen === 'map' ||
       (ui.screen === 'shell' && document.body.classList.contains('opaque'));
     if (!frozen || snap || transferring || postcardSession || geo.pending.size || sites.pending || jobs.queue.length) restingFrames = 0;
-    else if (++restingFrames > 4) {
+    else if (++restingFrames > 8) {
       ui.tick(now);
       frameCount++;
       requestAnimationFrame(tick);
       return;
     }
+    gpu.trace?.('game');
     const remainder = Math.min(STEP, accumulator);
     const raceOffset = !rewind.on && race ? race.viewOffset(remainder, STEP) : 0;
     car.beginView(remainder / STEP);
@@ -1964,6 +1996,7 @@ async function startGame() {
     }
     // 轮辋跟模拟时间转动。暂停时停，倒带时按实际退回的秒数反转。
     updateView(game.race && auto ? dt * playRate : dt, simulatedTime, ui.screen === 'drive' ? wheelTime : 0, raceOffset);
+    gpu.trace?.('view');
     if (frameCount % 4 === 0 && !postcardSession) game.draw(), roadside.draw();
     if (frameCount % 20 === 0) paintAccent(car.bodyCoat.value.getHex());
     document.body.classList.toggle('film', film.on);
@@ -1979,16 +2012,20 @@ async function startGame() {
       }
       // 车库等不透明页面盖住世界时，省掉整帧世界渲染
       if (!document.body.classList.contains('opaque')) {
+        gpu.trace?.('ui');
         const drawAt = performance.now();
         gpu.begin();
-        // 只数实际画出的帧。偶数帧更新湿路和静态近影，奇数帧错开水面与车漆。
-        const phase = reflectionFrame++ % 24;
+        // 偶数帧分给湿路和近影，奇数帧错开水面与车漆。
+        const cycle = reflectionFrame++ % 72, phase = cycle % 24;
         updateSunlight(phase);
+        gpu.trace?.('shadows');
         // 倒影共用后视镜网格，局部地形补丁照常绘制。
         terrainGrid(true);
-        reflections.update(car.body, streetReflection(), transferring, phase);
+        // 停车时探针仍按整轮更新六面，避免固定跳帧饿死其中一面。
+        const parked = Math.abs(car.speed) < .3 && mode !== 'photo';
+        reflections.update(car.body, streetReflection(), transferring, parked && cycle >= 24 ? 0 : phase);
         rearGlass(car, camera, profile === 'high' && post.on && effects.reflection && mode === 'cockpit', performance.now(), transferring);
-        wetPass(transferring || phase % 2 === 0);
+        wetPass(phase % 2 === 0, now);
         mirror(
           camera,
           car.x,
@@ -1996,7 +2033,9 @@ async function startGame() {
           profile === 'high' && effects.reflection && mode !== 'surface',
           transferring || phase % 6 === 3,
         );
+        gpu.trace?.('mirrors');
         renderWorld();
+        gpu.trace?.('render', renderWorld);
         gpu.end();
         submitMs = performance.now() - drawAt;
       }
@@ -2058,6 +2097,7 @@ async function startGame() {
         ' draw';
       debugAt = now;
     }
+    gpu.trace?.('end');
     requestAnimationFrame(tick);
   }
   const leave = () => { save(); flushSave(); };
@@ -2159,6 +2199,7 @@ async function startGame() {
     vehicle: () => car,
     car: (target) => switchCar(target),
     event: (key) => game.start(key, true),
+    traceFrame(mark) { gpu.trace = mark; },
     gpuFrames: gpu.request,
     traffic: () => life.nearby(car),
     save,
