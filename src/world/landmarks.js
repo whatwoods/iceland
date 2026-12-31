@@ -715,7 +715,7 @@ export function* makeSite(s, level, geo, model, ground) {
 // 各瀑布水雾：落点处的宽、向下游的长、离落点前移多少、雾头高度、浓度（米）。
 const sprays = {
   skogafoss: { width: 55, length: 28, out: 5, height: 9.5, strength: .44, mode: 1 },
-  seljalandsfoss: { width: 18, length: 32, out: 4, height: 13, strength: .85 },
+  seljalandsfoss: { width: 32, length: 25, out: 6, height: 13.5, strength: .76, lift: -.5, mode: -1 },
   gullfoss: { width: 94, length: 14, out: 10, height: 12.6, strength: 1.19, lift: 9, mode: -1 },
   kirkjufellsfoss: { width: 17, length: 8, out: -1, height: 1.92, strength: .39, lift: 1.37 },
   svartifoss: { width: 6, length: 10, out: -8, height: 4, strength: .7 },
@@ -949,7 +949,7 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
                 return;
               }
               if (!slot.mesh) {
-                const river = s.id === 'gullfoss' || s.id === 'skogafoss' || s.id === 'dettifoss' || s.id === 'fjadrargljufur';
+                const river = s.id === 'seljalandsfoss' || s.id === 'gullfoss' || s.id === 'skogafoss' || s.id === 'dettifoss' || s.id === 'fjadrargljufur';
                 const solid = s.type === 'sea_stack' ? stacks : s.type === 'columns' ? columns : slot.paint || material;
                 const cascade = s.id === 'kirkjufellsfoss';
                 slot.mesh = new T.Mesh(asset.geometry, river ? plunge : cascade ? [fell, plunge[1]] : [solid, water]);

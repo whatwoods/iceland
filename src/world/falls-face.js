@@ -62,6 +62,26 @@ export function plungeMaterials({ uniforms, vertexShader }) {
       float kind=floor(st.z+.5);
       vec3 shade=c*.72;
       if(kind==88.||kind==83.)shade=plungeWall(N,kind==88.);
+      else if(kind==82.){
+        vec2 face=vec2(local.x+.36*local.z,local.y);
+        vec2 veil=texture(field,face*vec2(.041,.012)).ar;
+        float seep=smoothstep(.19,.8,veil.x+.27*c.b);
+        float shadeEdge=1.-smoothstep(.77,.97,st.y+.21*(veil.y-.5));
+        vec3 stone=plungeWall(N,false)*vec3(.59,.64,.66);
+        float leaf=rockTap(3.,face*.146).g;
+        float moss=smoothstep(.78,1.04,st.y+.36*(veil.x-.39)+.28*(leaf-.35)+.15*max(N.y,0.));
+        vec3 carpet=mix(vec3(.112,.18,.079),vec3(.32,.364,.164),leaf);
+        shade=mix(stone*(1.-.27*seep),carpet*(.7+.5*veil.y),moss);
+        vec3 R=reflect(ray/dist,N);
+        float sheen=seep*shadeEdge*(1.-moss)*(.28+.72*smoothstep(-.26,.42,R.y));
+        // 悬檐下收不到直射光，渗水处仍反射谷口的天光。
+        float recess=(1.-smoothstep(.27,.81,st.y))*(1.-smoothstep(22.,54.,abs(local.x)));
+        shade*=(.59+.41*c.r)*(1.-.51*recess);
+        shade+=vec3(.112,.152,.196)*sheen*(.51+.49*smoothstep(.06,.51,R.y));
+      }
+      else if(kind==10.){
+        shade=vec3(.55,.48,.376)*(.58+rockTap(2.,local.xz*.67).r);
+      }
       else if(kind==87.)shade=plungeWall(N,false)*mix(.24,.87,smoothstep(1.,28.,local.y));
       else if(kind==80.||abs(st.z-${gorgeRim})<.01)shade=ravine(N,ray/dist);
       else if(kind==89.)shade=wetShore(N,ray/dist,false);
@@ -88,7 +108,11 @@ export function plungeMaterials({ uniforms, vertexShader }) {
       float dist=length(ray),sunshine=localSunlight(p);
       float edge=min(st.x,1.-st.x);
       vec4 seen;
-      if(st.z<48.){
+      if(st.z<48.&&abs(c.r-.4)<.01){
+        vec3 world=p+vec3(siteOrigin.x,0.,-siteOrigin.y);
+        seen.rgb=creekWater(world,-ray/dist,vec2(0.,1.),.05+1.1*smoothstep(0.,.33,edge),.08,0.,sunshine,dist);
+        seen.a=smoothstep(0.,.18,edge)*smoothstep(0.,.06,st.y);
+      }else if(st.z<48.){
         // 德蒂瀑布下游含沙，白沫沿水流渐稀，普通溪流仍能透见河床。
         float silt=step(.8,c.r);
         vec2 q=local.xz*vec2(.043,.025)-vec2(0.,seconds*.089);
@@ -116,6 +140,12 @@ export function plungeMaterials({ uniforms, vertexShader }) {
           seen.rgb*=.92+.29*crest+.25*foam;
           seen.a=max(seen.a,smoothstep(.0,.055,edge)*.97);
         }
+      }else if(abs(st.z-94.)<.5){
+        vec2 ripple=texture(field,local.xz*.082+vec2(0.,seconds*.064)).ra-.5;
+        float wake=sampleCell(waterAtlas,vec2(1,0),local.xz*.21+.13*ripple).g;
+        float mirror=1.-smoothstep(3.,9.,abs(local.x+3.*ripple.r));
+        vec3 water=mix(vec3(.105,.18,.18),vec3(.56,.626,.63),mirror*(.6+.7*ripple.y));
+        seen=vec4(illuminate(water*(.75+.55*wake),.65,sunshine),1.-smoothstep(.68,.99,st.y));
       }else if(st.z>95.5){
         seen=rapidsWater(c,normalize(n),-ray/dist,sunshine);
       }else{

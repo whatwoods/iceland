@@ -384,18 +384,18 @@ export function seljalandsfoss(m, s, fine, groundAt) {
     [31, 3, h + 3.5, 48, -58, 11, 1], [48, 6, h + 1.5, 66, -56, 6, 4], [68, 5, h + 3, 92, -56, 1, 9],
     [88, 5, h + 1, 134, -46, 0, 12], [104, 14, h - 8, 140, 0, 0, 9], [122, 34, h - 28, 146, 30, 0, 2],
   ]);
-  const { face } = cliff(m, groundAt, [...left, ...right], { fine, seed: 31, fall: 9, undercut: [.48, .90] });
+  const { face } = cliff(m, groundAt, [...left, ...right], { fine, seed: 31, fall: 9, wall: 82, undercut: [.48, .90] });
   apron(m, face, groundAt, { from: .04, to: .96, height: 6.5, reach: 30, clear: 32, seed: 5, fine });
   const lip = (width, shift, back) => (u) => {
     const x = shift + (u - .5) * width;
     return [x, h + .3 * fbm(x * .4, 2), .5 - back + .5 * fbm(x * .3, 8)];
   };
-  sheet(m, lip(11, 0, 0), { drop: h - .4, fine, throwOut: 4.4, spread: .48, volume: 1 });
+  sheet(m, lip(11, 0, 0), { drop: h - .4, fine, layers: 2, throwOut: 4.4, spread: .48, volume: 1 });
   // 主瀑两侧拖着几缕细水，左边三十米外另有一股。
   sheet(m, lip(2.2, -7.6, .3), { drop: h - .4, fine, layers: 1, throwOut: 2.4, spread: .5, volume: .42 });
   sheet(m, lip(3.6, -31, -1.6), { drop: h - .4, fine, layers: 2, throwOut: 1.8, spread: .42, volume: .68 });
   sheet(m, lip(1.5, -39, -1.8), { drop: h - .4, fine, layers: 1, throwOut: 1.3, spread: .6, volume: .36 });
-  if (fine) trail(m, groundAt, [[-44, 150], [-37, 100], [-34, 62], [-33.5, 34], [-31.5, 15], [-26, 2], [-18, -6], [-8, -9.8], [3, -10.4], [14, -9], [23, -5], [29, 2], [32, 12], [31, 28], [25, 46]], { rail: 1 });
+  trail(m, groundAt, [[-44, 150], [-37, 100], [-34, 62], [-33.5, 34], [-31.5, 15], [-26, 2], [-18, -6], [-8, -9.8], [3, -10.4], [14, -9], [23, -5], [29, 2], [32, 12], [31, 28], [25, 46]], { width: 2.85, lift: .23, rail: 1, fine });
   // 檐下的内坡是长着苔草的乱石，一直铺进内壁脚下。
   m.grid(fine ? 80 : 30, fine ? 12 : 5, (u, v) => {
     const x = (u - .5) * 68, front = -11 + 9 * ease(16, 33, Math.abs(x)), z = front - v * (15 - 6 * ease(20, 34, Math.abs(x)));
