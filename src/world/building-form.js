@@ -701,6 +701,36 @@ export function drawBuilding(row, ctx, kindOnly = false) {
     put = add;
     return where === 'old' ? end : 0;
   }
+  // 轻件随门廊成组入队，不挤占有碰撞的栏柱，也不挡入户路和预留车位。
+  if (near && tier && kind === 1 && !splitWing && frontSpan > 5.4) {
+    const parts = [];
+    put = (...args) => parts.push(args);
+    const side = seed % 2 ? 1 : -1;
+    if (seed % 5 !== 2 && offRoad(side*1.31, .28, .41)) {
+      const u = side*1.31, h = z + 1.34;
+      frontage(u, .096, h, .357, .428, .185, seed % 3 ? 0x39484a : 0x80423a);
+      frontage(u, .106, h+.21, .39, .043, .228, 0x272e2f);
+      frontage(u, .192, h+.087, .274, .045, .025, 0x191d1b);
+      frontage(u, .192, h-.047, .165, .049, .018, 0xd5cdb8);
+    }
+    if (seed % 4 === 1 && frontSpan > 8 && clearance > 6 && clearYard(3.4, frontSpan)) {
+      const u = 1.62-frontSpan*.5, out = 2.86;
+      const left = floorAt(u-.94,out), right = floorAt(u+.94,out);
+      const h = (left+right)*.5+1.53;
+      if (Math.abs(left-right)<.25 && offRoad(u,out,2.06)) {
+        for (const end of [-1,1]) {
+          const base = end<0 ? left : right;
+          frontage(u+end*.94,out,(base+h)/2-.05,.048,h-base+.10,.048,0x747975);
+          frontage(u+end*.94,out,h,.054,.05,.75,0x747975);
+        }
+        for (const line of [-.29,0,.29]) frontage(u,out+line,h,1.9,.015,.016,0x686f6b);
+        frontage(u-.42,out+.29,h-.32,.59,.658,.045,0xb8b6ad);
+        frontage(u+.29,out,h-.24,.48,.495,.041,0x627783);
+      }
+    }
+    if (parts.length) ctx.trim.push(parts);
+    put = add;
+  }
   if (garden) {
     const rise = z + .22 - floorAt(0, 1.35);
     const steps = clamp(Math.round(rise / .17), 1, 5);

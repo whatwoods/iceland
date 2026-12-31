@@ -339,7 +339,8 @@ export function buildingMaterial(climate, maps) {
           float blindLevel=mix(.98,-.47,fract(family*7.31));
           float blind=smoothstep(blindLevel-.016,blindLevel+.016,room.y)*step(.66,family)*float(!shed&&!greenhouse&&!display);
           float fold=inner.x-.085*sight.x;
-          float curtain=smoothstep(.41+.35*family,.52+.35*family+aa,abs(fold/hole.x+.065*sin(2.6*inner.y+seed*6.)))
+          float drawBack=home?.19+.56*family:.41+.35*family;
+          float curtain=smoothstep(drawBack,drawBack+.075+aa,abs(fold/hole.x+.065*sin(2.6*inner.y+seed*6.)))
             *step(.21,fract(family*9.3))*float(!display&&!shed&&!greenhouse);
           vec3 deep=roomColor;
           vec2 clothX=dFdx(inner)*.09,clothY=dFdy(inner)*.09;
@@ -386,7 +387,7 @@ export function buildingMaterial(climate, maps) {
           }
           // 白天屋里比外面暗得多，只有贴着玻璃的窗帘接得到天光。
           float veil=max(blind,curtain);
-          vec3 seen=mix(deep*.27,roomColor*.39,veil);
+          vec3 seen=mix(deep*.27,roomColor*(home?.54:.39),veil);
           // 玻璃与木压条之间的密封条只在近景分辨得出。
           vec2 lip=sash-abs(inner)-(joinery?.052:.042);
           float seal=1.-smoothstep(.012-aa,.012+aa,min(lip.x,lip.y));
