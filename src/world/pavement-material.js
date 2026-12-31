@@ -447,24 +447,26 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
         float s0=texture2D(field,along*vec2(.024,.116)).a,s1=texture2D(field,along*vec2(.125,.41)+.61).a;
         float streak=smoothstep(.36,.74,s0*.65+s1*.45);
         float patch_=smoothstep(.3,.7,.60*repair+.40*shoulder);
-        // 整条路压着一层白雪和冰，只有轮迹磨出深色，轮迹里还拖着细雪丝。
-        float gap=wheelGap+.022*(s0-.5)+.022*(aggregate.a-.5)+.014*(chips-.5);
-        float wheels=wear*(1.-smoothstep(.039,.083+.031*s1,gap));
+        // 雪泥从湿亮的辙底过渡到压实雪，远处把小于像素的雪块并入过渡带。
+        float aa=min(.065,.52*roadWidth*halfRoad/3.3);
+        float gap=wheelGap+.018*(s0-.5)+.012*(chips-.5);
+        float wheels=wear*(1.-smoothstep(.012,.119+.018*s1+aa,gap));
         float drift=smoothstep(.33,.70,.30*shoulder+.28*s1+.21*s0+.21*patch_+.10*(aggregate.a-.5));
-        wheels*=(.94-.34*drift)*(1.-.23*smoothstep(38.,210.,dist));
+        wheels*=(.94-.27*drift)*(1.-.23*smoothstep(38.,210.,dist));
         float packed_=clamp(.90+.07*streak+.07*patch_+.10*(aggregate.a-.5),0.,1.);
-        cover_=max(cover_,mix(packed_,.10+.42*smoothstep(.55,.9,s1*.6+streak*.5),wheels*(.90+.10*patch_))*snowing);
-        // 大雪封住柏油后，仍可从压实程度看出车辙。路口的交叉轮迹压低整片雪面的反光。
-        float rut=(.38*rs.w+.62*wheels)*(.88-.24*drift+.20*(crust.r-.5));
-        packedSnow=mix(packedSnow,vec3(.47,.52,.56),rut);
+        float slush=.43+.24*drift+.14*(crust.r-.5)+.09*(chips-.5);
+        float blanket=mix(packed_,slush,wheels);
+        cover_=max(cover_,blanket*snowing);
+        float rut=(.26*rs.w+.74*wheels)*(.91-.21*drift);
+        vec3 wetSnow=vec3(.55,.573,.582)*(.94+.29*(crust.a-.5)+.25*grain);
+        packedSnow=mix(packedSnow,wetSnow,rut);
         packedSnow*=vec3(.85,.867,.90)+.13*(streak-.5)-.09*(1.-wear);
-        // 雪辙的唇边有被轮胎推出的雪块，内侧在低阳光下留一条细阴影。
-        float rim=gap-.098-.015*(s1-.5);
-        float lump=wear*(1.-smoothstep(.003,.046,abs(rim)))*(1.-smoothstep(.025,.14,pixel));
+        float rim=gap-.111-.024*(s1-.5);
+        float lump=wear*(1.-smoothstep(.003,.054+aa,abs(rim)))*(1.-smoothstep(.035,.19,pixel));
         float face=sign(q.x-laneCenter)*sign(fromLane-.76)*sideSign;
         float sunward=face*dot(across,sun);
-        float pile=lump*(.85+.65*(aggregate.a-.5)+.65*(crust.a-.5));
-        packedSnow*=.96+.15*(aggregate.a-.5)+(.16+.26*sunward*clamp(rim*52.,-1.,1.))*pile;
+        float pile=lump*(.70+.42*(aggregate.a-.5)+.65*(crust.a-.5));
+        packedSnow*=.96+.15*(aggregate.a-.5)+(.108+.20*sunward*clamp(rim*38.,-1.,1.))*pile;
         cover_=mix(cover_,1.,clamp(pile*snowing,0.,1.));
       }
       // 院落尽头没有贯通的车辙。压实的车道逐渐被与田野同色的新雪掩埋。
