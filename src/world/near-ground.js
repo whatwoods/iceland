@@ -140,7 +140,7 @@ export function nearGround(scene, ground, climate, jobs) {
   const patches = [false, true].map((dense) => coverPatch(root, ground, climate, jobs, dense, map));
   const stones = solidStones(root, climate);
   const lavaRocks = lavaField(root, ground, climate, jobs, cleared);
-  const dunes = hummocks(root, ground, climate, jobs);
+  const dunes = hummocks(root, ground, climate, jobs, map);
   // 草、石和土丘使用实例坐标，分区移动也不改变节点的局部变换。
   root.traverse(node => { node.matrixAutoUpdate = false; });
   const projection = new T.Matrix4(), frustum = new T.Frustum();
@@ -434,7 +434,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
         // 种类：草地按地块在三种草形间换，迎风坡让给石楠，湿地是莎草，林下是矮桦和灰柳。
         let kind = -1, size = 1;
         cover[0] = cover[1] = cover[2] = cover[3] = 0;
-        if (lupin > pick && !worked && !native && !lava && type !== 5 && (type !== 4 || lupin > .5)) {
+        if (lupin > pick && !worked && !native && !lava && type !== 5 && (type !== 4 || lupin > .5 && pick < .12*lupin)) {
           kind = 0;
           cover[0] = plant.lupin; cover[1] = type === 4 ? -1 : plant.grass;
           cover[2] = type === 4 ? .55 : .43 - .23*patch;

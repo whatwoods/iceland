@@ -4,6 +4,7 @@ import { uploadInstances } from './planting-window.js';
 import { tideFlat } from './stokksnes.js';
 import * as T from 'three';
 import { airGLSL, shadowGLSL } from './climate.js';
+import { snowLightGLSL } from './frozen-ground.js';
 import { localSunlightGLSL } from './sunlight.js';
 import { hash } from './meadow-plants.js';
 import { project } from './projection.js';
@@ -31,27 +32,49 @@ function clump(seed, fine) {
         index.push(p + j, p + turns + n, p + turns + j, p + j, p + n, p + turns + n);
       }
     }
-  for (let i = 0; i < tone.length; ++i) blade.push(0,0);
-  // 草叶：细长、向外散开、尖端下垂。
-  const blades = fine ? 150 : 60;
-  for (let b = 0; b < blades; b++) {
-    const a = hash(b, seed, 3) * 6.283, d = hash(b, seed, 5) ** .7 * .55;
-    const x = Math.cos(a) * d, z = Math.sin(a) * d, y = .38 * (1 - d * d);
-    const out = d * 1.1 + .15 + .3 * hash(b, seed, 7), high = .55 + .75 * hash(b, seed, 9);
-    const dx = Math.cos(a), dz = Math.sin(a), w = .011, t = hash(b, seed, 11);
-    const low = vertex(x - dz * w, y, z + dx * w, t * .3), low2 = vertex(x + dz * w, y, z - dx * w, t * .3);
-    const mid = vertex(x + dx * out * .35 - dz * w, y + high * .75, z + dz * out * .35 + dx * w, .45 + t * .3);
-    const mid2 = vertex(x + dx * out * .35 + dz * w, y + high * .75, z + dz * out * .35 - dx * w, .45 + t * .3);
-    const tip = vertex(x + dx * out, y + high * (.75 + .25 * hash(b, seed, 13)), z + dz * out, .7 + t * .3);
-    const k = b < 60 ? 1.5 : -1;
-    const u = dz*w*k, v = -dx*w*k;
-    blade.push(-u,-v,u,v,-u,-v,u,v,0,0);
-    index.push(low, low2, mid2, low, mid2, mid, mid, mid2, tip);
+  for (let i = 0; i < tone.length; ++i) blade.push(0,0,0);
+  // 前六片贯穿近远景。叶根沿沙丘高程错开，外圈叶更低、更斜。
+  const uv = new Array(tone.length * 2).fill(0);
+  for (let i = 0; i < (fine ? 19 : 6); i++) {
+    const a = i * 2.4 + seed, r = .42 * hash(i,seed,1) ** .6;
+    const x = Math.cos(a)*r, z = Math.sin(a)*r, y = .26 - .69*r*r;
+    const angle = a + hash(i,seed,2)*2, w = .24 + .21*hash(i,seed,3);
+    const h = (.53 + .41*hash(i,seed,4))*(1.1 - .65*r);
+    const start = tone.length;
+    for (const t of [0,1]) for (const side of [-1,1]) {
+      const width = side*w*(.76+.24*t);
+      const u = width*Math.cos(angle), v = width*Math.sin(angle);
+      const tilt = t*h*.105*side;
+      vertex(x+u+t*(.09+x*.39), y+t*h+tilt, z+v+t*z*.51, hash(i,seed,8));
+      if (i<6) blade.push(0,0,0);
+      else blade.push(u,tilt,v);
+      uv.push((1+side)/2,t);
+    }
+    index.push(start,start+1,start+2,start+1,start+3,start+2);
+  }
+  // 独立长叶挑出草冠，和近景补片一起收成零宽。
+  if (fine) for (let i = 0; i < 64; i++) {
+    const angle = i*2.4 + seed, dx = Math.cos(angle), dz = Math.sin(angle);
+    const r = .37*hash(i,seed,35), h = .42+.60*hash(i,seed,36)-.41*r;
+    const spread = Math.min(.14+.41*hash(i,seed,37), .89*h);
+    const start = tone.length;
+    for (const t of [0,.48,.8,1]) {
+      const reach = r+spread*t*t, y = .26-.62*r*r+h*t-.56*spread*t*t*t;
+      for (const side of [-1,1]) {
+        const w = side*.006*(1.-t*t);
+        vertex(dx*reach-dz*w+.11*t,y,dz*reach+dx*w,hash(i,seed,38));
+        blade.push(-dz*w,0,dx*w);
+        uv.push(-1,t);
+      }
+      const k = tone.length-4;
+      if (k>=start) index.push(k,k+1,k+2,k+1,k+3,k+2);
+    }
   }
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
   g.setAttribute('tone', new T.Float32BufferAttribute(tone, 1));
-  g.setAttribute('bladeWidth', new T.Float32BufferAttribute(blade, 2));
+  g.setAttribute('bladeWidth', new T.Float32BufferAttribute(blade, 3));
   g.setIndex(index);
   return g;
 }
@@ -59,28 +82,42 @@ function clump(seed, fine) {
 const vertexShader = `
 attribute float tone;
 attribute vec2 phase;
-attribute vec2 bladeWidth;
-uniform float seconds,wind,duneRange;
+attribute vec3 bladeWidth;
+uniform float seconds,wind,duneRange,winter;
 uniform vec2 gravelEye;
-varying vec3 pos;varying float shade;
+varying vec3 pos;varying float shade;varying vec4 plantUV;
 void main(){
  vec3 p=position;
  float d=length(instanceMatrix[3].xz-gravelEye);
- // 前六十片叶与远模共用，剩余的逐渐收窄到零宽，保持风相位与总叶面积。
- p.xz+=smoothstep(27.,46.,d)*bladeWidth;
- float sway=sin(seconds*2.1+phase.x)*(.03+.10*wind);
- p.x+=sway*max(0.,tone)*max(0.,tone);
+ float habit=fract(phase.x*4.71);
+ bool shrub=habit>.84;
+ float pad=1.-smoothstep(.14,.35,habit);
+ plantUV=vec4(uv,shrub?6.:tone>.29?7.:tone>.14?2.:0.,pad);
+ if(tone>=0.){
+   if(uv.x<0.&&(shrub||winter>.5||pad>.45)){gl_Position=vec4(2.,2.,2.,1.);return;}
+   p-=smoothstep(27.,46.,d)*bladeWidth;
+   float flex=uv.y*uv.y*(shrub?.23:1.);
+   p.x+=flex*sin(seconds*1.7+phase.x+p.z)*(.025+.11*wind);
+   p.y*=1.-.64*pad;
+   p.y*=1.-uv.y*(.18*winter+.13*float(shrub));
+   p.xz*=1.-.52*pad;
+   if(winter>.5){
+     if(tone<.47&&!shrub){gl_Position=vec4(2.,2.,2.,1.);return;}
+     plantUV.z=shrub?9.:8.;
+   }
+ }
  p*=min(phase.y,1.-smoothstep(duneRange*.65,duneRange,d));
  vec4 w=modelMatrix*(instanceMatrix*vec4(p,1.));pos=w.xyz;shade=tone;
  gl_Position=projectionMatrix*viewMatrix*w;}`;
 
-const fragmentShader = airGLSL + shadowGLSL + localSunlightGLSL + `
-uniform vec2 groundCycle;
-varying vec3 pos;varying float shade;
+const fragmentShader = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + `
+uniform vec2 groundCycle;uniform highp sampler2DArray meadowMap;
+varying vec3 pos;varying float shade;varying vec4 plantUV;
 void main(){
  vec3 N=vec3(0.,1.,0.),c;
  vec2 st=pos.xz+groundCycle;
  float grain=texture2D(field,st*.9+pos.y).b;
+ float snowCover=1.;
  if(shade<0.){
    // 边缘按噪声镂空，和地面咬在一起。
    float edge=-shade-1.;
@@ -88,14 +125,31 @@ void main(){
    N=normalize(cross(dFdx(pos),dFdy(pos)));if(N.y<0.)N=-N;
    N=normalize(mix(N,vec3(0.,1.,0.),.35+.65*edge));
    float ripple=texture2D(field,vec2(st.x*.35+st.y*.1,st.y*1.7)).a;
-   c=mix(vec3(.095,.088,.076),vec3(.250,.225,.180),grain*.5+ripple*.5)*(1.12-.12*edge);
+   c=mix(vec3(.145,.142,.145),vec3(.28,.26,.23),grain*.5+ripple*.5);
+   float mat=plantUV.w*smoothstep(.09,.37,.72-edge+.48*(grain-.5));
+   c=mix(c,vec3(.29,.31,.225)*(.56+.68*texture2D(field,st*5.).r+.48*grain),mat);
+   c*=.65+.35*smoothstep(.06,.62,edge);
+   c=mix(c,vec3(.90,.92,.95)*(.91+.11*grain),winter);
  }else{
-   c=mix(vec3(.17,.17,.07),vec3(.58,.52,.27),smoothstep(0.,1.,shade))*(.8+.35*grain);
-   c=mix(c,vec3(.50,.38,.20),autumn*.6);
+   vec4 leaf=vec4(.39+.32*shade,.31,0.,1.);
+   if(plantUV.x>=0.){
+     leaf=texture(meadowMap,vec3(plantUV.x,1.-plantUV.y,plantUV.z),-.85);
+     float side=abs(plantUV.x-.5);
+     if(leaf.a*(1.-smoothstep(.25,.5,side))<.215)discard;
+     leaf.rgb/=leaf.a;
+   }
+   bool woody=abs(plantUV.z-6.)<.5||plantUV.z>8.5;
+   float dry=clamp(.68*autumn+winter+.24*shade+.14*leaf.g,0.,1.);
+   vec3 green=woody?vec3(.17,.215,.13):vec3(.285,.347,.297);
+   c=mix(green,vec3(.355,.305,.226),dry);
+   c*=(.46+.84*plantUV.y)*(.25+1.62*leaf.r)*(.81+.30*shade);
+   snowCover=max(leaf.b,1.-smoothstep(.15,.48,plantUV.y));
+   c=mix(c,vec3(.85,.88,.91),winter*snowCover);
  }
- c=mix(c,vec3(.80,.84,.88),winter*(shade<0.?.9:.35*shade));
  vec3 V=normalize(cameraPosition-pos);
- vec3 lit=illuminate(c,max(0.,dot(N,sun))*.8+.15,castVisibility(pos)*localSunlight(pos));
+ float visibility=castVisibility(pos)*localSunlight(pos);
+ vec3 lit=illuminate(c,max(0.,dot(N,sun)),visibility);
+ if(winter>.5)lit=mix(lit,snowLight(c,lit,N,visibility,.96),.55+.45*snowCover);
  lit=haze(lit,-V,length(cameraPosition-pos),pos.y);
  gl_FragColor=vec4(finishColor(lit,toScene(c)*headLight(pos,N,.1)*airTransmit),1.);
 }`;
@@ -106,33 +160,84 @@ const gravelVertex = `
 attribute vec2 gravelSeed;
 uniform float gravelRange;
 uniform vec2 gravelEye;
-varying vec3 pos;varying float shade;
+varying vec3 pos,rounded;
+varying float shade,lift;
 void main(){
  float d=length(instanceMatrix[3].xz-gravelEye);
  float f=min(gravelSeed.y,1.-smoothstep(gravelRange*.57,gravelRange,d));
- vec4 w=modelMatrix*(instanceMatrix*vec4(position*f,1.));
- // 连支点一起沉入沙地，避免小石子悬空。
- w.y-=(1.-f)*(.18*length(instanceMatrix[0].xyz)+.03);
+ mat3 m=mat3(instanceMatrix);
+ float r=length(m[0]);
+ vec3 p=position;
+ p.y*=1.15-.19*gravelSeed.x;
+ p.y-=.23*max(p.y,0.)*p.y;
+ p.x*=.89+.16*gravelSeed.x+.10*p.z;
+ p.x+=.22*p.y*(gravelSeed.x-.5);
+ p.z*=.94-.24*p.y;
+ vec3 delta=m*p;
+ rounded=m*normal;
+ lift=delta.y/r+.18;
+ vec4 w=modelMatrix*vec4(instanceMatrix[3].xyz+delta*f,1.);
+ w.y-=(1.-f)*(.18*r+.03);
  pos=w.xyz;shade=gravelSeed.x;
  gl_Position=projectionMatrix*viewMatrix*w;}`;
-const gravelFragment = airGLSL + shadowGLSL + localSunlightGLSL + `
+const gravelFragment = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + `
 uniform vec2 groundCycle;
-varying vec3 pos;varying float shade;
+varying vec3 pos,rounded;
+varying float shade,lift;
 void main(){
  vec3 N=normalize(cross(dFdx(pos),dFdy(pos)));
  if(dot(N,cameraPosition-pos)<0.)N=-N;
+ N=normalize(N+.56*normalize(rounded));
  vec4 fine=texture2D(field,(pos.xz+groundCycle)*1.9+pos.y);
- vec3 c=mix(vec3(.055,.053,.050),vec3(.215,.198,.172),shade*shade)*(.6+.8*fine.a);
- c=mix(c,vec3(.80,.84,.88),winter*smoothstep(.45,.85,N.y));
+ vec3 c=mix(vec3(.20,.205,.215),vec3(.34,.326,.31),shade)*(.76+.48*fine.a);
+ c*=.53+.47*smoothstep(.01,.65,lift);
+ float snowCover=smoothstep(.25,.68,N.y+.3*(fine.r-.5));
+ c=mix(c,vec3(.89,.92,.94),winter*snowCover);
  vec3 V=normalize(cameraPosition-pos);
- vec3 lit=illuminate(c,max(0.,dot(N,sun))*.75+.25,castVisibility(pos)*localSunlight(pos));
+ float visibility=castVisibility(pos)*localSunlight(pos);
+ vec3 lit=illuminate(c,max(0.,dot(N,sun)),visibility);
+ if(winter>.5)lit=mix(lit,snowLight(c,lit,N,visibility,.96),.55+.45*snowCover);
+ lit*=.62+.38*max(0.,N.y);
  lit=haze(lit,-V,length(cameraPosition-pos),pos.y);
  gl_FragColor=vec4(finishColor(lit,toScene(c)*headLight(pos,N,.05)*airTransmit),1.);
 }`;
 
+// 碎砾倾角各异，接触影只取同一实例的中心和半径，不跟着石块翻转。
+function gravelShadow(pebble, uniforms) {
+  const g = new T.PlaneGeometry(2,2);
+  g.setAttribute('contactSeed', pebble.geometry.attributes.gravelSeed);
+  const shade = new T.InstancedMesh(g, new T.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+    vertexShader: `
+attribute vec2 contactSeed;
+uniform vec2 gravelEye;
+uniform float gravelRange;
+varying vec2 q;
+varying float strength;
+void main(){
+ vec3 p=instanceMatrix[3].xyz;
+ float r=length(instanceMatrix[0].xyz);
+ float d=length(p.xz-gravelEye);
+ strength=min(contactSeed.y,1.-smoothstep(gravelRange*.57,gravelRange,d));
+ q=position.xy*1.6;
+ p.xz+=vec2(q.x,-q.y)*r*strength;
+ p.y+=.006-.18*r;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+}`,
+    fragmentShader: `
+varying vec2 q;
+varying float strength;
+void main(){
+ gl_FragColor=vec4(.008,.010,.014,.57*strength*(1.-smoothstep(.4,1.6,length(q))));
+}`,
+  }), GRAVEL);
+  shade.instanceMatrix = pebble.instanceMatrix;
+  shade.frustumCulled = false;
+  return shade;
+}
 
-export function hummocks(scene, ground, climate, jobs) {
-  const uniforms = { ...climate.u, groundCycle: { value: new T.Vector2() }, gravelEye: { value: new T.Vector2() },
+export function hummocks(scene, ground, climate, jobs, map) {
+  const uniforms = { ...climate.u, meadowMap: map, groundCycle: { value: new T.Vector2() }, gravelEye: { value: new T.Vector2() },
     gravelRange: { value: 52 }, duneRange: { value: REACH } };
   const material = new T.ShaderMaterial({ uniforms, vertexShader, fragmentShader, side: T.DoubleSide });
   const root = new T.Group();
@@ -145,13 +250,14 @@ export function hummocks(scene, ground, climate, jobs) {
     root.add(m);
     return m;
   });
-  const g = new T.IcosahedronGeometry(1, 0);
+  const g = new T.IcosahedronGeometry(1, 1);
   const seeds = new T.InstancedBufferAttribute(new Float32Array(GRAVEL*2), 2);
   g.setAttribute('gravelSeed', seeds);
   const pebble = new T.InstancedMesh(g, new T.ShaderMaterial({ uniforms, vertexShader: gravelVertex, fragmentShader: gravelFragment }), GRAVEL);
   pebble.count = 0;
   pebble.frustumCulled = false;
-  root.add(pebble);
+  const contact = gravelShadow(pebble, uniforms);
+  root.add(pebble, contact);
   const normal = new T.Vector3(), turned = new T.Quaternion(), spin = new T.Quaternion(), up = new T.Vector3(0, 1, 0), at = new T.Vector3(), scale = new T.Vector3();
   // 黑沙，或高地中部的裸地。
   const barren = (px, py) => {
@@ -270,7 +376,8 @@ export function hummocks(scene, ground, climate, jobs) {
         uploadInstances(m.instanceMatrix, m.count);
         uploadInstances(m.geometry.attributes.phase, m.count);
       }
-      pebble.visible = pebble.count > 0;
+      contact.count = pebble.count;
+      contact.visible = pebble.visible = pebble.count > 0;
       uploadInstances(pebble.instanceMatrix, pebble.count);
       uploadInstances(seeds, pebble.count);
     },
