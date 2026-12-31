@@ -324,7 +324,7 @@ void main(){
         hs+=.12*berm-.35*wheel;
         // 山路涉水口的车辙即使雨停也会留水。
         rutWater=wheel*(.13*track+.03);
-        pools=track*wheel*(1.-smoothstep(8.,46.,distance(local.xz,fordCenter)))*smoothstep(.29,.58,shoulder);
+        pools=track*wheel*(1.-smoothstep(12.,56.,distance(local.xz,fordCenter)))*smoothstep(.24,.51,shoulder+.13*(streak.a-.5));
         damp=pools;
       }
       float broken=ballast-1.+.088*(hs-.5)*close+.026*(aggregate.a-.5);
@@ -377,12 +377,12 @@ void main(){
     float channel=clamp((v.z-4.55)/.38,0.,1.);
     float exposure=.11+.10*(shoulder-.5)+.096*(repair-.5)+.016*channel;
     float reach=detailLevel<.5?460.:detailLevel<1.5?620.:800.;
-    exposure*=1.-smoothstep(reach*.56,reach,dist);
-    if(terminalLot || lat>exposure+.074 || dist>=reach)discard;
+    float fade=1.-smoothstep(reach*.56,reach,dist);
+    if(terminalLot || lat>(exposure+.074)*fade || dist>=reach)discard;
     vec4 gravel,gr;gravel_(tile*.46,gx*.46,gy*.46,gravel,gr);
     float h=gravel.a*2.-1.;
     float reachSoil=exposure+.038*(chips-.5)+.064*(h-.5)*close+.044*(aggregate.a-.5);
-    if(lat>reachSoil)discard;
+    if(lat>max(.045,reachSoil)*fade)discard;
     float root=smoothstep(.0,.125,lat+.036*(chips-.5)+.06*(.5-h)*close);
     vec3 basalt=gravel.rgb*vec3(.979,1.,1.034)*(.94+.26*(repair-.5)+.21*(shoulder-.5)+.27*(h-.5));
     // 松散石屑被褐色根土吞没，缝里露出实际地表。
@@ -395,7 +395,6 @@ void main(){
     pools=channel*smoothstep(.35,.68,.55*repair+.45*shoulder)*smoothstep(.79,.98,N.y);
     damp=wetness*(.16+.80*pools);
     c*=(1.-.13*channel-.46*damp)*mix(1.,cavity,.8*(1.-smoothstep(.03,.2,pixel)));
-
   }
   // 地表温差上限为 0.8℃，超过 2℃ 时无法结冰。已积的雪和吹雪仍然单独保留。
   float cover_=0.,ice=0.;

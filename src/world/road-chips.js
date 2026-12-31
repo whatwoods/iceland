@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { fordShapeGLSL } from './ford.js';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 
@@ -21,6 +22,9 @@ export function roadChips(road, uniforms, block) {
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -3,
     vertexShader: `attribute vec4 placement,shape;
       uniform vec4 roadWx;uniform vec3 car;
+      uniform vec2 fordCenter,fordAxis;
+      uniform sampler2D field;
+      ${fordShapeGLSL}
       varying vec3 local,roundN;
       varying vec2 tone;
       void main(){
@@ -29,6 +33,12 @@ export function roadChips(road, uniforms, block) {
         float end=min(${range}.,10.+size*235.);
         float fade=(1.-smoothstep(.44*end,end,distance(cameraPosition,base)))*(1.-smoothstep(.04,.49,roadWx.y));
         fade*=1.-smoothstep(.74*end,end,distance(car.xz,base.xz));
+        // 浅滩水面和河底画在同一张网格上。入水后交给河底的卵石层。
+        vec2 rel=base.xz-fordCenter;
+        if(dot(rel,rel)<2704.){
+          vec2 shore=fordShape(dot(rel,fordAxis),dot(rel,vec2(-fordAxis.y,fordAxis.x)));
+          fade*=smoothstep(.36,1.18,shore.x-shore.y);
+        }
         float spin=seed*81.;
         vec3 p=position;
         p.z*=.60+.52*fract(seed*19.);
@@ -86,7 +96,7 @@ export function roadChips(road, uniforms, block) {
         if (Math.abs(ax-x)>reach+20 || Math.abs(az-z)>reach+20) continue;
         const l = s.getX(a), m = s.getX(b), n = s.getX(c);
         const gravel = kind < -2.8;
-        if (bank ? Math.min(l,m,n) > .11 : !gravel && Math.max(Math.abs(l),Math.abs(m),Math.abs(n)) <= 1) continue;
+        if (bank ? Math.min(l,m,n) > .045 : !gravel && Math.max(Math.abs(l),Math.abs(m),Math.abs(n)) <= 1) continue;
         const ux = p.getX(b)-ax, uz = p.getZ(b)-az, vx = p.getX(c)-ax, vz = p.getZ(c)-az;
         const area = ux*vz-uz*vx;
         if (Math.abs(area)<.001) continue;
@@ -102,7 +112,7 @@ export function roadChips(road, uniforms, block) {
           const lateral = Math.abs(l+u*(m-l)+v*(n-l));
           const laneOffset = ((lateral+1)*lanes*.5 % 1-.5)*2*half/lanes;
           const rut = Math.abs(Math.abs(laneOffset)-.76);
-          if (bank && lateral>.11 || gravel && lateral<.9 && rut<.38 || !bank && !gravel && lateral<1) continue;
+          if (bank && lateral>.045 || gravel && lateral<.9 && rut<.38 || !bank && !gravel && lateral<1) continue;
           const size = .017+.065*random()**2, turn = random(), shade = random();
           const px = ax+u*ux+v*vx, pz = az+u*uz+v*vz;
           const radius = Math.min(range, 10+235*size) + step;
