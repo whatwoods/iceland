@@ -85,6 +85,13 @@ def cloud(name, turn, blue, white):
     residual = value - local
     filled = blur(body * residual, 5) / np.maximum(.001, blur(body, 5))
     light = .46 + .38 * (body * residual + (1 - body) * filled)
+    if name == 'sunflowers':
+        # 云的细部在缩小后仍需可见。大尺度保留灰底，局部亮边从原片的相对曝光恢复。
+        light += .12 * body * (value - blur(value, 5)) - .058
+        # 远处多排积云在视线上重叠，云底连成层，亮部逐渐没入霾里。
+        haze = smooth(r, .865, .99)
+        density = np.maximum(density, .9 * haze)
+        light += (.38 - light) * haze
     return [density, light]
 
 
