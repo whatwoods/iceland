@@ -33,6 +33,11 @@
 - 赛前镜头只在 `game.start(e, 直达, 重来, true)` 时放；`?event` 和测试直接倒数。测首页用 `?home`，否则新存档会先放开场。
 - 截图看画面用 `tools/look.mjs`（容器里是软件渲染，帧时不作数）。
 - 验收测量：`pnpm exec vite preview --port 5352`，再 `WAIT=8000 node tools/cdp.mjs "http://localhost:5352/?auto&quality=精致[&at=lat,lon,heading]" tools/realtime.js`，过滤掉 three 警告再看。5356 的 vite preview 只听 [::1]，脚本设 `LONGROAD_HOST=localhost`；5351 常被占，用 `LONGROAD_PORT=5354`。
+- 精致档帧时上限：基础款 M3 每机位均值 10 毫秒（用户定），改画面后按 `docs/M3精致档实测.md` 复测。
+- 实时画面里别让采样方向逐帧旋转（环境遮蔽、软阴影）：TAA 的邻域裁剪留不住历史，车影会闪。改后处理后跑 `tools/vehicle-check.mjs --continuity`。
+- 新加会中途切换的材质变体要在启动时实际画一次（`main.js` 的 `warm`）：`compile` 不建 Metal 管线，首次绘制会卡一百多毫秒。
+- 熔岩用 Poly Haven 扫描岩（`lava-scans.js`），别换回程序生成的团块。
+- 带 `playwright` 的检查脚本要设 `CHROME_BIN` 和 `NODE_PATH`。
 - 本机真 GPU 拍图、量不限帧的帧时用 `tools/gpu-look.mjs`（机位表 `tools/gpu-views.json`，全机一把锁）；codex 关沙箱后能直接用。改代码时开发页会不停刷新，测试改用 `vite build --mode m3 --outDir <scratch>` 加静态服务器。
 - Astra 曾把外壳和音乐从发行包排除，验收时检查。外壳要静态 import（动态 import 在 iife 输出下会出 EMPTY_IMPORT_META）。
 - 执行方的「数量清单」会交齐但质感不够：任务书要写清每个英雄地标的画面标准，并要求近景人眼截图。

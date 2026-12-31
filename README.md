@@ -2,7 +2,7 @@
 
 《冰岛环线》是一款以冰岛真实地形和路网为基础的 3D 公路赛车游戏。沿 1 号环线自由驾驶，也可以离开公路探索高地、黑沙滩和峡湾，参加沿途赛事与挑战，收集车辆和地标明信片。
 
-![冰岛南岸的驾驶画面](docs/art-direction/coast-road-preview.jpg)
+![冰岛南岸的驾驶画面](docs/art-direction/2027/result-south.jpg)
 
 ## 四人联机版
 
