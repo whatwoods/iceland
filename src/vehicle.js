@@ -32,9 +32,12 @@ vec2 trimFinish(vec3 p,float ny,float polish){
     float cover=1.-smoothstep(.64,.68,r);
     float shoulder=smoothstep(.80,.97,r);
     float seal=1.-smoothstep(.005,.038+pixel,abs(r-.68));
-    return vec2((.38+.58*cover+.28*shoulder)*(1.-.60*seal),mix(.10,.86,cover));
+    float lip=1.-smoothstep(.004,.022+pixel,abs(r-.60));
+    float seam=cover*(1.-smoothstep(.002,.006+pixel*.2,abs(d.y)));
+    float shade=(.33+.40*cover+.24*shoulder)*(1.-.62*seal-.48*seam-.46*lip);
+    return vec2(shade,mix(.055,.46,cover)*(1.-.67*seam));
   }
-  return vec2(1.,mix(polish,.85,roof));
+  return vec2(1.-.64*roof,mix(polish,.57,roof));
 }`;
 
 // 外观。怎么动在 Motion。
@@ -60,7 +63,7 @@ export class Vehicle extends Motion {
     this.eye = model.eye;
     this.eyeLift = model.lift;
     this.panels = {};
-    const looks = { color: this.spec.paint, night: this.finish.lampNight, brake: this.finish.brakeLamp };
+    const looks = { id, color: this.spec.paint, night: this.finish.lampNight, brake: this.finish.brakeLamp };
     for (const [name, geo] of Object.entries(model.geo)) {
       const material = carMaterial(name, looks), base = material.onBeforeCompile.bind(material), key = material.customProgramCacheKey();
       if (name === 'paint') this.coatings.push(material);
@@ -77,14 +80,14 @@ export class Vehicle extends Motion {
               // 简化后的直立尾窗只剩几块共面的三角形。按腰线补回反射面弧度。
               vec3 bend=vec3(.15*position.x,0.,.025*position.z)*${glass ? '1.' : '.7'};
               ${glass ? `
-                bend.y=.34*(position.y-.78*eyeHeight)*max(0.,-normal.z);
+                bend.y=.48*(position.y-.82*eyeHeight)*max(0.,-normal.z);
               ` : paint ? `
                 bend.y=.084*(position.y-.54*eyeHeight)*(1.-abs(normal.y));
               ` : lens ? '' : `
                 if(spareWheel.w>0.){
                   // 车顶大三角形的顶点法线折出尖角。用平缓弧面反射，保留边缘倒角。
                   float roof=smoothstep(1.54,1.58,position.y)*smoothstep(.76,.93,normal.y);
-                  bend.xz+=roof*(vec2(.024*position.x,.038*(position.z+.50))-normal.xz);
+                  bend.xz+=roof*(vec2(.083*position.x,.058*(position.z+.50))-normal.xz);
                   if(position.z<spareWheel.z && length(position.xy-spareWheel.xy)<.35)
                     bend.xy=(position.xy-spareWheel.xy)*1.23;
                 }
@@ -101,14 +104,16 @@ export class Vehicle extends Motion {
             vec3 coatNormal=normalize(normal+panelBend);
             vec3 reflected=inverseTransformDirection(reflect(-view,coatNormal),viewMatrix);
             vec3 worldNormal=inverseTransformDirection(normal,viewMatrix);
-            vec3 groundTint=mix(vec3(.235,.241,.18),vec3(.71,.77,.85),winter)*(.12+.88*daylight);
+            vec3 groundTint=mix(vec3(.254,.258,.203),vec3(.71,.77,.85),winter)*(.12+.88*daylight);
             float az=atan(reflected.z,reflected.x);
             float ridge=texture2D(carHorizon,vec2(az/6.2831853+.5,.5)).r;
             float elevation=asin(clamp(reflected.y,-1.,1.));
-            vec3 land=mix(groundTint*.63,groundTint*1.22,smoothstep(-.67,.11,reflected.y));
+            vec3 land=mix(groundTint*.63,groundTint*1.32,smoothstep(-.51,.11,reflected.y));
             // 小倒角上相邻像素能跨过整朵云。按法线变化和材质粗糙度选云图层级。
             skyBlur=clamp(.45+2.6*roughnessFactor+9.*geometryRoughness,0.,3.8);
-            float above=smoothstep(ridge-.041,ridge+.054,elevation);
+            float blurRidge=.009+.066*roughnessFactor+.11*min(1.,geometryRoughness);
+            float above=smoothstep(ridge-blurRidge,ridge+blurRidge,elevation);
+            land*=mix(vec3(1.),vec3(.83,.96,1.18),smoothstep(-.085,.15,elevation));
             // 地平线以下和隧道深处看不到天空。夜空星点用相邻像素的导数，须在一致的分支计算。
             vec3 sky=land;
             if(tunnel.x<1. && (above>0. || daylight<.999))sky=skyColor(reflected,vLocalSunlight);
@@ -125,13 +130,13 @@ export class Vehicle extends Motion {
             float grazing=pow(1.-clamp(dot(view,normal),0.,1.),3.);
             ${glass ? `
               float rearPane=smoothstep(.65,1.38,-panel.z);
-              float reflection=.152+.63*grazing;
-              diffuseColor.a=mix(glassOpacity,.98,clamp(.27*rearPane+.78*grazing,0.,1.));
+              float reflection=.135+.67*grazing;
+              diffuseColor.a=mix(.89*glassOpacity,.98,clamp(.16*rearPane+.98*grazing,0.,1.));
               outgoingLight=mix(vec3(.006,.016,.024)*(.25+.75*daylight),env,reflection/diffuseColor.a);
               outgoingLight+=reflectedLight.directSpecular*.45;
               float spacing=panel.y*24.,pixel=max(.012,fwidth(spacing));
               float wire=1.-smoothstep(.008,.008+pixel*.55,abs(fract(spacing)-.5));
-              outgoingLight+=vec3(.014,.006,.003)*wire*rearPane*(1.-smoothstep(.35,.9,pixel))*daylight;
+              outgoingLight+=vec3(.048,.029,.014)*wire*rearPane*(1.-smoothstep(.35,.9,pixel))*daylight;
               if(wetBody>.04){
                 vec2 uv=vec2(panel.x+.78*panel.z,panel.y)*vec2(52.,33.);
                 vec4 seed=textureLod(field,(mod(floor(uv),256.)+.5)/256.,0.);
@@ -146,25 +151,40 @@ export class Vehicle extends Motion {
               float gloss=1.-smoothstep(.22,.83,roughness);
               // 清漆的掠射反光、环境倒影和金属漆的细小闪点。湿润时水膜增加光泽。
               float film=wetBody*mix(.53,.24,gloss);
-              vec3 f0=vec3(.069)+diffuseColor.rgb*(.34*metalnessFactor);
-              vec3 fresnel=mix(f0,vec3(.76),grazing)*mix(.11,1.,gloss+film*(1.-gloss));
-              float fleck=texture2D(field,panel.xz*12.+panel.xy*6.).b;
-              float flakes=mix(.95,1.055,fleck);
+              vec3 f0=vec3(.092)+diffuseColor.rgb*(.41*metalnessFactor);
+              vec3 fresnel=mix(f0,vec3(.91),grazing)*mix(.11,1.,gloss+film*(1.-gloss));
+              vec2 chips=vec2(panel.x+.71*panel.z,panel.y+.46*panel.z);
+              float fleck=texture2D(field,chips*1.24).b;
+              float flakes=mix(.966,1.034,fleck);
               outgoingLight=outgoingLight*(1.-.45*fresnel)*mix(1.,flakes,gloss);
               // 车底遮住一部分天光，肩线和门框仍能接到冷色的半球光。
               float bounce=smoothstep(.13,1.,panel.y/eyeHeight);
               float openSky=smoothstep(-.5,.22,worldNormal.y)*(1.-tunnel.x);
-              outgoingLight*=.76+.24*bounce;
+              outgoingLight*=.64+.36*bounce;
+              outgoingLight-=.24*reflectedLight.directDiffuse;
               outgoingLight+=env*fresnel*(1.+.22*wetBody);
-              outgoingLight+=openSky*(reflectedLight.indirectDiffuse*(.26+1.15*bounce)
-                +diffuseColor.rgb*fillTint*metalnessFactor*(.20+.24*bounce)*daylight);` : lens ? `
-              float reflection=.05+.6*grazing;
+              outgoingLight+=openSky*(reflectedLight.indirectDiffuse*(.12+.76*bounce)
+                +diffuseColor.rgb*fillTint*metalnessFactor*(.14+.22*bounce)*daylight);` : lens ? `
+              float redLens=step(.12,diffuseColor.r-2.*diffuseColor.g);
+              outgoingLight*=1.-.44*redLens;
+              float rib=.5+.5*cos(panel.x*410.)*(1.-smoothstep(.9,3.,fwidth(panel.x)*410.));
+              outgoingLight+=diffuseColor.rgb*redLens*(.07+.13*rib)*daylight;
+              float reflection=.065+.6*grazing;
               diffuseColor.a=mix(diffuseColor.a,1.,reflection);
               outgoingLight=mix(outgoingLight,env,reflection/max(.05,diffuseColor.a));` : `
               float polish=(1.-roughnessFactor)*(1.-roughnessFactor);
               vec3 spec=mix(vec3(.04+.50*grazing),diffuseColor.rgb*1.15,metalnessFactor);
               vec2 trim=trimFinish(panel,worldNormal.y,polish);
-              outgoingLight=outgoingLight*trim.x+env*spec*mix(trim.y,1.,.28*wetBody);`}
+              outgoingLight=outgoingLight*trim.x+env*spec*mix(trim.y,1.,.28*wetBody);
+              outgoingLight+=metalnessFactor*diffuseColor.rgb*fillTint*.18*daylight*(1.-tunnel.x);
+              if(spareWheel.w>0. && panel.x<-.50 && panel.z< -1.48 && panel.y>.65 && panel.y<1.18){
+                vec2 center=panel.y>1. ? vec2(-.543,1.134) : vec2(-.552,.741);
+                vec2 q=panel.xy-center;
+                float edge=length(max(abs(q)-vec2(.022,.021),0.));
+                float cap=1.-smoothstep(.011,.021,edge);
+                float bevel=cap*smoothstep(.005,.016,edge)*smoothstep(.0,.016,q.y);
+                outgoingLight+=vec3(.024,.026,.030)*(.35*cap+bevel)*daylight*(1.-tunnel.x);
+              }`}
             // 水和泥痕以轮胎为起点沿车侧向后抛，纹理锁定车身。干净时直接跳过。
             if(dirt>.002||wetBody>.002){
               float radius=max(.24,axles.w),level=panel.y/radius;
@@ -178,7 +198,8 @@ export class Vehicle extends Motion {
               float height=1.36+arch*1.25+.86*(wash-.5);
               float edge=height-level;
               float splash=smoothstep(.47,.79,spatter.b)*smoothstep(-1.,.01,edge);
-              float mud=max(smoothstep(-.28,1.14,edge),splash*.78)*dirt;
+              float mist=smoothstep(.59,.80,texture2D(field,dirtUV*1.1).r);
+              float mud=max(smoothstep(-.32,1.32,edge),splash*(.47+.53*mist))*dirt;
               outgoingLight*=1.-wetBody*.21*smoothstep(-.38,1.34,edge);
               vec3 clay=mix(vec3(.063,.045,.034),vec3(.188,.143,.095),wash);
               clay*=.07+daylight*(.48+.5*vLocalSunlight);
@@ -217,6 +238,10 @@ export class Vehicle extends Motion {
       return { ...w, pivot, spin };
     });
     const plate = numberPlate(this, model);
+    // 挂点斜率按车身 +Z 记录，牌面已绕 Y 轴翻转。
+    plate.rotation.x = -Math.atan(model.plate[2]);
+    if (id === 'f150') plate.position.y -= .035;
+    if (id === 'stratos') plate.position.z -= .016;
     sunlitMaterial(plate.material, climate, false);
     this.body.add(plate);
     // 流畅档各车身部件共用一套轻量光照，保留车漆、条纹和刹车灯。
@@ -239,7 +264,7 @@ export class Vehicle extends Motion {
           void main(){lampy=${part === 'cabin' ? '-finish.w' : lamps ? 'finish.z' : '0.'};
           #include <begin_vertex>
           p=position;c=${mat.vertexColors ? part === 'lens' ? 'color' : 'vec4(color.rgb,1.)' : 'vec4(1.)'};n=mat3(modelMatrix)*normal;
-          ${part === 'glass' ? 'n.y+=.34*(position.y-.78*eyeHeight)*max(0.,-normal.z);' : ''}
+          ${part === 'glass' ? 'n.y+=.48*(position.y-.82*eyeHeight)*max(0.,-normal.z);' : ''}
           toEye=cameraPosition-(modelMatrix*vec4(position,1.)).xyz;
           #include <project_vertex>
           }`;

@@ -252,7 +252,8 @@ export class Motion {
     this.km += Math.hypot(core.body.vx, core.body.vz) * dt / 1000;
     this.pullOut();
     this.minimumClearance = Math.min(this.minimumClearance, this.h + this.spec.clearance - terrain.floor());
-    if (this.finish) this.finish.brakeLamp.value = controls.reverse ? 0 : Math.min(1, (controls.brake || 0) * 8);
+    // 内核驻车保持也会给制动压力，灯只响应实际制动指令。
+    if (this.finish) this.finish.brakeLamp.value = controls.reverse ? 0 : Math.min(1, brake * 6);
   }
   // 每个物理步开头记一次，自动驾驶直接改位置时也要记。
   mark() { this.stamp(this.last); }

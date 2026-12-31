@@ -128,7 +128,7 @@ export async function loadCockpit(id, jobs, climate) {
             float grain=1.;
             if(vFinish.x>.5&&vFinish.y<.1){
               vec4 tile=vFinish.x>.8?clothGrain:leatherGrain;
-              grain=1.+(texture2D(map,tile.xy+abs(fract(vGrain*.5)*2.-1.)*tile.zw).r-.5)*.85;
+              grain=1.+(texture2D(map,tile.xy+abs(fract(vGrain*.5)*2.-1.)*tile.zw).r-.5)*.27*(1.-smoothstep(.025,.095,length(fwidth(vGrain))));
               diffuseColor.rgb*=grain;
             }`)
           .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor*=mix(.4,1.,metalnessFactor);')
@@ -136,6 +136,7 @@ export async function loadCockpit(id, jobs, climate) {
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vFinish.y*.6;')
           .replace('#include <opaque_fragment>', `
             float rim=1.-abs(dot(normal,geometryViewDir));
+            outgoingLight+=reflectedLight.indirectDiffuse*vec3(.24,.31,.39)*smoothstep(-.2,.85,dot(normal,mat3(viewMatrix)*cabinWorld[1].xyz));
             #ifdef CABIN_LAMPS
               float sheen=grain*(1.-roughnessFactor)*(.014+.074*rim*rim);
               outgoingLight+=vCabinLight*(diffuseColor.rgb*.48+sheen);
