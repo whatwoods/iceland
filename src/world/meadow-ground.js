@@ -159,6 +159,11 @@ export const toneUniforms = 'uniform sampler2D field;uniform float seconds,wind,
 export const turfToneGLSL = turfGLSL + `
 ${soilAddressGLSL}
 uniform vec2 soilCenter;
+// 坡折处草根插值会低于地形尖角，只让参差的叶尖探过折线。
+float tuftRise(vec2 fold,float seed,float tip,float dist){
+ float crest=min(.059,.45*max(fold.x,fold.y));
+ return (.024+tip*(.098+crest)*(.72+.56*seed))*clamp(2.-dist*.145,0.,1.);
+}
 vec3 turfTone(vec2 xy,float colony,float exposed,vec2 habitat,float worked,float dist,out float dry){
  if(soilReady[1]>.99){
    vec2 d=abs(xy-soilCenter);
