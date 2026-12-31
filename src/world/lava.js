@@ -49,6 +49,11 @@ function scans() {
   }));
 }
 
+export function scannedRocks() {
+  const source = scans();
+  return (id, lod) => cluster(source, [[id, 0, 0, 1, 1, 1, 0]], lod)[lod];
+}
+
 // 每组的主脊决定碰撞高度，侧板和碎块共用同一实例。参数为编号、中心、半宽、半深、顶高、转角。
 const clusters = [
   [[7,-.18,.04,.86,.89,1.1,.4],[2,.33,-.28,.66,.81,.74,-.5],[5,.26,.33,.86,.86,.82,.95]],
@@ -65,9 +70,9 @@ const aspect = [[2.1227, 2.3272, 3.0322],
   [0.3672, 0.3083, 0.571],
   [1.1093, 1.0272, 1.8625]];
 
-function cluster(source, pieces) {
+function cluster(source, pieces, finest = 0) {
   const levels = [];
-  for (let level=3;level>=0;level--) {
+  for (let level=3;level>=finest;level--) {
     const faces=[], pos=[], normal=[], skin=[], shift=[], uv=[], tangents=[], parents=[];
     let offset=0;
     for (const [id,x,z,w,d,h,angle] of pieces) {

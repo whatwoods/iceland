@@ -1,5 +1,5 @@
+import { scannedRocks } from './lava.js';
 import * as T from 'three';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 import { noise } from './site-mesh.js';
@@ -103,22 +103,6 @@ export function lagoonSolids(ground, x, y, radius) {
   return out;
 }
 
-// 大块冷却熔岩保留断口和扁平的顶面，小块省一次细分。
-function lumpy(seed, detail = 1) {
-  let g = seed === 14 ? new T.DodecahedronGeometry(1) : new T.IcosahedronGeometry(1, detail);
-  g.deleteAttribute('uv');
-  g.deleteAttribute('normal');
-  g = mergeVertices(g);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const k = .78 + .43 * noise(seed * 101 + i, 95), y = p.getY(i);
-    const top = y > .74 ? .88 * y + .037 + .21 * noise(seed * 283 + i, 97) : y * k;
-    p.setXYZ(i, p.getX(i) * k * (1 - y * .09), top, p.getZ(i) * k);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
 const water = airGLSL + shadowGLSL + localSunlightGLSL + `
 varying vec3 pos;varying vec2 at;varying float edge;
 void main(){
@@ -130,15 +114,21 @@ void main(){
  vec2 drift=vec2(-windTravel*.044,seconds*.026);
  vec2 p=texture(field,(flow+drift)*vec2(.15,.19)).ra-.5;
  vec2 q=texture(field,(flow+drift*.67)*vec2(.57,.61)+p*.21).ra-.5;
- vec2 wave=(p+q*.65)*mix(.071,.156,wind);
+ vec2 wave=(p+q*.65)*mix(.045,.108,wind);
  vec3 N=normalize(vec3(wave.x+.37*wave.y,1.,wave.y-.37*wave.x));
- vec3 milk=mix(vec3(.402,.691,.779),vec3(.619,.823,.855),smoothstep(.19,.89,broad.r+.215*(mid.a-.5)));
- float shelf=smoothstep(.83,1.,edge+.071*(mid.r-.5)+.11*(broad.a-.5));
- milk=mix(milk,vec3(.765,.846,.814),shelf*.68);
- vec3 c=milk*(.19+.81*daylight)*mix(.82,1.,castVisibility(pos));
+ // 乳浊层随水深变色。浅台的硅泥沿水波向池心拖出浅色絮带。
+ float shoal=edge+.15*(broad.a-.5)+.085*(mid.r-.5);
+ float depth=smoothstep(.27,.79,broad.r+.37*(mid.a-.5)+.15*edge);
+ vec3 milk=mix(vec3(.212,.474,.621),vec3(.554,.794,.855),depth);
+ float shelf=smoothstep(.74,.985,shoal);
+ milk=mix(milk,vec3(.88,.905,.877),shelf);
+ vec3 c=milk*(.18+.82*daylight)*mix(.73,1.,castVisibility(pos));
  vec3 ray=reflect(-V,N);ray.y=max(.022,ray.y);
- float fres=.025+.37*pow(1.-clamp(dot(V,N),0.,1.),5.);
- c=mix(c,skyColor(ray,1.),fres);
+ float fres=.082+.49*pow(1.-clamp(dot(V,N),0.,1.),3.);
+ vec3 sky=skyColor(ray,1.);
+ // 掠射角的近岸倒影会被黑色熔岩截断。
+ float reflected=smoothstep(.80,.99,shoal+1.5*wave.x)*(1.-smoothstep(.16,.42,ray.y));
+ c=mix(c,mix(sky,vec3(.083,.105,.114)*daylight,reflected),fres);
  c+=vec3(.34,.31,.24)*pow(max(0.,dot(ray,sun)),390.)*(1.-cloud)*daylight;
  c=haze(c,-V,dist,pos.y);
  gl_FragColor=vec4(finishColor(c,toScene(milk)*headLight(pos,vec3(0.,1.,0.),.08)*airTransmit),1.);
@@ -176,8 +166,8 @@ void main(){
      float silica=1.-smoothstep(.13,1.71,edge+1.85*(mid.a-.5)+.69*(fine.r-.5));
      c=mix(c,vec3(.70,.724,.673)*(.80+.35*fine.a),silica);
    }else{
-     float moss=smoothstep(.52,.74,texture(field,body.xz*.045).a*.61+mid.a*.39);
-     c=mix(c,vec3(.312,.295,.196)*(.60+.74*fine.r),moss*cap*(kind<.5?.21:.86));
+     float moss=smoothstep(.38,.64,texture(field,body.xz*.045).a*.61+mid.a*.39);
+     c=mix(c,vec3(.276,.312,.183)*(.60+.74*fine.r),moss*cap*(kind<.5?.21:.86));
      if(kind<.5)c*=.79;
    }
  }else if(kind<1.5)c=vec3(.070,.062,.054)*(.8+.54*fine.r)*(1.-.48*joint(st.x*2.6,.057));
@@ -234,7 +224,7 @@ void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.x
         phase=float(gl_InstanceID)*3.72;
         vec3 side=vec3(viewMatrix[0].x,viewMatrix[1].x,viewMatrix[2].x);
         vec2 breeze=vec2(.91,.414);
-        vec2 drift=breeze*(uv.y*uv.y*4.+sin(phase+windTravel*.028)*2.);
+        vec2 drift=breeze*(uv.y*uv.y*10.+sin(phase+windTravel*.028)*2.);
         vec3 p=base.xyz+side*position.x*instanceMatrix[0].x;
         p.xz+=drift;
         p.y+=uv.y*instanceMatrix[1].y;
@@ -256,7 +246,7 @@ void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.x
         float spread=smoothstep(0.,.17,st.y)*(1.-smoothstep(.22,1.,st.y+.51*eddy.x));
         float edge=1.-smoothstep(.03,.49,abs(st.x-.5));
         float fade=smoothstep(3.,18.,d)*(1.-smoothstep(270.,550.,d))*(1.-smoothstep(.26,.78,abs(ray.y)));
-        float alpha=spread*edge*fade*smoothstep(.25,.75,plume+.61*eddy.y)*(.182+.13*winter);
+        float alpha=spread*edge*fade*(.32+.68*smoothstep(.22,.72,plume+.61*eddy.y))*(.38+.15*winter);
         vec3 c=vec3(.815,.865,.88)*(.13+.87*daylight);
         gl_FragColor=vec4(finishColor(c,vec3(0.)),alpha);
       }`,
@@ -331,7 +321,7 @@ void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.x
       const j = (i * 47) % turns, [dx, dy, reach] = bank[j];
       const r = reach * (.37 + .52 * noise(i, 207));
       const x = mx + dx * r, y = my + dy * r;
-      matrix.makeScale(19 + 29 * noise(i, 208), 3 + 5.1 * noise(i, 209), 1);
+      matrix.makeScale(34 + 36 * noise(i, 208), 3.5 + 7.2 * noise(i, 209), 1);
       matrix.setPosition(x - centre[0], height(x, y) + .29, centre[1] - y);
       jets.setMatrixAt(i, matrix);
     }
@@ -363,7 +353,7 @@ void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.x
       site.add(m);
     });
     yield;
-    // 较小的熔岩体用二十个面。逐组上传，保留每个有碰撞的丘体和三种轮廓。
+    // 沿用碰撞数据给出的中心、半径和高度，近岸与外围按体量选择扫描层级。
     const bins = [[], [], [], [], [], [], [], []];
     for (let i = 0; i < mounds.length; i++) {
       if (i % 384 === 0) yield;
@@ -379,10 +369,12 @@ void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.x
       bins[kind].push([x, y, Math.max(0, up) + r * .07, r, r * (.5 + .54 * noise(i, 81)), r * (.7 + .6 * noise(i, 82)), i]);
       if (i % 384 === 0) yield;
     }
+    const basalt = scannedRocks();
     for (let b = 0; b < bins.length; b++) {
       const data = bins[b];
       if (!data.length) continue;
-      const mesh = new T.InstancedMesh(lumpy(11 + b, b < 2 || b >= 6 ? 1 : 0), solids[b < 3 ? 0 : 5], data.length);
+      const rock = basalt(b, b < 2 || b >= 6 ? 2 : 3);
+      const mesh = new T.InstancedMesh(rock, solids[b < 3 ? 0 : 5], data.length);
       for (let k = 0; k < data.length; k++) {
         if (k % 128 === 0) yield;
         const [x, y, up, sx, sy, sz, i] = data[k];
