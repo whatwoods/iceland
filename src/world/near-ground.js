@@ -263,7 +263,8 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
   });
   const kinds = [[cardGeometry(dense), cards]];
   if (dense) {
-    kinds.push([pebbles(), new T.ShaderMaterial({ uniforms: u, vertexShader: stoneVertex, fragmentShader: stoneFragment })]);
+    const uniforms = { ...u, reach: { value: 28 } };
+    kinds.push([pebbles(), new T.ShaderMaterial({ uniforms, vertexShader: stoneVertex, fragmentShader: stoneFragment })]);
   }
   // 散布记录留在 CPU，每帧只把看得见的写进实例缓冲。
   const words = Math.ceil(slots / 32);
@@ -276,8 +277,8 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
     const mesh = new T.InstancedMesh(g, material, slots);
     const targets = { matrix: mesh.instanceMatrix, cover: g.attributes.cover, bed: g.attributes.bed, lift: g.attributes.groundLift };
     if (material === cards) {
-      // 草片裁切后写深度，先于地形和路面挡掉草床下的像素。
-      mesh.renderOrder = dense ? 5 : 6;
+      // 地形先写深度剔除埋进坡里的草根和丘后的草，近草再挡住中景。
+      mesh.renderOrder = dense ? 10 : 11;
       targets.verge = new T.InstancedBufferAttribute(new Float32Array(slots), 1).setUsage(T.DynamicDrawUsage);
       g.setAttribute('verge', targets.verge);
       targets.edgeLift = new T.InstancedBufferAttribute(new Float32Array(slots*4), 4).setUsage(T.DynamicDrawUsage);
@@ -415,17 +416,25 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
         // 种类：草地按地块在三种草形间换，迎风坡让给石楠，湿地是莎草，林下是矮桦和灰柳。
         let kind = -1, size = 1;
         cover[0] = cover[1] = cover[2] = cover[3] = 0;
-        if (lupin > pick && !worked && type !== 5 && (type !== 4 || lupin > .5)) {
+        if (lupin > pick && !worked && !native && !lava && type !== 5 && (type !== 4 || lupin > .5)) {
           kind = 0;
           cover[0] = plant.lupin; cover[1] = type === 4 ? -1 : plant.grass;
-          cover[2] = type === 4 ? .55 : .58 - .28*patch;
+          cover[2] = type === 4 ? .55 : .43 - .23*patch;
           size = .86 + .28*value;
         } else if (moss || lava) {
           // 蓝湖一带的水面高于地面网格，草丛会浮在水上，不撒。
-          // 苔藓熔岩里不撒草：稀稀几张草卡像交叉的棍子。
-          if (!lava && value < .30 && Math.hypot(px - 330619, py - 379716) > 900) { kind = 0; size = .8; }
-          cover[0] = -1; cover[1] = plant.tussock; cover[2] = .60;
-          if (!lava) cover[1] = plant.heath;
+          if (Math.hypot(px - 330619, py - 379716) <= 900) continue;
+          // 岩顶的苔由熔岩网格负责，低处潮湿的缝隙和苔原铺矮垫。
+          if (dense && bed > 1 && patch*flat > .25 && value < .28+.72*patch) {
+            kind = 0;
+            size = .78+.44*pick;
+            cover[0] = plant.moss;
+            cover[1] = lava ? -1 : plant.heath;
+            cover[2] = .16;
+          } else if (!lava && value < .30) {
+            kind = 0; size = .8;
+            cover[0] = -1; cover[1] = plant.heath; cover[2] = .60;
+          }
         } else if (type === 3 && birchScrub(px, py)*flat > .15 + .85*value) {
           kind = 0; cover[0] = plant.shrub; cover[1] = pick < .5 ? plant.heath : plant.tussock; cover[2] = .48;
           size = .9 + .5*pick;
@@ -452,7 +461,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           cover[1] = value < .5 ? plant.grass : plant.tussock;
           cover[2] = .34;
           if (wet > pick) { cover[0] = plant.sedge; cover[1] = plant.tussock; cover[2] = .42; }
-          else if (woods > pick) { cover[0] = plant.shrub; cover[1] = value < .55 ? plant.grass : plant.heath; cover[2] = .60; }
+          else if (woods > pick) { cover[0] = plant.shrub; cover[1] = value < .55 ? plant.grass : plant.heath; cover[2] = .24 + .50*(1-patch); }
           else if (exposed > .22 && !worked) { cover[1] = value < .82 ? plant.heath : plant.shrub; cover[2] = Math.min(.82, .16 + .78*exposed); }
           if (worked) { cover[0] = value < .3 ? plant.panicle : plant.grass; cover[1] = plant.grass; cover[3] = .02 + .98*cutHay(px, py); }
           size = (.86 + .30*value)*(1 - .34*exposed);
@@ -489,7 +498,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
         const q = ground.roads.nearest(px, py, 14, hit);
         let gap = q ? q.d - q.s.half : Infinity;
         if (q) {
-          if (gap > 0 && gap < 10 && profiledRoad(q.s)) {
+          if (gap > 0 && gap < (kind === 0 ? 10 : 8) && profiledRoad(q.s)) {
             const side = Math.sign((py-q.y)*q.s.dx - (px-q.x)*q.s.dy);
             ground.roadSection(q.s, q.t, side, roadside);
             gap -= roadside.shoulder + (kind === 0 ? 0 : roadside.ditchWidth * .48);
@@ -502,6 +511,10 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           const coast = ground.geo.coastDistance(px,py);
           const shore = T.MathUtils.smoothstep(coast,15,53);
           size *= .17 + .83*shore;
+        }
+        if (kind === 0 && cover[0] === plant.moss && gap < 3.2) {
+          cover[1] = plant.tussock;
+          cover[2] = .64 * (1 - T.MathUtils.smoothstep(gap, .8, 3.2));
         }
         if (kind === 0 && cover[0] === plant.lupin) {
           // 砾肩上花穗稀疏，过了沟沿才会成片。用路肩外的实距，左、右坡各自衔接。
@@ -744,6 +757,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
       u.offset.value.set(baseX - ox, oy - baseY);
       u.worldOrigin.value.set(ox, oy);
       u.reach.value = dense ? atDetail(amount,12,17,40) : atDetail(amount,36,64,158);
+      if (dense) kinds[1][1].uniforms.reach.value = atDetail(amount,12,17,28);
       u.tallReach.value = dense ? u.reach.value : atDetail(amount,40,76,200);
       if (!jumped && windowTier < level) {
         const limit = (u.tallReach.value + step * 2.5) ** 2;

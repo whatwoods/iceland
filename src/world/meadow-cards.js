@@ -1,10 +1,11 @@
 import * as T from 'three';
 import { hash, meadowRoots } from './meadow-plants.js';
+import { lampGLSL } from './lamps.js';
 import { fordShapeGLSL } from './ford.js';
 import { snowLightGLSL } from './frozen-ground.js';
 
 // 草簇图集开机现画。R 是明暗，G 是枯黄程度，B 是花和絮，存预乘色，颜色由着色器按地面底色给。
-export const plant = { grass: 0, panicle: 1, tussock: 2, sedge: 3, lupin: 4, heath: 5, shrub: 6, lyme: 7 };
+export const plant = { grass: 0, panicle: 1, tussock: 2, sedge: 3, lupin: 4, heath: 5, shrub: 6, lyme: 7, moss: 8 };
 const W = 512, H = 256, PAD = 6;
 
 function randomizer(seed) {
@@ -120,48 +121,54 @@ const painters = [
     turf(ctx, r, { count: 102, tall: 1, lean: 0.93, dry: 0.42, straw: 0.2, sag: 0.9, width: 3 });
   },
   (ctx, r) => {
-    turf(ctx, r, { count: 210, tall: 0.62, lean: 0.4, dry: 0.42, straw: 0.2, sag: 0.4, width: 3 });
-    for (let i = 0; i < 11; i++) {
-      const x = W * (0.21 + 0.58 * r()), rise = H * (0.52 + 0.43 * r()), reach = (r() - 0.3) * 40;
-      ink(ctx, 0.5, 0.45);
-      stalk(ctx, x, reach, rise, 1.7);
-      for (let k = 0; k < 34; k++) {
-        ink(ctx, 0.6 + 0.4 * r(), 0.2, 1);
-        leaf(ctx, x + reach + (r() - 0.5) * 7, H - rise + (r() - 0.5) * 7, 0.5 + (r() - 0.5) * 2.8, 9 + 9 * r(), 2.6);
+    // 湿地莎草间伸出细梗，白絮下垂，外沿几根逆光细丝。
+    turf(ctx, r, { count: 192, tall: .67, lean: .46, dry: .37, straw: .18, sag: .48, width: 3 });
+    for (let i = 0; i < 7; i++) {
+      const x = W*(.16+.094*i+.07*r()), rise = H*(.51+.41*r()), reach = (r()-.37)*68;
+      ink(ctx, .46, .27);
+      stalk(ctx, x, reach, rise, 2);
+      const size = .7+.46*r();
+      for (let k = 0; k < 45; k++) {
+        const a = (r()-.5)*3.9;
+        ink(ctx, .48+.46*r(), .05, 1);
+        leaf(ctx, x+reach+size*(r()-.5)*9, H-rise-3*size, a+1.17, size*(6+11*r()), 1.5+r());
       }
     }
   },
   (ctx, r) => {
-    // 鲁冰花：下面一层掌状叶，上面稀稀几支大花穗；G 记花穗高处，越高越白。
-    for (let i = 0; i < 74; i++) {
-      const x = W * (0.09 + 0.82 * r()), y = H * (0.36 + 0.60 * r()), light = 0.34 + 0.34 * r() + 0.30 * (1 - y / H);
-      ink(ctx, light * 0.6, 0.2);
+    // 掌状复叶由长叶柄托起。每个花序按轮长出有深色翼瓣和浅色旗瓣的小花。
+    for (let i = 0; i < 42; i++) {
+      const x = W*(.12+.76*r()), y = H*(.49+.45*r()), light = .28+.32*r()+.28*(1-y/H);
+      ink(ctx, light*.6, .2);
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + (r() - 0.5) * 24, H - 2);
+      ctx.lineTo(x+(r()-.5)*74, H-2);
       ctx.stroke();
-      const tilt = 0.45 + 0.5 * r(), fingers = 9, turn = r() * 6.28;
-      for (let k = 0; k < fingers; k++) {
-        const a = turn + (k * 6.283) / fingers;
-        ink(ctx, light + 0.2 * r() - 0.18 * Math.sin(a), 0.1 + 0.15 * r());
-        const dx = Math.cos(a), dy = Math.sin(a) * tilt, n = Math.hypot(dx, dy);
-        leaf(ctx, x, y, Math.atan2(dy, dx), 34 * n * (0.8 + 0.3 * r()), 4.6);
+      const tilt = .29+.54*r(), turn = r()*6.28;
+      for (let k = 0; k < 8; k++) {
+        const a = turn+k*6.283/8, dx = Math.cos(a), dy = Math.sin(a)*tilt-.18;
+        ink(ctx, light+.23*r()-.21*Math.sin(a), .1+.15*r());
+        leaf(ctx, x, y, Math.atan2(dy,dx), (23+15*r())*Math.hypot(dx,dy), 6.5);
       }
     }
-    for (const x0 of [.20, .37, .52, .63, .81]) {
-      const x = W * (x0 + .09 * (r() - .5)), rise = H * (.49 + .47 * r()), reach = (r() - .58) * 66;
-      ink(ctx, 0.40, 0.25);
-      stalk(ctx, x, reach, rise, 3);
-      const long = rise * (.28 + .16 * r()), whorls = Math.round(long / 8.3);
-      for (let k = 0; k < whorls; k++) {
-        const t = k / (whorls - 1), wide = 13.5 * (1 - 0.68 * t);
-        for (const s of [-1, -0.35, 0.35, 1]) {
-          ink(ctx, 0.35 + 0.6 * r(), Math.min(1, Math.max(0, (t - 0.42) * 2.4)), 0.8 + 0.2 * r());
-          ctx.beginPath();
-          ctx.ellipse(x + reach * (1 - (1 - t) * .43) + s * wide + (r() - 0.5) * 4, H - rise + long * (1 - t) + Math.abs(s) * 3 + (r() - 0.5) * 3,
-            6.2 * (1 - 0.55 * t), 4.2 * (1 - 0.45 * t), s * 0.5, 0, 6.29);
-          ctx.fill();
+    for (const x0 of [.19,.38,.56,.78]) {
+      const x = W*(x0+.12*(r()-.5)), rise = H*(.68+.28*r()), reach = (r()-.48)*66;
+      ink(ctx, .38, .16);
+      stalk(ctx, x, reach, rise, 2.4);
+      const length = rise*(.28+.14*r()), whorls = Math.round(length/6.3);
+      for (let k = 0; k <= whorls; k++) {
+        const t = k/whorls, u = 1-(1-t)*length/rise;
+        const center = x+reach*u*(.6+.4*u), width = 1-.52*t*t;
+        const petals = k===whorls ? 1 : t>.68 ? 2 : 3;
+        for (let j = 0; j < petals; j++) {
+          const s = Math.sin(k*2.4+j*6.28/petals), px = center+8*width*s;
+          const py = H-rise*u+(r()-.5)*4+Math.abs(s)*1.9;
+          const tint = .08+.47*t*t;
+          ink(ctx, .15+.33*r(), tint, 1);
+          leaf(ctx, px, py+2, -1.5+s*1.46, 9*width, 7*width);
+          ink(ctx, .49+.49*r(), tint+.32*r(), 1);
+          leaf(ctx, px, py+1, -1.5+s*.69, 7.1*width, 5.6*width);
         }
       }
     }
@@ -199,7 +206,7 @@ const painters = [
       for (let k = 0; k < 34; k++) {
         const t = 0.22 + 0.8 * r(), px = x + (ex - x) * t + (r() - 0.5) * 34, py = y + (ey - y) * t + (r() - 0.5) * 24;
         ink(ctx, 0.16 + 0.28 * depth + 0.2 * r() + 0.3 * (1 - py / H), 0.12 + 0.35 * r());
-        leaf(ctx, Math.max(12, Math.min(W - 12, px)), Math.max(12, Math.min(H - 4, py)), r() * 6.28, 9 + 6 * r(), 5);
+        leaf(ctx, Math.max(12, Math.min(W - 12, px)), Math.max(12, Math.min(H - 4, py)), r() * 6.28, 8 + 5 * r(), 8.5);
       }
   },
   (ctx, r) => turf(ctx, r, { count: 95, tall: 1, lean: 0.55, dry: 0.42, straw: 0.25, sag: 0.9, width: 6 }),
@@ -230,7 +237,6 @@ export function meadowAtlas(half) {
   map.flipY = false;
   map.generateMipmaps = true;
   map.minFilter = T.LinearMipmapLinearFilter;
-  map.anisotropy = 2;
   map.needsUpdate = true;
   return map;
 }
@@ -245,7 +251,7 @@ const emergence = .95 - tuftBlend;
 // 近处是两张斜交的草簇加一根独立的长叶，远处一簇一张朝向相机的卡片。簇的次序是乱的，低档只画前一段。
 export function cardGeometry(close) {
   const position = [], uv = [], root = [], index = [], bare = [], span = cardSpan(close);
-  const tufts = close ? 16 : 18;
+  const tufts = close ? 13 : 12;
   const roots = meadowRoots(tufts);
   function put(x, y, z, u, v, rx, rz, seed, kind) {
     position.push(x, y, z); uv.push(u, v); root.push(rx, rz, seed, kind);
@@ -259,7 +265,7 @@ export function cardGeometry(close) {
       const lean = close ? (hash(i, k, 14) - .5) * .89 : 0, q = position.length / 3;
       // 叶尖朝同一侧倾斜，根部略收窄；俯看时两组叶片也不会重叠成一条线。
       for (const v of [0, 1]) for (const sign of [-1, 1]) {
-        const w = sign * (.84 + .16 * v);
+        const w = sign * (.56 + .44 * v);
         put(close ? dx*w - dz*lean*v : w, v, close ? dz*w + dx*lean*v : 0, (sign + 1) / 2, v, rx, rz, seed, close ? 1 + .25 * k : 0);
       }
       index.push(q, q + 1, q + 2, q + 1, q + 3, q + 2);
@@ -311,6 +317,7 @@ export function drawMeadow(g, level, winter) {
 export function cardVertex(close, turfGLSL, visibilityGLSL) {
   return `
 ${visibilityGLSL}
+${lampGLSL}
 uniform sampler2D islandPhoto;
 uniform vec2 eye,offset,windPhase,innerBand,worldOrigin;uniform float reach,tallReach,windTravel;
 attribute vec4 tuft,cover,bed,groundLift,edgeLift;
@@ -319,8 +326,8 @@ uniform float spring;
 uniform vec4 nearCar[4],nearWay[4];
 uniform float grassLevel;
 uniform vec2 fordCenter,fordAxis;
-varying vec3 turf,pos;varying vec4 cell;varying vec3 leafUV;varying vec3 light,bedN;
-const vec2 frond[8]=vec2[8](vec2(.58,.58),vec2(.63,.58),vec2(.58,.58),vec2(.64,.51),vec2(.69,.51),vec2(.26,.44),vec2(.50,.62),vec2(.78,.70));
+varying vec3 turf,pos;varying vec4 cell;varying vec3 leafUV;varying vec3 light,bedN,lamp;
+const vec2 frond[9]=vec2[9](vec2(.56,.63),vec2(.59,.61),vec2(.55,.64),vec2(.64,.51),vec2(.69,.51),vec2(.26,.44),vec2(.50,.62),vec2(.78,.70),vec2(.36,.47));
 ${turfGLSL}
 ${fordShapeGLSL}
 void main(){
@@ -350,16 +357,19 @@ void main(){
    fade*=smoothstep(born,born+${tuftBlend},grassLevel);
  }
  bool bladeOnly=tuft.w>1.5, woody=kind>4.5&&kind<6.5;
- if(shoulder<.05||ctr.y<-9999.||fade<.02||kind<-.5||(bladeOnly&&kind>=4.&&kind<=6.)){gl_Position=vec4(2.,2.,2.,1.);return;}
+ bool moss=kind==8.;
+ if((moss&&(winter>.5||bladeOnly))||shoulder<.05||ctr.y<-9999.||fade<.02||kind<-.5||(bladeOnly&&kind>=4.&&kind<=6.)){gl_Position=vec4(2.,2.,2.,1.);return;}
  vec2 xy=worldOrigin+(root.xz+offset)*vec2(1.,-1.);
  float colony=meadowPatch(xy,0.),dry;
  if(kind==4.&&winter<.5){
    // 大花田内再按 5–8 米的斑块着花。近远景取同一块地，不随相机格网或原点改变。
    float flowers=meadowPatch(vec2(500000.,400000.)+4.*(xy-vec2(500000.,400000.)),0.);
-   float vigor=smoothstep(.30,.74,.74*flowers+.26*colony);
-   if(fract(seed*17.13)>.08+.91*vigor*vigor)kind=cover.y;
+   float vigor=smoothstep(.34,.70,.76*flowers+.24*colony);
+   if(autumn+spring>.5||fract(seed*17.13)>.98*vigor*vigor||shoulder<1.+seed)kind=cover.y;
+   else if(second&&cover.y>=0.)kind=1.;
    if(kind<-.5){gl_Position=vec4(2.,2.,2.,1.);return;}
  }
+ if(kind==3.&&(autumn+spring>.5||fract(seed*13.87)>.11+.51*colony))kind=2.;
  if(winter>.5){
    // 按草甸、迎风裸露度和几米宽的小斑块决定露出雪面的比例，单茎独立抽样。
    float hummock=meadowPatch(8.*(xy-vec2(500000.,400000.)),0.);
@@ -405,19 +415,21 @@ void main(){
  vec2 size=frond[species]*grow*mix(vec2(1.),vec2(.36,.90),cover.w*grassy);
  float tussock=(woody?.74:grassy)*(1.-.72*winter);
  size*=vec2(1.+.47*(odd.y-.5)*tussock,1.+.44*(odd.z-.5));
- if(species==4)size*=second?vec2(.8+.24*odd.z,.8):vec2(.9+.23*odd.w,1.);
+ if(species==4)size*=vec2(.92+.21*odd.w,.91);
  if(lawn)size.y*=.83;
  if(!bladeOnly)size.x*=1.+.68*(odd.z-.5)*(uv.x-.5)*tussock;
- int tileIndex=winter>.5?(woody?9:8):species;
+ int tileIndex=winter>.5?(woody?9:8):moss?5:species;
  if(species==0&&winter<.5&&odd.y>.71&&cover.w==0.)tileIndex=1;
  float topUV=tileIndex==0||tileIndex==2?.87:1.;
  float crown=bladeOnly?1.:topUV;
  size.x*=crown;
  size*=mix(vec2(1.),vec2(1.3,.62),winter);
  // 远处每张卡代表数簇，保持叶冠高度，先收窄再隐入草床。
- ${close ? '' : `size.y*=mix(2.1,4.1,smoothstep(21.,125.,near));
+ ${close ? '' : `size.y*=mix(2.47,4.7,smoothstep(21.,125.,near));
  size.x*=1.16;`}
  size*=vec2(sqrt(fade),fade);
+ // 中景交叉面已足以盖住细茎，保留近景和雪地露出的单叶。
+ if(bladeOnly&&winter<.5)size.x*=1.-smoothstep(6.,17.,near);
  size.y=min(size.y,shoulder*.88);
  vec3 blade;
  if(tuft.w<.5){
@@ -440,7 +452,7 @@ void main(){
  float gust=sin(dot(root.xz,vec2(.092,.047))+windPhase.x-.24*windTravel);
  float ripple=sin(dot(root.xz,vec2(-.21,.16))+windPhase.y+.38*windTravel+gust*1.4);
  float wave=.63*gust+.37*ripple;
- float stiff=woody?.27:species==4?.48:1.;
+ float stiff=moss?0.:woody?.27:species==4?.48:1.;
  float bend=stiff*top*(.16+.37*wind+(.14+.34*wind)*wave);
  vec2 windDir=vec2(.92,.40)+vec2(-.40,.92)*(.31*ripple+.26*(odd.x-.5));
  blade.xz+=windDir*bend;
@@ -460,7 +472,7 @@ void main(){
  // 盖住坡面三角形与草根插值之间的高度差。保留梢高，避免远处只剩悬空的底边。
  vec3 p=root+blade;
  vec2 fold=abs(groundLift.xy+groundLift.wz);
- float depth=${close ? '.052' : '.113'}+min(${close ? '.042' : '.092'},.29*max(fold.x,fold.y));
+ float depth=${close ? '.079' : '.15'}+min(${close ? '.042' : '.092'},.29*max(fold.x,fold.y));
  p.y-=.02+(1.-uv.y)*depth;
  p.xz+=offset;
  pos=p;
@@ -468,14 +480,21 @@ void main(){
  float flip=seed>.5?1.-uv.x:uv.x;
  leafUV=vec3(bladeOnly?uv:vec2(mix(.012,.988,flip),mix(.992,.03,uv.y*topUV)),float(tileIndex));
  vec3 lit=root;lit.xz+=offset;lit.y+=.12;
+ float away=smoothstep(10.,54.,length(toEye));
+ float shelter=smoothstep(.012,.18,dot(bed.xy,bed.xy));
+ float diffuseSky=smoothstep(.39,.83,cloud);
+ float exposedTips=1.-smoothstep(.11,.47,view.y);
+ // 掠视时亮梢遮住了下层阴影，按观看角度补回冠层的平均遮蔽。
+ turf*=mix(.824-.085*exposedTips,.79,away)+diffuseSky*(.034-.071*exposedTips)-.07*shelter;
  light=vec3(max(0.,dot(bedN,sun)),castVisibility(lit)*localSunlight(lit),uv.y*crown);
+ lamp=headLight(p,bedN,.06+.05*uv.y)*(.44+.37*uv.y);
  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }`;
 }
 export const cardFragment = `
 uniform highp sampler2DArray meadowMap;
 uniform float cameraRange;
-varying vec3 turf,pos;varying vec4 cell;varying vec3 leafUV;varying vec3 light,bedN;
+varying vec3 turf,pos;varying vec4 cell;varying vec3 leafUV;varying vec3 light,bedN,lamp;
 ${snowLightGLSL}
 void main(){
  float high=light.z;
@@ -484,9 +503,12 @@ void main(){
  vec4 t;
  if(cell.w>1.5)t=vec4(.44+.36*high,leafUV.x,0.,1.);
  else{
-   t=texture(meadowMap,leafUV);
+   t=texture(meadowMap,leafUV,-.39);
    // 缩小后的叶尖只占一个像素的一部分。用预乘覆盖率恢复叶色，收掉图集两侧的孤立碎点。
-   float mask=t.a*(1.-smoothstep(.34,.49,abs(leafUV.x-.5)));
+   float side=abs(leafUV.x-.5);
+   float mask=t.a*(1.-smoothstep(.28,.475,side));
+   // 根颈参差入土，坡折处不显露卡片直边。
+   mask*=smoothstep(.02,.16,high+.10*(t.r-.48)-.47*side*side);
    float threshold=mix(.32,.145,smoothstep(2.,19.,range))*(1.-.32*high);
    if(cameraRange>0.)mask*=smoothstep(cameraRange*.63,cameraRange,1./gl_FragCoord.w);
    if(mask<threshold)discard;
@@ -501,18 +523,25 @@ void main(){
    c*=mix(vec3(.86,.99,.82),vec3(1.25,1.01,.99),straw);
  }else if(kind==4){
    c*=vec3(.77,.97,.90);
+ }else if(kind==8){
+   // 石楠图层的密枝裁成矮苔丘，外层灰绿，垫底藏进石缝。
+   float rim=abs(leafUV.x-.5)*2.3;
+   float cap=high+.48*rim*rim;
+   if(cap>.50+.11*t.r)discard;
+   c=mix(c,vec3(value)*vec3(.98,1.02,.83),.74)*(.8+.42*high);
  }else if(kind==6){
    c*=mix(vec3(.83,.98,.82),vec3(1.32,.76,.49),autumn);
  }
  // 根部冷暗、叶尖受光，远处按同一地表色收敛。风浪改变叶面朝向和透光面积。
  float detail=1.-.76*away;
- float shade=.59+.54*rooted+detail*(1.18*(t.r-.55)+.29*(cell.z-.5)+.13*min(cell.w,1.)*rooted);
- float diffuseSky=smoothstep(.39,.83,cloud);
- float shelter=smoothstep(.012,.18,dot(bedN.xz,bedN.xz));
- float crown=mix(.91,.75,away)-.115*diffuseSky-.086*shelter;
- c*=mix(max(.19,shade),.94,away*.61)*crown;
+ float shade=.68+.43*rooted+detail*(1.18*(t.r-.55)+.29*(cell.z-.5)+.13*min(cell.w,1.)*rooted);
+ c*=mix(max(.19,shade),.94,away*.61);
  if(t.b>.35&&winter<.5){
-   if(kind==4)c=mix(vec3(.20,.145,.31),vec3(.62,.555,.68),.35*t.r+.59*t.g);
+   if(kind==4){
+     // 同株保留同一花色，轮生小花的上瓣与穗尖偏白。
+     vec3 petals=mix(vec3(.28,.21,.39),vec3(.235,.26,.439),cell.z);
+     c=mix(petals,vec3(.73,.70,.75),max(.74*t.g,step(.94,cell.z)*.77))*(.51+.77*t.r);
+   }
    if(kind==3)c=vec3(.84,.80,.71)*(.66+.43*t.r);
  }
  float frost=winter*max(.6*t.b,1.-smoothstep(.09,.55,high));
@@ -526,7 +555,14 @@ void main(){
  vec3 lampBase=c;moonDiffuse=.55;
  c=illuminate(c,diffuse,light.y);
  if(winter>.5)c=mix(c,snowLight(lampBase,c,bedN,light.y,1.),max(frost,.65));
- vec3 E=headLight(pos,bedN,.06+.05*rooted)*(.44+.37*rooted);
- c=haze(c,-V,range,pos.y);
- gl_FragColor=vec4(finishColor(c,toScene(lampBase)*E*airTransmit),1.);
+ // 草只到两百米，清朗天气近处不必计算远空和体积光。
+ if(mist>.00014||groundMist>.0001||range>35.){
+   float tau=range*(mist*1.63+groundMist*exp(-max(0.,pos.y)*.026)+.000024);
+   float trans=exp(-tau*max(smoothstep(35.,80.,range),smoothstep(.0001,.0003,mist+groundMist)));
+   vec3 sky=horizonColor(-V);
+   c=sqrt(mix(sky*sky,c*c,trans));
+   lampBase*=sqrt(trans);
+ }
+ if(headK.x<.002&&lampN<.5)gl_FragColor=vec4(emitColor(c),1.);
+ else gl_FragColor=vec4(finishColor(c,toScene(lampBase)*lamp),1.);
 }`;
