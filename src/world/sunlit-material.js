@@ -1,5 +1,6 @@
 import { Material, ShaderChunk } from 'three';
-import { carShadowGLSL } from './climate.js';
+import { curveGLSL } from '../render/scene-color.js';
+import { airPathGLSL, carShadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 import { lampGLSL } from './lamps.js';
 
@@ -31,23 +32,24 @@ const lampAdd = `
 // 房屋等小物件用顶点算空气透视，避免低太阳下低地薄雾只覆盖地面。
 const objectAir = `
 uniform vec3 airBack,airSun,airDirection;
-uniform float airMist,groundMist;
+uniform float airMist,groundMist,airCloud,airDust,airDay;
 varying vec4 vAir;
+${curveGLSL}
+${airPathGLSL}
 `;
 const scatter = `{
  vec3 sight=vLampWorld-cameraPosition;
  float range=length(sight);
- float facing=.5+.5*dot(sight,airDirection)/max(.01,range);
- float eye=max(0.,cameraPosition.y),land=max(0.,vLampWorld.y);
- float valley=groundMist/((1.+.023*eye)*(1.+.023*land));
- float aerosol=airMist*(.36+.64/((1.+.0016*eye)*(1.+.0016*land)));
- float tau=range*(aerosol+.000027)+min(range,1500.)*valley*.32;
- vec3 air=airBack+airSun*(facing*facing);
- vAir=vec4(air*air,1.-exp(-tau));
+ vec3 air=airTint(sight/max(.01,range),airDirection,airDust*airDay);
+ // Lambert 物件输出场景线性色，地形的天边色仍是显示色。
+ float t=airPath(range,vLampWorld.y,airMist,airCloud);
+ vAir=vec4(toScene(air*sqrt(1.-t)),t);
 }`;
 
 export function sunlitMaterial(material, climate, lamps = true, retro = '') {
   const compile = material.onBeforeCompile.bind(material);
+  // 物件已有空气透视，避免 fadeScenery 再混一次 Three 的固定雾色。
+  if (lamps && material.isMeshLambertMaterial) material.fog = false;
   const key = material.customProgramCacheKey.bind(material);
   const staticKey = material.customProgramCacheKey === Material.prototype.customProgramCacheKey ? key() : null;
   // 赏车室也需要日光，但没有道路场景里共用的车身投影图。
@@ -64,9 +66,12 @@ export function sunlitMaterial(material, climate, lamps = true, retro = '') {
       for (const k of ['airBack','airSun','groundMist']) shader.uniforms[k] = climate.u[k];
       shader.uniforms.airDirection = climate.u.sun;
       shader.uniforms.airMist = climate.u.mist;
+      shader.uniforms.airCloud = climate.u.cloud;
+      shader.uniforms.airDust = climate.u.sand;
+      shader.uniforms.airDay = climate.u.daylight;
       shader.vertexShader = objectAir + shader.vertexShader.replace('#include <project_vertex>', '$&\n' + scatter);
       shader.fragmentShader = 'varying vec4 vAir;\n' + shader.fragmentShader
-        .replace('#include <opaque_fragment>', 'outgoingLight=mix(outgoingLight,vAir.rgb,vAir.a);\n$&')
+        .replace('#include <opaque_fragment>', 'outgoingLight=outgoingLight*vAir.a+vAir.rgb;\n$&')
         .replace('#include <fog_fragment>', '');
     }
     if (!lamps && material.isMeshStandardMaterial) {

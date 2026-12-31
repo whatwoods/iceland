@@ -438,6 +438,22 @@ float cloudShade(vec2 xy){
  return 1.-opacity*(.57+.23*cover);
 }`;
 
+export const airPathGLSL = `
+vec3 airTint(vec3 v,vec3 direction,float dust){
+ float forward=.5+.5*dot(v,direction);
+ vec3 air=airBack+airSun*(forward*forward);
+ return mix(air,vec3(.54,.47,.37),dust*.85);
+}
+float airPath(float dist,float alt,float density,float cover){
+ // 密度按 1/(1+h/H)² 下降，沿直线的均值恰好是两端分母乘积的倒数。
+ float eye=max(0.,cameraPosition.y),land=max(0.,alt);
+ float valley=groundMist/((1.+.023*eye)*(1.+.023*land));
+ float aerosol=density*(.36+.64/((1.+.0016*eye)*(1.+.0016*land)));
+ float ceiling=smoothstep(.37,.81,cover)*smoothstep(320.,650.,land)*smoothstep(200.,1500.,dist);
+ float tau=dist*(aerosol+.000027)+min(dist,1500.)*valley+ceiling*1.25;
+ return exp2(-1.442695*tau);
+}`;
+
 export const airGLSL = outputGLSL + lampGLSL + `
 vec3 airTransmit=vec3(1.);
 uniform sampler2D field,cloudPhoto;uniform vec2 cloudObserver;uniform float windTravel;
@@ -445,11 +461,10 @@ uniform float seconds,cloud,rain,mist,wind,sand,flakes,winter,autumn,daylight,go
 uniform vec3 sun,discTint,beamTint,fillTint,ambientTint,directTint,airBack,airSun;uniform float groundMist,grazingLight;
 ${skyPhotoGLSL}
 ${cloudOcclusionGLSL}
+${airPathGLSL}
 // 贴着地平线的空气色：雾、远山、水面反光和天边用同一个值。
 vec3 horizonColor(vec3 v){
- float forward=.5+.5*dot(v,sun);
- vec3 air=airBack+airSun*(forward*forward);
- return mix(air,vec3(.54,.47,.37),sand*.85*daylight);
+ return airTint(v,sun,sand*daylight);
 }
 float starPoints(vec3 v){
  vec2 grid=v.xz/(abs(v.x)+abs(v.y)+abs(v.z))*184.;
@@ -534,13 +549,7 @@ vec3 skyColor(vec3 v,float sunDiscVisibility){
 }
 vec3 skyColor(vec3 v){return skyColor(v,1.);}
 vec3 haze(vec3 color,vec3 v,float dist,float alt){
- // 密度按 1/(1+h/H)² 下降，沿直线的均值恰好是两端分母乘积的倒数。
- float eye=max(0.,cameraPosition.y),land=max(0.,alt);
- float valley=groundMist/((1.+.023*eye)*(1.+.023*land));
- float aerosol=mist*(.36+.64/((1.+.0016*eye)*(1.+.0016*land)));
- float ceiling=smoothstep(.37,.81,cloud)*smoothstep(320.,650.,land)*smoothstep(200.,1500.,dist);
- float tau=dist*(aerosol+.000027)+min(dist,1500.)*valley+ceiling*1.25;
- float t=exp2(-1.442695*tau);
+ float t=airPath(dist,alt,mist,cloud);
  // 分子散射在蓝通道里衰减更快，雾浓时三个通道都收敛到天边。
  float shift=t*min(.31,dist*.000017);
  airTransmit=vec3(t+shift,t,t-shift);

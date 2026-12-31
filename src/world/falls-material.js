@@ -22,13 +22,13 @@ vec3 slopeTurf(vec3 world,float dist){
  vec2 st=face.y>.62?local.xz:vec2(face.x>face.z?local.z:local.x,-local.y*1.15);
  vec3 near=texture(photoGround,vec3(st*.21,3.)).rgb,wide=texture(photoGround,vec3(st*.037+.3,3.)).rgb;
  vec3 turf=mix(near,wide,.35+.3*smoothstep(30.,220.,dist));
- vec3 c=surveyColor(turf,mix(islandColor(q),vec3(.262,.292,.150),.72),.34+.50*smoothstep(10.,220.,dist));
+ vec3 c=surveyColor(turf,mix(islandColor(q),vec3(.220,.220,.154),.72),.34+.50*smoothstep(10.,220.,dist));
  // 草坡不是一张绒布：成团的深草、枯黄和露土的斑。
  vec4 clump=texture(field,st*.043),patchy=texture(field,(q+world.y)*.0105);
  c*=mix(vec3(1.),vec3(.96,.86,.70),smoothstep(.52,.74,patchy.a));
  // field 的绿通道是细胞噪声，拿来做斑会成一个个圆点。
  c=mix(c,vec3(.150,.128,.092)*(.8+.6*near.g),smoothstep(.56,.86,patchy.r+.4*(clump.a-.5))*.34);
- return c*(.86+.28*clump.r);
+ return mix(c,vec3(.174,.162,.135)*(.72+.53*clump.r),.24+.43*(1.-face.y))*(.80+.26*clump.r);
 }
 // 草皮里露出成片的裸岩：grass 是草的占比，1 为整片草。
 vec3 rockyTurf(vec3 world,inout vec3 N,float grass,float dist){
@@ -39,7 +39,7 @@ vec3 rockyTurf(vec3 world,inout vec3 N,float grass,float dist){
    vec4 mats=texture2D(field,cliffUV*.014),tuft=texture2D(field,cliffUV*.091);
    float crest=smoothstep(.09,.81,st.y+.18*(mats.a-.5));
    float dry=smoothstep(.23,.79,.65*mats.r+.35*tuft.g+.09*crest);
-   vec3 live=mix(vec3(.146,.184,.086),vec3(.275,.297,.142),dry)*(.77+.36*tuft.r);
+   vec3 live=mix(vec3(.126,.141,.099),vec3(.225,.225,.146),dry)*(.77+.36*tuft.r);
    vec3 peat=mix(vec3(.132,.121,.102),vec3(.256,.244,.195),mats.g);
    float bank=1.-smoothstep(.36,.75,abs(N.y)+.42*(mats.r-.5));
    turf=mix(live,turf,.13+.10*crest);
@@ -171,22 +171,25 @@ vec3 fallCliff(vec3 world,inout vec3 N,vec3 paint,float dist,float style){
   float clay=(1.-smoothstep(.07,.115,band))*smoothstep(.30,.52,texture2D(field,vec2(floor(red)*.37,along*.0023)).a);
   rock=mix(rock,vec3(.335,.150,.105)*g,clay*.86);moss*=1.-.8*clay;
  }
- vec3 cushion=mix(vec3(.170,.230,.070),vec3(.395,.450,.125),clamp((mid.a-.5)*1.7+(broad.a-.5)+.5,0.,1.));
+ vec3 cushion=mix(vec3(.130,.144,.088),vec3(.254,.264,.162),clamp((mid.a-.5)*1.7+(broad.a-.5)+.5,0.,1.));
  cushion=mix(cushion,vec3(.34,.29,.12),smoothstep(.56,.78,fine.g)*.55);
  cushion*=(.45+.55*mix(tuft,tiny,.5*close))*(1.-.18*soaked);
  cushion=mix(cushion,slopeTurf(world,dist)*(.65+.35*tuft),max(paint.y,.45*drape));
  if(lush>.5){
    float matHue=smoothstep(.24,.81,.56*broad.a+.32*mid.a+.12*fine.r);
-   vec3 denseMoss=mix(vec3(.152,.191,.096),vec3(.310,.343,.134),matHue);
+   vec3 denseMoss=mix(vec3(.119,.135,.090),vec3(.239,.248,.152),matHue);
    cushion=mix(cushion,denseMoss*(.72+.24*tuft+.14*mid.g),.73);
    rock=mix(rock,vec3(.201,.187,.158)*(.76+.35*mid.r),.23);
  }
- // 苔边薄处透出底下的石色。
+ // 陡壁常年淋水，暗苔留在能积土的岩阶上。
+ float basalt=(1.-barren)*(.46+.41*(1.-shelf));
+ rock=mix(rock,luma3(rock)*vec3(.68,.68,.67),basalt);
+ moss*=1.-basalt*(.81-.52*drape);
  vec3 c=mix(rock,cushion,moss*(.72+.28*smoothstep(.0,.3,grow+drape)));
  c*=1.-.14*paint.z*(1.-.55*moss);
  #undef TRI
  // 背阴处压暗有限度，不落成死黑。
- float wet=clamp(.82*soaked+.38*seep*paint.z,0.,1.)*(1.-.77*moss);
+ float wet=clamp(.20*basalt+.82*soaked+.38*seep*paint.z,0.,1.)*(1.-.77*moss);
  vec3 V=normalize(cameraPosition-p),R=reflect(-V,N);
  float shine=smoothstep(.13,.72,R.y)*(.075+.19*(1.-abs(dot(N,V))));
  shine+=.67*pow(max(0.,dot(R,sun)),52.)*(1.-cloud)*smoothstep(.0,.12,sun.y);
@@ -280,17 +283,17 @@ vec4 rapidsWater(vec3 tint,vec3 N,vec3 view,float sunshine){
  // 两套转过角度、周期不成比例的噪声叠着扭曲，免得白水排成格子。
  vec2 warp=texture2D(field,mat2(.92,.39,-.39,.92)*q*.011-vec2(0.,seconds*.019)).ra-.5;
  vec2 warp2=texture2D(field,q*.047-vec2(0.,seconds*.09)).ar-.5;
- float n1=texture2D(field,vec2(q.x*.033+warp.x*.9+warp2.x*.25,q.y*.0105+warp.y*.4-seconds*.075)).r;
- float n2=texture2D(field,mat2(.98,.2,-.2,.98)*vec2(q.x*.127+warp.y+warp2.y*.6,q.y*.043-seconds*.31)).a;
- float n3=texture2D(field,vec2(q.x*.39+warp2.x*1.4,q.y*.14-seconds*.98)).r;
+ float n1=texture2D(field,vec2(q.x*.033+warp.x*.26+warp2.x*.043,q.y*.0105+warp.y*.09-seconds*.075)).r;
+ float n2=texture2D(field,mat2(.98,.2,-.2,.98)*vec2(q.x*.127+warp.y*.31+warp2.y*.093,q.y*.066-seconds*.31)).a;
+ float n3=sampleCell(waterAtlas,vec2(1,0),q*vec2(.18,.115)+warp2*.15-vec2(0.,seconds*.65)).g;
  // 顺流拉长的浪纹：明暗成对，不靠色块。
- vec2 w=vec2(q.x*.17+warp.x*1.6+warp2.x*.5,q.y*.075-seconds*.38);
+ vec2 w=vec2(q.x*.17+warp.x*.27+warp2.x*.12,q.y*.094-seconds*.38);
  float ripple=texture2D(field,w).r-texture2D(field,w+vec2(0.,.045)).r;
- // 冰川河缓处露出灰绿的水体，碎浪在跌水坎后连成白带。
- float lace=.43*n1+.34*n2+.23*n3+.26*drop;
+ // 破浪发生在短陡坎，泡沫随回卷的水舌向下游散开。
+ float lace=.41*n1+.34*n2+.25*n3+.15*ripple;
  float shoal=smoothstep(.49,.75,lace)*(.32+.68*n2);
- float foam=mix(shoal,smoothstep(.39,.67,lace),drop)*(1.-.94*calm);
- vec3 silt=mix(vec3(.26,.31,.27),vec3(.51,.49,.38),smoothstep(.3,.7,n2))*(1.+.68*ripple);
+ float foam=mix(shoal,smoothstep(.29,.65,lace+.25*warp.x),sqrt(max(0.,drop)))*(1.-.94*calm);
+ vec3 silt=mix(vec3(.26,.31,.27),vec3(.51,.49,.38),smoothstep(.22,.81,n2))*(1.+.54*ripple);
  float fres=.03+.55*pow(1.-clamp(dot(N,view),0.,1.),4.);
  silt=mix(silt,horizonColor(reflect(-view,N))*.8,fres*.55);
  vec3 white=vec3(.86,.86,.82)*(.69+.38*n3+.40*ripple);
@@ -358,9 +361,10 @@ void main(){
  // 足迹取屏幕像素张角和射线步长中的较大者。稀薄云边跳过采样，也沿用同一层级。
  float pixelArc=max(length(dFdx(dir)),length(dFdy(dir)));
  float lod=clamp(log2(max(1.,256.*scale*max(pixelArc*(enter+leave)*.62,ds*.044))),0.,4.);
+ vec3 lightAxis=vec3(dot(sun,axisU),sun.y,dot(sun,axisZ));
  for(int i=0;i<12;i++,t+=ds){
    vec3 q=rayFrom+dir*t;
-   float run=clamp(q.z/L,0.,1.5),across=abs(q.x-skew*max(0.,q.z))/(W*(1.+.7*run));
+   float run=clamp(q.z/L,0.,1.5),across=abs(q.x-skew*(max(0.,q.z)+q.y))/(W*(1.+.7*run));
    float top=H*(1.-.48*min(1.,run)),up=max(0.,q.y)/max(.5,top);
    // 紧贴落水处最浓，向下游指数变薄，盒子的边界前就淡到零。
    float d=smoothstep(-H*.65,H*.15,q.z)*exp(-2.6*run)*(1.-smoothstep(1.1,1.5,run))
@@ -377,13 +381,15 @@ void main(){
    vec2 billow=textureLod(field,flow,lod).ra;
    vec2 fine=vec2(q.x*.9-q.z*.31,q.y*1.3+q.z*.21-seconds*2.1)*scale*1.68+.37;
    float n=.63*billow.r+.37*textureLod(field,fine+.066*(billow-.5),lod+.45).a;
-   d*=1.+jet*(1.2*billow.y-.48);
+   d*=1.+jet*(1.46*billow.y-.66);
    // 噪声从外缘往里啃：浓处连成一片，稀处撕成丝缕。
-   d=max(0.,d*(.31+2.85*n*n)-(1.-n)*.185);
+   d=max(0.,d*(.28+2.47*n*n)-(1.-n)*.158);
    total+=d;
-   litMass+=d*clamp(.54*up+.76*run+.65*billow.y,0.,1.);
+   vec3 flank=vec3((q.x-skew*q.z)/W,up,run-.22);
+   float facing=dot(flank,lightAxis);
+   litMass+=d*clamp(.38+.50*up+.47*facing+.36*(billow.y-.5)-.17*d,0.,1.);
  }
- float a=(1.-exp(-total*ds*shape.w*2.3/max(4.,min(H,L))))*.82*smoothstep(0.,7.,enter+ds*3.);
+ float a=(1.-exp(-total*ds*shape.w*2.3/max(4.,min(H,L))))*.72*smoothstep(0.,7.,enter+ds*3.);
  if(a<.006)discard;
  // 用雾团的浓度重心和纵深估算前缘，消除岩岸上逐像素跳动的深度网点。
  float centre=moment/mass;
@@ -397,5 +403,5 @@ void main(){
  vec3 band=exp(-(vec3(42.1,41.2,40.2)-deg)*(vec3(42.1,41.2,40.2)-deg)*1.1);
  float bow=.55*(1.-smoothstep(.45,.85,cloud))*daylight;
  vec3 tone=mix(vec3(.895,.913,.942),vec3(1.0,.87,.73),gold*(.56-.28*cloud))*(.14+.86*daylight)+band*bow*.10;
- gl_FragColor=vec4(emitColor(tone*(.78+.29*litMass/total)),a);
+ gl_FragColor=vec4(emitColor(tone*(.67+.43*litMass/total)),a);
 }`;

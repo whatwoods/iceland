@@ -480,7 +480,7 @@ export function buildingMaterial(climate, maps) {
               emission+=power*vec3(1.,.669,.368)*(1.41*lens+glow*(.095+wall)*(1.-glazing));
             }
           }
-          diffuseColor.rgb=wall;
+          diffuseColor.rgb=wall*(1.-.62*below*smoothstep(180.,520.,length(vViewPosition)));
         }
       `)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if(wallFace.w>=0.)normal=tiltWall(normal,wallTilt,viewMatrix);')
