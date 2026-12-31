@@ -27,7 +27,7 @@ export function pavingLayers() {
 
 export function* pavingContact(site, geometry, base) {
   const surface = pavingSurfaces[site.id];
-  const range = surface === gorgeRim ? 280 : 135;
+  const range = surface === gorgeRim ? 340 : 135;
   const p = geometry.attributes.position.array, mat = geometry.attributes.surface.array;
   const indices = geometry.index.array, bins = new Map();
   // 地标局部三米格，逐帧建表。地表采样不遍历全广场。

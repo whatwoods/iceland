@@ -102,6 +102,8 @@ for (const entry of clearings) {
 }
 // 遗迹、温泉、停机坪、教堂广场和斯科加瀑布前的河滩不长草也不放石头。
 function cleared(x, y, r = 0) {
+  // 羽毛峡谷两岸的岩体和苔顶由实景断面接管。
+  if (Math.abs(x - 540765) < 220 + r && Math.abs(y - 363433) < 307 + r) return true;
   // 彩虹步道上不长草。
   if (onPath(x, y)) return true;
   if (apronEdge(x, y) < r) return true;

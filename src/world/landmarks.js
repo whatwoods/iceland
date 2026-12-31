@@ -12,7 +12,7 @@ import { architecture, architectureSurface, churchMaterial, plaza } from './site
 import { pavingContact, pavingLayers, pavingSurfaces } from './plaza-contact.js';
 import { flowerAtlas } from './meadow-flowers.js';
 import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss, gullfoss } from './falls.js';
-import { gorge, stackSurface } from './site-nature.js';
+import { gorge, gorgeBed, stackSurface } from './site-nature.js';
 import { craterLake, poolWaterGLSL } from './landmark-pools.js';
 import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { plungeMaterials } from './falls-face.js';
@@ -547,7 +547,11 @@ export function* makeSite(s, level, geo, model) {
   } else if (s.id === 'svartsengi-geothermal-lagoon') { /* 蓝湖在 lagoon.js */ }
   else if (s.type === 'geyser') { /* 间歇泉在 geothermal.js */ }
   else if (s.type === 'rift') { /* 裂谷岩墙在 rift.js */ }
-  else if (s.type === 'canyon') gorge(m, s, (u, v) => elev(u, v) - base, fine);
+  else if (s.type === 'canyon') {
+    const grade = (u, v) => elev(u, v) - base;
+    gorge(m, s, grade, fine);
+    gorgeBed(m, grade);
+  }
   else if (s.id === 'kerid') craterLake(m, (u, v) => elev(u, v) - base, fine);
   else if (s.id === 'skutustadagigar') { /* 假火山口在 craters.js */ }
   yield;
