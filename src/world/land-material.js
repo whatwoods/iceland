@@ -511,6 +511,18 @@ void main(){
    volcanicSand(col,response,uvLocal,origin,fringe,altitude,wet,sand,dist,middle,clods);
    rough=response.b;
    braidedPlain(col,xy,altitude,slope,sand,middle);
+   float plain=sand*smoothstep(24.,90.,fringe)*(1.-smoothstep(150.,360.,altitude));
+   if(plain>.01){
+     col+=vec3(.040,.031,.032)*plain;
+     if(dist<180.){
+       vec3 gravel=textureGrad(photoGround,vec3(uvLocal*.46+fract(origin*.46),9.),px*.46,py*.46).rgb;
+       float chips=dot(gravel,vec3(.27,.61,.12));
+       float hummock=smoothstep(.66,.82,.6*stones.a+.4*clods.a);
+       float k=plain*(1.-smoothstep(65.,180.,dist));
+       col=mix(col,vec3(.384,.365,.22),k*hummock*.76);
+       col*=1.+k*clamp(2.47*(chips-.29)+.61*(clods.r-.5),-.41,.81);
+     }
+   }
  }
  col*=1.-wet*(.31-.21*sand)*(1.-snowCover);
  if(port>0.)col=mix(col,quayPaving(xy,middle.r),port*(1.-smoothstep(14.,26.,fringe))*bare);
@@ -524,8 +536,8 @@ void main(){
      vec4 powder=textureGrad(photoGround,uv,du*2.,dv*2.);
      vec4 response=textureGrad(photoResponse,uv,du*2.,dv*2.);
      float shell=snowCover*(1.-smoothstep(35.,130.,dist));
-     n=normalize(n+vec3(response.r-.5,0.,.5-response.g)*1.29*shell);
-     col*=1.+shell*(.43*(powder.a-.75)+.49*(response.a-.94));
+     n=normalize(n+vec3(response.r-.5,0.,.5-response.g)*.68*shell);
+     col*=1.+shell*(.24*(powder.a-.75)+.34*(response.a-.94));
    }
    openSky=mix(openSky,1.,snowCover*.42);
  }
@@ -553,7 +565,10 @@ void main(){
  if(snowCover>0.){
    // 阴天直射光很弱，房檐和灯杆仍会遮挡雪地上方的部分天光。
    float snowSky=mix(1.,openSky,.35)*(1.-.18*urban*cloud*(1.-shadow));
-   col=mix(col,snowLight(lampBase,col,n,visibility,snowSky),snowCover);
+   float crust=1.-smoothstep(38.,135.,dist);
+   vec3 powder=lampBase*mix(vec3(.968,.941,.926),vec3(1.017,.974,.963),crust);
+   vec3 snowNormal=normalize(mix(n,landNormal,.21*crust));
+   col=mix(col,snowLight(powder,col,snowNormal,visibility*(.71+.10*crust),snowSky),snowCover);
  }
  col+=apronLight;
  if(ice>.015)col=glacierLight(col,ice,snowCover);
