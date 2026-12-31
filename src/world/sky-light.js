@@ -1,11 +1,10 @@
-// 晴空的颜色：开机按太阳高度积分一遍大气散射（瑞利、气溶胶、臭氧），拟合成片元里六个系数，
+// 晴空的颜色：开机按太阳高度积分一遍大气散射（瑞利、气溶胶、臭氧），按迎光、背光和高度分格，
 // 同一张表给出直射光、天光的颜色，天空、雾、云、地面用的是同一个太阳。
 const R = 6371, TOP = 60;
 const rayleigh = [.0058, .0135, .0331], ozone = [.00065, .00188, .000085];
 const mie = .0030, mieLoss = .0034;
 // 太阳光谱乘过日光白平衡：正午的直射光接近白，天空才不发黄。
 const solar = [.86, .97, 1.17];
-export const airTau = [.050, .112, .272];
 const lum = (c) => .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
 
 function densities(h, out) {
@@ -55,58 +54,36 @@ function radiance(v, s) {
   return out;
 }
 
-export function skyBasis(v, mu, i) {
-  const h = Math.max(0, v), w = 1 - Math.exp(-airTau[i] / (h + .045)), low = 1 / (1 + 13 * h), glow = 1 / (1 + 16 * (1 - mu));
-  return [w, w * low, w * low * mu, w * mu * mu, w * glow, w * glow * low * low];
-}
-function solve(a, b) {
-  const n = b.length;
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      const f = a[j][i] / a[i][i];
-      for (let k = i; k < n; k++) a[j][k] -= f * a[i][k];
-      b[j] -= f * b[i];
+// 三档仰角在地平线附近加密。前向散射峰另算，避免把整片迎光天空测成白色。
+function entry(y) {
+  const sun = [Math.sqrt(1 - y * y), y, 0], row = [];
+  const ambient = [0, 0, 0];
+  for (const h of [.018, .26, .90]) {
+    for (const side of [-.48, .92]) {
+      const x = Math.sqrt(1 - h * h) * side;
+      const rgb = radiance([x, h, Math.sqrt(1 - h * h - x * x)], sun);
+      row.push(...rgb);
+      const weight = (.1 + h) * (side > 0 ? .42 : 1);
+      for (let i = 0; i < 3; i++) ambient[i] += weight * rgb[i];
     }
   }
-  for (let i = n - 1; i >= 0; i--) {
-    for (let k = i + 1; k < n; k++) b[i] -= a[i][k] * b[k];
-    b[i] /= a[i][i];
-  }
-  return b;
+  const q = column(0, y, [0, 0, 0]);
+  for (let i = 0; i < 3; i++) row.push(q ? solar[i] * through(q, i) : 0);
+  const l = lum(ambient);
+  return [...row, ...ambient.map(c => c / l)];
 }
 
-const heights = [.012, .035, .08, .16, .3, .5, .75, .98], sides = [0, .22, .5, .95, 1.6, 2.4, 3.14];
-function entry(y) {
-  const s = [Math.sqrt(1 - y * y), y, 0], rows = [];
-  let mean = 0, weight = 0;
-  const ambient = [0, 0, 0];
-  for (const h of heights) for (const a of sides) {
-    const f = Math.sqrt(1 - h * h), v = [f * Math.cos(a), h, f * Math.sin(a)], L = radiance(v, s);
-    rows.push([h, v[0] * s[0] + h * s[1], L]);
-    // 太阳附近的光晕不进平均值，否则测光被它带暗。
-    const k = a > .3 ? 1 : .15;
-    mean += lum(L) * k; weight += k;
-    for (let i = 0; i < 3; i++) ambient[i] += L[i] * (.3 + h) * k;
-  }
-  mean /= weight;
-  const fit = [0, 1, 2].map((i) => {
-    const a = Array.from({ length: 6 }, (_, k) => Array.from({ length: 6 }, (_, j) => k === j ? 1e-5 : 0)), b = Array(6).fill(0);
-    for (const [h, mu, L] of rows) {
-      const w = 1 / (L[i] / mean + .25) ** 2, q = skyBasis(h, mu, i);
-      for (let k = 0; k < 6; k++) { b[k] += w * q[k] * L[i] / mean; for (let j = 0; j < 6; j++) a[k][j] += w * q[k] * q[j]; }
-    }
-    return solve(a, b);
-  });
-  const q = column(0, y, [0, 0, 0]), beam = [0, 1, 2].map((i) => q ? solar[i] * through(q, i) : 0), top = lum(ambient);
-  return [...Array.from({ length: 18 }, (_, k) => fit[k % 3][k / 3 | 0]), ...beam, ...ambient.map((x) => x / top), mean];
-}
-const from = -.20, span = 1.16, count = 36;
-const height = (k) => from + span * (k / (count - 1)) ** 1.7;
+// 日落前后大气光程变得最快。把一半表项留给地平线上下约七度。
+const heights = Array.from({ length: 65 }, (_, i) => {
+  const x = (i - 24) / 40;
+  return Math.sign(x) * x * x;
+});
 let table;
-/** 太阳高度正弦 y 处的表：18 个天空系数（平均亮度归一），直射光三色，天光三色，平均亮度。 */
 export function skyLight(y, out) {
-  table ||= Array.from({ length: count }, (_, k) => entry(Math.min(.95, height(k))));
-  const x = Math.min(count - 1.001, Math.max(0, (Math.max(y, from) - from) / span) ** (1 / 1.7) * (count - 1)), i = Math.floor(x), f = x - i;
+  table ||= heights.map(entry);
+  const t = Math.min(64, Math.max(0, 24 + 40 * Math.sign(y) * Math.sqrt(Math.abs(y))));
+  const i = Math.min(63, Math.floor(t));
+  const f = (Math.max(heights[i], y) - heights[i]) / (heights[i + 1] - heights[i]);
   for (let k = 0; k < out.length; k++) out[k] = table[i][k] * (1 - f) + table[i + 1][k] * f;
   return out;
 }

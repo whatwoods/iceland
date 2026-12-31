@@ -1,19 +1,25 @@
 import { Data3DTexture, LinearFilter } from 'three';
 
 const size = 32, unit = (x) => Math.min(1, Math.max(0, x));
-// 冷调：阴影偏蓝灰，草绿压一档，暖光留住。输入输出都是显示色。
+// 显示色域内的肩部保留雪和云的纹理。提亮中间调，夜景仍有黑位。
 function nordic(r, g, b, out, i) {
-  // 只在趾部抬起暗纹；车舱和夜路分得开，黑位和雪的高光仍有余量。
-  const l = .25 * r + .66 * g + .09 * b, dark = 1 - unit(l * 2.1);
-  const toe = .68 * dark ** 5, c = x => x + x * (1 - x) * (.70 * (x - .40) + toe);
-  const green = Math.max(0, Math.min(g - r, g - b));
-  const amber = Math.max(0, Math.min(r - b, g - b));
+  const l = .25 * r + .66 * g + .09 * b;
+  const dark = 1 - unit(l * 2.15);
+  const shoulder = unit((l - .48) * 2.7);
+  const mid = unit((l - .22) / .24);
+  const lift = .245 * mid * mid * (3 - 2 * mid);
+  const contrast = .55 * (l - .47) + .46 * dark ** 7 + lift - .66 * shoulder * shoulder - .48 * dark * (1 - dark);
+  const saturation = .96 - .12 * shoulder - .08 * dark;
+  function curve(x) {
+    x = l + (x - l) * saturation;
+    return x + x * (1 - x) * contrast;
+  }
+  // 黄绿和青绿按色相分开处理，灰阶、尾灯、车漆高光不跟着草地偏黄。
+  const grass = Math.max(0, Math.min(g - b, g - r + .38 * (g - b)));
   const blue = Math.max(0, Math.min(b - r, b - g));
-  // 压低蓝天的亮度和紫色分量，冷暗部与暖高光只在中间灰阶分离。
-  const split = 4 * l * (1 - l) * (l - .5);
-  out[i] = Math.round(255 * unit(c(r) + .07 * green + .045 * amber - .17 * blue + .036 * split));
-  out[i + 1] = Math.round(255 * unit(c(g) - .055 * green + .004 * dark - .014 * split));
-  out[i + 2] = Math.round(255 * unit(c(b) + .055 * green + .009 * dark - .07 * amber - .021 * split));
+  out[i] = Math.round(255 * unit(curve(r) + .17 * grass + .035 * blue + .004 * dark));
+  out[i + 1] = Math.round(255 * unit(curve(g) + .06 * grass + .004 * dark));
+  out[i + 2] = Math.round(255 * unit(curve(b) + .032 * grass + .007 * dark));
   out[i + 3] = 255;
 }
 let table;
