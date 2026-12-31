@@ -2,6 +2,7 @@ import * as T from 'three';
 import { reliefSegments, useReliefGrid } from './local-relief.js';
 import { groundFrustum, ringExtent, selectPatch, selectTerrain, terrainGridGLSL } from './terrain-grid.js';
 import { detailInner, detailOuter, baseHeightGLSL } from './grid.js';
+import { groundCache } from './ground-cache.js';
 import { landMaterial } from './land-material.js';
 import { fineGLSL, fineLayer } from './fine-relief.js';
 import { coastalWavesGLSL, surfGLSL } from './shore-ground.js';
@@ -153,7 +154,7 @@ export const terrainVertex = `
       ${habitatVertexGLSL}
       uniform vec2 origin;uniform float ringHalf;uniform vec4 groundCone;
       ${terrainGridGLSL}
-      out vec3 local;out vec3 landNormal;out vec2 xy,coastal;out float altitude,ridgeLight,terrainBend;uniform vec3 sun;uniform float seconds,detailLevel,wind;uniform sampler2D field;
+      out vec3 local;out vec3 landNormal;out vec2 xy,coastal;out float coastRange,altitude,ridgeLight,terrainBend;uniform vec3 sun;uniform float seconds,detailLevel,wind;uniform sampler2D field;
       ${surfGLSL}
       // 海面的抬升：近岸一道道的浪，加外海的长涌。返回 (水平前探, 高度)；浪峰至少占住一格半，粗格上矮一点、宽一点。
       vec3 seaLift(vec2 p,float shore,float fetch,float cell,float t){
@@ -234,9 +235,11 @@ export const terrainVertex = `
         }
         float surfaceHeight=altitude;
         coastal=vec2(coastRegion(xy),0.);
+        coastRange=0.;
         vec2 heave=vec2(0.);
         if(position.z>=0. && altitude<26. && !(coastal.x==0. && altitude>9.)){
           float shore=shoreAt(xy);
+          coastRange=shore;
           if(shore<90.){
             coastal.y=coastalFetch(xy);
             // 背着来浪的岸和一百来米宽的小岛留不住浪：浪绕过去了，不会围着它成圈。
@@ -516,6 +519,14 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
     carXY: { value: new T.Vector2() },
     carDir: { value: new T.Vector2() },
   };
+  const bake = groundCache(uniforms, sampling);
+  climate.soil = { soilCache: uniforms.soilCache, soilReady: uniforms.soilReady, soilCenter: uniforms.center };
+  let dirty = false;
+  scene.onBeforeRender = (renderer) => {
+    if (!dirty) return;
+    dirty = false;
+    bake(renderer, geo.version);
+  };
   const shader = { glslVersion: T.GLSL3, vertexShader: terrainVertex, fragmentShader: terrainFragment };
   const terrainMaterial = new T.ShaderMaterial({ ...shader, uniforms });
   const patchMaterial = new T.ShaderMaterial({ ...shader, uniforms: { ...uniforms, patchPass: { value: true } } });
@@ -546,6 +557,20 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
   // 洞顶和主地形共用材质。主地形先写入本相机的裁面，否则 Three 会沿用上一幅倒影的值。
   lid.renderOrder = terrain.renderOrder + .1;
   terrain.add(lid);
+  // 重用本次裁出的索引和变换。低档仍一次画完，倒影和调试图不再画水。
+  const water = (material) => new T.ShaderMaterial({
+    ...shader, uniforms: material.uniforms, defines: { LOW_TERRAIN: 0, WATER_PASS: 1 },
+    // 陆地刚写入的等深像素跳过水面。预绘有正偏移，不会挡住陆地丢弃的水域。
+    depthFunc: T.LessDepth,
+  });
+  const wetTerrain = water(terrainMaterial), wetPatch = water(patchMaterial);
+  function drawWater(renderer, scene, camera, grid, material, group) {
+    if (material !== this.material || material.defines.LOW_TERRAIN ||
+        uniforms.reflecting.value || uniforms.debugMap.value) return;
+    const wet = material === patchMaterial ? wetPatch : wetTerrain;
+    renderer.renderBufferDirect(camera, scene, grid, wet, this, group);
+  }
+  terrain.onAfterRender = patch.onAfterRender = lid.onAfterRender = drawWater;
   let currentCover;
   return {
     uniforms,
@@ -565,6 +590,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
       return volume;
     },
     lowDetail(on) {
+      if (on) uniforms.soilReady.value.fill(0);
       for (const material of [terrainMaterial, patchMaterial]) {
         if (material.defines.LOW_TERRAIN === +on) continue;
         material.defines.LOW_TERRAIN = +on;
@@ -572,6 +598,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
       }
     },
     update(x, y, ox, oy, heading) {
+      dirty = !terrainMaterial.defines.LOW_TERRAIN;
       const cover = ground.beds[1].cover;
       if (cover !== currentCover) {
         if (currentCover) lid.geometry.dispose();

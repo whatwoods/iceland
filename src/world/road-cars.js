@@ -22,8 +22,8 @@ float carContact(vec3 pos){
    float level=at.y+underCar.z+dot(pos.xz-at.xz,underCar.xy);
    float lift=smoothstep(.09,.46,bellyHeight);
    float spread=.17*lift+.14*(1.-smoothstep(.04,.68,sun.y));
-   float body=(.89-.19*lift)*(1.-smoothstep(-.30-spread,.46+spread,d));
-   body*=1.-.24*smoothstep(.62,1.08,max(side/way.z,along/way.w));
+   float body=(.94-.17*lift)*(1.-smoothstep(-.30-spread,.46+spread,d));
+   body*=1.-.16*smoothstep(.67,1.12,max(side/way.z,along/way.w));
    float shade=body*(.12+.72*underCar.w)*(1.-smoothstep(.10,.78,abs(pos.y-level)));
    for(int j=0;j<4;j++){
     vec4 foot=treadAt[j],axes=treadAxes[j];
@@ -33,7 +33,7 @@ float carContact(vec3 pos){
     float r2=dot(q,q);
     float footSoft=(1.-smoothstep(.045,.25,abs(gap.y)))*
       (1.-.64*smoothstep(.10,1.26,r2)-.36*smoothstep(.18,3.7,r2));
-    shade=max(shade,foot.w*footSoft);
+    shade+=foot.w*footSoft*(1.-shade);
    }
    light*=1.-at.w*shade;
    continue;

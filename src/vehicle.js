@@ -1,3 +1,4 @@
+import { lightCabin } from './car-cabin.js';
 import { numberPlate, mileage } from './number-plate.js';
 import { reverseLamp } from './reverse-lamp.js';
 import { roadStateReader } from './world/road-state.js';
@@ -82,7 +83,7 @@ export class Vehicle extends Motion {
               ${glass ? `
                 bend.y=.48*(position.y-.82*eyeHeight)*max(0.,-normal.z);
               ` : paint ? `
-                bend.y=.084*(position.y-.54*eyeHeight)*(1.-abs(normal.y));
+                bend.y=.22*(position.y/eyeHeight-.59)*(1.-abs(normal.y));
               ` : lens ? '' : `
                 if(spareWheel.w>0.){
                   // 车顶大三角形的顶点法线折出尖角。用平缓弧面反射，保留边缘倒角。
@@ -107,12 +108,12 @@ export class Vehicle extends Motion {
             vec3 groundTint=mix(vec3(.254,.258,.203),vec3(.71,.77,.85),winter)*(.12+.88*daylight);
             float az=atan(reflected.z,reflected.x);
             float ridge=texture2D(carHorizon,vec2(az/6.2831853+.5,.5)).r;
-            float elevation=asin(clamp(reflected.y,-1.,1.));
+            float elevation=reflected.y-sin(ridge);
             vec3 land=mix(groundTint*.63,groundTint*1.32,smoothstep(-.51,.11,reflected.y));
             // 小倒角上相邻像素能跨过整朵云。按法线变化和材质粗糙度选云图层级。
             skyBlur=clamp(.45+2.6*roughnessFactor+9.*geometryRoughness,0.,3.8);
             float blurRidge=.009+.066*roughnessFactor+.11*min(1.,geometryRoughness);
-            float above=smoothstep(ridge-blurRidge,ridge+blurRidge,elevation);
+            float above=smoothstep(-blurRidge,blurRidge,elevation);
             land*=mix(vec3(1.),vec3(.83,.96,1.18),smoothstep(-.085,.15,elevation));
             // 地平线以下和隧道深处看不到天空。夜空星点用相邻像素的导数，须在一致的分支计算。
             vec3 sky=land;
@@ -127,11 +128,11 @@ export class Vehicle extends Motion {
             // 隧道里反射的是暗洞壁和顶上一排灯。
             vec3 tunnelLamp=vec3(1.,.87,.66)*tunnel.x*(.25+.75*tunnel.y);
             env=mix(env,vec3(.010,.010,.010)+tunnelLamp*smoothstep(.80,.97,reflected.y),tunnel.x);
-            float grazing=pow(1.-clamp(dot(view,normal),0.,1.),3.);
+            float grazing=pow(1.-clamp(dot(view,coatNormal),0.,1.),3.);
             ${glass ? `
               float rearPane=smoothstep(.65,1.38,-panel.z);
-              float reflection=.135+.67*grazing;
-              diffuseColor.a=mix(.89*glassOpacity,.98,clamp(.16*rearPane+.98*grazing,0.,1.));
+              float reflection=.125+.69*grazing;
+              diffuseColor.a=mix(.89*glassOpacity,.98,clamp(.38*rearPane+.98*grazing,0.,1.));
               outgoingLight=mix(vec3(.006,.016,.024)*(.25+.75*daylight),env,reflection/diffuseColor.a);
               outgoingLight+=reflectedLight.directSpecular*.45;
               float spacing=panel.y*24.,pixel=max(.012,fwidth(spacing));
@@ -151,32 +152,51 @@ export class Vehicle extends Motion {
               float gloss=1.-smoothstep(.22,.83,roughness);
               // 清漆的掠射反光、环境倒影和金属漆的细小闪点。湿润时水膜增加光泽。
               float film=wetBody*mix(.53,.24,gloss);
-              vec3 f0=vec3(.092)+diffuseColor.rgb*(.41*metalnessFactor);
+              vec3 f0=vec3(.11)+diffuseColor.rgb*(.34*metalnessFactor);
               vec3 fresnel=mix(f0,vec3(.91),grazing)*mix(.11,1.,gloss+film*(1.-gloss));
               vec2 chips=vec2(panel.x+.71*panel.z,panel.y+.46*panel.z);
               float fleck=texture2D(field,chips*1.24).b;
               float flakes=mix(.966,1.034,fleck);
-              outgoingLight=outgoingLight*(1.-.45*fresnel)*mix(1.,flakes,gloss);
-              // 车底遮住一部分天光，肩线和门框仍能接到冷色的半球光。
-              float bounce=smoothstep(.13,1.,panel.y/eyeHeight);
-              float openSky=smoothstep(-.5,.22,worldNormal.y)*(1.-tunnel.x);
-              outgoingLight*=.64+.36*bounce;
-              outgoingLight-=.24*reflectedLight.directDiffuse;
-              outgoingLight+=env*fresnel*(1.+.22*wetBody);
-              outgoingLight+=openSky*(reflectedLight.indirectDiffuse*(.12+.76*bounce)
-                +diffuseColor.rgb*fillTint*metalnessFactor*(.14+.22*bounce)*daylight);` : lens ? `
+              // 路面吸收向下的反射，肩线接到天空。暗侧保留有色的漫反射。
+              float belt=smoothstep(.22,.86,panel.y/eyeHeight);
+              float openSky=smoothstep(-.54,.28,worldNormal.y)*(1.-tunnel.x);
+              float direct=max(dot(worldNormal,sun),0.)*vLocalSunlight;
+              vec3 base=outgoingLight-reflectedLight.directDiffuse;
+              base+=reflectedLight.directDiffuse*(.65+.18*belt);
+              base+=diffuseColor.rgb*openSky*(reflectedLight.indirectDiffuse*.18+
+                fillTint*daylight*(.14+.22*belt+.14*direct));
+              base*=mix(.62,1.,belt)*mix(1.,flakes,gloss);
+              vec3 coat=env*(.52+.48*smoothstep(-.46,.04,reflected.y));
+              outgoingLight=base*(1.-.54*fresnel)+coat*fresnel*(1.+.24*wetBody);` : lens ? `
               float redLens=step(.12,diffuseColor.r-2.*diffuseColor.g);
-              outgoingLight*=1.-.44*redLens;
+              outgoingLight*=1.-.61*redLens;
               float rib=.5+.5*cos(panel.x*410.)*(1.-smoothstep(.9,3.,fwidth(panel.x)*410.));
               outgoingLight+=diffuseColor.rgb*redLens*(.07+.13*rib)*daylight;
-              float reflection=.065+.6*grazing;
+              float reflection=.046+.53*grazing;
+              outgoingLight+=redLens*vec3(.16,.055,.038)*smoothstep(.05,.62,worldNormal.y)*daylight;
               diffuseColor.a=mix(diffuseColor.a,1.,reflection);
               outgoingLight=mix(outgoingLight,env,reflection/max(.05,diffuseColor.a));` : `
               float polish=(1.-roughnessFactor)*(1.-roughnessFactor);
               vec3 spec=mix(vec3(.04+.50*grazing),diffuseColor.rgb*1.15,metalnessFactor);
               vec2 trim=trimFinish(panel,worldNormal.y,polish);
-              outgoingLight=outgoingLight*trim.x+env*spec*mix(trim.y,1.,.28*wetBody);
-              outgoingLight+=metalnessFactor*diffuseColor.rgb*fillTint*.18*daylight*(1.-tunnel.x);
+              float matte=smoothstep(.27,.56,roughnessFactor)*(1.-metalnessFactor);
+              float roof=spareWheel.w>0. ? smoothstep(1.51,1.57,panel.y)*smoothstep(.68,.95,worldNormal.y) : 0.;
+              // 黑顶有独立的弧面法线，太阳已在天空倒影中，避免再叠一层平面直射高光。
+              outgoingLight-=reflectedLight.directSpecular*max(roof,.67*matte);
+              float bumper=spareWheel.w>0. && panel.z< -1.42 ? 1.-smoothstep(.55,.68,panel.y) : 0.;
+              outgoingLight*=trim.x*(1.-.66*matte)*(1.-.53*bumper);
+              outgoingLight+=env*spec*mix(trim.y,1.,.28*wetBody)*(1.-.62*matte);
+              outgoingLight=mix(outgoingLight,env*vec3(.114,.123,.136)*(.75+grazing)+vec3(.006,.009,.014)*daylight,roof);
+              outgoingLight+=metalnessFactor*diffuseColor.rgb*fillTint*.18*(1.-roof)*daylight*(1.-tunnel.x);
+              // Jimny 的圆灯和格栅共用饰件，按灯腔半径分出导光圈和内侧透镜。
+              if(spareWheel.w>0. && panel.z>1.63){
+                vec2 bulb=vec2(abs(panel.x)-.46,panel.y-.84);
+                float radius=length(bulb);
+                float ring=1.-smoothstep(.003,.009,abs(radius-.073));
+                float projector=1.-smoothstep(.017,.032,radius);
+                float glint=smoothstep(-.012,.018,bulb.y);
+                outgoingLight+=vec3(.86,.94,1.)*(ring*(.58+.42*glint)+projector*(.11+.26*glint));
+              }
               if(spareWheel.w>0. && panel.x<-.50 && panel.z< -1.48 && panel.y>.65 && panel.y<1.18){
                 vec2 center=panel.y>1. ? vec2(-.543,1.134) : vec2(-.552,.741);
                 vec2 q=panel.xy-center;
@@ -370,7 +390,11 @@ export class Vehicle extends Motion {
     };
   }
   /** 舱内视角：装上座舱，收起从车外看的内衬和玻璃。cabin 为空就是在车外。 */
-  setInside(cabin) { seatView(this, cabin); }
+  setInside(cabin) {
+    if (cabin && !this.cockpit) this.innerGlass = lightCabin(this, cabin);
+    seatView(this, cabin);
+    if (this.innerGlass) this.innerGlass.visible = this.inside;
+  }
   draw(ox, oy, dt) {
     if (this.inside) this.cockpit.turn(this.steer, this.core, this.speed);
     if (this.reverseLamp) this.reverseLamp.visible = !this.inside && !!this.core.controls.reverse;

@@ -38,13 +38,16 @@ const mossyGLSL = `float mossyLava(vec2 p){
   return max(coast*(1.-town),inland);
 }`;
 // 盖层权重依次为苔生熔岩、裸岩与碎石、流纹岩、热液蚀变区。
-export const volcanicGLSL = `
+export const provincesGLSL = `
 vec2 volcanicProvinces(vec2 point){
   return 1.-smoothstep(vec2(5000.,430.),vec2(16000.,1800.),
     vec2(length(point-vec2(497063.,387405.)),length(point-vec2(600813.,573100.))));
 }
 // 长满苔藓的熔岩原。
 ${mossyGLSL}
+`;
+export const volcanicGLSL = `
+${provincesGLSL}
 // 热泉和蓝湖周边地是暖的，不积雪。wobble 让雪线犬牙交错。
 float thawed(vec2 p,float wobble){
   float spring=min(length(p-vec2(437072.,424038.)),length(p-vec2(437133.,424148.))*.8);

@@ -167,6 +167,16 @@ export function* readChunks(raw, chunks, id) {
         if (id === 'turbo' && z < -2180 && x < 150 && y >= 670 && y < 710) pos[j + 2] -= 6;
       }
     }
+    // Tasman 尾门上沿有两个顶点继承了凹槽法线。按同高度钣金的八面体编码恢复朝向。
+    if (id === 'pickup' && part === 'paint') {
+      for (let j = 0; j < nv; j++) {
+        const x = pos[j * 3], y = pos[j * 3 + 1];
+        if (pos[j * 3 + 2] < -2880 && ((x === -310 && y === 1132) || (x === 80 && y === 1128))) {
+          nor[j * 2] = Math.sign(x) * (UPSIDE - 1);
+          nor[j * 2 + 1] = x < 0 ? UPSIDE - 1 : UPSIDE;
+        }
+      }
+    }
     // R8 后格栅内衬复用了前脸的白色材质。
     if (id === 'r8' && part === 'detail' && rough === 179 && rgb) {
       for (let j = 0; j < pos.length; j += 3) {
