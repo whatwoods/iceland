@@ -86,6 +86,7 @@ export function climate(texture, sun, light, ambient) {
     keyDir: scalar(new T.Vector3(0, 1, 0)),
     // 0–4 晴空，5–6 云底和云顶，7 风程。
     skyK: scalar(Array.from({ length: 8 }, () => new T.Vector3())),
+    skyPhase: scalar(new T.Vector2()),
     discTint: scalar(new T.Vector3()),
     beamTint: scalar(new T.Vector3(1, 1, 1)),
     fillTint: scalar(new T.Vector3(1, 1, 1)),
@@ -103,6 +104,7 @@ export function climate(texture, sun, light, ambient) {
     const y = sun.y, k = u.skyK.value;
     if (lastHeight !== y) {
       skyLight(y, entry);
+      u.skyPhase.value.set(smooth(y, .005, .06) * (1 - smooth(y, .21, .45)), smooth(y, .40, .69));
       // 云顶比地面晚离开阳光，落日后仍留一道亮边。
       skyLight(y + .025, high);
       lastHeight = y;
@@ -184,6 +186,7 @@ export function climate(texture, sun, light, ambient) {
   }
   const nightFill = new T.Vector3(.115,.145,.19), auroraFill = new T.Vector3(.023,.111,.078);
   const coolAir = new T.Vector3(.43,.55,.72), warmAir = new T.Vector3(1,.77,.55);
+  const dawnLight = new T.Vector3(1.99, 1.03, .29);
   const dayBeam = new T.Vector3(1.39, 1, .55);
   const lastLight = new T.Vector3(.815, .53, .47);
   const nightAir = new T.Vector3(.063,.088,.121);
@@ -198,6 +201,10 @@ export function climate(texture, sun, light, ambient) {
     let y = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(a);
     // 夏季把地平线下的浅暮光压到地平线上方，保留北方午夜长光。
     if (season === 'summer') y = Math.max(0.013, y + 0.055 * Math.exp(-Math.max(0, y) * 8));
+    // 冬季延长低角度晨光，保留方位角、正午高度和傍晚日落时间。
+    if (season === 'winter' && a < 0) {
+      y += Math.cos(lat) * Math.cos(decl) * (1 - Math.cos(a)) * .93 * smooth(hour, 4, 9);
+    }
     sun
       .set(
         -Math.cos(decl) * Math.sin(a),
@@ -219,17 +226,19 @@ export function climate(texture, sun, light, ambient) {
     const warm = (1 - T.MathUtils.smoothstep(sun.y, 0.015, 0.33)) * day * (1 - 0.73 * u.cloud.value);
     u.daylight.value = day;
     const clear = (1 - smooth(u.cloud.value, .33, .84)) * smooth(sun.y, -.005, .043);
-    const amber = (1 - smooth(sun.y, .18, .73)) * (1 - u.winter.value);
+    const dawn = u.winter.value * (1 - smooth(hour, 10, 12.7));
+    const amber = (1 - smooth(sun.y, .18, .73)) * (1 - u.winter.value + dawn);
     const grazing = clear * amber;
     const highSun = clear * smooth(sun.y, .48, .70);
-    // 晴空下增强远山的冷色散射，低太阳时交给原有的谷雾和迎光色。
-    u.mist.value = values[2] + .000053 * highSun;
+    // 把低太阳下的近地雾分一些给远山，拉开前后山脊。
+    u.mist.value = values[2] + .000053 * highSun + .000046 * grazing;
     u.gold.value = Math.max(warm, grazing);
     u.grazingLight.value = grazing;
     u.curtain.value = u.winter.value * (1 - T.MathUtils.smoothstep(sun.y, -.20, -.10)) * (1 - T.MathUtils.smoothstep(u.cloud.value, 0.38, 0.77));
     const overcast = T.MathUtils.smoothstep(u.cloud.value, .36, .97);
     tints(smooth(u.cloud.value, .30, .95), clear, amber);
     const b = u.beamTint.value, f = u.fillTint.value;
+    b.lerp(dawnLight, dawn * clear);
     light.color.setRGB(b.x, b.y, b.z);
     const cloud = u.cloud.value;
     const direct = 1 - .65 * T.MathUtils.smoothstep(cloud, .33, .84) - .24 * T.MathUtils.smoothstep(cloud, .84, .98);
@@ -240,19 +249,24 @@ export function climate(texture, sun, light, ambient) {
     if (sun.y <= -.10) light.color.setRGB(.60, .77, 1);
     // 无风的清晨和傍晚，低地贴着一层三四十米厚的薄雾；雨停不下来时谷底也有一点。
     const still = 1 - T.MathUtils.smoothstep(u.wind.value, .24, .50);
-    u.groundMist.value = day * (.00092 * still * (1 - smooth(sun.y, .05, .36)) + .000125 * overcast);
+    u.groundMist.value = day * ((.00092 - .00045 * grazing) * still * (1 - smooth(sun.y, .05, .36)) + .000125 * overcast);
     // Three 的灯色是线性的，地形与道路的漫射乘在显示色上。
     const tint = u.directTint.value.copy(b);
     tint.lerp(whiteLight, .45 * clear * disc).multiplyScalar(day * direct * (.98 - .32 * clear + .27 * grazing));
     // 太阳降低时，暖色由掠射光接管，避免两段直射叠加。
     tint.addScaledVector(dayBeam, .27 * highSun * highSun);
+    tint.multiplyScalar(1 + grazing * (.12 + .40 * (1 - smooth(sun.y, .06, .21))));
     // 民用暮光期地面仍接收半球漫射光，直射光照常随日落消失。
     const afterglow = .48 * (1 - disc) * smooth(sun.y, -.105, -.026) * (1 - overcast) * (1 - u.winter.value);
     u.ambientTint.value.copy(f).multiplyScalar(day * (1 - .36 * clear - .04 * grazing + .145 * highSun + afterglow)).addScaledVector(nightFill, 1 - day).addScaledVector(auroraFill, u.curtain.value);
+    // 太阳贴近地平线时，背阴草坡仍接收整片亮天光。
+    u.ambientTint.value.multiplyScalar(1 + .31 * grazing * (1 - smooth(sun.y, .06, .20)));
     const back = u.airBack.value.copy(u.skyK.value[0]).lerp(coolAir, .60 * (1 - overcast));
     const front = u.airSun.value.copy(u.skyK.value[1]).lerp(warmAir, .37 * warm);
     back.lerp(coolAir, .45 * highSun + .21 * overcast).lerp(lastLight, afterglow);
     front.lerp(warmAir, .39 * highSun);
+    front.multiplyScalar(1 + .28 * clear * u.rain.value);
+    back.lerp(coolAir, .32 * grazing);
     back.lerp(nightAir, 1 - day);
     front.lerp(nightAir, 1 - day).sub(back);
     const l = .2126 * f.x + .7152 * f.y + .0722 * f.z;
@@ -276,10 +290,13 @@ export function climate(texture, sun, light, ambient) {
   }
   function apply(k) {
     const target = weather[override || zone.sky];
+    // 雨后云缝先打开。路温仍按原有的云量变化计算，避免影响抓地。
+    const gap = target === weather.clear && values[1] > .02 ? 1 - (1 - k) ** 4 : k;
+    u.cloud.value += (target[0] - u.cloud.value) * gap;
     for (let i = 0; i < values.length; i++) values[i] += (target[i] - values[i]) * k;
     snowStock += (Math.max(season === 'winter' ? .5 : 0, values[5]) - snowStock) * (k === 1 ? values[5] : Math.min(1, k * .2));
     u.roadWx.value.set({ summer: 10, autumn: 4, winter: -4, spring: 3 }[season] + 4.5 * values[1] + 1.5 * values[0], snowStock, Math.max(u.wetness.value, .08), Math.max(0, values[3] - .4) * u.winter.value);
-    [u.cloud.value, u.rain.value, u.mist.value, u.wind.value, u.sand.value, u.flakes.value] = values;
+    [, u.rain.value, u.mist.value, u.wind.value, u.sand.value, u.flakes.value] = values;
   }
   function setWeather(w) {
     w = names[w] || w;
@@ -334,6 +351,7 @@ export function climate(texture, sun, light, ambient) {
         zone,
         cellX,
         cellY,
+        cloud: u.cloud.value,
         wet: u.wetness.value,
         values: values.slice(),
       };
@@ -341,6 +359,7 @@ export function climate(texture, sun, light, ambient) {
         ({ override, zone, cellX, cellY } = before);
         setSeason(before.season);
         values.splice(0, values.length, ...before.values);
+        u.cloud.value = before.cloud;
         apply(0);
         u.wetness.value = before.wet;
         setTime(before.hour);
@@ -356,6 +375,10 @@ float skyBlur=0.;
 #ifdef SKY_DOME
 float skyPixel=0.;
 uniform vec3 cloudBlend;
+uniform vec2 skyPhase;
+#else
+// 独立反射材质只传太阳方向，和主天空使用相同的低太阳散射、高太阳滚降。
+#define skyPhase vec2(smoothstep(.005,.06,sun.y)*(1.-smoothstep(.21,.45,sun.y)),smoothstep(.40,.69,sun.y))
 #endif
 uniform vec3 skyK[8];
 vec3 clearSky(float h,float mu){
@@ -363,9 +386,11 @@ vec3 clearSky(float h,float mu){
  vec3 edge=mix(skyK[0],skyK[1],facing);
  vec3 middle=mix(skyK[2],skyK[3],facing);
  // 低太阳时暖色向上延伸，和蓝天之间留出更宽的过渡带。
- float sunset=smoothstep(.02,.14,sun.y)*(1.-smoothstep(.21,.62,sun.y));
+ float sunset=skyPhase.x;
  float rim=1./(1.+(6.2-2.6*sunset)*h);
  vec3 sky=mix(mix(middle,edge,rim*rim),skyK[4],smoothstep(.20,.98,h));
+ // 低空的金色和高处蓝光之间留一道宽的玫瑰色散射带。
+ sky+=vec3(.36,.004,.115)*(rim*(1.-rim)*sunset*(1.-cloud));
  // 背日侧的反暮光在地影上缘，日落后逐渐抬升，最后淹没在蓝调里。
  if(sun.y<.035 && sun.y>-.095){
    float twilight=(1.-smoothstep(-.012,.035,sun.y))*smoothstep(-.095,-.034,sun.y);
@@ -422,7 +447,13 @@ vec4 cloudVeil(vec3 v,float mu){
  float glow=1./(1.+16.*max(0.,1.-mu));
  float silver=glow*(.09+.29*s);
  float contrast=mix(.60+.51*s,.39+1.01*s,flow.z*(1.-broken));
- vec3 lit=skyK[5]+skyK[6]*(s*contrast+silver);
+ // 在叠加日轮以前压缩朝阳云顶的峰值，保留亮部的颜色差异。
+ float energy=s*contrast+silver;
+ if(skyPhase.y>0.){
+   float excess=max(0.,energy-.55);
+   energy-=skyPhase.y*smoothstep(.12,.78,mu)*excess*excess/(.338+excess);
+ }
+ vec3 lit=skyK[5]+skyK[6]*energy;
  return vec4(lit,a);
 }
 vec3 skyPhoto(vec3 v,float drift){
@@ -532,7 +563,7 @@ vec3 skyColor(vec3 v,float sunDiscVisibility){
  float depth=h/(h+mix(.022,.012,cover));
  vec3 base=mix(clearSky(h,mu),veil.rgb,veil.a*depth);
  float disc=smoothstep(.999915,.999946,mu);
- float halo=1./(1.+110.*(1.-mu));
+ float halo=1./(1.+(110.+560.*skyPhase.y)*(1.-mu));
  float transmission=1.-veil.a*(.48+.52*cover);
  base+=discTint*sunDiscVisibility*transmission*(disc*1.8+.31*halo);
  if(sand>0.)base=mix(base,vec3(.62,.55,.44)*(.72+.45*dot(base,vec3(.3,.6,.1))),sand*(.45+.40*exp(-4.*h)));

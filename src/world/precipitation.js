@@ -2,6 +2,7 @@ import { windowRain } from './window-rain.js';
 import { outputGLSL } from '../render/scene-color.js';
 import * as T from 'three';
 import { lampGLSL } from './lamps.js';
+import { bowMesh, shaftMesh } from '../game/roam-world.js';
 import { surfaceWind } from './climate.js';
 
 export function precipitation(scene, climate) {
@@ -108,11 +109,55 @@ export function precipitation(scene, climate) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 11;
   scene.add(mesh);
-  let drops;
+  let drops, shafts, bow;
+  const opening = new T.Vector3(), look = new T.Vector3();
+  const smooth = T.MathUtils.smoothstep;
+  function addSky(make) {
+    const effect = make(climate);
+    effect.mesh.frustumCulled = false;
+    effect.mesh.material.forceSinglePass = true;
+    scene.add(effect.mesh);
+    return effect;
+  }
   const last = new T.Vector3(), current = new T.Vector3(), velocity = new T.Vector3();
   return (camera, car, tier, on, ox, oy, dt, snap) => {
     mesh.visible = on && !car.hit?.s.edge.attr[5] && u.rain.value + u.flakes.value + u.sand.value > .015;
     current.set(camera.position.x + ox, camera.position.y, camera.position.z - oy);
+    // 只在退雨的短窗口出现，路面还湿，云已经打开，远处仍有雨滴。
+    const rain = u.rain.value;
+    let light = 0, arc = 0, facing = 0;
+    if (mesh.visible && rain < .62 && u.wetness.value > rain && u.sand.value < .01 && u.flakes.value < .01 && u.cloud.value < .62) {
+      const sun = u.sun.value;
+      light = smooth(u.wetness.value - rain, .06, .23) * smooth(rain, .02, .15) *
+        (1 - smooth(u.cloud.value, .42, .62)) * smooth(sun.y, .045, .16);
+      // 直出画布时加法混合发生在显示色空间，同样的能量会过亮。
+      if (!u.linearOutput.value) light *= .18;
+      // 主虹半径 42°，太阳升高后弧顶逐渐落到地平线下。
+      facing = camera.getWorldDirection(look).dot(sun);
+      arc = facing < .7 ? light * (1 - smooth(sun.y, .42, .66)) : 0;
+      if (arc > 0 && !bow) {
+        bow = addSky(bowMesh);
+        // 普通阵雨只画主虹。把路遇的 37–56° 带收至 37–43°，省去外侧透明像素。
+        const uv = bow.mesh.geometry.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * (6 / 19));
+      }
+      if (light > 0) {
+        shafts ||= addSky(shaftMesh);
+        // 光束落点固定在世界里，车经过时不跟着相机转动。
+        if (!shafts.u.glow.value || snap) {
+          opening.set(current.x + 2450 * sun.x + 650 * sun.z, car.h, current.z + 2450 * sun.z - 650 * sun.x);
+        }
+        shafts.mesh.position.set(opening.x - ox, opening.y, opening.z + oy);
+      }
+    }
+    if (shafts) {
+      shafts.mesh.visible = light > 0 && facing > -.7;
+      shafts.u.glow.value = 2.24 * light;
+    }
+    if (bow) {
+      bow.mesh.visible = arc > 0;
+      bow.u.glow.value = 1.41 * arc;
+    }
     if (!snap && dt > .001 && current.distanceToSquared(last) < 100) {
       velocity.subVectors(current, last).multiplyScalar(1 / dt).clampLength(0, 95);
       u.eyeVelocity.value.lerp(velocity, 1 - Math.exp(-dt * 18));

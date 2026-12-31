@@ -104,7 +104,7 @@ function auroraMesh(env) {
   }));
   return { mesh: m, u };
 }
-function shaftMesh(env) {
+export function shaftMesh(env) {
   const g = new T.BufferGeometry(), pos = [], uv = [], index = [];
   // 每束：脚下的东西偏移、南北偏移、宽。
   const beams = [[0, 0, 74], [-70, 40, 46], [62, -30, 38], [130, 70, 88], [-150, -20, 60], [18, 96, 30], [-34, -88, 34],
@@ -139,7 +139,7 @@ function shaftMesh(env) {
   return { mesh: m, u };
 }
 /** 彩虹跟着人走：以背着太阳的方向为轴，主虹四十二度，副虹五十一度、颜色倒过来。 */
-function bowMesh(env) {
+export function bowMesh(env) {
   const g = new T.PlaneGeometry(1, 1, 120, 1), u = { ...env.u, glow: { value: 0 } };
   const m = new T.Mesh(g, new T.ShaderMaterial({
     ...adding, uniforms: u,
