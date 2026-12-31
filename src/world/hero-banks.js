@@ -25,10 +25,20 @@ vec3 ravine(inout vec3 N,vec3 view){
   if(mat>0.){
     vec2 t=st.z>81.?q:uv;
     float moss=rockTap(3.,t*.041).g;
-    float cut=smoothstep(.33,.8,1.-N.y+.69*(patchMap.a-.5))*step(81.,st.z);
     turf=mix(vec3(.138,.195,.071),vec3(.384,.446,.183),patchMap.r)*(.34+1.70*moss);
-    turf=mix(turf,vec3(.205,.188,.158)*(.18+1.97*moss),cut*.82);
-    turf*=1.-.36*smoothstep(.38,.91,st.y)*step(81.,st.z);
+    if(st.z>81.){
+      // 草皮沿陡坡断开，风干的草缘在落石带上方形成土黄色斑块。
+      vec4 tuft=texture(field,q*vec2(.068,.114)+patchMap.ar*.24);
+      vec4 rock=texture(photoGround,vec3(q*.105,18.));
+      float wear=.82*(1.-N.y)+.75*(patchMap.a-.5)+.48*(tuft.r-.5)+.39*(rock.a-.75);
+      float bare=smoothstep(.34,.56,wear);
+      float dry=smoothstep(.49,.78,.54*tuft.a+.46*patchMap.g+.34*wear);
+      turf=mix(turf,vec3(.408,.37,.186)*(.47+1.49*moss),dry*.61);
+      turf*=.81+.33*tuft.r;
+      vec3 outcrop=vec3(.247,.242,.218)*(.18+2.17*rock.g+.42*rock.a);
+      N=tilted(N,mix(.21*moss,.81*rock.a,bare));
+      return mix(turf,outcrop,bare)*(1.-.36*smoothstep(.38,.91,st.y));
+    }
     if(mat>=1.)return turf;
   }
   float side=smoothstep(.23,.77,abs(objectNormal.x));

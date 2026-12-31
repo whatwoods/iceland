@@ -44,7 +44,8 @@ export function gorge(m, site, groundAt, fine) {
       const bed = groundAt(x, z);
       const depth = 52 + 40 * smooth((220 - Math.abs(z + 31)) / 165);
       const height = depth + 18 * fbm(z * .011, seed) + 6 * rib - 37 * Math.max(0, spur);
-      const top = bed - 4 + tie * (4 + height * reach);
+      const notch = 1.95 * fbm(z * .079, seed + 17) - 3.4 * smooth((-rib - .21) / .52);
+      const top = bed - 4 + tie * (4 + (height + notch) * reach);
       return stations[i] = { x, z, lip, top, bank, tie, foot: bed - 4 };
     }
     const wall = (u, v) => {
@@ -67,7 +68,11 @@ export function gorge(m, site, groundAt, fine) {
       const edge = groundAt(x, z) - 4;
       const swell = 5 + 6.8 * fbm(z * .041, seed + v * 6);
       const roll = 2.7 * (1 - Math.exp(-v * 20)) * (1 - v);
-      const y = top + (edge - top) * smooth((v - .14) / .86) + (roll + Math.sin(v * Math.PI) * swell) * tie;
+      // 沟槽从崖唇后穿过草坡，靠近两端逐渐收平，立面与草坡共用唇线。
+      const fold = fbm(x * .038 + seed, z * .054);
+      const hollow = 3.4 * smooth((-fold - .12) / .52);
+      const ridges = (4.5 * fold - hollow) * smooth(v * 14) * (1 - smooth((v - .34) / .42));
+      const y = top + (edge - top) * smooth((v - .14) / .86) + (roll + ridges + Math.sin(v * Math.PI) * swell) * tie;
       const outer = smooth((v - .48) / .52);
       const height = Math.max(y, edge + 4.18 * tie * (1 - outer));
       return [x, height, z];
