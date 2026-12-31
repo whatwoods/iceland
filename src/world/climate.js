@@ -182,7 +182,7 @@ export function climate(texture, sun, light, ambient) {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
-  const nightFill = new T.Vector3(.115,.145,.19), auroraFill = new T.Vector3(.028,.078,.052);
+  const nightFill = new T.Vector3(.115,.145,.19), auroraFill = new T.Vector3(.023,.111,.078);
   const coolAir = new T.Vector3(.43,.55,.72), warmAir = new T.Vector3(1,.77,.55);
   const nightAir = new T.Vector3(.063,.088,.121);
   const keyDir = u.keyDir.value;
@@ -474,7 +474,7 @@ float starPoints(vec3 v){
  vec3 random=fract((seed.xxy+seed.yzz)*seed.zyx);
  vec2 delta=fract(grid)-(.14+.72*random.xy);
  float px=clamp(max(length(dFdx(grid)),length(dFdy(grid))),.025,1.);
- float area=.053+.046*random.x;
+ float area=.053+.061*random.x;
  float dotSize=1.-smoothstep(max(0.,area-px*.5),area+px*.5,length(delta));
  return dotSize*min(1.,area*1.7/px)*smoothstep(.82,.992,random.z);
 }
@@ -511,10 +511,10 @@ vec3 auroraSky(vec3 v,float phase){
  }
  // 北天光幕的下缘沿地磁方向起伏。向上由绿转紫，细光柱随同一阵扰动掠过。
  float north=smoothstep(.04,.82,dot(heading,vec2(.24,-.97)));
- float height=v.y-(.13+.12*north+.20*(fold.x-.5)+.026*(fold.y-.5));
- float arc=smoothstep(-.019,.025,height)*exp(-max(0.,height)*11.);
+ float height=v.y-(.076+.077*north+.21*(fold.x-.5)+.030*(fold.y-.5));
+ float arc=smoothstep(-.019,.025,height)*exp(-max(0.,height)*13.);
  vec3 ribbon=mix(vec3(.10,.89,.47),vec3(.48,.24,.74),smoothstep(.04,.19,height));
- return (sum*(4.4/n)/(v.y+.40)+.23*north*arc*ray*ribbon)*smoothstep(.015,.085,v.y);
+ return (sum*(5.2/n)/(v.y+.40)+.61*north*arc*ray*ribbon)*smoothstep(.015,.085,v.y);
 }
 vec3 skyColor(vec3 v,float sunDiscVisibility){
  float h=max(.001,v.y),mu=clamp(dot(v,sun),-1.,1.),cover=smoothstep(.37,.81,cloud);
@@ -531,7 +531,7 @@ vec3 skyColor(vec3 v,float sunDiscVisibility){
    vec3 dark=mix(vec3(.059,.082,.117),vec3(.010,.019,.042),smoothstep(.015,.76,h));
    dark+=.03*base;
    dark=mix(dark,vec3(.055,.069,.090)*(.6+.8*veil.g),veil.a*.55);
-   dark+=starPoints(v)*vec3(.65,.76,.94)*night*night*(1.-cover)*(1.-veil.a)*smoothstep(.018,.19,h);
+   dark+=starPoints(v)*vec3(1.10,1.24,1.50)*night*night*(1.-cover)*(1.-veil.a)*smoothstep(.018,.19,h);
    // 月面和海上月光共用一个方向。云盖和地形遮住月面，薄云仍能散射月晕。
    float angle=max(0.,1.-dot(v,moon.xyz));
    float disk=(1.-smoothstep(.000005,.000018,angle))*sunDiscVisibility*(1.-veil.a);
@@ -539,7 +539,7 @@ vec3 skyColor(vec3 v,float sunDiscVisibility){
    dark+=vec3(.83,.91,1.)*moon.w*(.90*disk+halo)*smoothstep(.0,.035,h);
    base=mix(dark,base,daylight);
  }
- if(curtain>.001)base=1.-(1.-base)*exp(-1.25*curtain*(1.-.55*veil.a)*auroraSky(v,.5));
+ if(curtain>.001)base=1.-(1.-base)*exp(-1.84*curtain*(1.-.55*veil.a)*auroraSky(v,.5));
  // 人在雾里，头顶也隔着一层，云缝不会透出干净的蓝。
  if(mist>.0002){
    float bank=mix(1.-smoothstep(.0,.37,h),1.,.72*smoothstep(.001,.0035,mist))*smoothstep(.0002,.0025,mist);
