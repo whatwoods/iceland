@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { breakJet } from './strokkur.js';
 import { lazyMap } from './lava.js';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -119,6 +120,7 @@ void main(){
  p.xz+=vec2(1.,.45)*(1.05+2.7*wind)*k*k*spray.w*(mist?1.1:.42);
  float size=mist?1.6+k*7.:.85+k*2.35+fract(seed*31.)*.72;
  fade=smoothstep(0.,mist?.38:.048,t)*(1.-smoothstep(.54,1.,k))*(mist?.15:.89);
+ ${breakJet}
  vec4 eye=modelViewMatrix*vec4(p,1.);
  eye.xy+=position.xy*size*(mist?vec2(1.):vec2(.82,1.56));
  gl_Position=projectionMatrix*eye;
