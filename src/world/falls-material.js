@@ -283,17 +283,17 @@ vec4 rapidsWater(vec3 tint,vec3 N,vec3 view,float sunshine){
  // 两套转过角度、周期不成比例的噪声叠着扭曲，免得白水排成格子。
  vec2 warp=texture2D(field,mat2(.92,.39,-.39,.92)*q*.011-vec2(0.,seconds*.019)).ra-.5;
  vec2 warp2=texture2D(field,q*.047-vec2(0.,seconds*.09)).ar-.5;
- float n1=texture2D(field,vec2(q.x*.033+warp.x*.9+warp2.x*.25,q.y*.0105+warp.y*.4-seconds*.075)).r;
- float n2=texture2D(field,mat2(.98,.2,-.2,.98)*vec2(q.x*.127+warp.y+warp2.y*.6,q.y*.043-seconds*.31)).a;
- float n3=texture2D(field,vec2(q.x*.39+warp2.x*1.4,q.y*.14-seconds*.98)).r;
+ float n1=texture2D(field,vec2(q.x*.033+warp.x*.26+warp2.x*.043,q.y*.0105+warp.y*.09-seconds*.075)).r;
+ float n2=texture2D(field,mat2(.98,.2,-.2,.98)*vec2(q.x*.127+warp.y*.31+warp2.y*.093,q.y*.066-seconds*.31)).a;
+ float n3=sampleCell(waterAtlas,vec2(1,0),q*vec2(.18,.115)+warp2*.15-vec2(0.,seconds*.65)).g;
  // 顺流拉长的浪纹：明暗成对，不靠色块。
- vec2 w=vec2(q.x*.17+warp.x*1.6+warp2.x*.5,q.y*.075-seconds*.38);
+ vec2 w=vec2(q.x*.17+warp.x*.27+warp2.x*.12,q.y*.094-seconds*.38);
  float ripple=texture2D(field,w).r-texture2D(field,w+vec2(0.,.045)).r;
  // 破浪发生在短陡坎，泡沫随回卷的水舌向下游散开。
- float lace=.43*n1+.34*n2+.23*n3+.14*ripple;
+ float lace=.41*n1+.34*n2+.25*n3+.15*ripple;
  float shoal=smoothstep(.49,.75,lace)*(.32+.68*n2);
  float foam=mix(shoal,smoothstep(.29,.65,lace+.25*warp.x),sqrt(max(0.,drop)))*(1.-.94*calm);
- vec3 silt=mix(vec3(.26,.31,.27),vec3(.51,.49,.38),smoothstep(.3,.7,n2))*(1.+.68*ripple);
+ vec3 silt=mix(vec3(.26,.31,.27),vec3(.51,.49,.38),smoothstep(.22,.81,n2))*(1.+.54*ripple);
  float fres=.03+.55*pow(1.-clamp(dot(N,view),0.,1.),4.);
  silt=mix(silt,horizonColor(reflect(-view,N))*.8,fres*.55);
  vec3 white=vec3(.86,.86,.82)*(.69+.38*n3+.40*ripple);
@@ -364,7 +364,7 @@ void main(){
  vec3 lightAxis=vec3(dot(sun,axisU),sun.y,dot(sun,axisZ));
  for(int i=0;i<12;i++,t+=ds){
    vec3 q=rayFrom+dir*t;
-   float run=clamp(q.z/L,0.,1.5),across=abs(q.x-skew*max(0.,q.z))/(W*(1.+.7*run));
+   float run=clamp(q.z/L,0.,1.5),across=abs(q.x-skew*(max(0.,q.z)+q.y))/(W*(1.+.7*run));
    float top=H*(1.-.48*min(1.,run)),up=max(0.,q.y)/max(.5,top);
    // 紧贴落水处最浓，向下游指数变薄，盒子的边界前就淡到零。
    float d=smoothstep(-H*.65,H*.15,q.z)*exp(-2.6*run)*(1.-smoothstep(1.1,1.5,run))
@@ -381,15 +381,15 @@ void main(){
    vec2 billow=textureLod(field,flow,lod).ra;
    vec2 fine=vec2(q.x*.9-q.z*.31,q.y*1.3+q.z*.21-seconds*2.1)*scale*1.68+.37;
    float n=.63*billow.r+.37*textureLod(field,fine+.066*(billow-.5),lod+.45).a;
-   d*=1.+jet*(1.2*billow.y-.48);
+   d*=1.+jet*(1.46*billow.y-.66);
    // 噪声从外缘往里啃：浓处连成一片，稀处撕成丝缕。
-   d=max(0.,d*(.31+2.85*n*n)-(1.-n)*.185);
+   d=max(0.,d*(.28+2.47*n*n)-(1.-n)*.158);
    total+=d;
    vec3 flank=vec3((q.x-skew*q.z)/W,up,run-.22);
    float facing=dot(flank,lightAxis);
    litMass+=d*clamp(.38+.50*up+.47*facing+.36*(billow.y-.5)-.17*d,0.,1.);
  }
- float a=(1.-exp(-total*ds*shape.w*2.3/max(4.,min(H,L))))*.76*smoothstep(0.,7.,enter+ds*3.);
+ float a=(1.-exp(-total*ds*shape.w*2.3/max(4.,min(H,L))))*.72*smoothstep(0.,7.,enter+ds*3.);
  if(a<.006)discard;
  // 用雾团的浓度重心和纵深估算前缘，消除岩岸上逐像素跳动的深度网点。
  float centre=moment/mass;
