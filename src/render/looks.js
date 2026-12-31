@@ -1,12 +1,14 @@
 import { Data3DTexture, LinearFilter } from 'three';
 
 const size = 32, unit = (x) => Math.min(1, Math.max(0, x));
-// 显示色域内的肩部保留雪和云的纹理。只抬趾部，夜景仍有黑位。
+// 显示色域内的肩部保留雪和云的纹理。提亮中间调，夜景仍有黑位。
 function nordic(r, g, b, out, i) {
   const l = .25 * r + .66 * g + .09 * b;
   const dark = 1 - unit(l * 2.15);
   const shoulder = unit((l - .48) * 2.7);
-  const contrast = .55 * (l - .47) + .58 * dark ** 5 - .46 * shoulder * shoulder;
+  const mid = unit((l - .22) / .24);
+  const lift = .245 * mid * mid * (3 - 2 * mid);
+  const contrast = .55 * (l - .47) + .46 * dark ** 7 + lift - .66 * shoulder * shoulder - .48 * dark * (1 - dark);
   const saturation = .96 - .12 * shoulder - .08 * dark;
   function curve(x) {
     x = l + (x - l) * saturation;
@@ -15,9 +17,9 @@ function nordic(r, g, b, out, i) {
   // 黄绿和青绿按色相分开处理，灰阶、尾灯、车漆高光不跟着草地偏黄。
   const grass = Math.max(0, Math.min(g - b, g - r + .38 * (g - b)));
   const blue = Math.max(0, Math.min(b - r, b - g));
-  out[i] = Math.round(255 * unit(curve(r) + .34 * grass + .035 * blue + .004 * dark));
-  out[i + 1] = Math.round(255 * unit(curve(g) - .16 * grass + .007 * dark));
-  out[i + 2] = Math.round(255 * unit(curve(b) + .075 * grass + .011 * dark));
+  out[i] = Math.round(255 * unit(curve(r) + .17 * grass + .035 * blue + .004 * dark));
+  out[i + 1] = Math.round(255 * unit(curve(g) + .06 * grass + .004 * dark));
+  out[i + 2] = Math.round(255 * unit(curve(b) + .032 * grass + .007 * dark));
   out[i + 3] = 255;
 }
 let table;
