@@ -9,6 +9,7 @@ import { landformJobs } from './landform-jobs.js';
 const centre = [590974, 565134];
 
 const fragment = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + `
+uniform highp sampler2DArray photoGround;
 varying vec3 pos,norm,body;varying float ring,around,pathOffset;
 void main(){
  vec3 N=normalize(norm);
@@ -21,37 +22,36 @@ void main(){
  vec2 tuft=turn*bed+.52*(mid.ra-.5);
  vec4 fine=texture(field,tuft*.193);
  float dist=length(cameraPosition-pos);
- vec3 grass=mix(vec3(.246,.278,.127),vec3(.397,.359,.184),smoothstep(.1,.9,wide.r*.6+mid.r*.4));
+ vec3 grass=mix(vec3(.29,.369,.159),vec3(.459,.423,.234),smoothstep(.1,.9,wide.r*.6+mid.r*.4));
  // 口底返青，两道垄之间最绿；上坡是枯褐的草。
  float green=(1.-smoothstep(.45,.72,ring+(wide.a-.5)*.25))*smoothstep(.30,.62,mid.r*.6+wide.g*.5);
- grass=mix(grass,vec3(.266,.362,.174),max(green,(1.-smoothstep(.0,.028,abs(ring-.30)))*.8)*.9);
+ grass=mix(grass,vec3(.272,.402,.193),max(green,(1.-smoothstep(.0,.028,abs(ring-.30)))*.8)*.9);
  grass=mix(grass,vec3(.315,.282,.129),(1.-smoothstep(.02,.06,abs(ring-.17)))*.7);
  // 一丛丛草丘：丘顶受光，丘间发暗。
  float hummock=texture(field,tuft*.109+mid.ra*.11).a*.65+fine.r*.35,speck=texture(field,tuft*.527).a;
  grass*=mix(.84,1.19,smoothstep(.32,.68,hummock))*(.86+.32*speck);
- grass*=.74+.46*fine.a+.12*fine.b;
+ vec2 slopeUV=at+vec2(.23,-.45)*body.y;
+ float turf=texture(photoGround,vec3(slopeUV*.087+mid.ar*.037,3.)).g;
+ grass*=.56+.77*turf+.21*fine.a;
  grass*=mix(vec3(1.),vec3(1.30,.90,.55),autumn*.7);
  // 火山渣：深灰褐，带顺坡往下的冲沟条纹。
  float gully=texture(field,vec2(around*5.+mid.r*.04,ring*.35)).a*.6+texture(field,vec2(around*13.,ring*.8)).a*.4;
  vec3 cinder=mix(vec3(.225,.190,.150),vec3(.320,.260,.190),smoothstep(.3,.7,gully))*(.6+.85*fine.a);
- // 外坡上部整圈露渣，往下草顺着沟爬回来；口内背风坡也露一半。
- float outer=smoothstep(.98,1.06,ring)*(1.-smoothstep(1.12,1.30,ring+(gully-.5)*.16+(mid.r-.5)*.3));
- float inner=smoothstep(.62,.80,ring+(wide.r-.5)*.24)*(1.-smoothstep(.88,.95,ring));
- // 南沿观景处整片是黑渣。
- float deck=(1.-smoothstep(.09,.17,abs(around-.25)+(mid.r-.5)*.05))*smoothstep(.95,.985,ring)*(1.-smoothstep(1.30,1.46,ring+(wide.r-.5)*.2));
- outer=max(outer,deck);
- cinder*=1.-.30*deck;
- float bare=clamp(outer*.93+inner*.8+(mid.r-.5)*.25*(outer+inner),0.,1.);
+ // 沟中裸露的渣层越过鞍部，背风坡留草。
+ float exposure=.38*mid.a+.39*wide.r+.23*gully+.13*fine.a;
+ float flank=smoothstep(.41,.68,exposure+1.8*(.94-N.y));
+ float bare=flank*smoothstep(.45,.85,ring+.2*mid.r)*(1.-smoothstep(1.04,1.48,ring+.32*(gully-.5)));
+ cinder*=.71+texture(photoGround,vec3(slopeUV*.164,2.)).r;
  // 渣面上碎石粒粒分明。
  float pebble=texture(field,at*1.7).b,stone=texture(field,at*.71+.37).b;
  cinder*=.63+.71*pebble+.32*smoothstep(.66,.87,stone)-.23*(1.-smoothstep(.10,.31,stone));
  vec3 c=mix(grass,cinder,bare);
  // 口沿一圈踩出来的浅色土路，紧里侧是草檐。
  float walked=1.-step(560.,abs(pathOffset));
- float crest=(1.-smoothstep(.012,.028,abs(ring-.975+.012*(wide.a-.5))))*walked;
+ float crest=(1.-smoothstep(.016,.036,abs(ring-.974+.031*(wide.a-.5)+.016*(mid.r-.5))))*walked;
  // 西南侧步道贴在最大的环形丘上，和坡面一起起伏，延伸到坡脚。
- float path=(1.-smoothstep(.77,1.35,abs(pathOffset+.28*(mid.a-.5))))*smoothstep(.94,.98,ring)*(1.-smoothstep(1.32,1.49,ring));
- c=mix(c,vec3(.41,.35,.25)*(.75+.5*fine.r),max(crest,path)*(.60+.37*mid.a));
+ float path=(1.-smoothstep(1.04,1.75,abs(pathOffset+.28*(mid.a-.5))))*smoothstep(.94,.98,ring)*(1.-smoothstep(1.32,1.49,ring));
+ c=mix(c,vec3(.624,.539,.397)*(.76+.48*fine.r),max(crest,path)*(.85+.14*mid.a));
  c*=1.-.22*(1.-smoothstep(.02,.07,abs(ring-.90)));
  c*=1.-.22*wetness;
  vec3 flatN=N;
@@ -64,9 +64,9 @@ void main(){
  float relief=fine.a*.10+mid.a*.08+gully*.25*bare;
  vec3 q=dFdx(pos),s=dFdy(pos),bump=cross(s,N)*dFdx(relief)+cross(N,q)*dFdy(relief);
  float area=dot(q,cross(s,N));
- N=normalize(N-clamp(bump*sign(area)/max(abs(area),1e-5),vec3(-.4),vec3(.4))*(1.-smoothstep(30.,140.,dist)));
+ N=normalize(N-clamp(bump*sign(area)/max(abs(area),1e-5),vec3(-.4),vec3(.4))*(1.-smoothstep(170.,530.,dist)));
  float visibility=castVisibility(pos)*localSunlight(pos);
- vec3 lit=illuminate(c,max(0.,dot(N,sun)),visibility);
+ vec3 lit=illuminate(c,.27+.73*max(0.,dot(N,sun)),visibility);
  vec3 V=normalize(cameraPosition-pos);
  float hollow=(1.-smoothstep(.36,.85,ring))*.13;
  vec3 mantle=vec3(.91,.93,.95)*(.89+.18*drift);
@@ -99,7 +99,7 @@ function* cinders(g, turns, rings, material) {
 }
 
 function* crater(ground, x, y, radius, seed, outline) {
-  const high = radius * .26 + 1.6, main = radius > 50;
+  const high = radius * (.34 + .063 * Math.sin(seed * 13)) + 1.6, main = radius > 50;
   // 每次分帧最多取 128 个点。7 圈十分接近真实口沿的峰值，先让主要轮廓入镜。
   const turns = outline ? 16 : main ? 144 : radius > 18 ? 88 : 40;
   const rings = outline ? 7 : main ? 64 : radius > 18 ? 40 : 24;
@@ -125,15 +125,16 @@ function* crater(ground, x, y, radius, seed, outline) {
       if ((offset + j) % 128 === 0) yield;
       // 纹理在一周的首尾分别取 0 和 1，位置重合，法线在下方合并。
       const a = j === turns ? 0 : j / turns * Math.PI * 2;
-      const wobble = 1 + .06 * Math.sin(a * 3 + seed) + .03 * Math.sin(a * 7 + seed * 2.3);
+      const wobble = 1 + .135 * Math.cos(2 * a - seed) + .075 * Math.sin(a * 3 + seed)
+        + .041 * Math.sin(a * 7 + seed * 2.3) + .012 * Math.cos(a * 13 - seed);
       const px = radius * u * Math.cos(a) * wobble, pz = radius * u * Math.sin(a) * wobble;
       // 口沿受风雨切开，朝西南的鞍部更低，内外圈的渣层沿断面连通。
       const gully = (.5 + .5 * Math.cos(a - (main ? 2.43 : seed + 2.10))) ** 9;
-      const crest = 1 + ramp * (.115 * Math.sin(a * 2 + seed * 3) + .064 * Math.sin(a * 5 - seed)
-        + .025 * Math.sin(a * 11 + seed) - (main ? .57 : .34) * gully);
+      const crest = 1 + ramp * (.184 * Math.sin(a * 2 + seed * 3) + .095 * Math.sin(a * 5 - seed)
+        + .043 * Math.sin(a * 11 + seed) - (main ? .57 : .54 + .16 * Math.sin(seed)) * gully);
       const folds = u < .85 ? high * (.075 * ridge(u + .015 * Math.sin(a * 5 + seed), .17, .075) + .06 * ridge(u + .02 * Math.sin(a * 3), .43, .055)) : 0;
       const tuft = tuftHeight > 0 ? tuftHeight * .42 * Math.max(0, Math.sin(px * 1.9 + Math.sin(pz * .8)) * Math.sin(pz * 2.1 + Math.sin(px * .7))) * (.5 + .5 * Math.sin(px * .31 - pz * .23)) : 0;
-      const h = high * rim * crest - .45 * smoothstep(u + .04 * Math.sin(3 * a + seed), 1.38, 1.63) + folds + tuft;
+      const h = high * rim * Math.max(.20, crest) - .45 * smoothstep(u + .04 * Math.sin(3 * a + seed), 1.38, 1.63) + folds + tuft;
       const k = offset + j, p = k * 3;
       position[p] = px;
       position[p + 1] = ground.height(x + px, y - pz) + h - base + .05;
@@ -219,6 +220,7 @@ void main(){
       const { px, py, radius, seed } = spot;
       const { g, base, turns, rings } = yield* crater(ground, px, py, radius, seed, outline);
       const mesh = new T.Mesh(g, material);
+      mesh.layers.enable(3);
       if (!outline && radius > 50) mesh.add(yield* cinders(g, turns, rings, gravel));
       if (spot.mesh) {
         root.remove(spot.mesh);
