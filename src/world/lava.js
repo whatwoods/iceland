@@ -579,6 +579,9 @@ export function lavaField(root, ground, climate, jobs, clear) {
   const far = group([forms[0][3].clone(),forms[2][3].clone()], remote, 1300);
   const fur = [...macro.fur,...close.fur];
   const meshes = [...macro.meshes,...close.meshes, ...middle.meshes, ...outer.meshes, ...far.meshes];
+  // 让场景预热也编译贴近镜头的渐隐版本，首次裁剪时再按实际距离分配。
+  macro.meshes[0].material = macro.fade;
+  close.meshes[0].material = close.fade;
   const normal = new T.Vector3(), up = new T.Vector3(0,1,0);
   const axis = new T.Quaternion(), roll = new T.Quaternion(), at = new T.Vector3(), size = new T.Vector3();
   let height, ox, oy, tier, level, shown = false;

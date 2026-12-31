@@ -184,7 +184,7 @@ export function createPost(renderer) {
   const one = { ...wide, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter };
   let e0 = new T.WebGLRenderTarget(1, 1, one), e1 = e0.clone();
   const vp = new T.Matrix4(), inv = new T.Matrix4(), last = new T.Matrix4(), move = new T.Matrix4(), eye = new T.Vector3(Infinity, 0, 0);
-  let frame = 0;
+  let frame = 0, historyWeight = .91;
   const racers = [], delta = new T.Matrix4();
   // 以前一幅实际画出的车身为准。两次姿态各用当时的浮动原点，无须再补原点位移。
   function rivalHistory() {
@@ -225,7 +225,10 @@ export function createPost(renderer) {
     const scale = still || !tier.taa ? 1 : Math.min(1, Math.sqrt(tier.pixels / (nw * nh)));
     const width = Math.max(1, Math.round(nw * scale)), height = Math.max(1, Math.round(nh * scale));
     const upscale = width !== nw || height !== nh;
-    taa.uniforms.uGain.value = upscale ? .76 : .095;
+    // 放大倍率降低时，运动细节少依赖前帧，仍保留八相位的边缘覆盖。
+    const fine = upscale && scale > .69;
+    historyWeight = fine ? .875 : .91;
+    taa.uniforms.uGain.value = upscale ? (fine ? .84 : .76) : .095;
     final.uniforms.uScale.value = +upscale;
     final.uniforms.uAspect.value = nw / nh;
     if (main && width === w && height === h) return;
@@ -310,7 +313,7 @@ export function createPost(renderer) {
         if (racers.length) rivalHistory();
         u.uScene.value.multiplyMatrices(last, inv);
         if (car?.visible) u.uLocal.value.copy(car.matrixWorld).invert().multiply(inv); else u.uLocal.value.multiplyScalar(0);
-        u.uWeight.value = !still && frame && eye.distanceToSquared(camera.position) < 25 ? .91 : 0;
+        u.uWeight.value = !still && frame && eye.distanceToSquared(camera.position) < 25 ? historyWeight : 0;
         u.uShutter.value = still || photo ? 0 : shutter;
         u.uStill.value = still ? i / (i + 1) : 0;
         {

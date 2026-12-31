@@ -217,7 +217,7 @@ async function startGame() {
   const postTier = (tier) => ({
     on: tier !== 'low' && post.supported, taa: tier === 'high',
     samples: tier === 'high' ? 0 : 4, bloom: tier === 'high' ? 5 : 4,
-    pixels: scenePixels(chip, settings.sharp),
+    pixels: scenePixels(chip, settings.sharp, adaptive.limited),
   });
   post.setTier(postTier(profile));
   const sunlight = createSunlight(renderer, geo, env);
@@ -1108,6 +1108,14 @@ async function startGame() {
       renderer.setRenderTarget(previous);
     }
   }
+  function prepareSiteTextures() {
+    // 地标可能先出现在水面。编译材质不会上传贴图，趁交车前提交已经解码的图集。
+    const uniforms = sites.materials.children[0].material.uniforms;
+    for (const key of ['atlas', 'heroAtlas', 'waterAtlas', 'fallRock']) {
+      const texture = uniforms[key].value;
+      if (texture.image) renderer.initTexture(texture);
+    }
+  }
   function resolution(tier) {
     if (!boot) photos.change(tier).catch(console.error);
     profile = tier;
@@ -1781,10 +1789,14 @@ async function startGame() {
   });
   perf.level(settings.perf);
   let frameInterval = 0;
+  const tickChannel = new MessageChannel();
+  tickChannel.port1.onmessage = tick;
+  const scheduleTick = () => tickChannel.port2.postMessage(0);
   function waitForGPU() {
     // 空的动画回调可能让浏览器休眠一整个刷新周期。队列满时按近期帧间隔估算下次检查时间。
     const delay = Math.max(1, frameInterval - (performance.now() - previous) - 1);
-    setTimeout(tick, delay);
+    // 用消息结束嵌套定时器链，避免第二次检查被浏览器强制推迟四毫秒。
+    setTimeout(scheduleTick, delay);
   }
   function tick() {
     const free = !document.hidden && settings.frameCap === 'max';
@@ -2020,9 +2032,12 @@ async function startGame() {
     document.body.classList.toggle('film', film.on);
     ui.tick(now, !transferring && ['chase', 'near', 'hood', 'cockpit'].includes(mode));
     generatePeak = Math.max(generatePeak, generateMs);
+    const measureScene = free && profile === 'high' && post.on && ui.screen === 'drive' && !transferring && !postcardSession;
+    if (adaptive.limitScene(measureScene ? dtMs : 0)) post.setTier(postTier(profile));
     if (!transferring || (!geo.pending.size && !sites.pending && !jobs.queue.length)) {
       if (transferring) {
         car.endView();
+        if (profile === 'high') prepareSiteTextures();
         if (!postcardSession) car.reset(car.x, car.y, car.heading);
         snap = true;
         car.beginView(1);
@@ -2120,6 +2135,8 @@ async function startGame() {
     }
     gpu.trace?.('end');
     if (free && !gpu.ready()) waitForGPU();
+    // 不限帧精致档即使队列已空也不等屏幕下一拍，避免把 60 Hz 的等待当成显卡过载。
+    else if (measureScene) setTimeout(scheduleTick, 1);
     else requestAnimationFrame(tick);
   }
   const leave = () => { save(); flushSave(); };
@@ -2152,7 +2169,10 @@ async function startGame() {
   updateSunlight();
   if (profile !== 'low') prepareWorld(scene);
   // 倒影目标使用线性颜色；在交出操控前编译水中和街窗中可见的地标材质。
-  if (profile === 'high') reflections.prepare(sites.materials, camera);
+  if (profile === 'high') {
+    reflections.prepare(sites.materials, camera);
+    prepareSiteTextures();
+  }
   timings.firstDrawStartMs = performance.now();
   terrainGrid(true);
   reflections.update(car.body, streetReflection(), false);

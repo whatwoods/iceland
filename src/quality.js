@@ -20,10 +20,11 @@ export function gpuName(gl) {
   return gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
 }
 
-// 基础款 M3 的精致档按约 130 万像素着色并积累历史。更清楚和拍照用全分辨率。
-export function scenePixels(gpu, sharp) {
-  if (sharp === 'high' || !/Apple M3\b(?! Pro| Max| Ultra)/i.test(gpu)) return Infinity;
-  return 1440 * 900 * (sharp === 'low' ? .75 ** 2 : 1);
+// 拍照导出单独用原尺寸。持续过载时只收紧场景预算，保留精致档的材质和输出尺寸。
+export function scenePixels(gpu, sharp, limited = false) {
+  if (!limited && (sharp === 'high' || !/Apple M3\b(?! Pro| Max| Ultra)/i.test(gpu))) return Infinity;
+  if (sharp === 'low') return 1440 * 900 * .75 ** 2;
+  return limited ? 1440 * 900 : 1600 * 1041;
 }
 
 export function deviceTier(gpu) {
@@ -40,9 +41,29 @@ export function deviceTier(gpu) {
 export function adaptiveTier() {
   const tiers = ['low', 'mid', 'high'];
   let elapsed = 0, samples = 0, longest = 0, headroom = 0;
-  function reset() { elapsed = samples = longest = headroom = 0; }
+  let limited = false, windowMs = 0;
+  const intervals = [];
+  function reset() {
+    elapsed = samples = longest = headroom = 0;
+    windowMs = intervals.length = 0;
+  }
   return {
     reset,
+    get limited() { return limited; },
+    // 精致档独立于自动换档。只看最近连续三秒，回退后在本次运行内不再升分辨率。
+    limitScene(ms) {
+      if (limited) return false;
+      if (!ms) {
+        windowMs = intervals.length = 0;
+        return false;
+      }
+      intervals.push(ms);
+      windowMs += ms;
+      while (windowMs - intervals[0] >= 3000) windowMs -= intervals.shift();
+      if (windowMs < 3000 || windowMs / intervals.length <= 14) return false;
+      limited = true;
+      return true;
+    },
     sample(tier, dt) {
       const duration = Math.min(dt, .25);
       elapsed += duration;
