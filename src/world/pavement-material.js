@@ -457,18 +457,19 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
         float drift=smoothstep(.33,.70,.30*shoulder+.28*s1+.21*s0+.21*patch_+.10*(aggregate.a-.5));
         wheels*=(.94-.27*drift)*(1.-.23*smoothstep(38.,210.,dist));
         float packed_=clamp(.90+.07*streak+.07*patch_+.10*(aggregate.a-.5),0.,1.);
-        float slush=.43+.24*drift+.14*(crust.r-.5)+.09*(chips-.5);
+        float grains=clamp(.5+grain+.65*(crust.r-.5),0.,1.);
+        float slush=.42+.24*drift+.21*(grains-.5)+.09*(chips-.5);
         float blanket=mix(packed_,slush,wheels);
         cover_=max(cover_,blanket*snowing);
         float rut=(.26*rs.w+.74*wheels)*(.91-.21*drift);
-        vec3 wetSnow=vec3(.55,.573,.582)*(.94+.29*(crust.a-.5)+.25*grain);
+        vec3 wetSnow=vec3(.621,.59,.54)*(.99+.34*(crust.a-.5)+.31*grain);
         packedSnow=mix(packedSnow,wetSnow,rut);
-        packedSnow*=vec3(.85,.867,.90)+.13*(streak-.5)-.09*(1.-wear);
+        packedSnow*=vec3(.886,.87,.855)+.13*(streak-.5)-.09*(1.-wear);
         float rim=gap-.111-.024*(s1-.5);
         float lump=wear*(1.-smoothstep(.003,.054+aa,abs(rim)))*(1.-smoothstep(.035,.19,pixel));
         float face=sign(q.x-laneCenter)*sign(fromLane-.76)*sideSign;
         float sunward=face*dot(across,sun);
-        float pile=lump*(.70+.42*(aggregate.a-.5)+.65*(crust.a-.5));
+        float pile=lump*(.72+.52*(grains-.5)+.60*(crust.a-.5));
         packedSnow*=.96+.15*(aggregate.a-.5)+(.108+.20*sunward*clamp(rim*38.,-1.,1.))*pile;
         cover_=mix(cover_,1.,clamp(pile*snowing,0.,1.));
       }
