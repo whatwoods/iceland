@@ -4,11 +4,7 @@ import { islandGLSL, lakeGLSL } from './photo-ground.js';
 import { provincesGLSL } from './volcanic-ground.js';
 import { turfGLSL } from './meadow-ground.js';
 
-// 三列分别存底色/植被、法线/粗糙度/遮蔽、湖面/冰/积雪/沙与苔。
-// 每格多留一行一列给双线性过滤，环绕处和对面同步更新。
-const size = 384, stride = size + 1;
-const steps = [.375, 2.5, 16, 112];
-const width = 3 * stride, height = steps.length * stride;
+import { size, stride, steps, width, height, soilAddressGLSL } from './soil-layout.js';
 
 const vertexShader = `
 in vec4 rect;
@@ -38,6 +34,13 @@ ${islandGLSL}
 ${lakeGLSL}
 ${provincesGLSL}
 ${turfGLSL}
+// 在渲染地形使用的合成高程上分别量短坡和山脊，避免拼接处重复叠加残差。
+vec3 contour(vec2 p,float h,float r){
+ vec2 dx=vec2(r,0.);
+ vec2 lo=vec2(elevation(p-dx),elevation(p-dx.yx));
+ vec2 hi=vec2(elevation(p+dx),elevation(p+dx.yx));
+ return vec3(hi-lo,4.*h-dot(hi+lo,vec2(1.)))*(.5/r);
+}
 vec4 relief(vec2 p){
  vec2 uv=(p-reliefRegion.xy)/reliefRegion.w;
  float edge=min(min(uv.x,uv.y),reliefRegion.z-1.-max(uv.x,uv.y));
@@ -97,8 +100,16 @@ void main(){
    return;
  }
  vec4 dem=relief(p);
- vec3 N=normalize(vec3(-dem.x,1.,dem.y));
  float h=dem.w,grade=length(dem.xy);
+ float mountain=smoothstep(.063,.25,grade);
+ if(mountain>0.&&spacing<=36.){
+   vec3 shortSlope=contour(p,h,max(18.,spacing));
+   vec3 ridge=contour(p,h,94.);
+   vec2 edge=clamp(shortSlope.xy-ridge.xy,vec2(-.32),vec2(.32));
+   dem.xy+=mountain*(1.07*edge+.62*(shortSlope.xy-dem.xy));
+   dem.z=mix(dem.z,.69*shortSlope.z+.54*ridge.z,mountain);
+ }
+ vec3 N=normalize(vec3(-dem.x,1.,dem.y));
  vec2 q=p-vec2(500000.,400000.);
  vec2 zones=volcanicProvinces(p);
  float gravel=clamp(rock*(1.-west)+urban+zones.y,0.,1.);
@@ -109,12 +120,12 @@ void main(){
  float shoulder=smoothstep(.015,.18,dem.z);
  float incline=smoothstep(.06,.44,grade);
  // 横坡凹曲率指示汇水，纵坡变缓的地方堆积坡脚碎石。
- vec2 direction=dem.xy/max(.001,grade);
+ vec2 direction=dem.xy/max(.001,length(dem.xy));
  float channel=0.,fan=0.;
- if(incline>.01 && spacing<=16.){
+ if(incline>.01 && spacing<=36.){
    vec2 crossHill=vec2(-direction.y,direction.x)*48.;
    float transverse=elevation(p+crossHill)+elevation(p-crossHill)-2.*h;
-   float runoff=smoothstep(1.,13.,transverse);
+   float runoff=smoothstep(.6,10.,transverse);
    float above=elevation(p+direction*83.)-h;
    channel=runoff*smoothstep(.08,.48,grade);
    fan=smoothstep(5.,31.,above-83.*grade)*smoothstep(.09,.22,grade)
@@ -129,31 +140,32 @@ void main(){
       *(1.-smoothstep(.28,.48,grade))*smoothstep(.70,.84,turf.a)*(1.-hollow);
  }
  float exposure=grade+.14*shoulder-.105*hollow+.46*(hill.a-.75)+.28*(chips.a-.75);
- float cliff=smoothstep(.48,.98,exposure+.10*band);
+ float cliff=smoothstep(.45,.88,exposure+.13*band);
  float debris=incline*smoothstep(.15,.58,grade+.23*hollow+.64*(chips.a-.75));
- float scree=max(max(debris*(.15+.62*hollow),gravel*(1.-.41*incline)),max(.69*fan,.71*channel));
+ float scree=max(max(debris*(.15+.62*hollow),gravel*(1.-.41*incline)),max(.94*fan,.93*channel));
  float dry=clamp(.51+1.16*(hill.a-.75)+.97*(turf.a-.75)+.24*shoulder-.26*hollow,0.,1.);
  float ash=smoothstep(.28,.86,scree+1.16*(chips.a-turf.a));
  float plant=(1.-ash)*(1.-cliff)*(1.-sand);
  if(panel==1){
    vec2 micro=(turf.rg-.5)*.9+(hill.rg-.5)*1.24+(chips.rg-.5)*(.45+.65*ash);
    vec3 bump=normalize(N+vec3(micro.x,0.,-micro.y));
-   float ao=skyAt(p)*(.94-.14*hollow-.16*channel+.46*(turf.a-.75)+.26*(chips.a-.75));
+   float ao=skyAt(p)*(.94-.15*hollow-.19*channel+.08*shoulder+.46*(turf.a-.75)+.26*(chips.a-.75));
    result=vec4(bump.xz*.5+.5,mix(chips.b,turf.b,plant),ao);
    return;
  }
  float block=dot(chips.rgb,vec3(.27,.6,.13));
  float luma=dot(survey,vec3(.27,.6,.13));
- vec3 grass=mix(vec3(.234,.257,.142),vec3(.547,.472,.299),dry);
+ vec3 grass=mix(vec3(.213,.248,.165),vec3(.494,.449,.313),dry);
  // 新熔岩的凹陷露出深色碎石；苔面入秋后也比野草灰绿。
  float cushion=smoothstep(.59,.91,.67*turf.a+.33*hill.a+.09*shoulder);
- vec3 lichen=mix(vec3(.119,.117,.105),vec3(.35,.339,.214),cushion);
+ vec3 lichen=mix(vec3(.119,.117,.105),vec3(.325,.331,.228),cushion);
  grass=mix(grass,lichen*(1.-.21*west),moss);
  if(cover(ids,w,7)>.01)grass=mix(grass,pastureColor(grass,hayField(p,spacing),dry),.46*cover(ids,w,7));
  vec3 stone=mix(vec3(.198,.19,.177),vec3(.391,.36,.30),.35+.65*hollow);
  stone*=.62+1.3*block;
+ stone*=1.+.23*fan-.24*channel;
  vec3 col=mix(grass,stone,ash);
- col=mix(col,vec3(.198,.191,.179)*(.65+block+.11*band),.92*cliff);
+ col=mix(col,vec3(.164,.158,.154)*(.65+block+.15*band),.94*cliff);
  col=mix(col,vec3(.40,.33,.24),plant*path*.81);
  col=mix(col,vec3(.123,.12,.121)*(.73+block),sand);
  float mineral=smoothstep(.1,.84,ash+.62*cliff+.16*incline);
@@ -161,33 +173,29 @@ void main(){
  col=mix(col,rhy,zones.x*min(1.,mineral+.25*incline));
  col=mix(col,vec3(.531,.32,.172),zones.y*.65);
  col*=clamp(1.03+.72*(luma-.28)+1.18*(turf.r-.44)+.91*(hill.r-.38)+.65*(chips.a-.75),.59,1.52);
+ col*=1.+mountain*(.12*shoulder-.11*hollow-.14*channel);
  result=vec4(col,plant);
 }`;
 
 export const readCacheGLSL = `
-uniform sampler2D soilCache;
-uniform vec4 soilReady;
+${soilAddressGLSL}
 struct Soil {vec4 color,response,mask;};
 Soil cachedSoil(int level,vec2 meters){
- const float scale[4]=float[4](${steps.map(n => n.toFixed(3)).join(',')});
- float span=${size}.*scale[level];
- vec2 uv=fract((mod(origin,span)+meters)/span)*${size}.;
- uv+=vec2(.5,float(level*${stride})+.5);
- vec2 size=vec2(${width}.,${height}.);
- return Soil(texture(soilCache,uv/size),texture(soilCache,(uv+vec2(${stride}.,0.))/size),texture(soilCache,(uv+vec2(${2*stride}.,0.))/size));
+ vec2 uv=soilAddress(level,origin,meters);
+ return Soil(texture(soilCache,uv),texture(soilCache,uv+vec2(1./3.,0.)),texture(soilCache,uv+vec2(2./3.,0.)));
 }
 Soil soilAt(vec2 p,vec3 N,vec2 meters){
  vec2 delta=abs(p-center);
  float r=max(delta.x,delta.y);
- int i=r<67.?0:r<452.?1:r<2900.?2:3;
+ int i=r<67.?0:r<452.?1:r<2900.?2:r<6500.?3:4;
  // 传送后先让已填好的外环覆盖中心，内环到齐再渐入。
- if(soilReady[i]==0.)i=soilReady.y>0.&&i<1?1:soilReady.z>0.&&i<2?2:3;
- const float reach[4]=float[4](67.,452.,2900.,20300.);
+ while(i<4&&soilReady[i]==0.)i++;
+ const float reach[5]=float[5](67.,452.,2900.,6500.,20300.);
  float weight=(1.-smoothstep(.64,1.,r/reach[i]))*soilReady[i];
  Soil a=cachedSoil(i,meters);
  if(weight<1.){
    Soil b;
-   if(i<3&&soilReady[i+1]>.99)b=cachedSoil(i+1,meters);
+   if(i<4&&soilReady[i+1]>.99)b=cachedSoil(i+1,meters);
    else{
      int id=int(classAt(p));
      b=Soil(vec4(palette[id]*.8,float(id==6||id==7)),vec4(N.xz*.5+.5,.82,.93),vec4(float(id==1),float(id==2),float(id==9),id==4?1.:128./255.));
@@ -212,7 +220,7 @@ function wrapped(a, b, visit) {
 
 export function groundCache(uniforms, sampling) {
   const target = new T.WebGLRenderTarget(width, height, { depthBuffer: false });
-  const ready = new T.Vector4(0,0,0,0);
+  const ready = new Float32Array(steps.length);
   uniforms.soilReady = { value: ready };
   uniforms.soilCache = { value: target.texture };
   const scene = new T.Scene(), camera = new T.Camera();
@@ -261,7 +269,7 @@ export function groundCache(uniforms, sampling) {
       if (Math.max(Math.abs(l.x-x),Math.abs(l.y-y)) > size/2) l.rows = l.refresh = 0;
       if (l.rows < size) {
         if (!l.rows) {
-          ready.setComponent(i, 0);
+          ready[i] = 0;
           l.x = x;
           l.y = y;
         }
@@ -278,7 +286,7 @@ export function groundCache(uniforms, sampling) {
       if (y > l.y) strip(i,left,l.y+size,right,y+size);
       if (y < l.y) strip(i,left,y,right,l.y);
       l.x=x; l.y=y;
-      ready.setComponent(i, Math.min(1,ready.getComponent(i)+.25));
+      ready[i] = Math.min(1, ready[i]+.25);
     }
     budget = Math.min(8, budget);
     for (let i=0; i<levels.length && budget; i++) {

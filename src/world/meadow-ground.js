@@ -1,5 +1,5 @@
 import towns from '../generated/landuse.js';
-import layout from './imagery-layout.json';
+import { soilAddressGLSL } from './soil-layout.js';
 
 export function fillTownGround(target, offset) {
   const encoded = atob(towns.cells);
@@ -142,7 +142,7 @@ vec3 hayField(vec2 p,float footprint){
  return vec3(cut*(1.-margin),lane,margin*(1.-smoothstep(6.,18.,footprint)));
 }
 vec3 pastureColor(vec3 meadow,vec3 fieldInfo,float dry){
- vec3 crop=mix(vec3(.235,.372,.139),vec3(.610,.580,.288),fieldInfo.x*.84+dry*.16);
+ vec3 crop=mix(vec3(.241,.312,.172),vec3(.531,.493,.288),fieldInfo.x*.84+dry*.16);
  crop*=1.+fieldInfo.y*(.026+.113*fieldInfo.x);
  vec3 verge=meadow*vec3(.82,.88,.83);
  return mix(crop,verge,fieldInfo.z*.78);
@@ -152,17 +152,25 @@ vec3 pastureColor(vec3 meadow,vec3 fieldInfo,float dry){
 export const toneUniforms = 'uniform sampler2D field;uniform float seconds,wind,winter,autumn,wetness,daylight,cloud;uniform vec3 sun;\n';
 // 草簇在顶点里按根的世界坐标取地面同一处的底色。
 export const turfToneGLSL = turfGLSL + `
+${soilAddressGLSL}
+uniform vec2 soilCenter;
 vec3 turfTone(vec2 xy,float colony,float exposed,vec2 habitat,float worked,float dist,out float dry){
- mat2 rot=mat2(.81,.586,-.586,.81);
- vec4 basin=textureLod(field,rot*xy*.000071,0.);
- vec4 macro=textureLod(field,xy*.00039+basin.ra*.69,0.);
- vec4 middle=textureLod(field,rot*xy*.0068+macro.ra*.67+basin.ar*.48,1.);
- dry=smoothstep(.17,.86,.41*macro.r+.33*middle.r+.13);
- vec2 uv=(xy-vec2(${layout.island[0]}.,${layout.island[1]}.))/vec2(${layout.island[2]-layout.island[0]}.,${layout.island[3]-layout.island[1]}.);
- float pasture=dot(textureLod(islandPhoto,vec2(uv.x,(1.-uv.y)*.5),1.).rgb,vec3(.25,.57,.18));
+ if(soilReady[1]>.99){
+   vec2 d=abs(xy-soilCenter);
+   float fine=(1.-smoothstep(.64*67.,67.,max(d.x,d.y)))*soilReady[0];
+   vec4 soil=textureLod(soilCache,soilAddress(1,xy,vec2(0.)),0.);
+   if(fine>0.)soil=mix(soil,textureLod(soilCache,soilAddress(0,xy,vec2(0.)),0.),fine);
+   dry=smoothstep(-.054,.064,soil.r-soil.g);
+   vec3 leaf=soil.rgb*mix(vec3(1.),vec3(1.17,.85,.61),soil.a*autumn);
+   // 正午俯看冠层时可见的暗根更多，补回一部分散射光。
+   float high=smoothstep(.21,.55,sun.y)*(1.-smoothstep(.38,.78,cloud));
+   return leaf*vec3(.97,1.025,1.)*(1.+.215*high*(1.-smoothstep(7.,14.,dist)));
+ }
+ // 低档与首屏没有环形缓存，用同一套植被类型估色。
+ dry=smoothstep(.17,.86,textureLod(field,xy*.0068,1.).r);
  vec3 canopy=groundPlants(colony,dry,.5,exposed,habitat,dist);
  if(worked>.001)canopy=pastureColor(canopy,hayField(xy,0.),dry)*mix(vec3(1.),vec3(1.14,.84,.61),autumn*.69);
- return canopy*(.965+.14*middle.r+clamp((pasture-.32)*.54,-.12,.19));
+ return canopy;
 }`;
 export const meadowGLSL = `
 in vec2 vegetationCover;
@@ -214,7 +222,7 @@ vec3 townYard(vec2 point,vec3 mapped,vec3 gravel,vec3 aerial,float grit,float we
  vec3 aggregate=mix(vec3(.26,.26,.246),vec3(.46,.443,.405),clamp(.73*stone+.64*grit-.12,0.,1.));
  aggregate*=.88+.22*wear;
  float tufts=clamp(.64*yardCover+.24*grit+.32*(wear-.24),0.,1.);
- vec3 turf=mix(vec3(.201,.309,.169),vec3(.369,.419,.242),tufts)*(.85+.23*grit+.14*stone);
+ vec3 turf=mix(vec3(.205,.257,.171),vec3(.361,.378,.258),tufts)*(.85+.23*grit+.14*stone);
  // 修剪过的草坪仍有顺风的浅纹和枯茬。用地表纹理打散米级航空影像的色块。
  if(eyeDistance<340. && lawn+mapped.r>.01 && mapped.g+mapped.b<.99){
    vec4 stems=texture(field,windBed*(point-origin)+fract(windBed*origin)+(gravel.rg-.35)*.091);

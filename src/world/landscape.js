@@ -520,6 +520,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
     carDir: { value: new T.Vector2() },
   };
   const bake = groundCache(uniforms, sampling);
+  climate.soil = { soilCache: uniforms.soilCache, soilReady: uniforms.soilReady, soilCenter: uniforms.center };
   let dirty = false;
   scene.onBeforeRender = (renderer) => {
     if (!dirty) return;
@@ -559,6 +560,8 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
   // 重用本次裁出的索引和变换。低档仍一次画完，倒影和调试图不再画水。
   const water = (material) => new T.ShaderMaterial({
     ...shader, uniforms: material.uniforms, defines: { LOW_TERRAIN: 0, WATER_PASS: 1 },
+    // 陆地刚写入的等深像素跳过水面。预绘有正偏移，不会挡住陆地丢弃的水域。
+    depthFunc: T.LessDepth,
   });
   const wetTerrain = water(terrainMaterial), wetPatch = water(patchMaterial);
   function drawWater(renderer, scene, camera, grid, material, group) {
@@ -587,6 +590,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
       return volume;
     },
     lowDetail(on) {
+      if (on) uniforms.soilReady.value.fill(0);
       for (const material of [terrainMaterial, patchMaterial]) {
         if (material.defines.LOW_TERRAIN === +on) continue;
         material.defines.LOW_TERRAIN = +on;

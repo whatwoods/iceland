@@ -243,7 +243,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
     slots = side * side,
     root = new T.Group();
   const u = {
-    ...climate.u,
+    ...climate.u, ...climate.soil,
     cameraRange,
     meadowMap: map,
     eye: { value: new T.Vector2() },
