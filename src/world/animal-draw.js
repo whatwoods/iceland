@@ -83,14 +83,24 @@ const fur = `
     diffuseColor.rgb*=1.+closeUp*(.028*fiber+.049*patches);
   }`;
 
-function skin(material, texture, shadow) {
-  material.customProgramCacheKey = () => 'wildlife' + shadow;
+function skin(material, texture, shadow, horse = false) {
+  material.customProgramCacheKey = () => 'wildlife' + shadow + horse;
   material.onBeforeCompile = shader => {
     shader.uniforms.poses = { value: texture };
     shader.vertexShader = skinning + '\n' + shader.vertexShader
       .replace('void main() {', 'void main() { mat4 deform=pose(int(animalSkin.x))*(1.-animalSkin.z/255.)+pose(int(animalSkin.y))*(animalSkin.z/255.);')
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=mat3(deform)*normal;')
       .replace('#include <begin_vertex>', 'vec3 transformed=(deform*vec4(position,1.)).xyz;');
+    if (horse) {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+        // 低太阳的直射光保留色温，但别把浅毛压到同一片高光里。
+        float heightK=smoothstep(.18,1.55,coat.y);
+        float nap=.94+.06*sin(coat.z*14.+coat.y*6.)*sin(coat.x*11.+coat.z*5.);
+        vec3 coatLight=outgoingLight*nap*(.49+.41*heightK);
+        coatLight=mix(coatLight,vec3(dot(coatLight,vec3(.27,.58,.15))),.24);
+        outgoingLight=coatLight/(1.+.53*coatLight);
+        #include <opaque_fragment>`);
+    }
     if (!shadow) {
       shader.vertexShader = 'varying vec4 coat;varying float visibility;\n' + shader.vertexShader.replace('#include <color_vertex>', albedo);
       shader.fragmentShader = 'varying vec4 coat;varying float visibility;\n' + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + fur);
@@ -100,10 +110,10 @@ function skin(material, texture, shadow) {
 }
 
 const coats = [
-  [0xe8c08b,0x443028,0x261f1b,.267], [0x92442a,0x48261c,0x34211b,0],
+  [0xbfad98,0x443028,0x261f1b,.267], [0x744e3c,0x48261c,0x34211b,0],
   [0x593b30,0x271f1f,0x211a19,0], [0xc6bdb2,0x71635c,0x52463d,.205],
-  [0xbb6940,0x915139,0xf3d6ac,.16], [0x38302d,0x292224,0x1f1b1a,0],
-  [0xeee3cf,0xb3a287,0xe8d5bb,0],
+  [0x996046,0x915139,0xf3d6ac,.16], [0x38302d,0x292224,0x1f1b1a,0],
+  [0xbdbbb6,0xb3a287,0xe8d5bb,0],
 ];
 const fleeces = [
   [0xf0e9d7,0xd5c6af], [0x705143,0x392d27], [0xe8deca,0x58443a],
@@ -133,7 +143,7 @@ function contactShadows(root) {
   mesh.visible = false;
   root.add(mesh);
   function add(frame,x,y,z,w,d,k) {
-    if (k<=.004) return;
+    if (k<=.004 || mesh.count>=mesh.instanceMatrix.count) return;
     local.makeScale(w,1,d).setPosition(x,y+.009,z).premultiply(frame);
     mesh.setMatrixAt(mesh.count,local);
     mesh.setColorAt(mesh.count++,dark.setRGB(k,0,0));
@@ -193,7 +203,7 @@ export function animalDraw(scene, ground, climate, jobs) {
     const rows = Math.ceil(cap/perRow);
     const data = new Float32Array(rows * perRow * stride * 4);
     const poses = new T.DataTexture(data, stride*perRow, rows, T.RGBAFormat, T.FloatType);
-    const material = skin(new T.MeshLambertMaterial({ vertexColors: true }), poses, false);
+    const material = skin(new T.MeshLambertMaterial({ vertexColors: true }), poses, false, name === 'horse');
     const mesh = new T.InstancedMesh(geometry, sunlitMaterial(fadeScenery(material), climate), cap);
     mesh.customDepthMaterial = skin(new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }), poses, true);
     mesh.castShadow = mesh.receiveShadow = lod === 0;
@@ -255,12 +265,12 @@ export function animalDraw(scene, ground, climate, jobs) {
     const near = Math.max(1-T.MathUtils.smoothstep(levels.arrival,.5,1), T.MathUtils.smoothstep(range,tier ? 16 : 10,tier ? 24 : 15));
     const far = Math.max(1-T.MathUtils.smoothstep(levels.arrival,0,.5), T.MathUtils.smoothstep(range,tier ? 67 : 40,tier ? 88 : 55));
     const hop = a.jump ? .22*Math.sin(Math.PI*a.jump/.46) : 0;
-    const shade = (1-T.MathUtils.smoothstep(range,19,36)) * (1-hop*2);
+    const shade = (1-T.MathUtils.smoothstep(range,a.horse?42:19,a.horse?72:36)) * (1-hop*2);
     function terrain(x,z,lift) {
-      const dy = (height(a.x+(sin*z+cos*x)*size,a.y+(sin*x-cos*z)*size)-h)/size
+      const dy = near===1 ? 0 : (height(a.x+(sin*z+cos*x)*size,a.y+(sin*x-cos*z)*size)-h)/size
         + Math.sin(pitch)*z-Math.sin(roll)*x;
-      const r = a.horse ? .146 : .082;
-      contact.add(frame.matrix,x,dy-hop/size,z,r,r*1.28,.51*shade*(1-near)*Math.max(0,1-lift/r));
+      const r = a.horse ? .146+.055*near : .082;
+      contact.add(frame.matrix,x,dy-hop/size,z,r,r*1.28,.51*shade*(a.horse?1:1-near)*Math.max(0,1-lift/r));
       return dy;
     }
     frame.position.set(a.x - ox, h + hop, oy - a.y);
@@ -268,12 +278,12 @@ export function animalDraw(scene, ground, climate, jobs) {
     frame.scale.setScalar(size);
     frame.updateMatrix();
     if (!a.airborne && !a.swim && shade) {
-      const radius = a.bird ? (a.bird==='gull' ? .125 : .092) : a.horse ? .61 : .37;
-      contact.add(frame.matrix,0,-hop/size,0,radius,radius*1.96,shade*(a.bird ? .46 : .29));
+      const radius = a.bird ? (a.bird==='gull' ? .125 : .092) : a.horse ? .75 : .37;
+      contact.add(frame.matrix,0,-hop/size,0,radius,radius*1.96,shade*(a.bird ? .46 : a.horse ? .59 : .29));
     }
     // 远处尚未开始模拟的牧场个体停在初始姿态，复用同一实例槽里的骨骼，接地和渐隐仍逐帧更新。
     const still = far===1 && a.homeX!==undefined && a.time===0 && !a.call;
-    const bones = still ? null : a.swim ? swimPose(a) : a.bird ? birdPose(a) : stockPose(a, near < 1 ? terrain : null);
+    const bones = still ? null : a.swim ? swimPose(a) : a.bird ? birdPose(a) : stockPose(a, near < 1 || (a.horse && shade) ? terrain : null);
     // 同一次骨骼求解交给两个网格，交接像素取互补的抖动区域。
     if (near < 1) write(batch(name,0,levels.near[0]),a,bones,1-near);
     if (near > 0 && far < 1) write(batch(name,1,levels.near[1]),a,bones,near < 1 ? -near : 1-far);
