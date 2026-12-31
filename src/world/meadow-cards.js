@@ -383,10 +383,11 @@ void main(){
  float seed=fract(tuft.z*7.31+plot*23.7);
  float kind=fract(tuft.z+plot*3.43)<cover.z?cover.y:cover.x;
  bool second=tuft.w>1.1&&tuft.w<1.5;
+ bool yard=cover.y< -1.5;
  bool lawn=length(instanceMatrix[1].xyz)<.40&&kind<3.&&tuft.w<1.5;
  // 矮草和稀疏灌丛容易露出交叉的底边。第二片在旁边扎根，到达格边时折回同一簇。
  if(second&&(kind<3.||cover.x<-.5||(kind>4.5&&kind<6.5))){
-   vec2 stepOut=(fract(seed*vec2(14.1,67.3))-.5)*(lawn?.43:.87);
+   vec2 stepOut=(fract(seed*vec2(14.1,67.3))-.5)*(lawn&&!yard?.43:.87);
    local+=mix(stepOut,-stepOut,step(vec2(.5*span),abs(local+stepOut)));
    seed=fract(seed+.479);
  }
@@ -460,6 +461,11 @@ void main(){
  if(bladeOnly&&winter<.5)fade*=1.-smoothstep(4.,9.,length(toEye));` : ''}
  if(fade<.04){gl_Position=vec4(2.,2.,2.,1.);return;}
  turf=turfTone(xy,colony,bed.z,max(vec2(0.),vec2(bed.w,-bed.w)),cover.w,near,dry);
+ if(yard){
+   // 贴地的叶片和草床一起压暗，远处叶尖覆盖率上升时补回根部遮光。
+   turf=mownGrass(colony)*mix(vec3(1.),vec3(1.21,.91,.76),autumn)*(1.055+.28*smoothstep(10.,14.,length(toEye)));
+   dry=-1.;
+ }
  if(cover.x==8.&&cover.y==0.)turf=mix(vec3(.30,.305,.19),vec3(.595,.548,.337),1.-float(moss))*(.85+.3*seed);
  float height=length(instanceMatrix[1].xyz);
  // 周围同一片根丛一齐拔高，夹着低伏的旧叶。
@@ -485,10 +491,15 @@ void main(){
    size.y*=${close ? 'mix(.925,1.19,lifted)' : '1.19'};
    ${blades ? 'size*=1.+vec2(.32,.45)*lifted;' : ''}
  }
- if(lawn)size.y*=.83;
+ if(yard)size*=vec2(.63+.19*odd.w,1.56);
+ else if(lawn)size.y*=.83;
  if(!bladeOnly)size.x*=1.+.40*(odd.z-.5)*(uv.x-.5)*tussock;
  int tileIndex=winter>.5?(woody?9:8):moss?5:species;
  if(species==0&&winter<.5&&odd.y>.78&&cover.w==0.)tileIndex=1;
+ if(yard&&!bladeOnly&&shoulder<2.4&&shoulder>.72&&winter+autumn+spring<.5&&odd.x>.947){
+   size*=vec2(1.64,.69);
+   tileIndex=3;
+ }
  if(cover.x==8.&&cover.y==0.&&winter<.5){tileIndex=7;kind=7.;}
  size*=mix(vec2(1.),vec2(1.3,.62),winter);
  // 远处穗尖低于像素后只留贴坡的绒面，不再把横向草纹放宽。
@@ -574,7 +585,7 @@ void main(){
    t=texture(meadowMap,leafUV,-1.34+1.04*away);
    // 缩小后的叶尖只占一个像素的一部分。用预乘覆盖率恢复叶色，收掉图集两侧的孤立碎点。
    float side=abs(leafUV.x-.5);
-   float mask=t.a*(1.-smoothstep(.35,.505,side));
+   float mask=t.a*(1.-smoothstep(cell.y<0.?.18:.35,.505,side));
    // 根颈参差入土，坡折处不显露卡片直边。
    mask*=smoothstep(.01,.19,high+.32*(t.r-.48)-.52*side*side);
    float threshold=mix(.32,.215,smoothstep(3.,19.,range))*(1.-.19*high);
@@ -590,6 +601,7 @@ void main(){
  int kind=int(cell.x+.5);
  float rooted=smoothstep(.08,.54,high);
  float straw=clamp(t.g*(.72+.46*cell.y)+.06*high+.13*(cell.z-.5),0.,1.);
+ if(cell.y<0.)straw*=.15;
  float value=dot(turf,vec3(.25,.61,.14));
  vec3 c=mix(turf,vec3(value),.21);
  if(kind<4||kind==7){
@@ -608,7 +620,7 @@ void main(){
  // 根部冷暗、叶尖受光，远处按同一地表色收敛。风浪改变叶面朝向和透光面积。
  float detail=1.-away;
  float shade=.79+.30*rooted+1.08*(t.r-.50)+.21*(cell.z-.5)+.08*min(cell.w,1.)*rooted;
- c*=max(.24,shade);
+ c*=cell.y<0.?mix(.99,shade,.73):max(.24,shade);
  c=mix(turf*.80,c,smoothstep(.09,.34,high));
  if(t.b>.35&&winter<.5){
    if(kind==4){
@@ -616,6 +628,7 @@ void main(){
      vec3 petals=mix(vec3(.35,.29,.45),vec3(.275,.29,.426),cell.z);
      c=mix(petals,vec3(.73,.70,.75),max(t.g,step(.967,cell.z)*.74))*(.40+.98*t.r);
    }
+   if(cell.y<0.)c=vec3(.93,.68,.122)*(.70+.52*t.r);
    if(kind==3)c=vec3(.84,.80,.71)*(.66+.43*t.r);
  }
  float frost=winter*max(.6*t.b,1.-smoothstep(.09,.55,high));

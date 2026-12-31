@@ -138,6 +138,13 @@ function paintLine(tile, points, width, value) {
 }
 features.sort((a, b) => a.kind - b.kind);
 for (const tile of towns) {
+  // 百米地类把小镇归进了周边牧场。先铺住宅街两侧的院子，再由实测步道、车位和车库覆盖。
+  const { x, y, w, h } = tile;
+  for (const s of roads.segments(x + w*step/2, y + h*step/2, Math.max(w,h)*step/2)) {
+    if (!s.edge.street || !['residential', 'living_street'].includes(s.edge.attr[6])) continue;
+    const u = (s.x-x)/step, v = (s.y-y)/step;
+    paintLine(tile, [[u,v], [u+s.dx/step,v+s.dy/step]], 2*(s.half+25), 1);
+  }
   for (const { kind, points, width } of features) {
     if (
       !points.some(
