@@ -489,6 +489,7 @@ void main(){
  if(!bladeOnly)size.x*=1.+.40*(odd.z-.5)*(uv.x-.5)*tussock;
  int tileIndex=winter>.5?(woody?9:8):moss?5:species;
  if(species==0&&winter<.5&&odd.y>.78&&cover.w==0.)tileIndex=1;
+ if(cover.x==8.&&cover.y==0.&&winter<.5){tileIndex=7;kind=7.;}
  size*=mix(vec2(1.),vec2(1.3,.62),winter);
  // 远处穗尖低于像素后只留贴坡的绒面，不再把横向草纹放宽。
  ${close ? '' : `float nap=smoothstep(26.,59.,near);

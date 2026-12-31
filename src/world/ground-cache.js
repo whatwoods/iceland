@@ -147,7 +147,7 @@ void main(){
  float plant=(1.-ash)*(1.-cliff)*(1.-sand);
  if(panel==1){
    vec2 micro=(turf.rg-.5)*.9+(hill.rg-.5)*1.24+(chips.rg-.5)*(.45+.65*ash);
-   vec3 bump=normalize(N+vec3(micro.x,0.,-micro.y));
+   vec3 bump=normalize(N+vec3(micro.x,0.,-micro.y)*(1.+.62*moss));
    float ao=skyAt(p)*(.94-.15*hollow-.11*channel+.08*shoulder+.46*(turf.a-.75)+.26*(chips.a-.75));
    result=vec4(bump.xz*.5+.5,mix(chips.b,turf.b,plant),ao);
    return;
@@ -156,9 +156,9 @@ void main(){
  float luma=dot(survey,vec3(.27,.6,.13));
  vec3 grass=mix(vec3(.305,.343,.17),vec3(.563,.478,.275),dry);
  // 新熔岩的凹陷露出深色碎石；苔面入秋后也比野草灰绿。
- float cushion=smoothstep(.59,.91,.67*turf.a+.33*hill.a+.09*shoulder);
- vec3 lichen=mix(vec3(.119,.117,.105),vec3(.325,.331,.228),cushion);
- grass=mix(grass,lichen*(1.-.21*west),moss);
+ float cushion=smoothstep(.62,.85,.67*turf.a+.33*hill.a+.09*shoulder);
+ vec3 lichen=mix(vec3(.163,.162,.132),vec3(.49,.50,.34),cushion);
+ grass=mix(grass,lichen*(1.-.06*west),moss);
  if(cover(ids,w,7)>.01)grass=mix(grass,pastureColor(grass,hayField(p,spacing),dry),.46*cover(ids,w,7));
  vec3 stone=mix(vec3(.289,.294,.285),vec3(.45,.43,.385),.35+.65*hollow);
  stone*=.62+1.3*block;
