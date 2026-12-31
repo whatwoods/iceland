@@ -164,7 +164,7 @@ vec3 turfTone(vec2 xy,float colony,float exposed,vec2 habitat,float worked,float
    vec3 leaf=soil.rgb*mix(vec3(1.),vec3(1.17,.85,.61),soil.a*autumn);
    // 正午俯看冠层时可见的暗根更多，补回一部分散射光。
    float high=smoothstep(.21,.55,sun.y)*(1.-smoothstep(.38,.78,cloud));
-   return leaf*vec3(.97,1.025,1.)*(1.+.215*high*(1.-smoothstep(7.,14.,dist)));
+   return leaf*vec3(.97,1.025,1.)*(1.+.165*high*(1.-smoothstep(7.,14.,dist)));
  }
  // 低档与首屏没有环形缓存，用同一套植被类型估色。
  dry=smoothstep(.17,.86,textureLod(field,xy*.0068,1.).r);

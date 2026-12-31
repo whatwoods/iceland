@@ -282,9 +282,11 @@ void main(){
  // 只让河槽和湿砾接管地面，外沿与 fordColor 的最大浸湿宽度相同。
  vec2 course=fordCourse(toFord);
  bool nearFord=dot(toFord,toFord)<=2704.&&abs(course.y)<=21.&&abs(course.x)<51.;
+ float fordEdge=0.;
  if(nearFord){
    vec2 shape=fordShape(course.x,course.y);
-   nearFord=shape.x<=shape.y+6.6;
+   fordEdge=shape.x-shape.y;
+   nearFord=fordEdge<=6.6;
  }
 #ifndef WATER_PASS
  if(nearFord&&!reflecting)discard;
@@ -367,6 +369,14 @@ void main(){
  sandCover=max(sandCover,max(reynisSand(xy),carpark));
  sandCover=max(sandCover,lagoonShore*(1.-smoothstep(8.,40.,altitude)));
  float medium=smoothstep(10.,220.,dist);
+#ifdef WATER_PASS
+ // 岸线只从缓存取底材。涉水砾石、河滩和浪花在覆盖率确定后各自取近景细节。
+ visibility=localSunlight(local);
+ diffuse=max(0.,dot(sun,n));
+ snowCover=max(winter,soil.mask.b)*snowBare(fringe,altitude)*(1.-thawed(xy,middle.a-.5));
+ lampBase=mix(soil.color.rgb*(1.-.26*wetness),vec3(.73,.75,.77),snowCover);
+ col=illuminate(lampBase,diffuse,visibility);
+#else
  vec2 tilt=(soil.response.rg-.5)*2.;
  vec3 measured=vec3(tilt.x,sqrt(max(.001,1.-dot(tilt,tilt))),tilt.y);
  n=normalize(mix(n,measured,.91));
@@ -391,10 +401,6 @@ void main(){
    snowCover*=1.-melt;
  }
  float bare=1.-max(ice,snowCover);
-#ifdef WATER_PASS
- // 混合岸线保留砾石、沙、雪和投影。被水覆盖的底材不再跑整套山体与城镇着色。
- float obscured=max(inland,seaCover);
-#else
  vec2 px=dFdx(uvLocal),py=dFdy(uvLocal);
  vec2 dh=vec2(dFdx(altitude),dFdy(altitude));
  Footprint groundUV,rockUV;
@@ -460,14 +466,12 @@ void main(){
                 +(speck*1.42+.67*(clast.a-.75))*(.35+.75*level),-.56,.71);
    col*=1.+bare*detail*(1.-.52*hillside)*(1.-smoothstep(2450.,4800.,dist));
  }
- float obscured=hillside;
-#endif
- if(dist<170.&&bare>.01&&obscured<.999){
+ if(dist<170.&&bare>.01&&hillside<.999){
    float layer=sandCover>.5?19.:plant>.5?(moss>.5?16.:15.):cliff>.5?18.:17.;
    vec2 uv=uvLocal*.29+fract(mod(origin,100.)*.29);
    vec4 grain=textureGrad(photoGround,vec3(uv,layer),du,dv);
    vec4 response=textureGrad(photoResponse,vec3(uv,layer),du,dv);
-   float fine=(1.-smoothstep(36.,170.,dist))*bare*(1.-obscured);
+   float fine=(1.-smoothstep(36.,170.,dist))*bare*(1.-hillside);
    float avg=layer==17.?.29:layer==18.?.31:.38;
    float tone=dot(grain.rgb,vec3(.28,.58,.14));
    col*=1.+fine*clamp(1.23*(tone/avg-1.)+1.36*(grain.a-.75)+.99*(response.a-.89),-.52,.65);
@@ -482,18 +486,6 @@ void main(){
    }
    rough=mix(rough,response.b,fine);
  }
-#ifdef WATER_PASS
- visibility=localSunlight(local)*castVisibility(local);
- float damp=beachMoisture(fringe,altitude,wetEdge,clods.a)*(1.-port);
- sand=clamp(sandCover*bare*(1.-obscured)*(1.-cliff),0.,1.);
- col=mix(col,vec3(.123,.12,.121)*(.72+.55*stones.r),sand);
- col*=1.-max(wetness,damp*sand)*.26*bare;
- lampBase=mix(col,vec3(.73,.75,.77),snowCover);
- lampNormal=n;
- diffuse=max(0.,dot(sun,n));
- col=illuminate(lampBase,diffuse,visibility);
- if(sand>.01&&surfZone>0.&&fringe>-14.&&fringe<40.)col=shadeSwash(col,lampBase,surf,xy,fringe,V,visibility,surfZone*sand*waterPixel.swash);
-#else
  if(plant<.90&&classAt(xy)==8.){
    urban=1.;
    vec3 mapped=surveyedYard(xy);
@@ -501,6 +493,8 @@ void main(){
    col=mix(col,yard,bare);
    pressTownSnow(col,snowCover,mapped,1.,clods.r,dist);
  }
+ // 掠射光下草根在冠层里接收散射光，抑制碎法线造成的孤立亮斑。
+ n=normalize(mix(n,landNormal,.44*plant*bare*(1.-smoothstep(.04,.32,sun.y))*(1.-smoothstep(15.,36.,dist))));
  col*=1.-.19*plant*bare*(1.-smoothstep(8.,16.,dist))*smoothstep(.21,.55,sun.y)*(1.-smoothstep(.38,.78,cloud));
  if(vegetationCover.r>.01)col=mix(col,col*vec3(.74,.84,.85),vegetationCover.r*plant);
  float damp=beachMoisture(fringe,altitude,wetEdge,clods.a)*(1.-port);
@@ -698,7 +692,7 @@ void main(){
    }
    water*=1.-bars;
  }
- col=fordWater(col,local,V);
+ if(nearFord)col=fordColor(col,local,V,course,fordEdge);
 #endif
  col*=carContact(local);
  float covered=smoothstep(.45,.55,water);
