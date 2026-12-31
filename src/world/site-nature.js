@@ -11,7 +11,7 @@ function smooth(t) {
 
 export function gorge(m, site, groundAt, fine) {
   // 崖顶参与轮下接触，换档只简化立面。
-  const n = 92, rows = fine ? 10 : 5, crown = 6;
+  const n = 184, rows = fine ? 12 : 6, crown = 9;
   const edges = [];
   for (const side of [-1, 1]) {
     const seed = side > 0 ? 43 : 67;
@@ -29,10 +29,12 @@ export function gorge(m, site, groundAt, fine) {
       const bank = x + side * span * (28 + 5 * fbm(z * .031, seed + 73));
       const bed = groundAt(x, z), hill = groundAt(bank, z);
       const rise = Math.max(0, hill - bed);
-      const lip = x + side * (3.7 + 2.5 * fbm(z * .043, seed + 11));
+      // 岩嘴与沟槽交错，伸进河谷的上缘仍留在各自一侧。
+      const spur = fbm(z * .026, seed + 11);
+      const lip = x + side * (3.8 + 7.6 * spur + 1.35 * fbm(z * .098, seed + 88));
       // 观景台所在的东岸顺实测坡面收口，避免苔顶盖到人眼以上。
       const limit = side > 0 ? groundAt(lip, z) - bed + 3 + 2 * fbm(z * .063, seed) : 36;
-      const height = Math.min(limit, rise * .85 + 2.5 + 3.6 * fbm(z * .051, seed + 65));
+      const height = Math.min(limit, rise * .88 + 2.8 - 3.5 * spur + 3.2 * fbm(z * .046, seed + 65));
       const top = bed - 4 + (4 + height) * tie;
       return stations[i] = { x, z, lip, top, bank, tie, foot: bed - 4 };
     }
@@ -41,19 +43,23 @@ export function gorge(m, site, groundAt, fine) {
       if (v === 1) return [lip, top, z];
       const y = foot + (top - foot) * v;
       const seams = fbm(y * .19 + z * .014, seed) + fbm(z * .19, y * .12);
-      const shift = (lip - x) * v + side * 1.2 * tie * seams * Math.sin(v * Math.PI);
+      const rib = fbm(z * .12 + v * .26, seed + 5);
+      const shift = (lip - x) * v + side * tie * ((1.8 * seams + 3 * rib) * Math.sin(v * Math.PI) - 1.45 * smooth((v - .74) / .18) * (1 - v) * 8);
       return [x + shift, y, z];
     };
     const cap = (u, v) => {
       const { lip, top, z, bank, tie } = station(u);
       if (!v) return [lip, top, z];
+      // 崖唇处加密，草皮翻过断面。外半坡逐渐退入原始高程。
+      v *= .46 + .54 * v;
       const x = lip + (bank - lip) * v;
       const edge = groundAt(x, z) - 4;
-      const swell = 1.5 + 1.25 * fbm(z * .081, seed + v * 4);
-      const y = top + (edge - top) * smooth(v) + Math.sin(v * Math.PI) * swell * tie;
+      const swell = 2.3 + 2.2 * fbm(z * .061, seed + v * 3);
+      const roll = 1.55 * (1 - Math.exp(-v * 20)) * (1 - v);
+      const y = top + (edge - top) * smooth(v) + (roll + Math.sin(v * Math.PI) * swell) * tie;
       const outer = smooth((v - .48) / .52);
       const height = Math.max(y, edge + 4.18 * tie * (1 - outer));
-      const margin = side > 0 ? tie * smooth(v / .42) : 0;
+      const margin = tie * smooth(v / (side > 0 ? .46 : .89));
       return [x, height + (edge + 4.08 * (1 - outer) - height) * margin, z];
     };
     m.grid(n, rows, wall, (u, v) => [.84, .28 + .36 * v, (1 - v) ** 3], 80);

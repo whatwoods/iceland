@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { basaltGLSL } from './basalt.js';
+import { gorgeRim } from './plaza-contact.js';
 import { atlasCell } from './hero-material.js';
 import { airGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -48,7 +50,7 @@ export function plungeMaterials({ uniforms, vertexShader }) {
     ${atlasCell}
     ${fallsGLSL}
   `;
-  const bank = common + snowLightGLSL + fallsFace + `
+  const bank = common + basaltGLSL + snowLightGLSL + fallsFace + `
     void main(){
       ${cameraDiscard}
       vec3 ray=p-cameraPosition;
@@ -59,6 +61,19 @@ export function plungeMaterials({ uniforms, vertexShader }) {
       float kind=floor(st.z+.5);
       vec3 shade=c*.72;
       if(kind==88.||kind==83.)shade=plungeWall(N,kind==88.);
+      else if(kind==80.||abs(st.z-${gorgeRim})<.01){
+        // 羽毛峡谷的草皮向下翻过崖唇，只在交界处同时取草色和凝灰岩。
+        vec4 coverMap=texture(field,local.xz*.031+local.y*.009);
+        float rim=kind==81.?1.:smoothstep(.71,.98,st.y+.24*(coverMap.r-.5));
+        if(rim<1.)shade=basaltFace(p,N,siteOrigin)*vec3(.72,.67,.61);
+        if(rim>0.){
+          float outer=kind==81.?smoothstep(.26,.79,st.y+.24*(coverMap.a-.5)):0.;
+          vec3 turf=slopeTurf(world,dist)*(.73+.26*coverMap.a);
+          vec3 soil=mix(vec3(.157,.135,.111),vec3(.222,.194,.145),coverMap.r);
+          shade=mix(shade,mix(turf,soil,outer*.71),rim);
+        }
+        shade*=.74+.26*smoothstep(.0,.41,st.y+rim);
+      }
       else if(kind==89.)shade=shingle(world,N,dist);
       else if(kind==81.)shade=rockyTurf(world,N,c.g,dist);
       else if(kind==84.)shade=barrenCap(world,dist);

@@ -211,8 +211,6 @@ function siteMaterial(env) {
           else if(abs(level-87.)<.5)color=fallCliff(world,norm,c,range,3.)*vec3(.84,.81,.74);
           else if(level>84.5)color=columnFace(local,norm,c,range);
           else color=abs(level-84.)<.5?desertGravel(vec3(.4,.37,.3),vec2(world.x,-world.z),vec2(local.x,-local.z),range,0.,world.y):level>83.5?barrenCap(world,range):level==81.?rockyTurf(world,norm,c.g,range):fallCliff(world,norm,c,range,level-80.);
-          if(abs(st.z-${pavingSurfaces.fjadrargljufur})<.01)
-            color=mix(color,vec3(.176,.170,.142),.34+.32*texture2D(field,local.xz*.021).a);
           // 柱状玄武岩上的风雪沿断面破碎，松脱的小块和山体使用不同的积雪尺度。
           bool basalt=level==85.;
           vec2 driftUV=basalt?local.xz+vec2(.15,-.21)*local.y:world.xz;
@@ -890,7 +888,7 @@ export function landmarks(scene, geo, env, jobs) {
                 return;
               }
               if (!slot.mesh) {
-                const river = s.id === 'skogafoss' || s.id === 'dettifoss';
+                const river = s.id === 'skogafoss' || s.id === 'dettifoss' || s.id === 'fjadrargljufur';
                 slot.mesh = new T.Mesh(asset.geometry, river ? plunge : [slot.paint || material, water]);
                 slot.mesh.layers.enable(3);
                 if (['church', 'building', 'lighthouse'].includes(s.type)) slot.mesh.layers.enable(1);
