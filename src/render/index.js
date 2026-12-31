@@ -17,13 +17,11 @@ varying vec2 vUv;
 uniform sampler2D uShade;uniform float uShadeK;
 uniform sampler2D uColor,uDepth,uHistory;
 uniform mat4 uScene,uLocal,uVehicle,uRival[${rivalCount}];
-uniform vec2 uTexel,uOutputTexel,uJitter;uniform vec3 uBoxC,uBoxH;uniform float uWeight,uStill,uShutter;
-vec3 tm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
-vec3 it(vec3 c){return c/max(1.-max(c.r,max(c.g,c.b)),.02);}
+uniform vec2 uTexel,uJitter;uniform vec3 uBoxC,uBoxH;uniform float uWeight,uStill,uShutter,uGain;
+
 void main(){
-  // 低于输出分辨率时，把最近的真实采样放回抖动前的位置，避免先双线性放大再积累。
-  vec2 atPixel=vUv/uTexel-uJitter;
-  vec2 center=clamp(floor(atPixel)+.5,vec2(.5),vec2(textureSize(uColor,0))-.5),uv=center*uTexel;
+  // 在规则的场景像素网格上积累抖动采样，每个源样本只入一次历史。
+  vec2 uv=vUv;
   vec4 s=texture2D(uColor,uv);
   float z=texture2D(uDepth,uv).r;
   float shade=1.;
@@ -49,66 +47,56 @@ void main(){
   }
   if(uWeight==0.){gl_FragColor=vec4(s.rgb,owner);return;}
   vec2 old=prev.xy/max(1e-6,prev.w)*.5+.5,x=vec2(uTexel.x,0.),y=vec2(0.,uTexel.y);
-  vec3 c=tm(s.rgb),a=tm(clean(texture2D(uColor,uv+x).rgb)*shade),b=tm(clean(texture2D(uColor,uv-x).rgb)*shade);
-  vec3 d=tm(clean(texture2D(uColor,uv+y).rgb)*shade),e=tm(clean(texture2D(uColor,uv-y).rgb)*shade);
+  vec3 c=s.rgb,a=clean(texture2D(uColor,uv+x).rgb)*shade,b=clean(texture2D(uColor,uv-x).rgb)*shade;
+  vec3 d=clean(texture2D(uColor,uv+y).rgb)*shade,e=clean(texture2D(uColor,uv-y).rgb)*shade;
   vec3 lo=min(c,min(min(a,b),min(d,e))),hi=max(c,max(max(a,b),max(d,e)));
-  // 历史图用五次取样的三次插值，移动时不会一帧比一帧糊。
-  vec2 at=old/uOutputTexel,mid=floor(at-.5)+.5,q=at-mid;
-  vec2 lobes=.5*q*(1.-q),w0=lobes*(q-1.),w3=-lobes*q,w=1.+lobes;
-  vec2 w2=q*(.5+q*(2.-1.5*q));
-  vec2 p0=(mid-1.)*uOutputTexel,p1=(mid+w2/w)*uOutputTexel,p3=(mid+2.)*uOutputTexel;
-  vec4 anchor=texture2D(uHistory,p1);
-  vec4 top=texture2D(uHistory,vec2(p1.x,p0.y)),bottom=texture2D(uHistory,vec2(p1.x,p3.y));
-  vec4 left=texture2D(uHistory,vec2(p0.x,p1.y)),right=texture2D(uHistory,vec2(p3.x,p1.y));
-  vec4 h=vec4(anchor.rgb,1.)*w.x*w.y;
-  h+=vec4(top.rgb,1.)*w.x*w0.y+vec4(bottom.rgb,1.)*w.x*w3.y;
-  h+=vec4(left.rgb,1.)*w0.x*w.y+vec4(right.rgb,1.)*w3.x*w.y;
-  vec3 hist=tm(max(h.rgb/h.a,vec3(0.))),safe=clamp(hist,lo,hi);
+  vec4 h=texture2D(uHistory,old);
+  // 只给放大前的细节补偿留余量，暗边限制更严，防止高亮渗入。
+  vec3 room=min((hi-lo)*.46,lo*.7)*step(.2,uGain);
+  vec3 hist=h.rgb,safe=clamp(hist,lo-room,hi+room);
   vec2 motion=(vUv-old)/uTexel;
   float reject=min(1.,dot(abs(hist-safe),vec3(.7,1.4,.4)));
   float travel=dot(motion,motion);
-  // 静止边缘跨八相位积累，移动六个场景像素后只留约一半历史。
-  float k=uWeight*(1.-.65*reject)*(1.-.443*smoothstep(.25,36.,travel));
-  vec2 delta=center-atPixel;
-  k=mix(k,.96,smoothstep(.035,.46,dot(delta,delta)));
+  // 静止边缘跨八相位积累，移动五个场景像素后最多保留约四成历史。
+  float k=uWeight*(1.-.65*reject)*(1.-.57*smoothstep(.25,25.,travel));
   // 雨丝、雪、水花把覆盖率写进 alpha（大于 1 的部分），这些像素多用当前帧。
   k*=1.-min(1.,max(0.,s.a-1.)*2.5);
-  // 旧取样区完全落在另一台车上才丢弃。边缘要保留跨相位的覆盖，否则静止时也会闪。
-  float interior=min(anchor.a,min(min(top.a,bottom.a),min(left.a,right.a)));
-  if(interior>.75&&abs(anchor.a-owner)>.75)k=0.;
+  // 仅在异车内部拒绝历史，轮廓仍要跨相位积累覆盖率。
+  if(h.a>.75&&abs(h.a-owner)>.75){
+    float inside=min(min(texture2D(uHistory,old+x).a,texture2D(uHistory,old-x).a),
+      min(texture2D(uHistory,old+y).a,texture2D(uHistory,old-y).a));
+    if(inside>.75)k=0.;
+  }
   if(prev.w<=0.||max(abs(old.x-.5),abs(old.y-.5))>.5)k=0.;
-  // 近采样保留纹理，偏离像素中心时按梯度复位。只沿运动方向混入相邻路面，车身不拉丝。
-  vec3 dx=a+b-2.*c,dy=d+e-2.*c;
-  vec2 blur=motion*motion*(uShutter/max(travel,1.))*smoothstep(16.,324.,travel);
-  // 锐化在时域积累前复用四邻域，限制反差，避免再读四遍全尺寸历史图。
-  vec3 detail=clamp(-.095*(dx+dy),-.12*(c+.01),.15*(c+.01));
-  c+=.20*((b-a)*delta.x+(e-d)*delta.y)+dx*blur.x+dy*blur.y;
-  c=clamp(c+detail,lo*.92,min(hi*1.08,vec3(.98)));
-  gl_FragColor=vec4(it(mix(c,safe,k)),owner);
+  vec2 gain=uGain-motion*motion*(uShutter/max(travel,1.))*smoothstep(16.,324.,travel);
+  vec3 detail=(2.*c-a-b)*gain.x+(2.*c-d-e)*gain.y;
+  c=clamp(c+detail+.38*((b-a)*uJitter.x+(e-d)*uJitter.y),lo*.94-room,hi*1.06+room);
+  gl_FragColor=vec4(mix(c,safe,k),owner);
 }`;
-// 逆深度在平面上线性。中心和两端必须落在对称的完整像素上，避免半分辨率采样在像素边界来回取整，把平地误判为凹角。
+// 逆深度在平面上线性。中心和两端必须落在对称的完整像素上，避免低分辨率采样在像素边界来回取整，把平地误判为凹角。
 const SHADE = `uniform sampler2D uDepth;uniform vec3 uLens;uniform float uTurn;
 float inverseZ(ivec2 p){return (uLens.x-texelFetch(uDepth,p,0).r)*uLens.y;}
 void main(){
-  ivec2 top=textureSize(uDepth,0)-1,p=min(ivec2(gl_FragCoord.xy)*2+1,top);
+  ivec2 top=textureSize(uDepth,0)-1,p=min(ivec2(gl_FragCoord.xy)*3+1,top);
   float d=texelFetch(uDepth,p,0).r,near=(uLens.x-d)*uLens.y,z=1./max(near,1e-6);
   float mark=sqrt(max(0.,1.-d));
   if(d>=.999999||z>160.){gl_FragColor=vec4(1.,mark,0.,1.);return;}
-  ivec2 cell=ivec2(gl_FragCoord.xy)&1;
-  float turn=(float(cell.x*2+(cell.x^cell.y))+uTurn)*.19635,dark=0.;
+  // 遮蔽不能按行列奇偶选方向，否则放大后暗部会显出条纹。
+  float angle=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  float turn=(angle+uTurn)*3.14159265,dark=0.;
   vec2 dir=vec2(cos(turn),sin(turn));
   ivec2 room=min(p,top-p);
-  for(int i=0;i<4;i++){
+  for(int i=0;i<2;i++){
     float reach=i%2==0?.45:1.5;
     ivec2 delta=ivec2(round(dir*clamp(reach*near*uLens.z,.004,.16)*float(top.y+1)));
-    dir=.70710678*vec2(dir.x-dir.y,dir.x+dir.y);
+    dir=vec2(-dir.y,dir.x);
     if(any(greaterThan(abs(delta),room)))continue;
     vec2 rise=(vec2(inverseZ(p+delta),inverseZ(p-delta))-near)*z*z;
     vec2 same=1.-smoothstep(vec2(reach*1.2),vec2(reach*2.6),abs(rise));
     float bend=(rise.x+rise.y)*.5*same.x*same.y;
     dark+=clamp((bend-.004*z*reach)/reach*1.7,0.,1.);
   }
-  gl_FragColor=vec4(1.-dark*.25*(1.-smoothstep(70.,160.,z)),mark,0.,1.);
+  gl_FragColor=vec4(1.-dark*.5*(1.-smoothstep(70.,160.,z)),mark,0.,1.);
 }`;
 const LUM = CLEAN + `varying vec2 vUv;uniform sampler2D t;
 // 驾驶时对前方路面测光，降低天空、后视镜和仪表台的影响。
@@ -140,27 +128,49 @@ float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715
 void main(){vec2 d=(at.xy-vUv)*.062;vec3 c=vec3(0.);float k=1.;vec2 p=vUv+d*noise(gl_FragCoord.xy);
 for(int i=0;i<12;i++){c+=textureLod(t,p,0.).rgb*k;p+=d;k*=.90;}
 gl_FragColor=vec4(c*at.z,1.);}`;
-const FINAL = CLEAN + `varying vec2 vUv;uniform sampler2D tScene,tBloom,tEye,tDepth;uniform vec2 uFocus;uniform highp sampler3D tLook;
-uniform vec4 uK;uniform float uTime,uAspect;
+const FINAL_VS = `varying vec2 vUv;varying float exposure;uniform sampler2D tEye;
+void main(){
+  vUv=uv;exposure=texelFetch(tEye,ivec2(0),0).b;
+  gl_Position=vec4(position.xy,0.,1.);
+}`;
+const FINAL = CLEAN + `varying vec2 vUv;varying float exposure;uniform sampler2D tScene,tBloom,tDepth;uniform vec2 uFocus;uniform highp sampler3D tLook;
+uniform vec4 uK;uniform float uTime,uAspect,uScale;
 ${curveGLSL}
 float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
-void main(){
-  // TAA 已重建到画布尺寸，关闭 TAA 时场景本身就和画布等大。
-  ivec2 p=ivec2(gl_FragCoord.xy);
-  vec3 c=clean(texelFetch(tScene,p,0).rgb);
-  if(uFocus.x>0.){
-    float d=1.-smoothstep(uFocus.x,uFocus.y,1.-texture2D(tDepth,vUv).r);
-    vec2 r=(1.5*d)/vec2(textureSize(tScene,0));
+vec3 reconstruct(){
+  vec2 size=vec2(textureSize(tScene,0));
+  float focus=0.;
+  if(uFocus.x>0.)focus=1.-smoothstep(uFocus.x,uFocus.y,1.-texture2D(tDepth,vUv).r);
+  if(uScale<.5){
+    vec3 c=clean(texture2D(tScene,vUv).rgb);
+    if(focus<=0.)return c;
+    vec2 r=(1.5*focus)/size;
     vec3 n=(texture2D(tScene,vUv+r).rgb+texture2D(tScene,vUv-r).rgb
       +texture2D(tScene,vUv+vec2(r.x,-r.y)).rgb+texture2D(tScene,vUv+vec2(-r.x,r.y)).rgb)*.25;
-    c=mix(c,n,.42*d);
+    return mix(c,n,.42*focus);
   }
+  // 每轴四个三次权重合成两次线性采样。保持权重和为一，重心恰好落在输出像素中心。
+  vec2 p=vUv*size-.5,q=fract(p);
+  vec2 a=1.-q,w=a*a*a*.152,z=q*q*q*.152,left=a-w+z;
+  vec2 mid=floor(p)+.5;
+  vec2 lo=(mid-w/left)/size,hi=(mid+1.+z/(1.-left))/size;
+  // 拍照预览用同一组采样点扩大远景弥散圈。
+  if(uFocus.x>0.){
+    vec2 radius=focus/size;
+    lo-=(1.-left)*radius;
+    hi+=left*radius;
+  }
+  return mix(mix(texture2D(tScene,hi).rgb,texture2D(tScene,vec2(lo.x,hi.y)).rgb,left.x),
+    mix(texture2D(tScene,vec2(hi.x,lo.y)).rgb,texture2D(tScene,lo).rgb,left.x),left.y);
+}
+void main(){
+  vec3 c=reconstruct();
   c+=textureLod(tBloom,vUv,0.).rgb*uK.y;
   // 眼睛的快慢适应，加上白天整体测光：背阴的山谷提亮一点，雪地压一点，夜里不动。
-  c*=uK.x*texelFetch(tEye,ivec2(0),0).b;
-  vec2 v=vUv-.5;v.x*=min(uAspect,1.6);float q=dot(v,v);
-  c*=1.-uK.z*q*q*1.9;
-  float g=noise(gl_FragCoord.xy+mod(uTime*61.,64.)*vec2(5.588,3.37))-.5;
+  c*=uK.x*exposure;
+  vec2 v=vUv-.5;v.x*=min(uAspect,1.6);float radial=dot(v,v);
+  c*=1.-uK.z*radial*radial*1.9;
+  float g=noise(gl_FragCoord.xy+uTime*vec2(5.588,3.37))-.5;
   vec3 d=toDisplay(max(c,vec3(0.)))*(1.+uK.w*g);
   d=texture(tLook,clamp(d,0.,1.)*.96875+.015625).rgb;
   gl_FragColor=vec4(d+g*(1.6/255.),1.);
@@ -176,13 +186,13 @@ export function createPost(renderer) {
   const mat = (fragmentShader, uniforms, extra) => new T.ShaderMaterial({ vertexShader: VS, fragmentShader,
     uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])), depthTest: false, depthWrite: false, ...extra });
   const taa = mat(TAA, { uColor: null, uDepth: null, uHistory: null, uScene: new T.Matrix4(), uLocal: new T.Matrix4(), uVehicle: new T.Matrix4(), uRival: new Float32Array(16 * rivalCount),
-    uTexel: new T.Vector2(), uOutputTexel: new T.Vector2(), uJitter: new T.Vector2(), uBoxC: new T.Vector3(), uBoxH: new T.Vector3(), uWeight: 0, uStill: 0, uShutter: 0, uShade: null, uShadeK: 0 });
+    uTexel: new T.Vector2(), uJitter: new T.Vector2(), uBoxC: new T.Vector3(), uBoxH: new T.Vector3(), uWeight: 0, uStill: 0, uShutter: 0, uGain: 0, uShade: null, uShadeK: 0 });
   const shadeMat = mat(SHADE, { uDepth: null, uLens: new T.Vector3(), uTurn: 0 });
   const lum = mat(LUM, { t: null }), eyeMat = mat(EYE, { t: null, o: null, dt: .016, reset: 1, day: 1 });
   const down = mat(DOWN, { t: null, e: new T.Vector2(), th: 0 });
   const up = mat(UP, { t: null, e: new T.Vector2(), k: .8 }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor });
   const rays = mat(RAYS, { t: null, at: new T.Vector3() }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor }), glare = new T.Vector4();
-  const final = mat(FINAL, { tScene: null, tBloom: null, tEye: null, tDepth: null, uFocus: new T.Vector2(), tLook: lookTable(), uK: new T.Vector4(1.12, .062, .095, .004), uTime: 0, uAspect: 1 });
+  const final = mat(FINAL, { tScene: null, tBloom: null, tEye: null, tDepth: null, uFocus: new T.Vector2(), tLook: lookTable(), uK: new T.Vector4(1.12, .062, .095, .004), uTime: 0, uAspect: 1, uScale: 0 }, { vertexShader: FINAL_VS });
   let main = null, a, b, shade = null, chain = [], tier = { taa: false, samples: 0, bloom: 0 }, w = 0, h = 0;
   const meter = new T.WebGLRenderTarget(64, 64, { ...wide, depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter });
   const one = { ...wide, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter };
@@ -228,20 +238,25 @@ export function createPost(renderer) {
     if (!tier.on) return;
     const scale = still || !tier.taa ? 1 : Math.min(1, Math.sqrt(tier.pixels / (nw * nh)));
     const width = Math.max(1, Math.round(nw * scale)), height = Math.max(1, Math.round(nh * scale));
-    if (main && width === w && height === h && (!tier.taa || (a.width === nw && a.height === nh))) return;
+    const upscale = width !== nw || height !== nh;
+    taa.uniforms.uGain.value = upscale ? .74 : .095;
+    final.uniforms.uScale.value = +upscale;
+    final.uniforms.uAspect.value = nw / nh;
+    if (main && width === w && height === h) return;
     release(); w = width; h = height; frame = 0;
     main = new T.WebGLRenderTarget(w, h, { ...wide, samples: tier.samples, resolveDepthBuffer: tier.taa, depthTexture: tier.taa ? new T.DepthTexture(w, h) : null });
     if (tier.taa) {
-      // 当前帧只读像素中心，重投影的历史图仍需双线性过滤。
       main.texture.minFilter = main.texture.magFilter = T.NearestFilter;
-      a = new T.WebGLRenderTarget(nw, nh, { ...wide, depthBuffer: false });
+      a = new T.WebGLRenderTarget(w, h, { ...wide, depthBuffer: false });
       b = a.clone();
-      shade = new T.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { ...wide, format: T.RGFormat, depthBuffer: false });
+      shade = new T.WebGLRenderTarget(Math.ceil(w / 3), Math.ceil(h / 3), { ...wide, format: T.RGFormat, depthBuffer: false });
     }
-    for (let i = 0, x = tier.taa ? w >> 1 : w, y = tier.taa ? h >> 1 : h; i < tier.bloom; i++) { x = Math.max(2, x >> 1); y = Math.max(2, y >> 1); chain.push(new T.WebGLRenderTarget(x, y, packed)); }
+    const levels = tier.taa ? Math.min(tier.bloom, 2) : tier.bloom;
+    for (let i = 0, x = tier.taa ? w >> 2 : w, y = tier.taa ? h >> 2 : h; i < levels; i++) {
+      x = Math.max(2, x >> 1); y = Math.max(2, y >> 1);
+      chain.push(new T.WebGLRenderTarget(x, y, packed));
+    }
     taa.uniforms.uTexel.value.set(1 / w, 1 / h);
-    taa.uniforms.uOutputTexel.value.set(1 / nw, 1 / nh);
-    final.uniforms.uAspect.value = nw / nh;
   }
   return {
     supported: half, info: { calls: 0, triangles: 0 },
@@ -308,13 +323,13 @@ export function createPost(renderer) {
         if (racers.length) rivalHistory();
         u.uScene.value.multiplyMatrices(last, inv);
         if (car?.visible) u.uLocal.value.copy(car.matrixWorld).invert().multiply(inv); else u.uLocal.value.multiplyScalar(0);
-        u.uWeight.value = !still && frame && eye.distanceToSquared(camera.position) < 25 ? .89 : 0;
+        u.uWeight.value = !still && frame && eye.distanceToSquared(camera.position) < 25 ? .91 : 0;
         u.uShutter.value = still || photo ? 0 : shutter;
         u.uStill.value = still ? i / (i + 1) : 0;
         {
           const { near, far } = camera, m = shadeMat.uniforms;
           // 深度 = far/(far-near)·(1 - near/z)，反过来直接得 1/z。
-          m.uDepth.value = main.depthTexture; m.uLens.value.set(far / (far - near), (far - near) / (far * near), e[5] * .5); m.uTurn.value = still ? (i * .61803) % 1 : .5;
+          m.uDepth.value = main.depthTexture; m.uLens.value.set(far / (far - near), (far - near) / (far * near), e[5] * .5); m.uTurn.value = still ? (i * .61803) % 1 : (frame * 3 % 8) / 8;
           u.uShade.value = shade.texture; u.uShadeK.value = .8;
         }
         u.uColor.value = main.texture; u.uDepth.value = main.depthTexture; u.uHistory.value = a.texture;
@@ -325,7 +340,7 @@ export function createPost(renderer) {
       }
       const src = tier.taa ? a.texture : main.texture;
       // 适应时间最短也要 270 ms。测光图隔帧更新，曝光增益仍按每帧时长平滑跟进。
-      if (!tier.taa || still || frame % 3 === 1) {
+      if (!tier.taa || still || frame % 4 === 1) {
         lum.uniforms.t.value = src;
         pass(lum, meter);
       }
@@ -353,7 +368,7 @@ export function createPost(renderer) {
         const f = final.uniforms;
         f.tScene.value = src; f.tBloom.value = chain[0]?.texture || null; f.tEye.value = e1.texture;
         f.tDepth.value = tier.taa && photo ? main.depthTexture : null;
-        f.uFocus.value.set(tier.taa && photo ? camera.near/500 : 0, camera.near/90); f.uTime.value = still ? 0 : time;
+        f.uFocus.value.set(tier.taa && photo ? camera.near/500 : 0, camera.near/90); f.uTime.value = still ? 0 : (time * 61) % 64;
         draw(final, null);
       });
       m.reset.value = 0; [e0, e1] = [e1, e0];

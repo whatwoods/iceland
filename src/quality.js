@@ -20,7 +20,7 @@ export function gpuName(gl) {
   return gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
 }
 
-// 基础款 M3 的精致档按约 130 万像素着色，历史图保留输出尺寸。更清楚和拍照用全分辨率。
+// 基础款 M3 的精致档按约 130 万像素着色并积累历史。更清楚和拍照用全分辨率。
 export function scenePixels(gpu, sharp) {
   if (sharp === 'high' || !/Apple M3\b(?! Pro| Max| Ultra)/i.test(gpu)) return Infinity;
   return 1440 * 900 * (sharp === 'low' ? .75 ** 2 : 1);
