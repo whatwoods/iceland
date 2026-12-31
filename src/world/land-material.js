@@ -292,6 +292,12 @@ void main(){
  float sandCover=max(0.,groundType),moss=max(0.,-groundType);
  // 岸线仍逐像素取样，只在整格远离海岸时跳过。
  bool coastalPixel=altitude<26.&&(coastRange<134.||dist>1500.);
+ vec2 toFord=local.xz-fordCenter;
+ bool nearFord=dot(toFord,toFord)<=2704.;
+#ifdef WATER_PASS
+ // 远离岸线、河床和涉水口的格子不需要第二次求地表。
+ if(!coastalPixel&&inland<=.015&&!nearFord)discard;
+#endif
  if(coastalPixel||inland>0.||sandCover>.01||winter>.01||soil.mask.g+soil.mask.b>0.){
    macro=texture(field,xy*.00039);
    middle=texture(field,xy*.0068);
@@ -332,14 +338,22 @@ void main(){
  bool openWaterOnly=lakeOnly||portWater>=1.||(fringe<-max(7.,waterPixel.edge)&&altitude<1.1&&classAt(xy)<2.);
  // 湖面本身不进倒影图，否则远处的水域格在倒影里是一个个方块。
  if(reflecting&&lakeOnly)discard;
- // 涉水口内部完全由 fordWater 覆盖，只在岸边保留底材。
- vec2 toFord=local.xz-fordCenter;
+ // 混合岸线只在水面通道着色一次，普通陆地程序不带河床、浪和反射。
+ bool wetPixel=!reflecting&&(inland>.015||seaCover>.015||nearFord);
+#ifdef WATER_PASS
+ if(!wetPixel)discard;
+#else
+ if(wetPixel)discard;
+#endif
  bool fordOnly=false;
+#ifdef WATER_PASS
+ // 涉水口内部完全由 fordWater 覆盖，只在岸边保留底材。
  if(dot(toFord,toFord)<1400.&&winter<.01&&headK.x<.002&&lampN<.5){
    float stream=dot(toFord,fordAxis);
    vec2 shape=fordShape(stream,dot(toFord,vec2(-fordAxis.y,fordAxis.x)));
    fordOnly=abs(stream)<36.&&shape.x<shape.y-.4;
  }
+#endif
  if(fordOnly){
    inland=0.;
    seaCover=0.;
@@ -550,7 +564,8 @@ void main(){
  if(portWater>0.)col=mix(col,waterBed(visibility),portWater);
  }
  float water=max(inland,seaCover);
- if(water>.015&&!reflecting){
+#ifdef WATER_PASS
+ if(water>.015){
    Water w;
    w.inland=inland;w.sea=inland>.5?0.:sea;w.fringe=fringe;w.fetch=coastal.y;w.calm=calm;
    w.channel=0.;w.silt=0.;
@@ -627,6 +642,7 @@ void main(){
    water*=1.-bars;
  }
  col=fordWater(col,local,V);
+#endif
  col*=carContact(local);
  float covered=smoothstep(.45,.55,water);
  vec3 extra=groundLamp(mix(lampBase,mix(waterGlow,waterAlbedo,waterIsIce),covered),snowCover*(1.-covered))*headLight(local,lampNormal,.12+.22*winter);

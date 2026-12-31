@@ -556,6 +556,18 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
   // 洞顶和主地形共用材质。主地形先写入本相机的裁面，否则 Three 会沿用上一幅倒影的值。
   lid.renderOrder = terrain.renderOrder + .1;
   terrain.add(lid);
+  // 重用本次裁出的索引和变换。低档仍一次画完，倒影和调试图不再画水。
+  const water = (material) => new T.ShaderMaterial({
+    ...shader, uniforms: material.uniforms, defines: { LOW_TERRAIN: 0, WATER_PASS: 1 },
+  });
+  const wetTerrain = water(terrainMaterial), wetPatch = water(patchMaterial);
+  function drawWater(renderer, scene, camera, grid, material, group) {
+    if (material !== this.material || material.defines.LOW_TERRAIN ||
+        uniforms.reflecting.value || uniforms.debugMap.value) return;
+    const wet = material === patchMaterial ? wetPatch : wetTerrain;
+    renderer.renderBufferDirect(camera, scene, grid, wet, this, group);
+  }
+  terrain.onAfterRender = patch.onAfterRender = lid.onAfterRender = drawWater;
   let currentCover;
   return {
     uniforms,
