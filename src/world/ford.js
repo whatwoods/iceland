@@ -101,20 +101,22 @@ vec2 fordCourse(vec2 rel){
 // 投到水面上的倒影按掠射角拉长，波坡只打碎离开杆脚的部分。
 float postImage(vec2 delta,vec3 V,vec2 tilt,float px){
  if(dot(delta,delta)>36.)return 0.;
- vec2 ray=normalize(V.xz+.00001);
+ float horiz=max(.18,length(V.xz));
+ vec2 ray=V.xz/horiz;
  float run=-dot(delta,ray);
  float lateral=dot(delta,vec2(-ray.y,ray.x));
  float spread=.042+min(.12,px)+abs(run)*.044;
  float miss=abs(lateral+dot(tilt,vec2(-ray.y,ray.x))*run*1.5);
  return (1.-smoothstep(.022,spread+.046,miss))*smoothstep(-.09,.04,run)
-   *(1.-smoothstep(.67,1.22,run*max(.16,V.y)/max(.18,length(V.xz))));
+   *(1.-smoothstep(.67,1.22,run*max(.16,V.y)/horiz));
 }
 vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
  float reach=1.-smoothstep(36.,51.,abs(q.x));
  if(edge>6.6)return bed;
  vec2 dx=dFdx(q),dy=dFdy(q);
  float px=max(length(dx),length(dy));
- vec4 pool=textureGrad(field,q*vec2(.039,.073),dx*vec2(.039,.073),dy*vec2(.039,.073));
+ float fieldLod=log2(max(.001,px)*float(textureSize(field,0).x));
+ vec4 pool=textureLod(field,q*vec2(.039,.073),fieldLod-4.);
  float shingle=(1.-smoothstep(.8,3.6+3.*pool.a,edge))*reach*(1.-.85*winter);
  if(shingle<=0.)return bed;
  float cover=(1.-smoothstep(-.40,.32,edge))*reach;
@@ -134,21 +136,19 @@ vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
  vec3 lace=vec3(.5);
  if(cover>0.){
    vec2 current=q+(pool.ra-.5)*vec2(.36,.19);
-   vec2 k=vec2(.43,.62);
-   wave=textureGrad(field,current*k-vec2(fract(seconds*.21),0.),dx*k,dy*k);
+   vec2 k=vec2(.53,.69);
+   wave=textureLod(field,current*k-vec2(fract(seconds*.21),0.),fieldLod-.72);
    // 短波和气泡顺流越过长波，显式足迹避免折射把河床的 mip 冲糊。
    vec2 scale=vec2(.58,.86);
    lace=textureLod(photoGround,vec3(current*scale-vec2(fract(seconds*.34),0.)+.042*(wave.ar-.5),10.),lod-.5).rgb;
-   vec2 ripple=textureLod(field,mat2(1.08,.64,-.81,1.37)*current-vec2(.72,.39)*seconds,lod+.52).ar-.5;
-   slope=((wave.ra-.5)*vec2(.24,.28)+detail*(ripple*.30+(lace.br-.5)*.17))*(.89+.45*shoal);
+   slope=((wave.ra-.5)*vec2(.25,.29)+detail*(lace.br-.5)*.34)*(.89+.45*shoal);
    wake=carWake(pos.xz);
  }
  vec2 uv=(q+slope*depth*.65)*.225+(pool.ar-.5)*.055;
  vec3 rock=textureLod(photoGround,vec3(uv,2.),lod-2.47).rgb;
  rock=mix(rock,bar.rgb,smoothstep(.45,.72,pool.a)*.58);
  rock=max(vec3(.042),rock*1.26-.086)*mix(vec3(.76,.74,.70),vec3(.54,.515,.465),wet);
- vec3 result=mix(bed,illuminate(rock,max(.12,sun.y),1.),shingle);
- if(cover<=0.)return result;
+ if(cover<=0.)return mix(bed,illuminate(rock,max(.12,sun.y),1.),shingle);
  vec2 tilt=fordAxis*slope.x+vec2(-fordAxis.y,fordAxis.x)*slope.y+wake.xy;
  vec3 N=normalize(vec3(-tilt.x,1.,-tilt.y));
  float view=clamp(dot(V,N),0.,1.);
@@ -163,13 +163,17 @@ vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
  vec3 water=illuminate(body,.38+.58*max(0.,sun.y),1.);
  water=sqrt(mix(water*water,sky*sky,fresnel));
  vec2 a=fordPosts.xy-pos.xz,b=fordPosts.zw-pos.xz;
- float foot=min(dot(a,a),dot(b,b));
- float reflectedPost=max(postImage(a,V,tilt,px),postImage(b,V,tilt,px));
+ vec2 pole=dot(a,a)<dot(b,b)?a:b;
+ float foot=dot(pole,pole);
+ float reflectedPost=postImage(pole,V,tilt,px);
  water=mix(water,vec3(.22,.172,.055)*daylight,.74*reflectedPost);
  water*=.62+.38*smoothstep(.005,.064,foot);
- float flash=pow(max(0.,dot(N,normalize(V+sun))),mix(56.,310.,detail));
- water+=vec3(1.,.94,.82)*daylight*(1.-.95*cloud)*step(.01,sun.y)*flash*(.09+.68*detail);
+ if(cloud<.85&&sun.y>.01){
+   float flash=pow(max(0.,dot(N,normalize(V+sun))),mix(56.,310.,detail));
+   water+=vec3(1.,.94,.82)*daylight*(1.-.95*cloud)*flash*(.09+.68*detail);
+ }
  // 水面穿过石顶，在露头边缘留下破碎的泡沫。
+ if(shoal<=0.&&wake.z<=0.&&cover>=1.)return water;
  float obstacle=smoothstep(.81,.94,bar.a)*shoal;
  if(shoal>.04){
    vec2 eye=fordCourse(V.xz);
@@ -182,7 +186,7 @@ vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
  float foam=mix(.73*amount,bubbles*smoothstep(.0,.17,amount),detail);
  water=mix(water,illuminate(vec3(.88,.91,.89)*(.66+.47*lace.g),.48+.52*max(0.,sun.y),1.),foam);
  water=mix(water,illuminate(bar.rgb*.69,max(.14,sun.y),1.),smoothstep(.50,.88,obstacle));
- return mix(result,water,cover);
+ return mix(mix(bed,illuminate(rock,max(.12,sun.y),1.),shingle),water,cover);
 }
 vec3 fordWater(vec3 bed,vec3 pos,vec3 V){
  vec2 rel=pos.xz-fordCenter;
