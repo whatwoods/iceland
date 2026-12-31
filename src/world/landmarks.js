@@ -19,7 +19,7 @@ import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from 
 import { loadHero, releaseHero } from './hero-assets.js';
 import { quayBase } from './harbours.js';
 import { fleetAt, boatDetailGLSL, boatFoldGLSL } from './harbour-boats.js';
-import { heroSurface } from './hero-material.js';
+import { civicSurface, heroSurface } from './hero-material.js';
 import { airGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 
@@ -60,6 +60,10 @@ export function heroFootprint(x, y) {
   return buildings.some((s) => {
     const dx = x - s.x,
       dy = y - s.y;
+    if (s.id === 'seydisfjardarkirkja' && Math.abs(dx) + Math.abs(dy) < 140) {
+      const z = dx * s.sn - dy * s.cs;
+      if (z > 34 && z < 87 && Math.abs(dx * s.cs + dy * s.sn) < 15) return true;
+    }
     if (Math.abs(dx) + Math.abs(dy) > s.size.width_m * 2 + 30) return false;
     // 草皮屋是一组房子，连同黄屋和教堂所在的整块地。
     if (s.id === 'glaumbaer') return Math.hypot(dx, dy) < 75;
@@ -143,6 +147,7 @@ function siteMaterial(env) {
     ${snowLightGLSL}
     ${heroSurface}
     ${architectureSurface}
+    ${civicSurface}
     ${fallsGLSL}
     ${poolWaterGLSL}
     ${coastGLSL}
@@ -311,7 +316,8 @@ function siteMaterial(env) {
         alpha=smoothstep(.33,.84,jet+.16*torn)*smoothstep(0.,.26,st.y)*(1.-smoothstep(.89,1.,st.y))*(.18+.48*st.y);
         color=mix(vec3(.72,.71,.66),vec3(.96,.95,.91),jet);
       }
-      if(kind>=53. && kind<=55.)color=forecourt(kind,c,kind==54.?face:local.xz,grain);
+      if(kind==53.)color=streetStone(local.xz,c,false,grain);
+      if(kind>=54. && kind<=55.)color=forecourt(kind,c,kind==54.?face:local.xz,grain);
       if(kind==56.){
         // 外沿下接实地时常有两米高差。压顶石之下用错缝的玄武岩挡土，苔沿石缝攀上来。
         bool outer=st.x>.8, inner=st.x<.2, cap=st.x>=.6&&!outer;
@@ -341,7 +347,8 @@ function siteMaterial(env) {
           color=mix(color,color*vec3(1.34,.90,.64),autumn);
         }
       }
-      if(kind==61.){
+      if(kind==61.&&st.z>61.2)color=streetStone(local.xz,c,true,grain);
+      else if(kind==61.){
         color*=.72+.34*grain+.27*texture2D(field,face*.69).g;
         if(st.z<61.2&&local.z>69.57&&norm.y>.3){
           vec2 slab=local.xz*vec2(1.12,1.94);
@@ -366,7 +373,8 @@ function siteMaterial(env) {
           color=basaltFace(p,outward,siteOrigin);
           // 峡谷陡壁是灰褐的柱状岩，苔只留在平处。
           color=mix(color,vec3(dot(color,vec3(.3,.56,.14)))*vec3(2.20,1.78,1.30),1.-smoothstep(.40,.78,abs(outward.y)));
-        }else if(kind>=62.)color=churchFinish(kind,face,norm,view,grain);
+        }else if(kind==62.||kind==73.||kind==74.)color=castStone(kind,face,grain);
+        else if(kind>=62.)color=churchFinish(kind,face,norm,view,grain);
         else color=heroColor(kind,face,norm,local,view,grain);
         if(kind!=43. && kind!=74. && st.x>0. && st.y>0. && st.x<1. && st.y<1.){
           vec3 bake=texture2D(bakedFace,st.xy).rgb;
@@ -378,6 +386,10 @@ function siteMaterial(env) {
       }
       bool glass=(kind>=50. && kind<=52.) || kind==69.;
       vec3 lit=glass ? buildingGlass(kind,face,norm,view,sunshine) : illuminate(color,max(0.,dot(norm,sun)),sunshine);
+      if(kind==62.||kind==73.||kind==74.){
+        float shade=1.-max(0.,dot(norm,sun))*sunshine;
+        lit+=color*vec3(.19,.15,.096)*daylight*shade;
+      }
       if(kind==55.)lit=plazaLight(local.xz,lit,color,view);
       if(daylight<.53 && (glass || kind==62.))
         lit+=buildingLight(kind,face)*(1.-smoothstep(.05,.53,daylight));
