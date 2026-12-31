@@ -48,6 +48,32 @@ ${surfGLSL}
 ${waterSurfaceGLSL}
 ${frozenGroundGLSL}
 ${snowLightGLSL}
+// 风蚀纹横断面一侧陡、一侧缓。近景用横风方向的高度差，远处只留山坡自身的朝向。
+void winterField(inout vec3 col,inout vec3 N,vec2 metres,float amount,float dist,vec4 basin,vec4 drift,vec4 chips){
+ col=mix(col,dot(col,vec3(.26,.56,.18))*vec3(1.07,.96,.78),.85);
+ if(amount<.015)return;
+ float exposure=smoothstep(.008,.095,1.-N.y)+.46*smoothstep(.022,.19,terrainBend);
+ float scour=smoothstep(.78,1.09,.54*drift.r+.27*basin.r+.19*chips.r+.406*exposure);
+ vec3 crust=vec3(.79,.819,.84)*(.97+.15*(basin.r-.5)+.12*(drift.r-.5)-.56*scour);
+ if(dist<165.){
+   mat2 windAxis=mat2(.912,.410,-.410,.912);
+   vec2 q=windAxis*metres,anchor=windAxis*(origin-vec2(500000.,400000.));
+   vec2 wide=vec2(.007,.039),fine=vec2(.024,.152);
+   vec2 st=q*wide+fract(anchor*wide)+.088*(drift.ar-.5)+.015*(chips.ra-.5);
+   vec4 wave=texture(field,st);
+   vec2 uv=q*fine+fract(anchor*fine)+.086*(wave.ra-.5);
+   vec4 cuts=texture(field,uv);
+   float level=.55*wave.a+.22*cuts.r+.23*wave.r+.095*(chips.r-.5);
+   float face=smoothstep(.38,.50,level)*(1.-smoothstep(.51,.60,level));
+   float ridge=smoothstep(.52,.61,level)*(1.-smoothstep(.61,.78,level));
+   float detail=amount*(1.-smoothstep(23.,165.,dist));
+   float flank=(texture(field,st+vec2(0.,.008)).a-wave.a)*face;
+   float flutes=(texture(field,uv+vec2(0.,.006)).a-cuts.a)*smoothstep(.32,.65,level);
+   N=normalize(N+vec3(.410,0.,.912)*(flank*1.55+flutes*.81)*detail);
+   crust*=1.+detail*(.064*ridge-.042*face+.12*(cuts.r-.5)+.17*(chips.b-.5));
+ }
+ col=mix(col,crust,amount);
+}
 // 潮水漫得到的滩、地热区不积雪。
 float snowBare(float shore,float height){return 1.-(1.-smoothstep(9.,24.,shore))*(1.-smoothstep(2.2,5.,height));}
 // 杰古沙龙低滩。按接地采样的 0.9 米等高线分开滩和水，黑砂之间留一层潮痕。
@@ -211,7 +237,8 @@ void main(){
  // 低档地面也要和高档一样：冰河湖岸是黑灰砂，不是草。
  dry=mix(dry,vec3(.115,.118,.122)*(.75+.55*broad.r),lakeShore*(1.-smoothstep(8.,40.,altitude))*(1.-snow));
  if(dyrLow.x>.001)dry=mix(dry,dyrTuff(dyrFrame(vec3(xy.x,altitude,-xy.y)),.35),dyrLow.x*(1.-.7*snow));
- frozenLand(dry,N,xy,snow,float(id==2),d,chips);
+ if(winter>.5&&id!=2)winterField(dry,N,groundMeters,snow,d,broad,broad,chips);
+ else frozenLand(dry,N,xy,snow,float(id==2),d,chips);
  dry=mix(fallsAutumn(desertGravel(dry,xy,groundMeters+(origin-vec2(619586.,593274.)),d,1.-N.y,altitude),xy,1.-N.y,altitude,winter),dry,snow);
  float openSky=ambientMap((xy-gridOrigin)/800.)*(.48+.84*hill.hollow)*(1.-.17*smoothstep(.016,.19,-frame.x));
  visibility=localSunlight(local);
@@ -519,7 +546,8 @@ void main(){
    // 厚雪盖住岩土起伏，风蚀雪壳另用细颗粒法线。
    n=normalize(mix(n,normalize(landNormal),snowCover*.82));
    col=mix(col,vec3(.73,.75,.77)*(.94+.12*stones.a),snowCover);
-   frozenLand(col,n,xy,snowCover,ice,dist,vec4(stones.ra,clods.ra));
+   if(winter>.5&&ice<.015)winterField(col,n,uvLocal,snowCover,dist,macro,middle,clods);
+   else frozenLand(col,n,xy,snowCover,ice,dist,vec4(stones.ra,clods.ra));
    if(dist<130.&&snowCover>.01){
      vec3 uv=vec3(uvLocal*.58+fract(mod(origin,100.)*.58),7.);
      vec4 powder=textureGrad(photoGround,uv,du*2.,dv*2.);
