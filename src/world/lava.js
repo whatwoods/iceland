@@ -528,6 +528,8 @@ export function lavaField(root, ground, climate, jobs, clear) {
     return { meshes, fur, material, fade };
   }
   const close = group(forms.map(f => f.high), local, 510, { DETAIL: 1 });
+  // 让场景预热也编译贴近镜头的渐隐版本，首次裁剪时再按实际距离分配。
+  close.meshes[0].material = close.fade;
   const middle = group(forms.map(f => f.coarse), local, 2600, { MIDDLE: 1 });
   const outer = group(forms.map(f => f.outer), local, 2600);
   const far = group([dome(1).coarse, dome(3.3).coarse], remote, 1300);
