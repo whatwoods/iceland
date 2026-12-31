@@ -360,7 +360,7 @@ export function skogafoss(m, s, fine, groundAt) {
   sheet(m, (u) => {
     const x = (u - .5) * 32;
     return [x, h + .5 * fbm(u * 6, 2), -.6 + .8 * fbm(u * 5, 8)];
-  }, { drop: h - .4, fine, throwOut: 3.2, spread: .20, volume: 1.12 });
+  }, { drop: h - .4, fine, throwOut: 3.2, spread: .15, layers: 2, volume: 1.46 });
   m.grid(8, 14, (u, v) => {
     const x = (u - .5) * mix(31.6, 20, v), z = mix(-1.2, -56, v);
     return [x, mix(h + .2, groundAt(0, -58) + .2, ease(0, 1, v)), z];
@@ -482,7 +482,7 @@ export function dettifoss(m, s, fine, groundAt) {
     return [x, lipY + .9 * fbm(x * .09, 2), -9.8 + 5.5 * fbm(x * .03, 8) + 2 * fbm(x * .15, 4)];
   };
   // 冰川急流越过十米宽的高程过渡带，再没入下游水面。上游第一排与内侧水帘共用瀑唇。
-  sheet(m, lip, { drop: h + 1.05, fine, throwOut: 17.5, spread: .068, silt: .35, volume: 1.4, width: 2.5 });
+  sheet(m, lip, { drop: h + 1.05, fine, throwOut: 17.5, spread: .068, layers: 1, silt: .41, volume: 1.84, width: 2.5 });
   m.grid(fine ? 75 : 25, fine ? 12 : 6, (u, v) => {
     const [lx, ly, lz] = lip(u), x = mix(lx, (u - .5) * 60, v), z = mix(lz + .5 * fbm(u * 7, 0), -88, v);
     // 岸上的地面高过水面时水面埋在地下，不顺着坡爬上台地。

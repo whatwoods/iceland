@@ -1,5 +1,6 @@
 // 南岸的岩石地标：雷尼斯的柱状玄武岩崖和海里的三组石柱。全部现算，不占包体。
 // 表面编号沿用地标材质：79 海岸岩壁，81 草坡，85 柱状节理。
+import { stackProfile } from './site-nature.js';
 const column = 85;
 
 function hash(i, k = 0) {
@@ -294,7 +295,8 @@ function spire(m, fine, o) {
     const rough = value(wrap[0] * 2.2 + v * 6, wrap[1] * 2.2 + seed) - .5;
     const ledge = value(v * 9 + seed, wrap[0] + wrap[1]) - .5;
     const profile = tip + (1 - tip) * Math.pow(Math.max(0, 1 - v), taper);
-    const k = r * profile * (1 + .34 * ridge + .42 * rough * (.35 + v) + .22 * ledge);
+    const k = r * profile * (1 + .34 * ridge + .42 * rough * (.35 + v) + .22 * ledge)
+      * (o.surface ? 1 : stackProfile(seed, a, v, ridge, ledge));
     const y = -2.5 + (h + 2.5) * v + (v > .7 ? 4.5 * ledge * (v - .7) / .3 : 0);
     return [x + wrap[0] * rx * k + lean[0] * v * v, y, z + wrap[1] * rz * k + lean[1] * v * v];
   }, (u, v) => {
