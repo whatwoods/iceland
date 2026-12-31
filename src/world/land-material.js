@@ -478,6 +478,8 @@ void main(){
    col=mix(col,yard,bare);
    pressTownSnow(col,snowCover,mapped,1.,clods.r,dist);
  }
+ col*=mix(vec3(1.),canopyShade(sun.y,cloud),plant*bare*(1.-urban));
+ col*=1.-.092*plant*bare*(1.-urban)*smoothstep(.14,.54,V.y)*(1.-smoothstep(.35,.79,cloud));
  // 掠射光下草根在冠层里接收散射光，抑制碎法线造成的孤立亮斑。
  n=normalize(mix(n,landNormal,.44*plant*bare*(1.-smoothstep(.04,.32,sun.y))*(1.-smoothstep(15.,36.,dist))));
  col*=1.-.19*plant*bare*(1.-smoothstep(8.,16.,dist))*smoothstep(.21,.55,sun.y)*(1.-smoothstep(.38,.78,cloud));

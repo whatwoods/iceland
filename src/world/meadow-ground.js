@@ -81,6 +81,11 @@ export function cutHay(x, y) {
 
 // 地面和草簇共用同一套底色。
 export const turfGLSL = `
+// 草茎在斜射光下相互遮挡，叶片和茎下的地面共用一个衰减。
+vec3 canopyShade(float sunHeight,float cloudiness){
+ float overcast=smoothstep(.31,.71,cloudiness);
+ return mix(vec3(1.-.19*(1.-smoothstep(.13,.38,sunHeight))),vec3(1.097,1.052,1.),overcast);
+}
 float parcelSeed(ivec2 id){
  uint n=(uint(id.x)*1103515245u)^(uint(id.y)*12345u);
  n=(n^(n>>16))*2246822519u;
@@ -162,9 +167,14 @@ vec3 turfTone(vec2 xy,float colony,float exposed,vec2 habitat,float worked,float
    if(fine>0.)soil=mix(soil,textureLod(soilCache,soilAddress(0,xy,vec2(0.)),0.),fine);
    dry=smoothstep(-.054,.064,soil.r-soil.g);
    vec3 leaf=soil.rgb*mix(vec3(1.),vec3(1.17,.85,.61),soil.a*autumn);
-   // 正午俯看冠层时可见的暗根更多，补回一部分散射光。
-   float scatter=(.06+.15*smoothstep(.21,.55,sun.y))*(1.-smoothstep(.38,.78,cloud));
-   return leaf*vec3(.97,1.025,1.)*(1.+scatter*(1.-smoothstep(7.,14.,dist)));
+   // 近处叶片单独受光，低太阳下保留透光的亮边。
+   float highSun=smoothstep(.19,.48,sun.y);
+   float overcast=smoothstep(.38,.78,cloud);
+   float scatter=mix(.075,-.045,highSun)-.126*overcast;
+   // 风雨里叶面仍有漫反射，茎下湿土吸光更多。
+   float fringe=mix(.093,-.055+.123*wetness,overcast)*smoothstep(4.,9.,dist)*(1.-smoothstep(14.,23.,dist));
+   leaf*=mix(vec3(1.),canopyShade(sun.y,cloud),soil.a);
+   return leaf*vec3(.99,1.,.99)*(1.+fringe+scatter*(1.-smoothstep(6.,13.,dist)));
  }
  // 低档与首屏没有环形缓存，用同一套植被类型估色。
  dry=smoothstep(.17,.86,textureLod(field,xy*.0068,1.).r);
