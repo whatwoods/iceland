@@ -10,7 +10,7 @@ import { inFallsAutumn, inFallsDesert, inFallsDry, inFallsMeadow, skogaField } f
 import { cutHay, meadowPatch, toneUniforms, townLawn, turfToneGLSL } from './meadow-ground.js';
 import { birchScrub, habitatCorners } from './woodland.js';
 import { hash } from './meadow-plants.js';
-import { cardFragment, cardGeometry, cardSpan, cardVertex, drawMeadow, meadowAtlas, plant, rootRadius } from './meadow-cards.js';
+import { bladeGeometry, cardFragment, cardGeometry, cardSpan, cardVertex, drawMeadow, meadowAtlas, meadowStep, plant, rootRadius } from './meadow-cards.js';
 import { rockGround, solidRocks, solidStones, stoneFragment, stoneShape } from './rocks.js';
 import { cameraRange } from './camera-fade.js';
 import { lagoon } from './ice.js';
@@ -238,8 +238,8 @@ function isTall(species) {
 }
 
 export function coverPatch(scene, ground, climate, jobs, dense, map) {
-  const side = dense ? 25 : 31,
-    step = dense ? 2.5 : 7,
+  const side = dense ? 35 : 39,
+    step = meadowStep(dense),
     slots = side * side,
     root = new T.Group();
   const u = {
@@ -254,16 +254,17 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
     reach: { value: 125 },
     tallReach: { value: 125 },
     grassLevel: { value: 2 },
-    thick: { value: 1 },
+    spring: { value: 0 },
   };
   const cards = new T.ShaderMaterial({
-    uniforms: u, side: T.DoubleSide, transparent: true, forceSinglePass: true,
+    uniforms: u, side: T.DoubleSide,
     vertexShader: cardVertex(dense, toneUniforms + turfToneGLSL, shadowGLSL + localSunlightGLSL),
     fragmentShader: airGLSL + cardFragment,
   });
   const kinds = [[cardGeometry(dense), cards]];
   if (dense) {
-    kinds.push([pebbles(), new T.ShaderMaterial({ uniforms: u, vertexShader: stoneVertex, fragmentShader: stoneFragment })]);
+    const uniforms = { ...u, reach: { value: 28 } };
+    kinds.push([pebbles(), new T.ShaderMaterial({ uniforms, vertexShader: stoneVertex, fragmentShader: stoneFragment })]);
   }
   // 散布记录留在 CPU，每帧只把看得见的写进实例缓冲。
   const words = Math.ceil(slots / 32);
@@ -276,8 +277,10 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
     const mesh = new T.InstancedMesh(g, material, slots);
     const targets = { matrix: mesh.instanceMatrix, cover: g.attributes.cover, bed: g.attributes.bed, lift: g.attributes.groundLift };
     if (material === cards) {
-      // 远草先画，近草再压住它。叶片保留深度，供后续抗锯齿和灯光遮挡使用。
-      mesh.renderOrder = dense ? -1 : -2;
+      // 地形先写深度剔除埋进坡里的草根和丘后的草，近草再挡住中景。
+      mesh.renderOrder = dense ? 10 : 11;
+      targets.verge = new T.InstancedBufferAttribute(new Float32Array(slots), 1).setUsage(T.DynamicDrawUsage);
+      g.setAttribute('verge', targets.verge);
       targets.edgeLift = new T.InstancedBufferAttribute(new Float32Array(slots*4), 4).setUsage(T.DynamicDrawUsage);
       g.setAttribute('edgeLift', targets.edgeLift);
     }
@@ -293,10 +296,28 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
       visible: new Uint16Array(slots), dirty: new Uint8Array(slots),
     };
   });
+  // 草叶与近草共享已剔除的格子，只画由近到远排在最前面的几圈。
+  let blades;
+  if (dense) {
+    const g = bladeGeometry();
+    for (const [key, attr] of Object.entries(kinds[0][0].attributes))
+      if (attr.isInstancedBufferAttribute) g.setAttribute(key, attr);
+    blades = new T.InstancedMesh(g, new T.ShaderMaterial({
+      uniforms: u, side: T.DoubleSide,
+      vertexShader: cardVertex(true, toneUniforms + turfToneGLSL, shadowGLSL + localSunlightGLSL, true),
+      fragmentShader: airGLSL + cardFragment,
+    }), 1);
+    blades.instanceMatrix = pools[0].mesh.instanceMatrix;
+    blades.frustumCulled = false;
+    blades.visible = false;
+    blades.renderOrder = 9.5;
+    scene.add(blades);
+  }
   scene.add(root);
   // 每个世界格最多归一个池。剔除只读中心与半径，保留的实例再展开旋转和缩放。
   const center = new Float32Array(slots*4), basis = new Float32Array(slots*5);
-  const tall = new Uint8Array(slots);
+  const tall = new Uint8Array(slots), verge = new Float32Array(slots);
+  const bins = new Int16Array(side), next = new Int16Array(slots);
   const roadside = {};
   const habitatWeights = new Float32Array(5), slope = new T.Vector3();
   const dummy = new T.Object3D(),
@@ -341,7 +362,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
   function* populate(x, y, tier, id, fresh, stale = false) {
     if (id !== sequence) return;
     // 预留草根散布的半格和换格时的行驶距离。低档原先会把整簇带着高度切进近景。
-    const r = dense ? [7, 9, 12][tier] : [7, 10, 15][tier];
+    const r = dense ? [7, 9, 17][tier] : [6, 9, 19][tier];
     const ringHalf = (version & 1) ? 12 : 32;
     // 根系中心在格心附近，窗口也沿格子边界移动。
     const bx = cx, by = cy;
@@ -412,17 +433,25 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
         // 种类：草地按地块在三种草形间换，迎风坡让给石楠，湿地是莎草，林下是矮桦和灰柳。
         let kind = -1, size = 1;
         cover[0] = cover[1] = cover[2] = cover[3] = 0;
-        if (lupin > pick && !worked && type !== 5 && (type !== 4 || lupin > .5)) {
+        if (lupin > pick && !worked && !native && !lava && type !== 5 && (type !== 4 || lupin > .5)) {
           kind = 0;
           cover[0] = plant.lupin; cover[1] = type === 4 ? -1 : plant.grass;
-          cover[2] = type === 4 ? .55 : .58 - .28*patch;
+          cover[2] = type === 4 ? .55 : .43 - .23*patch;
           size = .86 + .28*value;
         } else if (moss || lava) {
           // 蓝湖一带的水面高于地面网格，草丛会浮在水上，不撒。
-          // 苔藓熔岩里不撒草：稀稀几张草卡像交叉的棍子。
-          if (!lava && value < .30 && Math.hypot(px - 330619, py - 379716) > 900) { kind = 0; size = .8; }
-          cover[0] = -1; cover[1] = plant.tussock; cover[2] = .60;
-          if (!lava) cover[1] = plant.heath;
+          if (Math.hypot(px - 330619, py - 379716) <= 900) continue;
+          // 岩顶的苔由熔岩网格负责，低处潮湿的缝隙和苔原铺矮垫。
+          if (dense && bed > 1 && patch*flat > .25 && value < .28+.72*patch) {
+            kind = 0;
+            size = .78+.44*pick;
+            cover[0] = plant.moss;
+            cover[1] = lava ? -1 : plant.heath;
+            cover[2] = .16;
+          } else if (!lava && value < .30) {
+            kind = 0; size = .8;
+            cover[0] = -1; cover[1] = plant.heath; cover[2] = .60;
+          }
         } else if (type === 3 && birchScrub(px, py)*flat > .15 + .85*value) {
           kind = 0; cover[0] = plant.shrub; cover[1] = pick < .5 ? plant.heath : plant.tussock; cover[2] = .48;
           size = .9 + .5*pick;
@@ -449,7 +478,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           cover[1] = value < .5 ? plant.grass : plant.tussock;
           cover[2] = .34;
           if (wet > pick) { cover[0] = plant.sedge; cover[1] = plant.tussock; cover[2] = .42; }
-          else if (woods > pick) { cover[0] = plant.shrub; cover[1] = value < .55 ? plant.grass : plant.heath; cover[2] = .60; }
+          else if (woods > pick) { cover[0] = plant.shrub; cover[1] = value < .55 ? plant.grass : plant.heath; cover[2] = .24 + .50*(1-patch); }
           else if (exposed > .22 && !worked) { cover[1] = value < .82 ? plant.heath : plant.shrub; cover[2] = Math.min(.82, .16 + .78*exposed); }
           if (worked) { cover[0] = value < .3 ? plant.panicle : plant.grass; cover[1] = plant.grass; cover[3] = .02 + .98*cutHay(px, py); }
           size = (.86 + .30*value)*(1 - .34*exposed);
@@ -486,19 +515,23 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
         const q = ground.roads.nearest(px, py, 14, hit);
         let gap = q ? q.d - q.s.half : Infinity;
         if (q) {
-          if (gap > 0 && gap < 8 && profiledRoad(q.s)) {
+          if (gap > 0 && gap < (kind === 0 ? 10 : 8) && profiledRoad(q.s)) {
             const side = Math.sign((py-q.y)*q.s.dx - (px-q.x)*q.s.dy);
             ground.roadSection(q.s, q.t, side, roadside);
-            gap -= roadside.shoulder + roadside.ditchWidth * .48;
+            gap -= roadside.shoulder + (kind === 0 ? 0 : roadside.ditchWidth * .48);
           }
           if (gap > 0) gap = Math.min(gap, junctionClearance(ground.roads, q.s, px, py));
         }
-        if (gap < (kind === 0 ? .75 : kind === 1 ? 1.5 : 3.4)) continue;
+        if (gap < (kind === 0 ? .18 : kind === 1 ? 1.5 : 3.4)) continue;
         // 沿海百米地类格可能仍是牧场，地表已渐变为沙砾。给滩草留出海岸线。
         if (kind === 0 && type === 6 && bed < 13 && !ground.geo.port) {
           const coast = ground.geo.coastDistance(px,py);
           const shore = T.MathUtils.smoothstep(coast,15,53);
           size *= .17 + .83*shore;
+        }
+        if (kind === 0 && cover[0] === plant.moss && gap < 3.2) {
+          cover[1] = plant.tussock;
+          cover[2] = .64 * (1 - T.MathUtils.smoothstep(gap, .8, 3.2));
         }
         if (kind === 0 && cover[0] === plant.lupin) {
           // 砾肩上花穗稀疏，过了沟沿才会成片。用路肩外的实距，左、右坡各自衔接。
@@ -514,12 +547,17 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
         owner[k] = kind;
         pool.occupied[k>>>5] |= 1<<(k&31);
         dummy.position.set(px - baseX, bed, baseY - py);
-        dummy.rotation.set(0, gap < 6 && kind === 0 ? Math.atan2(q.s.dy, q.s.dx) : kind === 0 ? Math.floor(value*4)*Math.PI/2 + pick*.3 : value * 6.28, 0);
+        dummy.rotation.set(0, gap < 10 && kind === 0 ? Math.atan2(q.s.dy, q.s.dx) : kind === 0 ? Math.floor(value*4)*Math.PI/2 + pick*.3 : value * 6.28, 0);
         dummy.scale.set(1, 1, 1);
         if (kind === 0) {
           dummy.scale.y = size;
-          // 路肩边的草簇压扁成一条，不长到路面上。
-          if (gap < 6) dummy.scale.z = Math.min(1, Math.max(.10, (gap - .30)/(cardSpan(dense)*.5 + .25)));
+          // 局部 z 轴垂直路缘，正负号标记道路哪侧。根部可贴近砾肩，梢宽由逐根净距限制。
+          verge[k] = 20;
+          if (gap < 10) {
+            const sign = (py-q.y)*q.s.dx > (px-q.x)*q.s.dy ? -1 : 1;
+            verge[k] = gap*sign;
+            dummy.scale.z = Math.min(1, (gap + .25)/(cardSpan(dense)*.5));
+          }
         } else if (kind === 1) {
           cover[0] = (type === 4 ? .45 + .55*pick : .55 + .95*pick) * (lawn ? .45 : 1);
           cover[1] = (type === 4 ? 1 : 0) + (west ? .45 : .08);
@@ -591,9 +629,9 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
       const dr=right.constant+r.x*offset.x+r.z*offset.y, dl=left.constant+l.x*offset.x+l.z*offset.y;
       const db=bottom.constant+b.x*offset.x+b.z*offset.y, dt=top.constant+t.x*offset.x+t.z*offset.y;
       const df=far.constant+f.x*offset.x+f.z*offset.y, dn=near.constant+n.x*offset.x+n.z*offset.y;
-      const margin=3+(dense?1:2.5)*Math.max(0,1-u.grassLevel.value);
+      const margin=dense ? 4 : 10;
       const reach=u.reach.value+margin, high=u.tallReach.value+margin;
-      const inner=Math.max(0,u.innerBand.value.x-cardSpan(dense)*.6);
+      const inner=Math.max(0,u.innerBand.value.x-cardSpan(dense)*.72);
       const late2=(high-2)**2, now=u.seconds?.value ?? 0;
       const reuse=reuseMasks(frustum.planes,eye,offset,high+step);
       // 切档途中视距逐帧变化，直接做精确判断，不再构建下一帧就要作废的掩码。
@@ -611,7 +649,8 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
         const {mesh, entering, targets, visible, dirty, occupied, candidates, inside}=pool;
         const oldCount=mesh.count;
         let first=slots, last=-1, count=0, fadeFirst=slots, fadeLast=-1;
-        // 按世界格号的固定顺序提交，视锥内外的草格增删不会改变半透明叶片叠色。
+        // 以车所在格为中心分圈。同一圈保持固定顺序，车在格内移动无需重传实例。
+        bins.fill(-1);
         for (let word=0; word<words; word++) {
           let broad=0, fixed=0;
           for (let bits=reuse ? candidates[word] : occupied[word]; bits; bits&=bits-1) {
@@ -634,6 +673,19 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
               }
               if (gap<radius) continue;
             }
+            const dx = center[p] - ((cx+.5)*step-baseX), dz = center[p+2] - (baseY-(cy+.5)*step);
+            const ring = Math.min(side-1, Math.floor(Math.sqrt(dx*dx+dz*dz)/step));
+            next[slot]=bins[ring];
+            bins[ring]=slot;
+          }
+          if (build) {
+            candidates[word]=broad;
+            inside[word]=fixed;
+          }
+        }
+        for (let ring=0; ring<side; ring++) {
+          for (let slot=bins[ring]; slot>=0; slot=next[slot]) {
+            const p=slot*4;
             const dst=count++;
             if (dirty[slot] || dst>=oldCount || visible[dst]!==slot) {
               visible[dst]=slot;
@@ -646,7 +698,10 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
               copy4(targets.cover.array,to,pool.cover,src);
               copy4(targets.bed.array,to,pool.bed,src);
               copy4(targets.lift.array,to,pool.lift,src);
-              if(pool.edgeLift)copy4(targets.edgeLift.array,to,pool.edgeLift,src);
+              if (pool.edgeLift) {
+                copy4(targets.edgeLift.array,to,pool.edgeLift,src);
+                targets.verge.array[dst]=verge[slot];
+              }
               first=Math.min(first,dst);
               last=dst;
               dirty[slot]=0;
@@ -663,9 +718,9 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
               fadeLast=dst;
             }
           }
-          if (build) {
-            candidates[word]=broad;
-            inside[word]=fixed;
+          if (blades && pool===pools[0] && ring===5) {
+            blades.count=count;
+            blades.visible=count>0 && u.grassLevel.value>1 && !u.winter.value;
           }
         }
         mesh.count=count;
@@ -680,6 +735,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
       immediate=snap;
       if (!on) {
         if(root.visible){sequence++;cx=undefined;level=-1;}
+        if (blades) blades.visible=false;
         root.visible=false;
         return;
       }
@@ -717,13 +773,14 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
       }
       u.windPhase.value.set((.092*baseX-.047*baseY)%(Math.PI*2),(-.21*baseX-.16*baseY)%(Math.PI*2));
       if(dense)u.innerBand.value.set(.15,.5);
-      else u.innerBand.value.set(atDetail(amount,5,7,14),atDetail(amount,10,14,25));
-      u.thick.value = atDetail(amount,.1,.5,1);
+      else u.innerBand.value.set(atDetail(amount,5,7,20),atDetail(amount,10,14,37));
+      u.spring.value = +(climate.season?.() === 'spring');
       u.eye.value.set(x - baseX, baseY - y);
       u.offset.value.set(baseX - ox, oy - baseY);
       u.worldOrigin.value.set(ox, oy);
-      u.reach.value = dense ? atDetail(amount,12,17,28) : atDetail(amount,36,54,72);
-      u.tallReach.value = dense ? u.reach.value : atDetail(amount,36,54,96);
+      u.reach.value = dense ? atDetail(amount,12,17,40) : atDetail(amount,36,64,158);
+      if (dense) kinds[1][1].uniforms.reach.value = atDetail(amount,12,17,28);
+      u.tallReach.value = dense ? u.reach.value : atDetail(amount,40,76,200);
       if (!jumped && windowTier < level) {
         const limit = (u.tallReach.value + step * 2.5) ** 2;
         for (let i = 0; i < slots; i++) {
