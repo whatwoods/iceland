@@ -1120,7 +1120,7 @@ async function startGame() {
         const warm = new T.Scene();
         warm.fog = scene.fog;
         warm.add(light.clone(), ambient.clone());
-        warm.add(sites.vik, sites.harpa);
+        warm.add(sites.vik, sites.harpa, sites.church);
         for (const [material, geometry] of warmMeshes) {
           const sample = new T.InstancedMesh(geometry, material, 1);
           sample.frustumCulled = false;

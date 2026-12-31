@@ -165,7 +165,7 @@ function siteMaterial(env) {
         return;
       }
       float sunshine=localSunlight(p);
-      #ifndef HARPA
+      #if !defined(HARPA) && !defined(HALLGRIM)
       if(st.z>74.5&&st.z<77.5){
         // 黑瀑布的落叶与挂苔沿着枝头打散，溪岸的细枝保留到冬季。
         if(st.z<76.5){
@@ -844,6 +844,12 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
   });
   const harpa = new T.Mesh(vik.geometry, hall);
   harpa.frustumCulled = false;
+  // 教堂广场几乎铺满近景，4× MSAA 下不能携带瀑布和水潭分支。
+  const church = new T.Mesh(vik.geometry, new T.ShaderMaterial({
+    uniforms: material.uniforms, vertexShader: material.vertexShader, vertexColors: true, side: T.DoubleSide,
+    fragmentShader: '#define HALLGRIM\n' + material.fragmentShader,
+  }));
+  church.frustumCulled = false;
   const columns = reliefMaterial(material, hexagonsGLSL);
   const fell = reliefMaterial(material, fellGLSL);
   const { lakeMirror, mirrorMatrix, mirrorValid, mirrorHeight, reflecting } = land;
@@ -888,7 +894,7 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
   materials.add(warm, warmWater);
   root.add(materials);
   return {
-    materials, vik, harpa,
+    materials, vik, harpa, church,
     get pending() {
       return pending;
     },
@@ -953,7 +959,8 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
                   slot.paint = new T.ShaderMaterial({
                     uniforms: { ...material.uniforms, bakedFace: { value: bake } },
                     vertexShader: material.vertexShader,
-                    fragmentShader: s.id === 'vikurkirkja' ? vik.material.fragmentShader : material.fragmentShader,
+                    fragmentShader: s.id === 'vikurkirkja' ? vik.material.fragmentShader :
+                      s.id === 'hallgrimskirkja' ? church.material.fragmentShader : material.fragmentShader,
                     side: T.DoubleSide,
                     vertexColors: true,
                   });
