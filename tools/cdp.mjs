@@ -70,6 +70,7 @@ export async function withBrowser(run) {
     );
   if (!software && process.platform === 'darwin' && process.env.CHROME_BIN?.endsWith('/chrome-headless-shell'))
     args.push('--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=metal', '--mute-audio');
+  if (process.env.CHROME_ARGS) args.push(...process.env.CHROME_ARGS.split(' '));
   const chrome = port ? null : spawn(
     process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
     [...args, 'about:blank'],

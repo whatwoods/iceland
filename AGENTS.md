@@ -33,7 +33,7 @@
 - 赛前镜头只在 `game.start(e, 直达, 重来, true)` 时放；`?event` 和测试直接倒数。测首页用 `?home`，否则新存档会先放开场。
 - 截图看画面用 `tools/look.mjs`（容器里是软件渲染，帧时不作数）。
 - 验收测量：`pnpm exec vite preview --port 5352`，再 `WAIT=8000 node tools/cdp.mjs "http://localhost:5352/?auto&quality=精致[&at=lat,lon,heading]" tools/realtime.js`，过滤掉 three 警告再看。5356 的 vite preview 只听 [::1]，脚本设 `LONGROAD_HOST=localhost`；5351 常被占，用 `LONGROAD_PORT=5354`。
-- Astra 的沙箱里 Chrome 起不了 Metal，M3 实测由我跑。Astra 改代码时开发页会不停刷新，测试改用 `vite build --mode m3 --outDir <scratch>` 加静态服务器。
+- 本机真 GPU 拍图、量不限帧的帧时用 `tools/gpu-look.mjs`（机位表 `tools/gpu-views.json`，全机一把锁）；codex 关沙箱后能直接用。改代码时开发页会不停刷新，测试改用 `vite build --mode m3 --outDir <scratch>` 加静态服务器。
 - Astra 曾把外壳和音乐从发行包排除，验收时检查。外壳要静态 import（动态 import 在 iife 输出下会出 EMPTY_IMPORT_META）。
 - 执行方的「数量清单」会交齐但质感不够：任务书要写清每个英雄地标的画面标准，并要求近景人眼截图。
 - `src/core/` 是驾驶内核的拷贝，不在这里改；版本见 `src/core/VERSION`。接法在 `src/drive/`：`motion.js` 包一层，`specs.js` 是当前车库的规格，`surfaces.js` 是路面，`solids.js` 是碰撞体。手感和音量数字只由用户真机定。
