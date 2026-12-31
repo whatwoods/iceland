@@ -192,7 +192,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       // 封层保留骨料的原始色差。街道和路口没有连续里程，避免每一段都判作新铺。
       if(!graded)fresh=0.;
       vec3 asphalt=mix(vec3(.343),tar.rgb,.92-.16*fresh)+.102*(h-.5)*close;
-      asphalt*=vec3(.929,.906,.865)*(1.018+.17*(repair-.5)+.12*(shoulder-.5)-.154*fresh);
+      asphalt*=vec3(.925,.935,.925)*(1.018+.17*(repair-.5)+.12*(shoulder-.5)-.154*fresh);
       asphalt*=1.+wear*(.067*(streak.r-.5)+.038*(streak.a-.5))+.043*polish;
       // 浅色石英只在露出的尖端闪光，随像素覆盖衰减。
       float glint=smoothstep(.627,.815,h+.42*grain)*close;
