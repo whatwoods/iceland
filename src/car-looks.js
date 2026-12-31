@@ -41,7 +41,7 @@ export function carMaterial(part, { color = 0xffffff, finish = 0, opacity = .5, 
           float tube=1.-smoothstep(.004,.012+fwidth(edge),abs(edge));
           core*=lampP0.y>1. ? 1. : .06+1.48*tube;
         ` : ''}
-        outgoingLight*=vec3(1.,3.,1.)*(.012+.16*lampNight+brakeLamp*1.18)*core;
+        outgoingLight*=vec3(1.,3.,1.)*(.072+.16*lampNight+brakeLamp*1.18)*core;
         #include <opaque_fragment>`);
     };
     m.customProgramCacheKey = () => id === 'D' ? 'jimny-brake' : 'car-brake';

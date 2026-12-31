@@ -32,9 +32,12 @@ vec2 trimFinish(vec3 p,float ny,float polish){
     float cover=1.-smoothstep(.64,.68,r);
     float shoulder=smoothstep(.80,.97,r);
     float seal=1.-smoothstep(.005,.038+pixel,abs(r-.68));
-    return vec2((.38+.58*cover+.28*shoulder)*(1.-.60*seal),mix(.055,.46,cover));
+    float lip=1.-smoothstep(.004,.022+pixel,abs(r-.60));
+    float seam=cover*(1.-smoothstep(.002,.006+pixel*.2,abs(d.y)));
+    float shade=(.33+.40*cover+.24*shoulder)*(1.-.62*seal-.48*seam-.46*lip);
+    return vec2(shade,mix(.055,.46,cover)*(1.-.67*seam));
   }
-  return vec2(1.,mix(polish,.59,roof));
+  return vec2(1.-.64*roof,mix(polish,.57,roof));
 }`;
 
 // 外观。怎么动在 Motion。
@@ -127,7 +130,7 @@ export class Vehicle extends Motion {
             float grazing=pow(1.-clamp(dot(view,normal),0.,1.),3.);
             ${glass ? `
               float rearPane=smoothstep(.65,1.38,-panel.z);
-              float reflection=.12+.69*grazing;
+              float reflection=.135+.67*grazing;
               diffuseColor.a=mix(.89*glassOpacity,.98,clamp(.16*rearPane+.98*grazing,0.,1.));
               outgoingLight=mix(vec3(.006,.016,.024)*(.25+.75*daylight),env,reflection/diffuseColor.a);
               outgoingLight+=reflectedLight.directSpecular*.45;
@@ -158,10 +161,12 @@ export class Vehicle extends Motion {
               float bounce=smoothstep(.13,1.,panel.y/eyeHeight);
               float openSky=smoothstep(-.5,.22,worldNormal.y)*(1.-tunnel.x);
               outgoingLight*=.64+.36*bounce;
+              outgoingLight-=.24*reflectedLight.directDiffuse;
               outgoingLight+=env*fresnel*(1.+.22*wetBody);
               outgoingLight+=openSky*(reflectedLight.indirectDiffuse*(.12+.76*bounce)
                 +diffuseColor.rgb*fillTint*metalnessFactor*(.14+.22*bounce)*daylight);` : lens ? `
               float redLens=step(.12,diffuseColor.r-2.*diffuseColor.g);
+              outgoingLight*=1.-.44*redLens;
               float rib=.5+.5*cos(panel.x*410.)*(1.-smoothstep(.9,3.,fwidth(panel.x)*410.));
               outgoingLight+=diffuseColor.rgb*redLens*(.07+.13*rib)*daylight;
               float reflection=.065+.6*grazing;
@@ -173,8 +178,12 @@ export class Vehicle extends Motion {
               outgoingLight=outgoingLight*trim.x+env*spec*mix(trim.y,1.,.28*wetBody);
               outgoingLight+=metalnessFactor*diffuseColor.rgb*fillTint*.18*daylight*(1.-tunnel.x);
               if(spareWheel.w>0. && panel.x<-.50 && panel.z< -1.48 && panel.y>.65 && panel.y<1.18){
-                float hinge=smoothstep(.51,.55,-panel.x);
-                outgoingLight+=hinge*vec3(.027,.03,.034)*(.36+.64*worldNormal.y*worldNormal.y)*daylight;
+                vec2 center=panel.y>1. ? vec2(-.543,1.134) : vec2(-.552,.741);
+                vec2 q=panel.xy-center;
+                float edge=length(max(abs(q)-vec2(.022,.021),0.));
+                float cap=1.-smoothstep(.011,.021,edge);
+                float bevel=cap*smoothstep(.005,.016,edge)*smoothstep(.0,.016,q.y);
+                outgoingLight+=vec3(.024,.026,.030)*(.35*cap+bevel)*daylight*(1.-tunnel.x);
               }`}
             // 水和泥痕以轮胎为起点沿车侧向后抛，纹理锁定车身。干净时直接跳过。
             if(dirt>.002||wetBody>.002){
