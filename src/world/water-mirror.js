@@ -6,7 +6,8 @@ import { inHarbour } from './harbours.js';
 import { tideFlat } from './stokksnes.js';
 
 export function waterMirror(renderer, scene, land, geo) {
-  const target = new T.WebGLRenderTarget(1, 1, { type: sceneColorType(renderer) });
+  const target = new T.WebGLRenderTarget(1, 1, { type: sceneColorType(renderer),
+    generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter });
   const eye = new T.PerspectiveCamera(), dir = new T.Vector3();
   const plane = new T.Plane(), clip = new T.Vector4(), corner = new T.Vector4();
   const u = land.uniforms;
