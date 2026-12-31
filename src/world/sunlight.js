@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { sceneColorType } from '../render/scene-color.js';
 import { baseHeightGLSL, detailInner, detailOuter } from './grid.js';
 import { fineGLSL } from './fine-relief.js';
 import { cloudOcclusionGLSL } from './climate.js';
@@ -40,11 +41,11 @@ float localSunlight(vec3 world){
 
 export function createSunlight(renderer, geo, climate) {
   const u = climate.u;
-  const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
+  const type = sceneColorType(renderer);
   // z 的绝对值仍是网格缩放。负号通知所有共用材质走 RGBA8 的手动插值。
-  const scale = (half ? 1 : -1) / span;
+  const scale = (type === T.HalfFloatType ? 1 : -1) / span;
   const target = new T.WebGLRenderTarget(size, size, {
-    type: half ? T.HalfFloatType : T.UnsignedByteType,
+    type,
     minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false,
   });
   const grid = new T.Vector4(0, 0, scale, 0);

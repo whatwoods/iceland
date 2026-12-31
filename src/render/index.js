@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { curveGLSL, linearOutput } from './scene-color.js';
+import { curveGLSL, linearOutput, sceneColorType } from './scene-color.js';
 import { lookTable } from './looks.js';
 import { ditherPhase } from '../world/camera-fade.js';
 
@@ -138,14 +138,17 @@ void main(){vec2 d=(at.xy-vUv)*.062;vec3 c=vec3(0.);float k=1.;vec2 p=vUv+d*nois
 for(int i=0;i<12;i++){c+=textureLod(t,p,0.).rgb*k;p+=d;k*=.90;}
 gl_FragColor=vec4(c*at.z,1.);}`;
 const FINAL = CLEAN + `varying vec2 vUv;uniform sampler2D tScene,tBloom,tEye;uniform highp sampler3D tLook;
-uniform vec4 uK;uniform vec2 uTexel;uniform float uSharp,uTime,uAspect;
+uniform vec4 uK;uniform float uSharp,uTime,uAspect;
 ${curveGLSL}
 float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 void main(){
-  vec3 c=clean(textureLod(tScene,vUv,0.).rgb);
+  // TAA 已重建到画布尺寸，关闭 TAA 时场景本身就和画布等大。
+  ivec2 p=ivec2(gl_FragCoord.xy);
+  vec3 c=clean(texelFetch(tScene,p,0).rgb);
   if(uSharp>0.){
-    vec3 n=(textureLod(tScene,vUv+vec2(uTexel.x,0.),0.).rgb+textureLod(tScene,vUv-vec2(uTexel.x,0.),0.).rgb
-      +textureLod(tScene,vUv+vec2(0.,uTexel.y),0.).rgb+textureLod(tScene,vUv-vec2(0.,uTexel.y),0.).rgb)*.25;
+    ivec2 hiP=min(p+1,textureSize(tScene,0)-1),loP=max(p-1,ivec2(0));
+    vec3 n=(texelFetch(tScene,ivec2(hiP.x,p.y),0).rgb+texelFetch(tScene,ivec2(loP.x,p.y),0).rgb
+      +texelFetch(tScene,ivec2(p.x,hiP.y),0).rgb+texelFetch(tScene,ivec2(p.x,loP.y),0).rgb)*.25;
     c*=mix(vec3(1.),clamp((c+.02)/(n+.02),vec3(.7),vec3(1.4)),uSharp);
   }
   c+=textureLod(tBloom,vUv,0.).rgb*uK.y;
@@ -161,8 +164,9 @@ void main(){
 
 export function createPost(renderer) {
   const gl = renderer.getContext();
-  const float = renderer.extensions.has('EXT_color_buffer_float'), half = float || renderer.extensions.has('EXT_color_buffer_half_float');
-  const wide = { type: T.HalfFloatType, generateMipmaps: false };
+  const float = renderer.extensions.has('EXT_color_buffer_float'), type = sceneColorType(renderer);
+  const half = type === T.HalfFloatType;
+  const wide = { type, generateMipmaps: false };
   const packed = float ? { format: T.RGBFormat, type: T.UnsignedInt101111Type, depthBuffer: false } : { ...wide, depthBuffer: false };
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2)), flat = new T.Camera();
   quad.frustumCulled = false;
@@ -175,7 +179,7 @@ export function createPost(renderer) {
   const down = mat(DOWN, { t: null, e: new T.Vector2(), th: 0 });
   const up = mat(UP, { t: null, e: new T.Vector2(), k: .8 }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor });
   const rays = mat(RAYS, { t: null, at: new T.Vector3() }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor }), glare = new T.Vector4();
-  const final = mat(FINAL, { tScene: null, tBloom: null, tEye: null, tLook: lookTable(), uK: new T.Vector4(1.12, .09, .115, .006), uTexel: new T.Vector2(), uSharp: 0, uTime: 0, uAspect: 1 });
+  const final = mat(FINAL, { tScene: null, tBloom: null, tEye: null, tLook: lookTable(), uK: new T.Vector4(1.12, .09, .115, .006), uSharp: 0, uTime: 0, uAspect: 1 });
   let main = null, a, b, shade = null, chain = [], tier = { taa: false, samples: 0, bloom: 0 }, w = 0, h = 0;
   const meter = new T.WebGLRenderTarget(64, 64, { ...wide, depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter });
   const one = { ...wide, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter };
@@ -224,11 +228,17 @@ export function createPost(renderer) {
     if (main && width === w && height === h && (!tier.taa || (a.width === nw && a.height === nh))) return;
     release(); w = width; h = height; frame = 0;
     main = new T.WebGLRenderTarget(w, h, { ...wide, samples: tier.samples, resolveDepthBuffer: tier.taa, depthTexture: tier.taa ? new T.DepthTexture(w, h) : null });
-    if (tier.taa) { a = new T.WebGLRenderTarget(nw, nh, { ...wide, depthBuffer: false }); b = a.clone(); shade = new T.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { ...wide, format: T.RGFormat, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter }); }
+    if (tier.taa) {
+      // 当前帧只读像素中心，重投影的历史图仍需双线性过滤。
+      main.texture.minFilter = main.texture.magFilter = T.NearestFilter;
+      a = new T.WebGLRenderTarget(nw, nh, { ...wide, depthBuffer: false });
+      b = a.clone();
+      shade = new T.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { ...wide, format: T.RGFormat, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter });
+    }
     for (let i = 0, x = w, y = h; i < tier.bloom; i++) { x = Math.max(2, x >> 1); y = Math.max(2, y >> 1); chain.push(new T.WebGLRenderTarget(x, y, packed)); }
     taa.uniforms.uTexel.value.set(1 / w, 1 / h);
     taa.uniforms.uOutputTexel.value.set(1 / nw, 1 / nh);
-    final.uniforms.uTexel.value.set(1 / nw, 1 / nh); final.uniforms.uAspect.value = nw / nh;
+    final.uniforms.uAspect.value = nw / nh;
   }
   return {
     supported: half, info: { calls: 0, triangles: 0 },

@@ -218,10 +218,13 @@ export function buildingMaterial(climate, maps) {
           vec4 streak=texture2D(field,p*vec2(.55,.045)+vec2(seed*3.,seed));
           vec4 grit=texture2D(field,p*1.3+seed);
           vec3 paint=diffuseColor.rgb;
-          float below=1.-smoothstep(-aa,aa,p.y), foot=p.y+building.w*step(p.y,-.02);
-          vec3 wall=cladding(skin,p,paint,seed,dormer?2.:max(p.y,0.),wear,streak,grit,wetness,wallTilt);
-          float grain=.45+.35*wear.r;
           bool plate=skin==1.||skin==4.;
+          // 抹灰住宅的勒脚和外墙同为砂浆，换底色后只算一次纹理和雨痕。
+          float cap=home&&building.w>0.?.19:0., below=1.-smoothstep(cap-aa,cap+aa,p.y);
+          vec3 base=home?mix(vec3(.153,.154,.145),paint,.10):mix(vec3(.30,.295,.27),paint,plate&&!shed?.45:.12);
+          float foot=p.y+building.w;
+          float plaster=skin==1.?below:0.;
+          vec3 wall=cladding(skin,p,mix(paint,base,plaster),seed,mix(dormer?2.:max(p.y,0.),foot,plaster),wear,streak,grit,wetness,wallTilt);
           if(plate&&(apartment||publicFront)){
             float slab=ruled(p.y+.10,story,.030);
             wall*=1.-.13*slab;
@@ -246,15 +249,17 @@ export function buildingMaterial(climate, maps) {
           wall=mix(wall,trim*.92,corner*float(boarded));
           wallTilt*=1.-corner*float(boarded);
           // 石基：抹过灰的混凝土，老屋的地下室露半扇窗。
-          vec2 rough;
-          vec3 plinth=cladding(1.,p,mix(vec3(.30,.295,.27),paint,plate&&!shed?.45:.12),seed,foot,wear,streak,grit,wetness,rough);
-          float ledge=boarded?1.-smoothstep(-aa,aa,abs(p.y+.035)-.035):0.;
-          wall=mix(wall,plinth,below);wallTilt=mix(wallTilt,rough,below);
-          wall=mix(wall,trim*.80,ledge*(1.-below*.0));
-          wall*=1.-.34*exp(min(p.y,0.)*9.)*below*float(boarded);
+          if(skin!=1.){
+            vec2 rough;
+            vec3 plinth=cladding(1.,p,base,seed,foot,wear,streak,grit,wetness,rough);
+            wall=mix(wall,plinth,below);wallTilt=mix(wallTilt,rough,below);
+          }
+          float ledge=1.-smoothstep(-aa,aa,abs(p.y-cap+.035)-.035);
+          if(boarded)wall=mix(wall,trim*.80,ledge);
+          wall*=1.-.34*exp(min(p.y-cap,0.)*9.)*below*float(boarded||home);
           if(below>.5&&building.w>.86&&(type==1.||type==11.||type==12.)){
             vec2 cellar=vec2(mod(p.x+.5*width,3.1)-1.55,p.y+.40);
-            float room0=step(1.2,width*.5-abs(p.x));
+            float room0=step(1.2,width*.5-abs(p.x))*float(!front||abs(u)>1.27);
             float frame0=boxCover(cellar,vec2(.40,.20),aa)*room0,pane0=boxCover(cellar,vec2(.345,.145),aa)*room0;
             wall=mix(wall,trim*.8,frame0);wall=mix(wall,vec3(.020,.024,.024),pane0);
             wallTilt*=1.-frame0;
@@ -303,10 +308,13 @@ export function buildingMaterial(climate, maps) {
           float blind=smoothstep(blindLevel-.016,blindLevel+.016,room.y)*step(.66,family)*float(!shed&&!greenhouse&&!display);
           float curtain=smoothstep(.53+.29*family,.79+.12*family,abs(room.x+.08*sin(2.6*room.y+seed*6.)))
             *step(.42,fract(family*9.3))*float(!publicFront&&!shed&&!greenhouse);
-          vec2 cloth=.5+.5*clamp((inner-.10*sight)/max(hole,vec2(.12)),vec2(-1),vec2(1));
-          vec3 clothScan=textureGrad(clapboard,vec2(.163,.676)+cloth*vec2(.160,.192),dFdx(inner)*.09,dFdy(inner)*.09).rgb;
           vec3 deep=roomColor;
-          roomColor=mix(roomColor,(vec3(.18,.17,.14)+clothScan*.93)*(.79+.21*cos(room.x*17.)),curtain);
+          vec2 clothX=dFdx(inner)*.09,clothY=dFdy(inner)*.09;
+          if(curtain*pane>0.){
+            vec2 cloth=.5+.5*clamp((inner-.10*sight)/max(hole,vec2(.12)),vec2(-1),vec2(1));
+            vec3 clothScan=textureGrad(clapboard,vec2(.163,.676)+cloth*vec2(.160,.192),clothX,clothY).rgb;
+            roomColor=mix(roomColor,(vec3(.18,.17,.14)+clothScan*.93)*(.79+.21*cos(room.x*17.)),curtain);
+          }
           roomColor=mix(roomColor,mix(vec3(.25,.245,.215),vec3(.47,.45,.39),family)*(1.-.25*ruled(inner.y,.065,.019)),blind);
           if(greenhouse){
             vec2 bench=inner-sight*.73;
@@ -379,7 +387,7 @@ export function buildingMaterial(climate, maps) {
           if(front){
             vec2 doorPoint=vec2(u,p.y-entryHeight*.5);
             vec2 doorSize=vec2(entryWidth,entryHeight)*.5;
-            float casingD=boxCover(doorPoint,doorSize+vec2(.069,.052),aa);
+            float casingD=boxCover(doorPoint,doorSize+(home?vec2(.138,.116):vec2(.069,.052)),aa);
             float door=boxCover(doorPoint,doorSize-vec2(.014,.014),aa);
             // 左右窗列以门为轴镜像，门本身必须保留同一个视差方向。
             vec2 doorSight=sight, doorSun=toSun;
@@ -406,15 +414,20 @@ export function buildingMaterial(climate, maps) {
                 finish=mix(finish,vec3(.079,.103,.107)*(.90+.27*wear.a),light);
               }
             }else{
-              vec2 leafUV=clamp(.5+.5*innerDoor/doorSize,0.,1.);
-              vec3 timber=textureGrad(clapboard,vec2(.167,.045)+vec2(.158,.36)*leafUV,
-                vec2(.079,.18)*dFdx(innerDoor)/doorSize,vec2(.079,.18)*dFdy(innerDoor)/doorSize).rgb;
-              if(!publicFront&&!greenhouse)finish=mix(finish,vec3(.040,.026,.018)+timber*1.42,.63);
+              vec2 leafX=dFdx(innerDoor), leafY=dFdy(innerDoor);
+              if(!publicFront&&!greenhouse&&leaf>0.){
+                vec2 leafUV=clamp(.5+.5*innerDoor/doorSize,0.,1.);
+                vec3 timber=textureGrad(clapboard,vec2(.167,.045)+vec2(.158,.36)*leafUV,
+                  vec2(.079,.18)*leafX/doorSize,vec2(.079,.18)*leafY/doorSize).rgb;
+                vec3 stain=seed<.33?vec3(.027,.072,.074):seed<.66?vec3(.164,.041,.026):vec3(.087,.055,.030);
+                finish=stain*(.73+1.9*timber);
+              }
               float panel=boxCover(innerDoor+vec2(0.,.40),vec2(entryWidth*.33,entryHeight*.15),aa);
               finish*=1.-.16*panel;
             }
             float doorPanel=boxCover(innerDoor+vec2(0.,entryHeight*.25),vec2(entryWidth*.32,entryHeight*.12),aa);
             finish*=1.-doorPanel*.18*float(!shed);
+            if(home)wall*=1.-.36*boxCover(doorPoint,doorSize+vec2(.23,.20),aa+.04);
             wall=mix(wall,trim,casingD);wall=mix(wall,trim*.32,door);wall=mix(wall,finish,leaf);
             wallTilt*=1.-casingD;sunlight*=mix(1.,boxCover(innerDoor+doorSun*.095,doorSize,aa+.01),door);
             vec2 lightSize=(publicFront||greenhouse)?doorSize*vec2(.83,.78):vec2(entryWidth*.29,entryHeight*.15);

@@ -3,6 +3,28 @@ import { rainbowPaving } from './plaza-contact.js';
 import { project, convergence } from './projection.js';
 import { arcFrame, roadArcs } from './road-arc.js';
 import { junctionClearance } from './road-junction.js';
+import yards from '../generated/landuse.js';
+
+// 车行路网没有收录的院口，在地面着色使用的三米格内找步道或车库硬地。
+export function yardAccess(cells, x, y, nx, ny) {
+  if (!cells) return 0;
+  const step = yards.step;
+  let offset = 0;
+  for (const [west, south, width, height] of yards.areas) {
+    const u = (x - west) / step, v = (y - south) / step;
+    if (u >= 0 && v >= 0 && u < width && v < height) {
+      for (let out = step; out <= 15; out += step / 2) {
+        const i = Math.round(u + out * nx / step), j = Math.round(v + out * ny / step);
+        if (i < 0 || i >= width || j < 0 || j >= height) break;
+        const packed = cells[offset + ((j * width + i) >> 2)];
+        if ((packed >> (2 * (i & 3))) & 2) return out;
+      }
+      break;
+    }
+    offset += width * height / 4;
+  }
+  return 0;
+}
 
 const rainbow = [0xc4343a, 0xe0782a, 0xe8c63a, 0x3f9a58, 0x3276b8, 0x74489a];
 const [rx, ry] = project(64.14405, -21.92985);

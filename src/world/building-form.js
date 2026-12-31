@@ -1,6 +1,6 @@
 import { district, finish, roofs } from './building-style.js';
 import { houses, nearbyBuildingCount } from './settlement-data.js';
-import { shopFront, shopDetail } from './streets.js';
+import { shopFront, shopDetail, yardAccess } from './streets.js';
 import { junctionClearance } from './road-junction.js';
 import { raced } from './rocks.js';
 
@@ -61,14 +61,11 @@ function hayBales(px, py, w, d, a, ctx) {
   return 14;
 }
 
-function plotLevel(ctx, x, y, w, d, cos, sin, distance) {
+function plotLevel(ctx, x, y, w, d, cos, sin, orient) {
   const key = x + y * 1048576;
   let plot = ctx.plots.get(key);
   if (plot) return plot;
-  const street =
-    distance < (ctx.tier ? 390 : 238)
-      ? ctx.ground.roads.nearest(x, y, Math.max(36, Math.min(85, Math.max(w, d) * 0.72 + 12)))
-      : null;
+  const street = orient ? ctx.ground.roads.nearest(x, y, Math.max(36, Math.min(85, Math.max(w, d) * 0.72 + 12))) : null;
   const center = ctx.ground.height(x, y);
   let z = center;
   if (street) {
@@ -175,10 +172,12 @@ export function drawBuilding(row, ctx, kindOnly = false) {
     rs = Math.sin(roofAngle);
   const tint = look.wall, coat = look.roof + 16 * look.clad + 128 * look.trim + 256 * Number(home && seed % 5 < 2 && kind !== 15);
 
-  const plot = plotLevel(ctx, parentX, parentY, parentW, parentD, cos, sin, distance);
+  // 门窗朝向沿用临街查询范围，不能在门廊移出近景时翻面。
+  const orient = distance < (tier ? 390 : 238);
+  const plot = plotLevel(ctx, parentX, parentY, parentW, parentD, cos, sin, orient);
   const street = primary ? plot.street : null;
   let front = width >= depth ? (seed % 2 ? 0 : 2) : seed % 2 ? 1 : 3;
-  let normalDistance = 0;
+  let normalDistance = 0, garden = false, path = 0;
   if (street) {
     const dx = street.x - px,
       dy = street.y - py,
@@ -186,6 +185,21 @@ export function drawBuilding(row, ctx, kindOnly = false) {
       v = dx * sin - dy * cos;
     front = Math.abs(u / width) > Math.abs(v / depth) ? (u > 0 ? 1 : 3) : v > 0 ? 0 : 2;
     normalDistance = Math.abs(front % 2 ? u : v);
+  } else if (orient && !splitWing && kind === 1 && (where === 'town' || where === 'suburb')) {
+    // 路网之外的独栋沿长墙找门位。优先朝向已有铺地，坡上被埋住的门换到另一边。
+    const lateral = depth > width;
+    for (const side of [front, (front + 2) % 4]) {
+      const sign = side < 2 ? 1 : -1;
+      const nx = sign * (lateral ? cos : sin), ny = sign * (lateral ? sin : -cos);
+      const x = px + nx * span / 2, y = py + ny * span / 2;
+      const rise = plot.z + .22 - ground.height(x + nx, y + ny);
+      if (rise < .11 || rise > .84) continue;
+      const access = yardAccess(ground.geo.townLand, x, y, nx, ny);
+      if (garden && (!access || (path && path <= access))) continue;
+      garden = true;
+      path = access;
+      front = side;
+    }
   }
   // 老木屋坐在半层高的石基上，门前有踏步；临街贴路的放不下踏步，不抬。
   const raised = where === 'old' && home && !splitWing &&
@@ -532,15 +546,22 @@ export function drawBuilding(row, ctx, kindOnly = false) {
       ctx.street?.push({ x, y, r: .045, bottom: h - .1, top: h + 7.3, material: 'rail' });
     add('box', x, y, h + 7.36, 0.17, 0.13, 0.17, a, 0xb79a4a);
   }
-  if (!street || (!near && (!tier || distance > 220)) || ![1, 2, 3, 4, 5, 6, 11, 12].includes(kind)) return kind;
-  const clearance = normalDistance - halfLength - street.s.half;
-  if (clearance < 1.65) return kind;
+  if (!street && (!near || !garden)) return kind;
+  if ((!near && (!tier || distance > 220)) || ![1, 2, 3, 4, 5, 6, 11, 12].includes(kind)) return kind;
+  const clearance = street ? normalDistance - halfLength - street.s.half : path;
+  if (street && clearance < 1.65) return kind;
   const nx = sign * (lateral ? cos : sin),
     ny = sign * (lateral ? sin : -cos);
   const tx = lateral ? sin : cos,
     ty = lateral ? -cos : sin;
+  let put = add;
+  function beginYard() {
+    const parts = [];
+    ctx.yard.push(parts);
+    put = (...args) => parts.push(args);
+  }
   function frontage(offset, out, h, w, hgt, d, tint) {
-    return add(
+    return put(
       'box',
       px + nx * (halfLength + out) + tx * offset,
       py + ny * (halfLength + out) + ty * offset,
@@ -589,27 +610,34 @@ export function drawBuilding(row, ctx, kindOnly = false) {
     if (material === 'concrete') ctx.street?.push({ x, y, w: lateral ? d : w, d: lateral ? w : d, a, bottom: groundY, top });
     else ctx.street?.push({ x, y, r: w / 2, bottom: groundY, top, material });
   }
-  // 老城区临街住宅常有深前院。沿门廊法线探到同一条街的人行道，
-  // 若前面隔了另一户、陡坡或路口，就不把便道铺过去。
-  function frontWalk(start) {
-    if (!near || !tier || where !== 'old' || kind !== 1 || !street.s.edge.street ||
-        clearance < 6 || clearance > 17 || splitWing) return 0;
-    const cosine = normalDistance / street.d;
-    if (cosine < .93) return 0;
-    const width = 1.38;
-    const end = (street.d - street.s.half - 1.42) / cosine - halfLength;
-    if (end - start < 1.5 || !offRoad(0, end, width)) return 0;
+  function clearYard(end, width) {
+    if (!offRoad(0, end, width)) return false;
     const x = px + nx * halfLength, y = py + ny * halfLength;
-    const target = ground.contact(x + nx * end, y + ny * end);
-    if (!target.sidewalk || target.nearest.s.edge !== street.s.edge) return 0;
     for (const b of houses(x + nx * end * .5, y + ny * end * .5, 20)) {
       if (b === row) continue;
       const u = b[0] - x, v = b[1] - y;
       const along = u * nx + v * ny, across = Math.abs(u * tx + v * ty);
       const r = Math.hypot(b[2], b[3]) * .46;
-      if (along > 0 && along - r < end && across < r + width * .5) return 0;
+      if (along > 0 && along - r < end && across < r + width * .5) return false;
     }
-    const curb = target.h - floorAt(0, end);
+    return true;
+  }
+  // 沿门廊法线接到人行道或院口硬地。隔了另一户、陡坡或路口就不铺。
+  function frontWalk(start) {
+    if (!near || !tier || kind !== 1 || splitWing) return 0;
+    let end = path;
+    if (street) {
+      if (!street.s.edge.street || clearance < 6 || clearance > 17) return 0;
+      const cosine = normalDistance / street.d;
+      if (cosine < .93) return 0;
+      end = (street.d - street.s.half - 1.42) / cosine - halfLength;
+    }
+    const width = 1.38;
+    if (end - start < 1.5 || !clearYard(end, width)) return 0;
+    const x = px + nx * halfLength, y = py + ny * halfLength;
+    const target = ground.contact(x + nx * end, y + ny * end);
+    if (street && (!target.sidewalk || target.nearest.s.edge !== street.s.edge)) return 0;
+    const curb = street ? target.h - floorAt(0, end) : 0;
     if (curb < -.09 || curb > .60) return 0;
     const steps = clamp(Math.round(curb / .16), 0, 3);
     const run = end - .32 * steps - start;
@@ -618,7 +646,7 @@ export function drawBuilding(row, ctx, kindOnly = false) {
     const levels = [floorAt(0, start) + .035];
     for (let i = 1; i <= count; i++) {
       const x = start + stride * i;
-      const h = i === count ? target.h - steps * .16 : floorAt(0, x) + .035;
+      const h = i === count && street ? target.h - steps * .16 : floorAt(0, x) + .035;
       if (Math.abs(h - levels[i - 1]) > .20 * stride) return 0;
       for (const side of [-.5, .5]) {
         const gap = h - floorAt(width * side, x);
@@ -626,16 +654,36 @@ export function drawBuilding(row, ctx, kindOnly = false) {
       }
       levels.push(h);
     }
-    for (let i = 0; i < count; i++) {
-      const rise = levels[i + 1] - levels[i], angle = Math.atan2(rise, stride);
-      const center = start + (i + .5) * stride + .12 * Math.sin(angle);
-      add('box', x + nx * center, y + ny * center, (levels[i] + levels[i + 1]) / 2 - .12 * Math.cos(angle),
-        width, .24, Math.hypot(stride, rise) - .018, -Math.atan2(nx, ny),
+    if (street && where !== 'old') beginYard();
+    for (let i = 0; i < count;) {
+      // 平顺地段连铺，几何分段只留在实际变坡处。
+      let j = i + 1;
+      if (where !== 'old' && j < count && Math.abs(levels[j] - (levels[i] + levels[j + 1]) * .5) < .023) j++;
+      const span = (j - i) * stride;
+      const rise = levels[j] - levels[i], angle = Math.atan2(rise, span);
+      const center = start + (i + j) * .5 * stride + .12 * Math.sin(angle);
+      put('box', x + nx * center, y + ny * center, (levels[i] + levels[j]) / 2 - .12 * Math.cos(angle),
+        width, .24, Math.hypot(span, rise) - .018, -Math.atan2(nx, ny),
         (seed + i) % 3 ? 0x99998f : 0xa6a59b, angle);
+      i = j;
     }
     for (let i = 0; i < steps; i++)
       grounded(0, end - .16 - i * .32, target.h - i * .16, width + .04, .33, 0x979789);
-    return end;
+    put = add;
+    return where === 'old' ? end : 0;
+  }
+  if (garden) {
+    const rise = z + .22 - floorAt(0, 1.35);
+    const steps = clamp(Math.round(rise / .17), 1, 5);
+    const end = .88 + .32 * (steps - 1);
+    if (!clearYard(end, 2.18)) return kind;
+    beginYard();
+    grounded(0, .41, z + .22, 2.06, .96, 0x97958c);
+    for (let i = 1; i < steps; i++)
+      grounded(0, .73 + i * .32, z + .22 - rise * i / steps, 2.10, .34, 0xa6a398);
+    frontage(0, .52, z + 2.57, 2.18, .22, 1.16, seed % 3 ? 0x435655 : 0x703c33);
+    if (path) frontWalk(end);
+    return kind;
   }
   let walkway = 0;
   if (home || kind === 2) {

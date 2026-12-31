@@ -34,7 +34,7 @@ const road = pavement(new T.Scene(), ground, jobs, climate);
 const results = { crossings: 0, close: {}, moved: {}, capacity: 0, walks: 0 };
 const samples = [];
 const kinds = new Map([[0x545955, 'lamp'], [0xaca999, 'lamp'], [0xb3b9b7, 'rail'], [0x828781, 'post'], [0x9b9f9c, 'sign']]);
-function readBatch(x, y, crossing) {
+function readBatch(x, y, crossing, radius = 160) {
   const data = [];
   for (const m of town.root.children) {
     assert.equal(m.visible, m.count > 0, '地物批次可见性应与实例数一致');
@@ -48,7 +48,7 @@ function readBatch(x, y, crossing) {
     for (let i = 0; i < m.count; i++) {
       const mtx = m.instanceMatrix.array, b = i * 16;
       const px = x + mtx[b + 12], py = y - mtx[b + 14];
-      if (Math.abs(px - x) > 160 || Math.abs(py - y) > 160) continue;
+      if (Math.abs(px - x) > radius || Math.abs(py - y) > radius) continue;
       if (crossing) {
         const distance = Math.hypot(crossing.x - px, crossing.y - py);
         const reach = g.treeReach?.getX(i);
@@ -58,7 +58,7 @@ function readBatch(x, y, crossing) {
       const slot = g.signSlot?.getX(i);
       const k = name === 'box' ? kinds.get(tint) ?? 'detail' : slot >= streetSlots ? 'shop' : name;
       data.push({ k, slot, tint, x: px, y: py, z: mtx[b + 13], w: Math.hypot(mtx[b], mtx[b + 2]), h: Math.abs(mtx[b + 5]),
-        d: Math.hypot(mtx[b + 8], mtx[b + 10]), side: g.buildingInfo?.getY(i) });
+        d: Math.hypot(mtx[b + 8], mtx[b + 10]), side: g.buildingInfo?.getY(i), foot: g.buildingInfo?.getX(i) });
     }
   }
   return data;
@@ -120,9 +120,10 @@ function checkBuildingViews(x, y) {
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse));
     for (const mesh of town.root.children) {
       const g = mesh.geometry, a = g.attributes;
-      if (!mesh.visible || !(a.buildingInfo || a.roofStyle || a.bridgePart)) continue;
+      if (!mesh.visible || !(a.buildingInfo || a.roofStyle || a.fixtureCut)) continue;
       const count = mesh.count, drawn = new Uint8Array(count);
-      const attributes = () => [mesh.instanceMatrix, mesh.instanceColor, a.roofStyle, a.buildingInfo, a.buildingStyle].filter(Boolean);
+      const attributes = () => [mesh.instanceMatrix, mesh.instanceColor, a.roofStyle, a.buildingInfo, a.buildingStyle,
+        a.fixtureCut, a.bridgePart, a.signSlot].filter(Boolean);
       const buffers = attributes();
       let calls = 0;
       const renderer = {
@@ -134,6 +135,7 @@ function checkBuildingViews(x, y) {
           for (const [i, attr] of attributes().entries()) {
             assert.equal((attr.offset || 0) / attr.itemSize, first);
             assert.equal(attr.data || attr, buffers[i]);
+            assert.equal(attr.normalized, buffers[i].normalized);
           }
           for (let j = first; j < first + mesh.count; j++) assert.equal(drawn[j]++, 0);
         },
@@ -201,6 +203,34 @@ for (const [px, py, columns, rows] of [
   }
 }
 
+// Kópavogur 采集边缘的两栋独宅朝向相反，北侧门槛会埋进坡里。
+if (wide) {
+  const { default: yards } = await import('../src/generated/landuse.js');
+  const { fillTownGround } = await import('../src/world/meadow-ground.js');
+  ground.geo.townLand = new Uint8Array(yards.areas.reduce((n, [, , w, h]) => n + w * h / 4, 0));
+  fillTownGround(ground.geo.townLand, 0);
+  const x = 358464, y = 403584;
+  await focus(x, y);
+  for (const tier of [0, 2]) {
+    town.update(x, y, x, y, tier);
+    const batch = readBatch(x, y);
+    for (const [px, py, side] of [[358500, 403705, 2], [358487, 403735, 0]]) {
+      const wall = batch.find(v => v.k === 'wall' && v.x === px && v.y === py);
+      assert.equal(wall.side, side);
+      const sill = wall.z - wall.h * .5 + wall.foot;
+      const landing = batch.find(v => v.k === 'detail' && Math.abs(v.x - px) < .6 &&
+        Math.abs(py - v.y - wall.d * .5) < .7 && Math.abs(v.z + v.h * .5 - sill) < .05);
+      assert.ok(landing, '平台须接上门槛');
+      const h = ground.height(landing.x, landing.y);
+      assert.ok(landing.z - landing.h * .5 < h && landing.z + landing.h * .5 > h, '平台须接地');
+      assert.ok(!ground.street.some(v => Math.hypot(v.x - landing.x, v.y - landing.y) < 3), '院内踏步不能阻挡通行');
+    }
+    town.update(x + 192, y + 192, x + 192, y + 192, tier);
+    const next = readBatch(x + 192, y + 192, undefined, 180);
+    const house = next.find(v => v.k === 'wall' && v.x === 358487 && v.y === 403735);
+    assert.equal(house.side, 0, '移出门廊加载范围时门窗不能换面');
+  }
+}
 // 1027 的格界在 Freyjugata，上次从街心驶过时会切掉两侧 15 厘米高的人行道。
 const x = 357504, y = 407434;
 await focus(x, y);

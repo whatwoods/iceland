@@ -53,7 +53,7 @@ try {
     const check = window.terrainCheck = { draws: 0, mismatches: 0 };
     r.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
       const result = render.apply(this, arguments);
-      if (geometry.userData.sectors && group === geometry.groups[0]) {
+      if (geometry.userData.sectors) {
         const program = gl.getParameter(gl.CURRENT_PROGRAM);
         const value = gl.getUniform(program, gl.getUniformLocation(program, 'groundCone'));
         const expected = material.uniforms.groundCone.value;

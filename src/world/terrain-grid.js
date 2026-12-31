@@ -85,30 +85,33 @@ export function groundFrustum(camera, out, minAspect = 0) {
   return out;
 }
 
-// 圆心附近一整圈常驻，其余格按方位连续排列。视锥跨过零度时，把开头的扇区
-// 连进圆心那次绘制。每台相机独立选范围，转向时不重传索引。
+// 圆心常驻。各带按方位连续排列，跨零度时拆成开头和结尾两段。
 export function selectTerrain(geometry, cone, gap) {
   const { sectors, margins } = geometry.userData;
-  const [inner, outer] = geometry.groups;
-  const n = sectors.length - 1;
-  let pad = 0;
-  for (const { step, distance } of margins) {
-    // 从格心到顶点，含网格中心对齐与外缘钳位，每轴至多 1.5 格。岸浪另留 4 米。
-    pad = Math.max(pad, (gap + 4 + 2.13 * step) / distance);
-  }
-  inner.count = sectors[0];
-  outer.start = sectors[0];
-  outer.count = sectors[n] - sectors[0];
-  if (pad >= 1 || (!cone.x && !cone.y)) return;
-  const turn = Math.PI * 2, margin = Math.asin(pad);
+  const n = (sectors.length - 1) / margins.length, turn = 2 * Math.PI;
   const left = Math.atan2(-cone.x, cone.y), right = Math.atan2(cone.z, -cone.w);
-  const start = ((left - margin) / turn + 1) % 1 * n;
-  const arc = ((right - left + turn) % turn + 2 * margin) / turn * n;
-  const first = Math.floor(start), end = Math.ceil(start + arc);
-  if (end - first >= n) return;
-  if (end > n) inner.count = sectors[end - n];
-  outer.start = sectors[first];
-  outer.count = sectors[Math.min(end, n)] - outer.start;
+  const width = (right - left + turn) % turn;
+  // 两个外扩半平面在相机背后也有交集。带内缘落入交集时要保留整圈。
+  const rear = cone.x || cone.y ? Math.sin(width * .5) : 0;
+  for (let b = 0; b < margins.length; b++) {
+    let pad = 0;
+    for (const { step, distance } of margins[b]) {
+      // 格心到顶点含网格对齐与外缘钳位，每轴至多 1.5 格。岸浪另留 4 米。
+      pad = Math.max(pad, (gap + 4 + 2.13 * step) / distance);
+    }
+    const base = b*n, head = geometry.groups[2*b+1], tail = geometry.groups[2*b+2];
+    head.count = 0;
+    tail.start = sectors[base];
+    tail.count = sectors[base+n] - tail.start;
+    if (pad >= rear) continue;
+    const margin = Math.asin(pad);
+    const start = ((left - margin) / turn + 1) % 1 * n;
+    const first = Math.floor(start), end = Math.ceil(start + (width + 2*margin) / turn * n);
+    if (end - first >= n) continue;
+    if (end > n) head.count = sectors[base+end-n] - head.start;
+    tail.start = sectors[base+first];
+    tail.count = sectors[base+Math.min(end,n)] - tail.start;
+  }
 }
 
 // 实测网格按横带分组，带内的索引逐列排列。相机两侧裁面与每带的交集是连续的列区间。

@@ -890,14 +890,32 @@ ${braid}
 out vec4 pixel;
 void main(){
  vec2 p=2.*gl_FragCoord.xy-vec2(${width}.,${height}.);
- vec3 stream=braidAt(p+gridOrigin,1.,dFdx(p),dFdy(p));
+ RiverGrid grid=riverGrid(p+gridOrigin);
+ vec3 stream=braidAt(grid,p+gridOrigin,1.,dFdx(p),dFdy(p));
  // 第二个水道位于 590 米高地。扰动地类格的起点，横跨真格界和扰动后的格界。
  vec2 q=p*.5,base=gridOrigin+floor(q/100.+vec2(.119,-.109))*100.;
  ivec4 ids=ivec4(classAt(base),classAt(base+vec2(100.,0.)),classAt(base+vec2(0.,100.)),classAt(base+100.));
  float cover=braidCover(q+gridOrigin,base,ids);
  float shift=34.*smoothstep(.80,.93,cover);
- vec3 narrow=braidAt(q+gridOrigin,2.6,dFdx(q),dFdy(q));
- pixel=vec4(float(stream.x<=0.),cover,float(cover>.48&&narrow.x<=shift),1.);
+ vec3 narrow=braidAt(riverGrid(q+gridOrigin),q+gridOrigin,2.6,dFdx(q),dFdy(q));
+ // 流向正东。桥头横坡不能激起白水，凹河槽内的顺流落差要留下。
+ float grain=gl_FragCoord.x/${width}.,grade=.075,chute=.1,rapid=.245;
+ float bank=riverBank(grid,vec3(-.023,1.,.071),.078,grain,1.,.5,grade);
+ float bed=riverBank(grid,vec3(.07,1.,.04),-.1,grain,1.,.74,chute);
+ float foam=riverBank(grid,vec3(.224,1.,.099),0.,grain,1.,.94,rapid);
+ float side=riverBank(grid,vec3(.224,1.,.099),0.,grain,1.,.65,rapid);
+ bool slopes=grade<.001&&bank>.8&&abs(chute-.07)<.001&&bed<.01&&rapid>.2&&foam<.1&&side>.62;
+ // 734 号路旁 (468300,546700) 的河段。中心及周围三米水深 0.378–0.426 米，横坡不能遮住河心。
+ RiverGrid valley=RiverGrid(ivec2(610,646),vec2(.25),vec4(102.,100.,108.,0.),vec4(13.,13.,14.,0.));
+ float drop=.138;
+ float hidden=riverBank(valley,vec3(-.10317,1.,.09183),0.,grain,1.,mix(.9409,1.,grain),drop);
+ bool deep=drop<.001&&hidden==0.;
+ // 让细波顶点跨过流向格边界，复用四格应与按世界坐标直接查询一致。
+ grid.code=vec4(100.,101.,110.,111.)+float(grid.base.x+10*grid.base.y);
+ vec2 corner=p+vec2(24.,-26.);
+ int expected=100+int(floor(corner.x/400.))+10*int(floor(corner.y/400.));
+ bool direction=riverCode(grid,corner+gridOrigin)==expected;
+ pixel=vec4(float(stream.x<=0.),cover,float(cover>.48&&narrow.x<=shift),deep?float(slopes&&direction):.5);
 }`, 1);
   gl.useProgram(channel);
   const array = gl.TEXTURE_2D_ARRAY;
@@ -917,6 +935,8 @@ void main(){
   if (gl.getError() !== gl.NO_ERROR) throw Error('辫状河取样测试绘制失败');
   let wet = '', narrow = '', grid = '';
   for (let i = 0; i < pixels.length; i += 4) {
+    if (!pixels[i + 3]) throw Error('河岸坡降或跨格波纹流向异常');
+    if (pixels[i + 3] !== 255) throw Error('734 号路旁深水河槽被横坡遮挡或误判急流');
     wet += pixels[i] ? '1' : '0';
     narrow += pixels[i + 2] ? '1' : '0';
     grid += String.fromCharCode(pixels[i + 1]);

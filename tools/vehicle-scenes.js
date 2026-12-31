@@ -175,7 +175,7 @@ window.continuity = async () => {
   Object.assign(u,{ origin:{value:new T.Vector2()}, roadMirror:{value:null}, roadPlane:{value:new T.Vector4()},
     roadMatrix:{value:new T.Matrix4()}, roadMirrorOn:{value:0}, lakeMirror:{value:null}, reflecting:{value:false}, mirrorHeight:{value:0} });
   const wet=wetMirror(gl,scene,u,u,road);
-  wet(eye,{h:0,tx:0,tz:1,slope:0},0,v.body.position.z,true,2,420,true);
+  wet(eye,{h:0,tx:0,tz:1,slope:0},0,v.body.position.z,true,420,true);
   const rt=u.roadMirror.value.renderTarget, values=new Float32Array(rt.width*rt.height*4);
   gl.setRenderTarget(rt);
   ctx.readPixels(0,0,rt.width,rt.height,ctx.RGBA,ctx.FLOAT,values);

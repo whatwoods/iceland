@@ -286,12 +286,13 @@ export function* clipmapGeometry(n = 32) {
   const pos = new Int16Array(vertices*3);
   const idx = vertices <= 65535 ? new Uint16Array(cells*6) : new Uint32Array(cells*6);
   // 扇区过窄会让同一顶点在相邻扇区重复计算高程和法线。
-  const bands = 32, sectors = new Uint32Array(bands + 1);
-  const bins = new Uint8Array(cells), starts = new Uint32Array(cells), margins = [];
+  const bands = 32, radii = [1.5, 4.5, 8.5];
+  const sectors = new Uint32Array(bands * radii.length + 1), margins = radii.map(() => []);
+  const bins = new Uint8Array(cells), starts = new Uint32Array(cells);
   let vertex=0, cell=0;
   for (const {step,extent,side,hole} of rings) {
-    // 按追车视角的典型偏移预留圆心。只影响批次分界，实际裁剪仍用当前相机。
-    const near = (10 + 2.13*step) * (n === 12 ? 4 : 5.5);
+    // 按追车视角的典型偏移分带，近处的安全余量不会放大远处扇区。
+    const limits = radii.map(f => ((10 + 2.13*step) * f) ** 2);
     const base = vertex / 3;
     for (let j = -extent; j <= extent; j++) {
       for (let i = -extent; i <= extent; i++) {
@@ -301,7 +302,7 @@ export function* clipmapGeometry(n = 32) {
       }
       yield;
     }
-    let distance = Infinity;
+    const distances = radii.map(() => Infinity);
     // 六格宽的条带相邻两行只需 14 个顶点，缓存较小时也能复用上一行。
     for (let left = -extent; left < extent; left += 6) {
       const right = Math.min(left + 6, extent);
@@ -310,9 +311,11 @@ export function* clipmapGeometry(n = 32) {
           if (i >= -hole && i < hole && j >= -hole && j < hole) continue;
           const x = i + .5, z = -j - .5, r = (x*x + z*z) * step*step;
           let bin = 0;
-          if (r >= near*near) {
-            bin = 1 + (Math.floor(Math.atan2(z,x) * bands / (2*Math.PI)) + bands) % bands;
-            distance = Math.min(distance, r);
+          if (r >= limits[0]) {
+            let band = limits.length - 1;
+            while (r < limits[band]) band--;
+            bin = 1 + band*bands + (Math.floor(Math.atan2(z,x) * bands / (2*Math.PI)) + bands) % bands;
+            distances[band] = Math.min(distances[band], r);
           }
           sectors[bin] += 6;
           bins[cell] = bin;
@@ -321,10 +324,12 @@ export function* clipmapGeometry(n = 32) {
         if (!(j % 16)) yield;
       }
     }
-    if (distance < Infinity) margins.push({ step, distance: Math.sqrt(distance) });
+    distances.forEach((d, band) => {
+      if (d < Infinity) margins[band].push({ step, distance: Math.sqrt(d) });
+    });
   }
-  const cursor = new Uint32Array(bands + 1);
-  for (let i = 1; i <= bands; i++) {
+  const cursor = new Uint32Array(sectors.length);
+  for (let i = 1; i < sectors.length; i++) {
     cursor[i] = sectors[i-1];
     sectors[i] += cursor[i];
   }
@@ -345,11 +350,17 @@ export function* clipmapGeometry(n = 32) {
   g.setIndex(new T.BufferAttribute(idx, 1));
   g.userData = { sectors, margins };
   g.addGroup(0, sectors[0], 0);
-  g.addGroup(sectors[0], idx.length - sectors[0], 0);
+  for (let i = 0; i < margins.length; i++) {
+    g.addGroup(sectors[i*bands], 0, 0);
+    g.addGroup(sectors[i*bands], sectors[(i+1)*bands] - sectors[i*bands], 0);
+  }
   return g;
 }
 
-export function patchGrid(n) {
+// 一列最多 7 格，相邻两列共用的顶点可留在 16 项缓存里。
+const patchBands = n => Math.ceil(n/7);
+
+export function patchGrid(n, multiDraw = true) {
   const g = new T.BufferGeometry();
   const pos = new Float32Array((n+1)*(n+1)*3), idx = new Uint16Array(n*n*6);
   for (let y = 0; y <= n; y++)
@@ -359,7 +370,7 @@ export function patchGrid(n) {
       pos[i*3+1] = y/n-.5;
       pos[i*3+2] = 1/n;
     }
-  const bands = n > 96 ? 6 : 2;
+  const bands = multiDraw ? patchBands(n) : n > 96 ? 6 : 2;
   let k = 0;
   for (let b = 0; b < bands; b++) {
     const first = Math.floor(n*b/bands), last = Math.floor(n*(b+1)/bands);
@@ -401,7 +412,32 @@ export function fillRiverGaps(field, width) {
   for (let i = 0; i < gaps.length; i += 2) field[gaps[i]] = gaps[i + 1];
 }
 
-export function landscape(scene, geo, ground, climate, geometry) {
+// 网格按相机重选索引，合并相邻段。主网格至多 7 段。
+function groundMesh(geometry, material, select, capacity = 7) {
+  const mesh = new T.BatchedMesh(capacity, 0, 0, material);
+  mesh.geometry = geometry;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 8;
+  mesh.onBeforeRender = (_, scene, camera, grid) => {
+    select?.(camera, grid);
+    const starts = mesh._multiDrawStarts, counts = mesh._multiDrawCounts;
+    const stride = grid.index.array.BYTES_PER_ELEMENT;
+    let n = 0, end = -1;
+    for (const { start, count } of grid.groups) {
+      if (!count) continue;
+      if (start === end) counts[n-1] += count;
+      else {
+        starts[n] = start * stride;
+        counts[n++] = count;
+      }
+      end = start + count;
+    }
+    mesh._multiDrawCount = n;
+  };
+  return mesh;
+}
+
+export function landscape(scene, geo, ground, climate, geometry, multiDraw = true) {
   const maps = new T.DataArrayTexture(geo.mapLayers, geo.w, geo.h, fineLayer + 1);
   geo.mapTexture = maps;
   maps.onUpdate = () => { geo.fine.uploaded = true; };
@@ -480,52 +516,33 @@ export function landscape(scene, geo, ground, climate, geometry) {
     carXY: { value: new T.Vector2() },
     carDir: { value: new T.Vector2() },
   };
-  const terrain = new T.Mesh(
-    geometry,
-    new T.ShaderMaterial({
-      glslVersion: T.GLSL3,
-      uniforms,
-      vertexShader: terrainVertex,
-      fragmentShader: terrainFragment,
-    }),
-  );
-  const patchMaterial = new T.ShaderMaterial({
-    uniforms: { ...uniforms, patchPass: { value: true } },
-    glslVersion: T.GLSL3,
-    vertexShader: terrain.material.vertexShader,
-    fragmentShader: terrain.material.fragmentShader,
-  });
+  const shader = { glslVersion: T.GLSL3, vertexShader: terrainVertex, fragmentShader: terrainFragment };
+  const terrainMaterial = new T.ShaderMaterial({ ...shader, uniforms });
+  const patchMaterial = new T.ShaderMaterial({ ...shader, uniforms: { ...uniforms, patchPass: { value: true } } });
   const grids = new Map();
   function gridFor(n) {
     if (grids.has(n)) return grids.get(n);
-    const g = patchGrid(n);
+    const g = patchGrid(n, multiDraw);
     grids.set(n, g);
     return g;
   }
-  const patch = new T.Mesh(gridFor(64), [patchMaterial]);
-  patch.onBeforeRender = (_, scene, camera, grid, material, group) => {
-    if (group !== grid.groups[0]) return;
+  // Uint16 索引容纳的最大方格网为 254×254。没有批量绘制时限制逐次提交的段数。
+  const patch = groundMesh(gridFor(64), patchMaterial, (camera, grid) => {
     const o = uniforms.origin.value, m = camera.matrixWorld.elements;
     const cone = groundFrustum(camera, uniforms.groundCone.value);
     selectPatch(grid, cone, uniforms.patchRegion.value, o.x+m[12], o.y-m[14]);
-  };
-  patch.frustumCulled = false;
+  }, multiDraw ? patchBands(254) : 6);
   patch.visible = false;
   scene.add(patch);
-  // 路面、车身和岩石先写深度，避免把它们下面的地表再着色一遍。
-  terrain.renderOrder = patch.renderOrder = 8;
-  const terrainMaterial = terrain.material;
-  terrain.material = [terrainMaterial];
-  terrain.onBeforeRender = (_, scene, camera, grid, material, group) => {
-    if (group !== grid.groups[0]) return;
+  const terrain = groundMesh(geometry, terrainMaterial, (camera, grid) => {
     const cone = groundFrustum(camera, uniforms.groundCone.value);
     const c = uniforms.center.value, o = uniforms.origin.value, m = camera.matrixWorld.elements;
     selectTerrain(grid, cone, Math.hypot(m[12] - (c.x-o.x), m[14] - (o.y-c.y)));
-  };
-  terrain.frustumCulled = false;
+  });
   scene.add(terrain);
-  const lid = new T.Mesh(new T.BufferGeometry(), terrainMaterial);
-  lid.frustumCulled = lid.visible = false;
+  // 隧道盖板也走同一种网格，预热和首次进洞都复用主地形程序。
+  const lid = groundMesh(geometry, terrainMaterial);
+  lid.visible = false;
   // 洞顶和主地形共用材质。主地形先写入本相机的裁面，否则 Three 会沿用上一幅倒影的值。
   lid.renderOrder = terrain.renderOrder + .1;
   terrain.add(lid);
@@ -557,13 +574,14 @@ export function landscape(scene, geo, ground, climate, geometry) {
     update(x, y, ox, oy, heading) {
       const cover = ground.beds[1].cover;
       if (cover !== currentCover) {
-        lid.geometry.dispose();
-        lid.geometry = new T.BufferGeometry();
+        if (currentCover) lid.geometry.dispose();
+        lid.geometry = cover ? new T.BufferGeometry() : geometry;
         lid.visible = !!cover;
         if (cover) {
           lid.geometry.setAttribute('position', new T.BufferAttribute(cover.position, 3));
           lid.geometry.setAttribute('uv', new T.BufferAttribute(cover.uv, 2));
           lid.geometry.setIndex(new T.BufferAttribute(cover.index, 1));
+          lid.geometry.addGroup(0, cover.index.length, 0);
         }
         currentCover = cover;
       }
@@ -609,15 +627,21 @@ export function landscape(scene, geo, ground, climate, geometry) {
 }
 export function atmosphere(scene, climate) {
   const u = climate.u, blend = new T.Vector3();
+  // 天空只依赖视线。用覆盖整个屏幕的三角形反投影，保留 TAA 偏移和后视镜视角。
+  const screen = new T.BufferGeometry();
+  screen.setAttribute('position', new T.Float32BufferAttribute([-1,-1,0, 3,-1,0, -1,3,0], 3));
   const mesh = new T.Mesh(
-    new T.SphereGeometry(65000, 32, 16),
+    screen,
     new T.ShaderMaterial({
       defines: { SKY_DOME: 1 },
-      side: T.BackSide,
       depthWrite: false,
       uniforms: { ...u, cloudBlend: { value: blend } },
-      vertexShader:
-        'varying vec3 dir;void main(){dir=position;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=p.xyww;}',
+      vertexShader: `varying vec3 dir;
+        void main(){
+          vec2 p=(position.xy+projectionMatrix[2].xy)/vec2(projectionMatrix[0].x,projectionMatrix[1].y);
+          dir=vec3(p,-1.)*mat3(viewMatrix);
+          gl_Position=vec4(position.xy,1.,1.);
+        }`,
       fragmentShader:
         airGLSL + `varying vec3 dir;void main(){
           auroraSteps=detailLevel>1.5?10:detailLevel>.5?7:4;vec3 v=normalize(dir),c;

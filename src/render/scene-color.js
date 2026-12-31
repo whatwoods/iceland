@@ -1,3 +1,11 @@
+import { HalfFloatType, UnsignedByteType } from 'three';
+
+// 不能写浮点附件时，后期关闭，车漆、湿路和水面仍要能接收显示色倒影。
+export function sceneColorType(renderer) {
+  return renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')
+    ? HalfFloatType : UnsignedByteType;
+}
+
 // 颜色出口。画到画布写显示色，画进离屏目标写场景线性色，世界里的着色器共用这一对互逆的曲线。
 export const linearOutput = { value: 0 };
 const knee = .6;

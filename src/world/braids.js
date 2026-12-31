@@ -140,9 +140,39 @@ float braidCover(vec2 point,vec2 base,ivec4 ids){
 export const braidGLSL = `
 const vec2 braidWay[${heading}]=vec2[${heading}](${Array.from({ length: heading }, (_, k) => { const a = k * 2 * Math.PI / heading - Math.PI; return `vec2(${Math.cos(a).toFixed(9)},${Math.sin(a).toFixed(9)})`; }).join(',')});
 uniform bool fineBraid;
-vec3 braidCell(vec2 q,float code,vec2 dx,vec2 dy){
+// 河水的泥沙、坡降和水道共用同一组流向格。code 的最高位标记泥沙，其余位表示流向。
+struct RiverGrid{ivec2 base;vec2 f;vec4 code,way;};
+RiverGrid riverGrid(vec2 point){
+ vec2 g=(point-gridOrigin)/400.-.5;ivec2 i=ivec2(floor(g));
+ vec4 c=floor(255.*vec4(mapByte(i,hydroSize,0),mapByte(i+ivec2(1,0),hydroSize,0),mapByte(i+ivec2(0,1),hydroSize,0),mapByte(i+1,hydroSize,0))+.5);
+ return RiverGrid(i,fract(g),c,mod(floor((mod(c,128.)-1.)*${heading}./126.+.5),${heading}.));
+}
+// 34 米水波格的任一角点都在当前片元的四个 400 米流向格内。
+int riverCode(RiverGrid grid,vec2 at){
+ ivec2 cell=ivec2(floor((at-gridOrigin)/400.))-grid.base;
+ return int(grid.code[cell.x+cell.y*2]);
+}
+vec4 riverWeights(vec2 f){return vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);}
+// 百米水域格也盖住两岸的坡脚。只有顺流落差能激起白水，横坡露出湿砾石。
+// 凹河床留水，凸起的岸肩提前露出。方向先按四格混合，跨格时河岸不会突然换边。
+float riverBank(RiverGrid grid,vec3 normal,float bend,float grain,float amount,float cover,inout float grade){
+ if(amount<.01)return 0.;
+ vec4 weight=riverWeights(grid.f)*step(.5,grid.code);
+ vec2 dir=vec2(0.);
+ for(int i=0;i<4;i++)dir+=weight[i]*braidWay[int(grid.way[i])];
+ dir/=max(.01,length(dir));
+ vec2 down=vec2(normal.x,-normal.z)/max(.2,normal.y);
+ float along=max(0.,dot(down,dir)),across=abs(dot(down,vec2(-dir.y,dir.x)));
+ grade=mix(grade,along,amount);
+ float bank=across+.44*bend+.026*(grain-.5);
+ // 百米格基础水深为 (cover-.48)*.82 米，横坡的岸石在约 11–21 厘米间淡出。
+ // 流向格与局部河谷不一致时，缓流深水也要留在河槽里。
+ float edge=1.-smoothstep(.62,.74,cover);
+ return amount*edge*smoothstep(.025,.115,bank);
+}
+vec3 braidCell(vec2 q,float way,vec2 dx,vec2 dy){
  // 方向查表：显卡的 cos、sin 只准到千分之几度，乘上几十公里的坐标会差出好几米，和物理对不上。
- vec2 r=braidWay[int(mod(floor((mod(code,128.)-1.)*${heading}./126.+.5),${heading}.))];
+ vec2 r=braidWay[int(way)];
  mat2 M=mat2(r.x,-r.y,r.y,r.x);
  const vec2 k=1./vec2(${along}.,${across}.);
  vec2 uv=M*q*k;
@@ -159,20 +189,18 @@ vec3 braidCell(vec2 q,float code,vec2 dx,vec2 dy){
  return tap;
 }
 // 返回 (离水边的米数, 水面占比, 滩有多老)。流向格 400 米一格，方向归成十六个，相邻格多半同向，水道一路接得上；只在转向的格边上过渡。
-vec3 braidAt(vec2 point,float scale,vec2 dx,vec2 dy){
- vec2 g=(point-gridOrigin)/400.-.5,f=smoothstep(.3,.7,fract(g)),q=(point-vec2(500000.,400000.))*scale;ivec2 i=ivec2(floor(g));
- vec4 c=floor(255.*vec4(mapByte(i,hydroSize,0),mapByte(i+ivec2(1,0),hydroSize,0),mapByte(i+ivec2(0,1),hydroSize,0),mapByte(i+1,hydroSize,0))+.5);
- vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);
- w=(w+.002)*step(.5,c);
+vec3 braidAt(RiverGrid grid,vec2 point,float scale,vec2 dx,vec2 dy){
+ vec2 q=(point-vec2(500000.,400000.))*scale;
+ vec4 w=(riverWeights(smoothstep(.3,.7,grid.f))+.002)*step(.5,grid.code);
  float total=dot(w,vec4(1.));
  if(total<.001)return vec3(-${reach}.,1.,0.);
- vec4 way=mod(floor((mod(c,128.)-1.)*${heading}./126.+.5),${heading}.);
+ vec4 way=grid.way;
  vec3 sum=vec3(0.);
  for(int k=0;k<4;k++){
   float share=dot(w,vec4(lessThan(abs(way-way[k]),vec4(.5))));
   for(int n=0;n<k;n++)if(abs(way[n]-way[k])<.5&&w[n]>0.)share=0.;
   if(share<=0.||w[k]<=0.)continue;
-  sum+=share*braidCell(q,c[k],dx*scale,dy*scale);
+  sum+=share*braidCell(q,way[k],dx*scale,dy*scale);
  }
  sum/=total;
  float swell=4.2*sin(q.x*.0043+1.7*sin(q.y*.0031))+3.4*sin(q.y*.0057+2.*sin(q.x*.0019))-2.4;

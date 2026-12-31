@@ -1,18 +1,19 @@
 import * as T from 'three';
+import { sceneColorType } from '../render/scene-color.js';
 import { cameraRange } from './camera-fade.js';
 import { onFjordCoast } from './shore-ground.js';
 import { inHarbour } from './harbours.js';
 import { tideFlat } from './stokksnes.js';
 
 export function waterMirror(renderer, scene, land, geo) {
-  const target = new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType });
+  const target = new T.WebGLRenderTarget(1, 1, { type: sceneColorType(renderer) });
   const eye = new T.PerspectiveCamera(), dir = new T.Vector3();
   const plane = new T.Plane(), clip = new T.Vector4(), corner = new T.Vector4();
   const u = land.uniforms;
   const clearColor = new T.Color(), lastOrigin = new T.Vector2(Infinity, Infinity);
-  let cellX, cellY, version, level, frame = 0;
+  let cellX, cellY, version, level;
   const water = [];
-  return (camera, x, y, on, force = false) => {
+  return (camera, x, y, on, refresh) => {
     if (!on) {
       u.mirrorValid.value = 0;
       return;
@@ -49,7 +50,7 @@ export function waterMirror(renderer, scene, land, geo) {
     const valid = u.mirrorValid.value;
     u.mirrorValid.value = Number(height !== undefined);
     if (!u.mirrorValid.value) return;
-    if (valid && !force && !moved && lastOrigin.equals(u.origin.value) && Math.abs(height-level)<1 && ++frame%6) return;
+    if (valid && !refresh && !moved && lastOrigin.equals(u.origin.value) && Math.abs(height-level)<1) return;
     lastOrigin.copy(u.origin.value);
     level = height;
     const longest = Math.min(480, Math.max(renderer.domElement.width, renderer.domElement.height));

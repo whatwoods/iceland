@@ -370,21 +370,16 @@ function halfBox(mesh) {
 
 // WebGL2 没有 baseInstance。让属性从原缓冲区的指定实例起读，换相机时无需重传。
 // 每个偏移保留独立视图，Three 按属性引用缓存各程序的顶点绑定。
-function buildingSlices(mesh) {
+function instanceSlices(mesh) {
   const a = mesh.geometry.attributes;
-  const views = [a.roofStyle
-    ? [mesh.instanceMatrix, mesh.instanceColor, a.roofStyle]
-    : [mesh.instanceMatrix, mesh.instanceColor, a.buildingInfo, a.buildingStyle]];
+  const keys = Object.keys(a).filter(k => a[k].isInstancedBufferAttribute);
+  const views = [[mesh.instanceMatrix, mesh.instanceColor, ...keys.map(k => a[k])]];
   return (first, end) => {
     const k = first >> 4;
-    const view = views[k] ??= views[0].map(v => new T.InterleavedBufferAttribute(v, v.itemSize, first * v.itemSize));
+    const view = views[k] ??= views[0].map(v => v && new T.InterleavedBufferAttribute(v, v.itemSize, first * v.itemSize, v.normalized));
     mesh.instanceMatrix = view[0];
     mesh.instanceColor = view[1];
-    if (a.roofStyle) a.roofStyle = view[2];
-    else {
-      a.buildingInfo = view[2];
-      a.buildingStyle = view[3];
-    }
+    for (let i = 0; i < keys.length; i++) a[keys[i]] = view[i+2];
     mesh.count = end - first;
   };
 }
@@ -425,23 +420,45 @@ function buildingOrder(capacity) {
   };
 }
 
-function buildingRange(mesh) {
+function instanceRange(mesh) {
   let next = new Float32Array(mesh.instanceMatrix.count), radii = next.slice(), count;
-  const sector = new Uint8Array(next.length);
-  let shadowEnd, near;
+  const fixture = !!mesh.geometry.attributes.fixtureCut;
+  const sector = fixture ? null : new Uint8Array(next.length);
+  let shadowEnd, near, version;
   const matrix = new T.Matrix4(), frustum = new T.Frustum(), sphere = new T.Sphere();
-  const select = buildingSlices(mesh);
+  const select = instanceSlices(mesh);
   const groups = [];
   const corner = new T.Vector3();
   const cost = mesh.geometry.attributes.buildingInfo ? 6 : mesh.geometry.index.count / 3;
   let split, end;
+  function visible(i) {
+    sphere.center.fromArray(mesh.instanceMatrix.array, i * 16 + 12);
+    sphere.radius = radii[i];
+    return frustum.intersectsSphere(sphere);
+  }
   function trim(camera, n, slices) {
     count = mesh.count;
     split = end = 0;
     if (!n) { mesh.count = 0; return; }
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
     frustum.setFromProjectionMatrix(matrix, camera.coordinateSystem, camera.reversedDepth);
-    const instances = mesh.instanceMatrix.array;
+    if (fixture) {
+      // 碰撞和渐隐共用原索引，只裁两端。路牌、围栏倒下后用当前矩阵逐件检测。
+      const grouped = mesh.instanceMatrix.version === version;
+      let first = 0;
+      while (n > 0) {
+        if (grouped && !(n & 15) && !frustum.intersectsBox(groups[(n-1) >> 4])) n -= 16;
+        else if (!visible(n-1)) n--;
+        else break;
+      }
+      while (first < n) {
+        if (grouped && !(first & 15) && !frustum.intersectsBox(groups[first >> 4])) first += 16;
+        else if (!visible(first)) first++;
+        else break;
+      }
+      select(first & ~15, n);
+      return;
+    }
     // 大批次保留至多两段，只为省下足够多三角的最大空隙追加一次绘制。
     const large = slices && n * cost >= 2000;
     let first = 0, stop = 0, gap = 900 / cost;
@@ -451,9 +468,7 @@ function buildingRange(mesh) {
         i -= 15;
         continue;
       }
-      sphere.center.fromArray(instances, i * 16 + 12);
-      sphere.radius = radii[i];
-      if (!frustum.intersectsSphere(sphere)) continue;
+      if (!visible(i)) continue;
       if (!large) { mesh.count = i + 1; return; }
       if (!end) end = stop = i + 1;
       const skipped = first - i - 1;
@@ -490,13 +505,18 @@ function buildingRange(mesh) {
     const half = (eye.far - eye.near) * .5, depth = eye.near + half;
     const radius = Math.hypot(eye.right, eye.top, half);
     const x = m[12] - m[8]*depth - root[12], z = m[14] - m[10]*depth - root[14];
-    trim(eye, Math.hypot(x, z) + radius < nearTown ? shadowEnd : mesh.count, true);
+    trim(eye, !fixture && Math.hypot(x, z) + radius < nearTown ? shadowEnd : mesh.count, true);
   };
   mesh.onAfterShadow = (renderer, object, camera, eye, g, paint, group) =>
     finish(renderer, null, eye, g, paint, group);
   return {
     begin() { near = 0; },
     add(i, x, z, w, h, d, wingSector) {
+      // 路边桩从底部起算，斜顶和反光片略突出本体。
+      if (fixture) {
+        next[i] = Math.sqrt(.29*(w*w+d*d) + 1.1*h*h) + .05;
+        return;
+      }
       // 沿水平对角取宽深之和的一半，连旋转后包围盒的四角都在球内。屋面原点在檐口。
       const base = .51 * (w + d) + .1;
       next[i] = Math.sqrt(base * base + h * h);
@@ -505,12 +525,13 @@ function buildingRange(mesh) {
       if (key < 128) near = i + 1;
     },
     arrange(order, count, target, info, style) {
-      if (count * cost < 2000) return;
+      if (fixture || count * cost < 2000) return;
       near = order(sector, count, next, target, info, style);
       return true;
     },
     commit() {
       [next, radii] = [radii, next];
+      version = mesh.instanceMatrix.version;
       shadowEnd = near;
       const a = mesh.instanceMatrix.array;
       for (let i = 0; i < mesh.count; i++) {
@@ -574,7 +595,8 @@ export function objects(scene, ground, jobs, climate) {
   const wallStyle = new T.InstancedBufferAttribute(new Float32Array(3200 * 3), 3);
   wallBox.setAttribute('buildingStyle', wallStyle);
   const roofPaint = roofMaterial(climate);
-  const distant = { roof: 3200, hip: 3200, utility: 1800, glass: 600 };
+  const roofLimits = { roof: 3200, hip: 3200, utility: 1800, glass: 600 };
+  const gables = roofLimits.roof + roofLimits.utility + roofLimits.glass;
   const trees = treeModels(climate, jobs);
   const batches = {};
   const curbPaint = rivalMaterial(climate);
@@ -583,7 +605,7 @@ export function objects(scene, ground, jobs, climate) {
     ...trees.batches,
     ['marker', marker, new T.MeshLambertMaterial({ vertexColors: true }), 2400],
     ['walls', wallBox, walls, 3200],
-    ...Object.entries(distant).flatMap(([kind, limit]) => [false, true].map(far =>
+    ...Object.entries({ roof: gables, hip: roofLimits.hip }).flatMap(([kind, limit]) => [false, true].map(far =>
       [far ? 'far-' + kind : kind, roofGeometry(kind === 'roof' ? 'gable' : kind, far), roofPaint, limit])),
     ...Object.entries({ flat: 3200, mono: 1200, barrel: 420, tank: 320, spire: 80 })
       .map(([kind, limit]) => [kind, roofGeometry(kind), roofPaint, limit]),
@@ -652,10 +674,10 @@ export function objects(scene, ground, jobs, climate) {
       matrix: new Float32Array(mesh.instanceMatrix.array.length),
       color: mesh.instanceColor && new Float32Array(mesh.instanceColor.array.length),
       style: mesh.material === roofPaint && new Float32Array(mesh.instanceMatrix.count),
-      range: (key === 'walls' || mesh.material === roofPaint) && buildingRange(mesh),
+      range: instanceRange(mesh),
     };
   }
-  const order = buildingOrder(wallInfo.count);
+  const order = buildingOrder(gables);
   const treeLOD = treePlacements(batches);
   let slots = new Float32Array(uvSlot.count), warnData = new Float32Array(warnSlot.count), wallData = new Float32Array(wallInfo.array.length);
   let styleData = new Float32Array(wallStyle.array.length);
@@ -667,7 +689,7 @@ export function objects(scene, ground, jobs, climate) {
     bridgeData.fill(0);
     const sampled = ground.geo.version;
     const previousCurbs = railVersion === sampled ? curbs : null;
-    const counts = {};
+    const counts = {}, roofs = { roof: 0, hip: 0, utility: 0, glass: 0 };
     let homeX, homeY, wingSector;
     warnings.begin();
     signs.begin();
@@ -676,14 +698,19 @@ export function objects(scene, ground, jobs, climate) {
     parked.begin();
     for (const key of Object.keys(batches)) {
       counts[key] = 0;
-      if (staging[key]?.range) staging[key].range.begin();
+      staging[key]?.range.begin();
     }
     function add(k, px, py, z, w, h, d, a, tint, pitch = 0, style = 0, lowReach) {
       // 同一房型远近共用原来的容量上限，不能因换档改变后续楼栋是否出现。
-      if (distant[k]) {
-        const far = 'far-' + k;
-        if (counts[k] + counts[far] === distant[k]) return;
-        if (Math.max(Math.abs(px-x), Math.abs(py-y)) > 480 + .5 * (w+d)) k = far;
+      if (roofLimits[k]) {
+        if (roofs[k] === roofLimits[k]) return;
+        roofs[k]++;
+        // 住宅、厂房和温室的双坡顶几何相同。漆号占低 9 位，高位区分山墙和玻璃。
+        if (k === 'utility' || k === 'glass') {
+          style += k === 'utility' ? 512 : 1024;
+          k = 'roof';
+        }
+        if (Math.max(Math.abs(px-x), Math.abs(py-y)) > 480 + .5 * (w+d)) k = 'far-' + k;
       }
       const group = treeLOD.groups[k], i = counts[k];
       if (!group && i === batches[k].instanceMatrix.count) return;
@@ -694,7 +721,7 @@ export function objects(scene, ground, jobs, climate) {
       if (group) { treeLOD.put(group, temp.matrix, color.setHex(tint), style, lowReach); return true; }
       counts[k]++;
       const target = staging[k];
-      if (target.range) target.range.add(i, px - x, y - py, w, h, d, wingSector);
+      target.range.add(i, px - x, y - py, w, h, d, wingSector);
       temp.matrix.toArray(target.matrix, i * 16);
       if (target.color) color.setHex(tint).toArray(target.color, i * 3);
       if (target.style) target.style[i] = style;
@@ -728,41 +755,81 @@ export function objects(scene, ground, jobs, climate) {
     const planting=treeStands(ground,x,y,tier,add);
     let n = 0;
     // 草场边的羊圈栏：木桩四米一根，三道铁丝；按路段决定哪一侧有、退多远。
+    const fenceStarts = [new Map(), new Map()];
+    const firstPost = seg => (4 - (seg.along % 4)) % 4;
+    let reservedPosts = 0;
     function sheepFence(s, a) {
       const near = tier === 0 ? 220 : 430;
       if (Math.hypot(s.x - x, s.y - y) > near + s.len + s.half + 18) return;
       const ux = s.dx / s.len, uy = s.dy / s.len;
+      function wet(px, py, h) {
+        const geo = ground.geo;
+        if (geo.waterDepth(px, py) > 0) return true;
+        // 百米地类格仍是草场时，低地可能已在海里。留出着色器的岸线扰动和过渡带。
+        if (h >= 5) return false;
+        const coast = geo.coastDistance(px, py);
+        const shore = geo.relief.coastal.value ? geo.relief.sample(px, py, coast, 1) : coast;
+        return shore < 10 && (h ?? ground.height(px, py)) < 5;
+      }
       for (const side of [-1, 1]) {
         const seed = (Math.imul(s.edge.id * 2 + (side > 0), 2654435761) >>> 0) / 4294967296;
         if (seed > .72) continue;
         const off = side * (s.half + 7 + 11 * ((seed * 13) % 1));
-        const at = (d) => {
-          const t = d / s.len, px = s.x + s.dx * t - uy * off, py = s.y + s.dy * t + ux * off;
-          return [px, py, ground.height(px, py)];
+        const at = (seg, d) => {
+          if (d >= seg.len) return null;
+          const t = d / seg.len;
+          const px = seg.x + seg.dx * t - seg.dy / seg.len * off, py = seg.y + seg.dy * t + seg.dx / seg.len * off;
+          if ((px-x)**2 + (py-y)**2 > near*near) return null;
+          const type = ground.geo.type(px, py);
+          if (type < 4 || type > 7 || junctionClearance(ground.roads, seg, px, py) < 4 ||
+              ground.roads.nearest(px, py, 7)) return null;
+          const h = ground.height(px, py);
+          if (wet(px, py, h) || blocksLane(ground, px, py, h-.06, h+1.06)) return null;
+          return [px, py, h];
         };
-        for (let d = (4 - (s.along % 4)) % 4; d < s.len; d += 4) {
-          const p = at(d), far = Math.hypot(p[0] - x, p[1] - y);
-          const type = ground.geo.type(p[0], p[1]);
-          if (far > near || type < 4 || type > 7 || junctionClearance(ground.roads, s, p[0], p[1]) < 4) continue;
-          const other = ground.roads.nearest(p[0], p[1], 7);
-          if (other || blocksLane(ground, p[0], p[1], p[2]-.06, p[2]+1.06)) continue;
-          if (counts.fence >= batches.fence.instanceMatrix.count) return;
+        // 路段按格子遍历，不保证先后顺序。提前用到下一段的首桩时，为它留出实例。
+        const heads = fenceStarts[side > 0 ? 1 : 0], limit = batches.fence.instanceMatrix.count;
+        let d = firstPost(s), next = heads.get(s);
+        if (next) reservedPosts--;
+        else {
+          next = at(s, d);
+          heads.set(s, next);
+        }
+        for (; d < s.len; d += 4) {
+          if (counts.fence + reservedPosts >= limit) break;
+          const p = next;
+          next = at(s, d + 4);
+          if (!p) continue;
           const index = counts.fence;
           fixtures.fence(p[0], p[1], index, false);
           add('fence', p[0], p[1], p[2] + .5, .1, 1.12, .1, -a, 0x74675a);
           let q = null;
-          if (far <= (tier ? near * .55 : 184) && counts.fence + 3 <= batches.fence.instanceMatrix.count) {
-            q = at(d + 4);
-            if (blocksLane(ground, q[0], q[1], q[2], q[2]+1.06) ||
-                blocksLane(ground, (p[0]+q[0])*.5, (p[1]+q[1])*.5, (p[2]+q[2])*.5, (p[2]+q[2])*.5+1.06)) q = null;
+          if (Math.hypot(p[0]-x, p[1]-y) <= (tier ? near * .55 : 184) &&
+              counts.fence + reservedPosts + 4 <= limit) {
+            q = next;
+            const seg = d + 4 >= s.len && s.edge.segs[s.i + 1];
+            if (seg) {
+              q = heads.has(seg) ? heads.get(seg) : at(seg, firstPost(seg));
+              // 碰撞盒长四米加桩宽，只跨过铁丝原端点仍落在下一根桩内的接缝。
+              if (q && Math.hypot(q[0]-p[0]-4*ux, q[1]-p[1]-4*uy) > .05) q = null;
+            }
+            if (q) {
+              const mx = (p[0]+q[0])*.5, my = (p[1]+q[1])*.5, h = (p[2]+q[2])*.5;
+              if (wet(mx, my) || blocksLane(ground, mx, my, h, h+1.06)) q = null;
+              else if (seg && !heads.has(seg)) {
+                heads.set(seg, q);
+                reservedPosts++;
+              }
+            }
           }
-          solids.prop('fence', index, ...p, { yaw:-a, wire:q, top:p[2]+1.06, radius:.06, material:'wood', mass:16 });
+          const yaw = q ? -Math.atan2(q[0] - p[0], q[1] - p[1]) : -a;
+          solids.prop('fence', index, ...p, { yaw, wire:q, top:p[2]+1.06, radius:.06, material:'wood', mass:16 });
           if (!q) continue;
           fixtures.fence(p[0], p[1], counts.fence, true);
-          const rise = q[2] - p[2];
+          const rise = q[2] - p[2], span = Math.hypot(q[0] - p[0], q[1] - p[1]);
           for (const h of [.42, .72, 1.0])
-            add('fence', (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2 + h, .014, .014, Math.hypot(4, rise),
-              -Math.atan2(q[0] - p[0], q[1] - p[1]), 0x8b877d, Math.atan2(rise, 4));
+            add('fence', (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2 + h, .014, .014, Math.hypot(span, rise),
+              yaw, 0x8b877d, Math.atan2(rise, span));
         }
       }
     }
@@ -1076,7 +1143,7 @@ export function objects(scene, ground, jobs, climate) {
         ground.geo.type(px + 170 * Math.cos(i * .785), py + 170 * Math.sin(i * .785)) === 0));
       return shore.get(k);
     }
-    const architecture = { x, y, capital, tier, ground, add, wall, coastal, plots: new Map(), street: [], parking: parkedNext };
+    const architecture = { x, y, capital, tier, ground, add, wall, coastal, plots: new Map(), street: [], yard: [], parking: parkedNext };
     yield* dressStreets(architecture);
     for (const row of nearFirst(x, y, tier === 0 ? 820 : 1850)) {
       if (id !== version) break;
@@ -1116,10 +1183,15 @@ export function objects(scene, ground, jobs, climate) {
       }
       if (++n % 10 === 0) yield;
     }
+    // 院内装饰按户使用剩余名额，不能挤掉带碰撞的栏杆或只画半截台阶。
+    for (const parts of architecture.yard) {
+      if (counts.box + parts.length > batches.box.instanceMatrix.count) continue;
+      for (const args of parts) add(...args);
+    }
     yield* planting.populate();
     if (id !== version) return;
     for (const [key, target] of Object.entries(staging)) {
-      if (target.range && target.range.arrange(order, counts[key], target, wallData, styleData)) yield;
+      if (target.range.arrange(order, counts[key], target, wallData, styleData)) yield;
       if (id !== version) return;
     }
     for (const [key, mesh] of Object.entries(batches)) {
@@ -1128,8 +1200,8 @@ export function objects(scene, ground, jobs, climate) {
       [mesh.instanceMatrix.array, target.matrix] = [target.matrix, mesh.instanceMatrix.array];
       mesh.count = counts[key];
       mesh.visible = mesh.count > 0;
-      if (target.range) target.range.commit();
       uploadInstances(mesh.instanceMatrix, mesh.count);
+      target.range.commit();
       if (mesh.instanceColor) {
         [mesh.instanceColor.array, target.color] = [target.color, mesh.instanceColor.array];
         uploadInstances(mesh.instanceColor, mesh.count);

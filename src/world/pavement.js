@@ -11,6 +11,7 @@ import { roadArcs, arcFrame, addArcRows, innerLimit } from './road-arc.js';
 import { localFords } from './objects.js';
 import { roadJoinNormal, junctionEnd, junctionStation, junctionGuide, drawJunction, trimJunctions, vergeSpace } from './road-junction.js';
 import { profiledRoad, roadSurfaceHeight, vergeHeight } from './road-section.js';
+import { westLava } from './projection.js';
 
 // 有标线的急弯，内侧两条边线的交点可能落在相邻短段上。
 // 沿切线的角平分线裁剪两边，让标线接上，同时避免内侧路肩压住另一幅车道。
@@ -155,8 +156,8 @@ function guidePaths(route) {
 const arch = [[-1, 0], [-1, 2.3], [-.93, 3.35], [-.75, 4.15], [-.45, 4.72], [0, 4.92], [.45, 4.72], [.75, 4.15], [.93, 3.35], [1, 2.3], [1, 0]];
 
 // 原索引已按地图格排列。连续 128 个三角形为一块，不改接缝、路口和引导带的覆盖次序。
-const block = 128 * 3;
-function* roadBounds(geometry, boxes) {
+const block = 128 * 3, cluster = 16;
+function* roadBounds(geometry, boxes, groups) {
   const index = geometry.index.array, p = geometry.attributes.position.array;
   const bounds = new T.Box3();
   let n = 0;
@@ -178,12 +179,23 @@ function* roadBounds(geometry, boxes) {
     }
     box.min.set(x, y, z);
     box.max.set(X, Y, Z);
-    bounds.union(box.expandByScalar(.1));
-    if ((++n & 15) === 0) yield;
+    const group = groups[Math.floor(n / cluster)] ??= new T.Box3();
+    if (n % cluster === 0) group.makeEmpty();
+    group.union(box.expandByScalar(.1));
+    if (++n % cluster === 0) yield;
   }
   boxes.length = n;
+  groups.length = Math.ceil(n / cluster);
+  for (const group of groups) bounds.union(group);
   geometry.userData.boxes = boxes;
+  geometry.userData.groups = groups;
   geometry.boundingSphere = bounds.getBoundingSphere(new T.Sphere());
+}
+
+// 取沿法线最远的角。交换两端则检测最近的角，用来排除整组都在内侧的裁面。
+function outside(plane, lo, hi) {
+  const v = plane.normal;
+  return v.x * (v.x > 0 ? hi.x : lo.x) + v.y * (v.y > 0 ? hi.y : lo.y) + v.z * (v.z > 0 ? hi.z : lo.z) + plane.constant < 0;
 }
 
 // 主镜头、后视镜、镜面和车漆探针各自裁剪。Three r187 的 BatchedMesh 在
@@ -200,9 +212,24 @@ function roadMesh(material) {
     const gap = renderer.extensions.has('WEBGL_multi_draw') ? 2 * block : Math.max(3 * block, index.count / 64);
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
     frustum.setFromProjectionMatrix(matrix, camera.coordinateSystem, camera.reversedDepth);
-    let n = 0, start = 0, end = 0;
-    for (let i = 0; i < boxes.length; i++) {
-      if (!frustum.intersectsBox(boxes[i])) continue;
+    const planes = frustum.planes, groups = geometry.userData.groups;
+    let n = 0, start = 0, end = 0, mask = 0;
+    blockLoop: for (let i = 0; i < boxes.length; i++) {
+      if (i % cluster === 0) {
+        const group = groups[i / cluster];
+        mask = 0;
+        for (let j = 0; j < 6; j++) {
+          if (outside(planes[j], group.min, group.max)) {
+            i += cluster - 1;
+            continue blockLoop;
+          }
+          if (outside(planes[j], group.max, group.min)) mask |= 1 << j;
+        }
+      }
+      for (let bits = mask; bits; bits &= bits - 1) {
+        const j = 31 - Math.clz32(bits & -bits);
+        if (outside(planes[j], boxes[i].min, boxes[i].max)) continue blockLoop;
+      }
       const offset = i * block;
       // 画掉小空隙比增加调用更便宜。超出容量时把余下可见块并入最后一段。
       if (!n || (offset - end > gap && n < starts.length)) {
@@ -243,19 +270,20 @@ export function pavement(scene, world, jobs, climate) {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -3,
     vertexShader: `attribute vec3 section;attribute float crossSection;
-      varying vec3 roadData;varying vec3 local;flat out vec4 laneData;
+      varying vec4 roadData;varying vec3 local;flat out vec4 laneData;
       void main(){
-        roadData=section;
-        // 断面在整片路段恒定，顶点解码一次，避免在片元上插值标志。
         float flags=mod(crossSection,256.);
-        laneData=vec4(floor(crossSection/256.)*.05,mod(flags,8.),mod(floor(flags/8.),4.),floor(flags/32.));
+        // 带横坡的道路和边沟没有桥面。复用桥位传裸地比例，沿路插值，车道标志仍然恒定。
+        float bare=(section.z< -1.5 || (section.z>4.5 && section.z<5.))?mod(floor(flags/64.),2.):0.;
+        roadData=vec4(section,bare);
+        laneData=vec4(floor(crossSection/256.)*.05,mod(flags,8.),mod(floor(flags/8.),4.),floor(flags/32.)-2.*bare);
         local=(modelMatrix*vec4(position,1.)).xyz;
         gl_Position=projectionMatrix*viewMatrix*vec4(local,1.);
       }`,
     fragmentShader: pavementGLSL,
   });
   const mesh = roadMesh(material);
-  const boxes = [[], []];
+  const boxes = [[], []], groups = [[], []];
   scene.add(mesh);
   let navigation = null, guide = null, paths;
   let tag = '',
@@ -550,6 +578,7 @@ export function pavement(scene, world, jobs, climate) {
       const materialId = attr[5] ? (attr[2] ? 1.44 : .44) : attr[2] ? (e.highland ? 1.25 : 1) : e.street ? -.25 : 0;
       const walk = s.edge.village ? .83 : 1.48;
       const edge = side + (s.edge.street && !raisedWalk ? walk : 0);
+      const layout = roadLayout(e, s);
       if (shaped && highT>lowT) {
         const ends = ground.sectionJoins(e);
         const fork = ends[0].fork || ends[1].fork;
@@ -606,9 +635,11 @@ export function pavement(scene, world, jobs, climate) {
             }
             // 两侧重叠几厘米，吸收角平分线两侧的离散采样误差。
             const limit = cut < Infinity ? cut + .025 : innerLimit(arcs, s, t, sign);
+            const sx = nx * sign, sy = ny * sign, rx = px + sx * rim, ry = py + sy * rim;
+            const land = ground.geo.type(rx, ry);
+            const grass = land === 6 || land === 7 || land === 5 || (land === 3 && westLava(rx, ry));
             let edgeLimit = limit, drawSoil = false;
             if (drawBank) {
-              const sx = nx * sign, sy = ny * sign, rx = px + sx * rim, ry = py + sy * rim;
               const room = limit > rim && reach ? space(rx, ry, sx, sy, Math.min(reach, limit - rim)) : 0;
               edgeLimit = Math.min(limit, rim + room);
               const prev = previousBank[sign > 0 ? 1 : 0];
@@ -652,6 +683,7 @@ export function pavement(scene, world, jobs, climate) {
                 indices.push(a - 1, a, b - 1, a, b, b - 1);
               }
             }
+            lanes.fill(positions.length / 3, grass ? layout : layout | 64);
           }
           if ((j & 15) === 15) {
             yield;
@@ -738,7 +770,7 @@ export function pavement(scene, world, jobs, climate) {
           if (j) indices.push(k - 2, k - 1, k, k, k - 1, k + 1);
         }
       }
-      lanes.fill(positions.length / 3, roadLayout(e, s));
+      lanes.fill(positions.length / 3, layout);
       if (cacheable) remember(s, p0, i0, kind + (nodeA ? 256 : 0) + (nodeB ? 512 : 0));
       if (highT<=lowT){yield;continue;}
       if (attr[4]) {
@@ -874,7 +906,7 @@ export function pavement(scene, world, jobs, climate) {
     g.setAttribute('section', section.attribute());
     g.setAttribute('crossSection', lanes.attribute());
     g.setIndex(indices.attribute());
-    yield* roadBounds(g, boxes[staging]);
+    yield* roadBounds(g, boxes[staging], groups[staging]);
     if (id !== sequence) return;
     if (world.geo.version !== version || world.spring !== spring || climate.u.detailLevel.value !== tier) {
       tag = '';

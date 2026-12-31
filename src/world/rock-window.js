@@ -50,7 +50,7 @@ export function rockWindow(spacing, block, label, priority, place, finish) {
   }
   function* fill() {
     let slice = performance.now();
-    while (pending.length) {
+    nextTile: while (pending.length) {
       const tile = building = pending.pop(), items = [];
       if (tile.ready) { building = null; continue; }
       const revision = tile.want;
@@ -62,21 +62,28 @@ export function rockWindow(spacing, block, label, priority, place, finish) {
           if (++n % 16 === 0 && performance.now() - slice > .38) {
             yield;
             slice = performance.now();
+            // 切片之间可能换了贴片又切回。恢复时就丢弃旧采样，避免两种高度混入同一块。
+            const current = !tile.ready && tiles.get(tile.key) === tile;
+            if (!current || revision !== tile.want) {
+              if (current) pending.push(tile);
+              building = null;
+              continue nextTile;
+            }
           }
         }
       }
-      // 不可用新地形的一半覆盖上一套完整实例。
-      if (tile.ready) { building = null; continue; }
-      if (revision === tile.want) {
-        if (!tile.items.length && items.length) {
-          const edge = Math.hypot(tile.x-lastX,tile.y-lastY) - tile.halfDiagonal;
-          tile.entered = first || edge >= reach || secondsOff ? -1 : undefined;
-        }
-        tile.items = finish && items.length ? finish(tile,items,size) : items;
-        tile.ready = true;
-      } else if (tiles.has(tile.key)) pending.push(tile);
+      if (!tile.items.length && items.length) {
+        const edge = Math.hypot(tile.x-lastX,tile.y-lastY) - tile.halfDiagonal;
+        tile.entered = first || edge >= reach || secondsOff ? -1 : undefined;
+      }
+      tile.items = finish && items.length ? finish(tile,items,size) : items;
+      tile.ready = true;
       building = null;
     }
+    // 空块留在地图缓存里，换地形时仍要复查。只从每帧的显示列表中移除。
+    let n = 0;
+    for (const tile of visible) if (!tile.ready || tile.items.length) visible[n++] = tile;
+    visible.length = n;
     busy = false;
   }
   function update(x, y, outer, geo, jobs, seconds) {
@@ -118,8 +125,9 @@ export function rockWindow(spacing, block, label, priority, place, finish) {
         const tx = t.x-x, ty = t.y-y;
         // 最近的一圈始终优先，再按预计行进方向，最后才是车后方的远块。
         t.d = d < 32*32 ? d : 32*32 + (tx-look*aheadX)**2 + (ty-look*aheadY)**2;
-        if (d <= (outer + Math.SQRT2 * half) ** 2) visible.push(t);
-        else if (t.reduced) {
+        if (d <= (outer + Math.SQRT2 * half) ** 2) {
+          if (!t.ready || t.items.length) visible.push(t);
+        } else if (t.reduced) {
           t.reduced = t.ready = false;
           t.items = [];
         }

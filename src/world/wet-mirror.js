@@ -1,17 +1,18 @@
-import { PerspectiveCamera, Plane, Vector2, Vector3, Vector4, WebGLRenderTarget, Color, LinearMipmapLinearFilter, HalfFloatType } from 'three';
+import { PerspectiveCamera, Plane, Vector2, Vector3, Vector4, WebGLRenderTarget, Color, LinearMipmapLinearFilter } from 'three';
+import { sceneColorType } from '../render/scene-color.js';
 import { cameraRange } from './camera-fade.js';
 
 // 湿路倒影：镜像平面放在车下的路面上，随高程和纵坡走。天空留给解析式，目标的 alpha 只标出有物体的地方。
 export function wetMirror(renderer, scene, u, landUniforms, hide) {
-  const target = new WebGLRenderTarget(4, 4, { type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
+  const target = new WebGLRenderTarget(4, 4, { type: sceneColorType(renderer), generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
   const eye = new PerspectiveCamera(), n = new Vector3(0, 1, 0), at = new Vector3(), dir = new Vector3(), up = new Vector3();
   const plane = new Plane(), clip = new Vector4(), corner = new Vector4(), clear = new Color(), from = new Vector2(NaN, NaN);
-  let frame = 0, level = 0;
-  return (camera, { h, tx, tz, slope }, x, z, on, every, longest, force) => {
+  let level = 0;
+  return (camera, { h, tx, tz, slope }, x, z, on, longest, refresh) => {
     if (!on) { u.roadMirrorOn.value = 0; return; }
     const old = u.roadMirrorOn.value, origin = landUniforms.origin.value;
     u.roadMirrorOn.value = 1;
-    if (old && !force && from.equals(origin) && Math.abs(level - h) < .6 && ++frame % every) return;
+    if (old && !refresh && from.equals(origin) && Math.abs(level - h) < .6) return;
     from.copy(origin); level = h;
     // 坡面法线：(-g·tx, 1, -g·tz)，(tx,tz) 是渲染坐标里的行进方向。
     n.set(-slope * tx, 1, -slope * tz).normalize();

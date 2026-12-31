@@ -181,6 +181,18 @@ export function hummocks(scene, ground, climate, jobs) {
     return { px, py, matrix, kind, size, phase: (px*.7 - py) % (Math.PI*2) };
   });
   const euler = new T.Euler();
+  // 砂砾在格内随机偏移。整块包围球还要覆盖坡面的高差和最大单颗半径。
+  function gravelBounds(tile, items) {
+    let low = Infinity, high = -Infinity, radius = 0;
+    for (const s of items) {
+      const y = s.matrix.elements[13];
+      low = Math.min(low,y); high = Math.max(high,y);
+      radius = Math.max(radius,1.5*s.r);
+    }
+    tile.height = (low+high)/2;
+    tile.radius = Math.hypot(tile.halfDiagonal,(high-low)/2) + radius + .001;
+    return items;
+  }
   const gravel = rockWindow(STEP, 8, 'gravel', .5, (i,j) => {
     const px = (i + hash(i,j,621))*STEP, py = (j + hash(i,j,622))*STEP;
     if (!barren(px, py)) return;
@@ -193,21 +205,36 @@ export function hummocks(scene, ground, climate, jobs) {
     const matrix = new T.Matrix4().compose(at.set(0,ground.height(px,py)+r*.18,0),spin.setFromEuler(euler),scale.set(r,r*.55,r*(.7+.5*hash(i,j,628))));
     // 颜色、根位、尺寸和角度只随世界格变化，移动原点不再让整片黑沙重新染色。
     return { px, py, matrix, r, seed: hash(i,j,629) };
-  });
+  }, gravelBounds);
   const sphere = new T.Sphere();
   let ox, oy;
   function fill(tiles, reach, small, frustum) {
     const eye = uniforms.gravelEye.value;
-    for (const tile of tiles.visible) {
+    tileLoop: for (const tile of tiles.visible) {
       if (!tile.items.length) continue;
       const growth = T.MathUtils.smoothstep(tiles.opening(tile),0,small ? 16 : 27);
-      for (const s of tile.items) {
+      let mask = 0;
+      if (small) {
+        const x = tile.x-ox, z = oy-tile.y;
+        if ((x-eye.x)**2+(z-eye.y)**2 > (reach+tile.halfDiagonal+.001)**2) continue;
+        for (let j = 0; j < 6; j++) {
+          const p = frustum.planes[j], v = p.normal;
+          const gap = v.x*x + v.y*tile.height + v.z*z + p.constant;
+          if (gap < -tile.radius) continue tileLoop;
+          if (gap < tile.radius) mask |= 1<<j;
+        }
+      }
+      stoneLoop: for (const s of tile.items) {
         const x = s.px - ox, z = oy - s.py;
         const d2 = (x-eye.x)**2 + (z-eye.y)**2;
         if (d2 > reach*reach) continue;
         sphere.center.set(x,s.matrix.elements[13],z);
         sphere.radius = small ? 1.5*s.r : 4.5*s.size;
-        if (!frustum.intersectsSphere(sphere)) continue;
+        if (!small && !frustum.intersectsSphere(sphere)) continue;
+        for (let bits = mask; bits; bits &= bits-1) {
+          const plane = frustum.planes[31-Math.clz32(bits & -bits)];
+          if (plane.distanceToPoint(sphere.center) < -sphere.radius) continue stoneLoop;
+        }
         const m = small ? pebble : meshes[s.kind + (d2 > 46*46 ? 2 : 0)];
         if (m.count >= m.instanceMatrix.count) continue;
         m.setMatrixAt(m.count, s.matrix.setPosition(sphere.center));

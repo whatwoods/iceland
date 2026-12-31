@@ -88,7 +88,7 @@ export function windowRain(scene, rain) {
       uniform vec3 dropForce;
       uniform vec4 lampP[4],lampC[4];uniform float lampN;
       varying vec3 radiance;
-      varying vec2 lens;
+      varying vec2 lens,glint;
       varying float opacity;
       void main(){
         vec3 n=face.xyz;
@@ -119,31 +119,44 @@ export function windowRain(scene, rain) {
         opacity=mix(.20,.78,clear)*film.y*smoothstep(.0,.12,age)*(1.-smoothstep(.76,1.,age));
         opacity*=1.-.98*max(cleared(sweptAt.xy),cleared(sweptAt.zw));
         opacity*=smoothstep(-.23,-.15,dir.y)*(1.-smoothstep(.16,.27,dir.y));
-        vec3 at=(modelMatrix*vec4(point.xyz,1.)).xyz;
+        if(opacity<.001){gl_Position=vec4(3.,0.,0.,1.);return;}
+        lens=position.xy;
+        glint=vec2(.28,.43);
         radiance=vec3(0.);
+        if(lampN<.5)return;
+        vec3 at=(modelMatrix*vec4(point.xyz,1.)).xyz;
+        vec3 viewRay=mat3(modelMatrix)*dir,lightDir=vec3(0.);
         for(int i=0;i<4;i++){
           if(float(i)>=lampN)break;
           vec3 L=lampP[i].xyz-at;
           float d2=dot(L,L);
           float edge=max(0.,1.-lampP[i].w*d2);
-          radiance+=lampC[i].rgb*(edge*edge/(d2+9.));
+          L*=inversesqrt(d2+.001);
+          float aim=max(0.,dot(L,viewRay));
+          vec3 light=lampC[i].rgb*(edge*edge*(.22+2.2*aim*aim)/(d2+9.));
+          radiance+=light;
+          lightDir+=L*light.g;
         }
-        lens=position.xy;
+        // 按灯光强度合并方向，再投到这一块玻璃的切面。无灯时只留天光。
+        lightDir*=mat3(modelMatrix);
+        vec2 tilt=vec2(dot(lightDir,right),dot(lightDir,up))+.1*glint;
+        glint=tilt*(.58*inversesqrt(.000731+dot(tilt,tilt)));
       }`,
     fragmentShader: outputGLSL + `
       uniform float daylight;
       varying vec3 radiance;
-      varying vec2 lens;
+      varying vec2 lens,glint;
       varying float opacity;
       void main(){
         float d=dot(lens,lens);
         if(d>1.)discard;
         float rim=smoothstep(.34,.74,d);
-        float highlight=1.-smoothstep(.01,.16,dot(lens-vec2(.28,.43),lens-vec2(.28,.43)));
+        float highlight=1.-smoothstep(.01,.16,dot(lens-glint,lens-glint));
         float reflection=(.38-.28*lens.y)+rim*(.52*lens.y-.20)+.81*highlight;
         float a=opacity*(1.-smoothstep(.59,1.,d))*clamp(.31+.54*rim+highlight+.43*abs(lens.y),0.,1.);
-        vec3 c=vec3(.86,.93,1.)*max(.035,reflection)*(.37+.63*daylight);
-        gl_FragColor=vec4(finishColor(c,min(radiance,vec3(.72))*(.08+1.3*highlight)),pow(a,mix(1.,1.34,linearOutput)));
+        vec3 c=vec3(.86,.93,1.)*max(.035,reflection)*(.43+.57*daylight);
+        float arc=rim*max(0.,-dot(lens,glint));
+        gl_FragColor=vec4(finishColor(c,min(radiance,vec3(.72))*(.04+1.45*highlight+.72*arc)),pow(a,mix(1.,1.34,linearOutput)));
       }`,
   }));
   mesh.frustumCulled = mesh.visible = false;

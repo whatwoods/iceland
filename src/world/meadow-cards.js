@@ -536,19 +536,20 @@ void main(){
  float overhead=smoothstep(.38,.77,V.y);
  if(t.b<.35){
    float closeToBed=kind==5?.66:.24;
-   c=mix(c,turf,max(closeToBed,.75*smoothstep(32.,70.,range)));
+   c=mix(c,turf,mix(closeToBed,.75,away));
  }
  if(t.b>.35&&winter<.5){
-   vec3 bloom=kind==4?mix(mix(vec3(.14,.09,.31),mix(vec3(.33,.28,.58),vec3(.43,.30,.53),cell.z),t.r),vec3(.64,.62,.72),smoothstep(.45,1.,t.g))*mix(.70,1.,smoothstep(.3,.8,high)):kind==3?vec3(.80,.79,.72)*(.72+.4*t.r):vec3(.50,.30,.42);
+   vec3 bloom=vec3(.50,.30,.42);
    if(kind==4){
-     // 同一花序下端较深，顶部有尚未张开的淡紫花苞，晚开的花保留一部分绿萼。
-     float late=smoothstep(.60,.95,cell.z);
-     vec3 petals=mix(vec3(.34,.31,.51),vec3(.57,.46,.61),smoothstep(.15,.64,cell.z));
-     bloom=mix(bloom,mix(petals,vec3(.78,.75,.82),t.g),.32+.36*cell.z);
-     bloom=mix(bloom,c,.63*late*(1.-t.g));
-     bloom=mix(bloom,mix(turf,vec3(.47,.33,.18),.31),max(autumn,winter));
+     // 同簇里有已开的花和带绿萼的嫩穗。交叉草片的花期错开，穗尖留浅色花苞。
+     float phase=abs(fract(cell.z+cell.w+1.64*leafUV.x)*2.-1.);
+     float bud=smoothstep(.48,.95,t.g+.26*(phase-.5));
+     vec3 petals=mix(vec3(.20,.17,.38),vec3(.56,.44,.68),.58*t.r+.42*cell.z);
+     bloom=mix(petals,vec3(.74,.71,.82),.86*bud);
+     bloom=mix(bloom,c,smoothstep(.42,.98,phase)*(.96-.27*bud));
+     bloom=mix(bloom,mix(turf,vec3(.47,.33,.18),.31),autumn);
    }
-   if(kind==3)bloom=mix(bloom,c,autumn*.7);
+   if(kind==3)bloom=mix(vec3(.80,.79,.72)*(.72+.4*t.r),c,autumn*.7);
    c=bloom;
  }
  if(kind!=5&&kind!=6)c=mix(c,vec3(.70,.58,.35)*max(shade,.85),winter*.8);
@@ -572,10 +573,11 @@ void main(){
  float sunlit=smoothstep(.055,.4,light.x)*light.y;
  c*=1.+strawTip*(.16+.18*light.x+.10*cell.y)*(1.-.74*away)*sunlit*(1.-back);
  c*=1.-glint*(.10*(1.-sunlit)+.09*back);
- // 叶根互相遮挡，贴近地面的视角能看见沿叶脉透过来的暖色。
- float contrast=kind<3?(.065-.17*tucked)*glint+.75*(t.r-.555)-.32*(1.-rooted)
+ // 近处叶根相互遮挡，留冷色天光，叶尖透光偏暖。
+ float contrast=kind<3?(.084-.18*tucked)*glint+.82*(t.r-.56)-.39*(1.-rooted)
                       :.34*glint*(1.-.75*tucked)+.38*(t.r-.52)-.24*(1.-rooted);
  c*=1.+nearLeaf*contrast;
+ c*=1.+vec3(.21,.01,-.15)*(rooted-.64)*nearLeaf;
  // 光只能穿过朝阳的叶尖，背阴坡不接收额外直射光。
  float through=back*back*back*(1.-cloud*.8)*(1.-.6*away)*smoothstep(.10,.41,light.x)*rooted;
  float diffuse=light.x*(.78+.36*high)+through*.17;

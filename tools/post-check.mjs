@@ -148,7 +148,19 @@ function check() {
   }
   const shimmer = Math.max(...edgeValues) - Math.min(...edgeValues);
   if (shimmer > .25) throw Error('亚像素边缘抖动 '+shimmer+' '+edgeValues);
-  return { frames, counts, maxDelta, changed, correct, untracked, maximum, exposed, surface, shimmer, error:gl.getError(), supported:posts[0].supported };
+  // 关闭暗角和颗粒，纯色画面的四角与中心只应剩下输出抖动。锐化邻点越界取零会产生亮边。
+  scene.remove(sample);
+  scene.background.setRGB(.25,.25,.25);
+  post.uniforms.uK.value.z = post.uniforms.uK.value.w = 0;
+  post.setTier({ ...high, pixels:12000 });
+  post.reset();
+  for (let i=0; i<4; ++i) post.render(scene,camera,null);
+  const flat = capture[0];
+  gl.readPixels(0,0,193,107,gl.RGBA,gl.UNSIGNED_BYTE,flat);
+  const center = flat[4*(53*193+96)];
+  const corners = Math.max(...[0,192,106*193,107*193-1].map(p => Math.abs(flat[4*p]-center)));
+  if (corners > 2) throw Error('低分辨率重建后四角亮度偏差 '+corners);
+  return { frames, counts, maxDelta, changed, correct, untracked, maximum, exposed, surface, shimmer, corners, error:gl.getError(), supported:posts[0].supported };
 }
 
 const server = await createServer({ configFile:false, appType:'custom', logLevel:'error',

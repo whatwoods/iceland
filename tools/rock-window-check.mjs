@@ -10,7 +10,7 @@ const local=101+115*1024;
 const keys=[];
 const window=rockWindow(1.75,8,'lava0',1,(i,j,t)=>{
   if (i===t.i&&j===t.j) keys.push(t.key);
-  return 131072*i+j;
+  return geom.relief.active?.name ?? 131072*i+j;
 });
 let tick=0;
 const advance=(px=x,py=y)=>window.update(px,py,tier,geom,scene,tick+=.04);
@@ -93,7 +93,8 @@ assert.equal(changed(previousSurface),touched.length,'只重做跨地形边缘�
 
 // 细地形补丁只重建真正覆盖的格。切换高程时要拒收上一版本已完成一半的块。
 const beforeFine=states();
-geom.relief.active={x:edgeX-22,y:edgeY-18,step:2,size:16,name:'local'};
+const patch={x:edgeX-22,y:edgeY-18,step:2,size:16,name:'local'};
+geom.relief.active=patch;
 geom.version++;
 advance(edgeX-62,edgeY);
 const rebuilding=window.visible.filter(t=>!t.ready);
@@ -112,10 +113,15 @@ try {
   assert.equal(changed(beforeFine),0);
   for(let i=0;i<3;i++)scene.queue[0].generator.next();
   assert.equal(changed(beforeFine),0,'过期的局部高程生成结果不可提交');
+  // 生成器恢复前切回原贴片，首尾版本相同也不能接收中间的普通高程。
+  geom.relief.active=patch;
+  geom.version++;
+  advance(edgeX-62,edgeY);
 }finally{
   if(clock)Object.defineProperty(performance,'now',clock);
   else delete performance.now;
 }
 finish();
+assert(rebuilding.every(t=>t.items.every(v=>v===patch.name)), '同一地块混入了另一版高程');
 assert(window.visible.every(t=>t.items.length===64));
 console.log('局部高程通过',{updated:touched.length,local:rebuilding.length,retained:previousSurface.size-touched.length});

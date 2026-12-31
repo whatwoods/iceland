@@ -132,10 +132,10 @@ export function stoneShape(round, detail, seed = 0) {
     const n = g.attributes.normal, axis = new T.Vector3();
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i);
-      axis.copy(v).multiplyScalar(.46);
+      axis.copy(v).multiplyScalar(.14);
       for (const [face, offset] of planes) {
-        const d = Math.max(0, v.dot(face) / offset), d2 = d*d, d4 = d2*d2;
-        axis.addScaledVector(face, d4*d4);
+        const d = Math.max(0, v.dot(face) / offset), d2 = d*d, d4 = d2*d2, d8 = d4*d4;
+        axis.addScaledVector(face, d8*d8);
       }
       axis.normalize();
       n.setXYZ(i, axis.x, axis.y, axis.z);
@@ -148,15 +148,31 @@ export function stoneShape(round, detail, seed = 0) {
 // 石面：灰岩的细颗粒、气孔和裂纹，顶上积苔，贴地一圈压暗。取图三次。
 export const stoneFragment = airGLSL + shadowGLSL + localSunlightGLSL + `
 uniform highp sampler2DArray photoGround;uniform float cameraRange,ditherPhase;
-varying vec3 pos,norm,body,bodyN;varying vec4 trait;varying float above;
+varying vec3 pos,norm;varying vec4 trait;varying float above;
+#ifdef BOULDER
+ varying vec2 rockUV;
+#else
+ varying vec3 body,bodyN;
+#endif
 void main(){
  ${cameraDiscard}
- vec3 N=normalize(norm),w=abs(bodyN);
+ vec3 N=normalize(norm);
+ #ifdef BOULDER
+ vec2 st=rockUV,dx=dFdx(rockUV),dy=dFdy(rockUV);
+ #else
+ vec3 w=abs(bodyN);
  vec2 st=w.x>max(w.y,w.z)?body.zy:w.y>w.z?body.xz:body.xy;
  vec2 dx=dFdx(body.xy+body.zz),dy=dFdy(body.xy+body.zz);
+ #endif
  vec2 at=st+trait.z*vec2(7.3,3.1);
  vec4 wear=textureGrad(field,at*.17,dx*.17,dy*.17);
+ #ifdef BOULDER
+ // 岩砂贴图把高度存在透明度通道的后半段，和原色一起给出明暗与法线起伏。
+ vec4 basalt=textureGrad(photoGround,vec3(at*.24,2.),dx*.24,dy*.24);
+ float fine=basalt.a-.45+.20*basalt.g;
+ #else
  float fine=dot(textureGrad(photoGround,vec3(at*.55,11.),dx*.55,dy*.55).rgb,vec3(.33));
+ #endif
  vec3 moss=textureGrad(photoGround,vec3(at*.46,0.),dx*.46,dy*.46).rgb;
  vec3 tone=mix(vec3(.27,.267,.26),vec3(.46,.445,.415),fract(trait.z*5.7)*.62+.30*trait.x);
  float crack=1.-smoothstep(.02,.16,wear.g);
@@ -172,7 +188,11 @@ void main(){
  vec3 bump=cross(s,N)*dFdx(relief)+cross(N,q)*dFdy(relief);
  float area=dot(q,cross(s,N));
  N=normalize(N-clamp(bump*sign(area)*.10/max(abs(area),1e-5),vec3(-.4),vec3(.4))*(1.-smoothstep(12.,40.,length(pos-cameraPosition))));
+ #ifdef BOULDER
+ float contact=mix(.32,1.,smoothstep(-.07,.47,above+.21*(fine-.4)+.14*(wear.r-.5)));
+ #else
  float contact=mix(.34,1.,smoothstep(-.03,.55,above));
+ #endif
  float visibility=castVisibility(pos)*localSunlight(pos);
  vec3 lampBase=c;moonDiffuse=max(0.,dot(N,moon.xyz));
  float diffuse=max(0.,dot(N,sun));
@@ -190,14 +210,21 @@ const capacity = 1350;
 export function solidStones(root, climate) {
   const uniforms = { ...climate.u, cameraRange, ditherPhase, eye: { value: new T.Vector2() }, reach: { value: 120 } };
   const material = new T.ShaderMaterial({
-    uniforms,
+    uniforms, defines: { BOULDER: 1 },
     vertexShader: `attribute vec4 rockTrait;attribute vec2 rockBed,rockRange;uniform vec2 eye;
-varying vec3 pos,norm,body,bodyN;varying vec4 trait;varying float above;
+varying vec3 pos,norm;varying vec2 rockUV;varying vec4 trait;varying float above;
 void main(){
  mat3 m=mat3(instanceMatrix);vec3 ctr=instanceMatrix[3].xyz;
  float size=length(m[1]),fade=1.-smoothstep(rockRange.x,rockRange.y,length(ctr.xz-eye));
- vec3 p=m*position*fade+ctr;p.y+=(rockBed.x-.06-ctr.y)*(1.-fade);
- body=position*size;bodyN=normal;trait=rockTrait;
+ // 岩脚贴入地形，按落地高度外展，保留岩冠轮廓。
+ vec3 point=m*position;
+ float foot=(1.-smoothstep(-.08,.56,(ctr.y-rockBed.x+point.y)/size))*(1.-.6*rockTrait.x);
+ point.xz*=1.+.18*foot;
+ point.y-=size*.18*foot;
+ vec3 p=point*fade+ctr;p.y+=(rockBed.x-.06-ctr.y)*(1.-fade);
+ // 从岩顶向下连续展开纹理，限制埋地一侧的拉伸。用相对中心的向量，不随浮动原点或远景收拢而滑动。
+ vec3 dir=normalize(point);
+ rockUV=dir.xz*(size/max(.35,.68+.5*dir.y));trait=rockTrait;
  norm=m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
  above=(p.y-rockBed.x)/max(.12,rockBed.y);
  vec4 wp=modelMatrix*vec4(p,1.);pos=wp.xyz;
@@ -224,7 +251,11 @@ void main(){
 void main(){at=position.xz;vec3 c=instanceMatrix[3].xyz;strength=1.-smoothstep(reach*.5,reach*.8,length(c.xz-eye));
 gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
     fragmentShader: `varying vec2 at;varying float strength;uniform float daylight,winter;
-void main(){float r=length(at);gl_FragColor=vec4(0.,0.,0.,strength*(.58-.2*winter)*(1.-smoothstep(.42,1.,r)));}`,
+void main(){
+ float r=dot(at,at);
+ float contact=.40*(1.-smoothstep(.12,.52,r))+.30*(1.-smoothstep(.10,1.,r));
+ gl_FragColor=vec4(0.,0.,0.,strength*(1.-.34*winter)*contact);
+}`,
   }), capacity*2);
   dark.count = 0;
   dark.frustumCulled = false;
@@ -247,6 +278,8 @@ void main(){float r=length(at);gl_FragColor=vec4(0.,0.,0.,strength*(.58-.2*winte
     return { px, py, size, high, round, moss, seed, bed, form, fine: overRoadbed(terrain, px, py), nx: tilt.x, ny: tilt.y, nz: tilt.z };
   }
   const tiles = rockWindow(CELL, 4, 'rocks', 1.5, plant);
+  const displayed = [[], []], shadows = [];
+  let drawnX, drawnY;
   // 低配机器赶不上生成时，取最内圈的 4×4 个候选点，和物理共用已查过的样本。
   function protect(tile) {
     for (let j = tile.j; j < tile.j+4; ++j) for (let i = tile.i; i < tile.i+4; ++i) {
@@ -269,10 +302,13 @@ void main(){float r=length(at);gl_FragColor=vec4(0.,0.,0.,strength*(.58-.2*winte
     },
     cull(frustum) {
       const eye = uniforms.eye.value, reach = uniforms.reach.value;
+      const moved = drawnX !== originX || drawnY !== originY, moving = tiles.moving;
+      drawnX = originX; drawnY = originY;
+      let changed = 0, fading = 0, shadowChanged = false;
       for (const m of shapes) m.count = 0;
       dark.count = 0;
       for (const tile of tiles.visible) {
-        if (tiles.moving && !tile.ready && !tile.items.length &&
+        if (moving && !tile.ready && !tile.items.length &&
             (tile.x-originX-eye.x)**2 + (originY-tile.y-eye.y)**2 < 76*76) protect(tile);
         if (!tile.items.length) continue;
         const progress = tiles.opening(tile);
@@ -280,7 +316,8 @@ void main(){float r=length(at);gl_FragColor=vec4(0.,0.,0.,strength*(.58-.2*winte
           const x = s.px - originX, z = originY - s.py, d2 = (x - eye.x)**2 + (z - eye.y)**2;
           const end = reach*(.78 + .14*Math.min(s.size,1) + .08*s.seed);
           if (d2 > end*end) continue;
-          if (!s.fine && overRoadbed(terrain, s.px, s.py)) {
+          const corrected = !s.fine && overRoadbed(terrain, s.px, s.py);
+          if (corrected) {
             const h = height(s.px, s.py, s.px, s.py, tilt);
             s.form.elements[13] += h - s.bed;
             s.bed = h;
@@ -293,30 +330,46 @@ void main(){float r=length(at);gl_FragColor=vec4(0.,0.,0.,strength*(.58-.2*winte
           sphere.radius = s.size*1.5 + 6;
           if (i >= capacity || !frustum.intersectsSphere(sphere)) continue;
           m.count++;
-          const a = m.geometry.attributes;
-          s.form.setPosition(sphere.center).toArray(m.instanceMatrix.array, i*16);
-          a.rockTrait.setXYZ(i, s.round, s.moss, s.seed);
-          a.rockBed.setXY(i, s.bed, s.high);
+          // 地形重建会产生新实例。同一实例只有路床补齐和换原点时会移动。
+          const a = m.geometry.attributes, prior = displayed[s.round], bit = 1 << s.round;
+          if (moved || corrected || prior[i] !== s) {
+            prior[i] = s;
+            changed |= bit;
+            s.form.setPosition(sphere.center).toArray(m.instanceMatrix.array, i*16);
+            a.rockTrait.setXYZ(i, s.round, s.moss, s.seed);
+            a.rockBed.setXY(i, s.bed, s.high);
+          }
           const start = end*.56;
           const delay = progress >= end-start ? 0 :
             Math.max(0, end - Math.sqrt(d2) - progress*(end-start)/27);
-          a.rockRange.setXY(i, start-delay, end-delay);
+          if (a.rockRange.getX(i) !== Math.fround(start-delay) || a.rockRange.getY(i) !== Math.fround(end-delay)) {
+            fading |= bit;
+            a.rockRange.setXY(i, start-delay, end-delay);
+          }
           if (d2 > reach*reach*.64) continue;
-          spin.setFromUnitVectors(up, tilt.set(s.nx, s.ny, s.nz));
+          const k = dark.count++;
           const shadow = delay > 0 ? T.MathUtils.smoothstep(progress,0,27) : 1;
+          if (!moved && !corrected && shadow === 1 && shadows[k] === s) continue;
+          shadows[k] = shadow === 1 ? s : null;
+          shadowChanged = true;
+          spin.setFromUnitVectors(up, tilt.set(s.nx, s.ny, s.nz));
           matrix.compose(at.set(x, s.bed + .03, z), spin, scale.setScalar(s.size*1.75*shadow));
-          matrix.toArray(dark.instanceMatrix.array, dark.count++*16);
+          matrix.toArray(dark.instanceMatrix.array, k*16);
         }
       }
-      for (const m of shapes) {
-        const a = m.geometry.attributes;
-        uploadInstances(m.instanceMatrix, m.count);
-        uploadInstances(a.rockTrait, m.count);
-        uploadInstances(a.rockBed, m.count);
-        uploadInstances(a.rockRange, m.count);
+      for (let i = 0; i < shapes.length; i++) {
+        const m = shapes[i], a = m.geometry.attributes, bit = 1 << i;
+        displayed[i].length = m.count;
+        if ((changed & bit) || m.instanceMatrix.updateRanges.length) {
+          uploadInstances(m.instanceMatrix, m.count);
+          uploadInstances(a.rockTrait, m.count);
+          uploadInstances(a.rockBed, m.count);
+        }
+        if (((changed | fading) & bit) || a.rockRange.updateRanges.length) uploadInstances(a.rockRange, m.count);
         m.visible = m.count > 0;
       }
-      uploadInstances(dark.instanceMatrix, dark.count);
+      shadows.length = dark.count;
+      if (shadowChanged || dark.instanceMatrix.updateRanges.length) uploadInstances(dark.instanceMatrix, dark.count);
       dark.visible = dark.count > 0;
     },
   };

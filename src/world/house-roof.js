@@ -71,9 +71,8 @@ export function roofGeometry(profile, distant = false) {
     const end = profile === 'hip' ? 0.3 : 0.5;
     const lo = [-end, 1, 0],
       hi = [end, 1, 0];
-    const paint = profile === 'glass' ? 6 : 0;
-    face(paint, eave[0], lo, hi, eave[1]);
-    face(paint, eave[3], eave[2], hi, lo);
+    face(0, eave[0], lo, hi, eave[1]);
+    face(0, eave[3], eave[2], hi, lo);
     // 远处保留原屋脊、坡面和山墙，省掉不足一个像素的封檐和檐底。
     if (!distant) for (let i = 0; i < 4; i++) {
       const a = eave[i],
@@ -92,7 +91,7 @@ export function roofGeometry(profile, distant = false) {
       } else {
         // 山墙退到瓦边后方，斜封檐和墙之间有可见的阴面。
         const x = sign * (distant ? .5 : .485);
-        face(profile==='glass' ? 6 : profile==='utility' ? 5 : 2, [x, 0, -0.5], [x, 0, 0.5], [x, 1, 0]);
+        face(2, [x, 0, -0.5], [x, 0, 0.5], [x, 1, 0]);
         if (distant) continue;
         for (const edge of [a, b]) {
           const tip = [peak[0], 0.944, 0],
@@ -159,10 +158,13 @@ export function roofMaterial(climate) {
         `
       #include <begin_vertex>
       vec3 sz=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
-      roofLook=roofStyle;
+      roofLook=mod(roofStyle,512.);
+      part=roofPart;
+      if(roofStyle>=1024.&&(part==0.||part==2.))part=6.;
+      else if(roofStyle>=512.&&part==2.)part=5.;
       // 山墙按固定的挑檐退进去，长楼不会露出一米多的屋面背面。
-      if((roofPart==1.||roofPart==2.||roofPart==5.)&&abs(position.x)<.495)transformed.x=sign(position.x)*(.5-min(.22/sz.x,.03));
-      roofCoord=position*sz;part=roofPart;roofRise=sz.y;gableHalf=.5*sz.z;
+      if((part==1.||part==2.||part==5.)&&abs(position.x)<.495)transformed.x=sign(position.x)*(.5-min(.22/sz.x,.03));
+      roofCoord=position*sz;roofRise=sz.y;gableHalf=.5*sz.z;
       // 拱顶按弧长排板，垂直的下缘也有与屋脊相同的接缝和锈蚀密度。
       if(roofPart==9.){
         part=0.;

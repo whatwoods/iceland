@@ -6,6 +6,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 import { cameraRange, ditherPhase, cameraDiscard, groundDiscard } from './camera-fade.js';
+import { carContactGLSL } from './road-cars.js';
 import { hash } from './meadow-plants.js';
 import { junctionClearance } from './road-junction.js';
 import { inParking } from './reynis-parking.js';
@@ -244,7 +245,7 @@ vec3 mossTone(vec4 wear,float patchy,float tone){
 }`;
 const fragmentShader = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + mossGLSL + `
 #ifdef DETAIL
- uniform vec4 nearCar[4],nearWay[4],underCar;
+ ${carContactGLSL}
 #endif
 uniform sampler2D mossMap,rockMap;uniform vec2 stoneBlend;uniform float cameraRange,ditherPhase,shell;
 varying vec3 pos,norm,skin;varying vec4 trait;varying float above;
@@ -310,6 +311,12 @@ void main(){
   float area=dot(a,cross(b,N));
   N=normalize(N-bump*(sign(area)*near*inversesqrt(area*area+8.*dot(bump,bump)+1e-14)));
  }
+ #ifdef DETAIL
+  // 绒片和苔垫共用轮下明暗。绒苔还有散射光，贴地处保留一部分亮度。
+  vec2 delta=pos.xz-nearCar[0].xz;
+  float d2=dot(delta,delta);
+  if(d2<30.)c*=mix(1.,carContact(pos),.65*(1.-smoothstep(16.,30.,d2)));
+ #endif
  float visibility=castVisibility(pos)*localSunlight(pos);
  vec3 lampBase=c;moonDiffuse=max(0.,dot(N,moon.xyz));
  // 绒苔的漫反射绕到背面一点。

@@ -104,50 +104,44 @@ export function advanceSweep(clock, dt, amount, speed) {
 // 两副钢背胶条、连杆及接头合为一批。刮片沿真正的前挡曲面贴合，清扫时一起转动。
 export function wiperPair(scene, uniforms) {
   const { daylight, linearOutput, cabinDepth } = uniforms;
-  const g=new T.BufferGeometry(), indices=[], strips=[], colors=[];
+  const g=new T.BufferGeometry(), indices=[], strips=[], profiles=[];
   let vertices=0, glass;
-  function strip(start,end,width,offset,thickness,lift,n,tint,fixed=false) {
-    const first=vertices;
+  // 座舱里只看得到刮片朝玻璃的一面。各层按离玻璃由远及近的顺序铺，留出一像素的软边。
+  function strip(start,end,width,offset,lift,n,tint,fixed=false) {
     for(let j=0;j<=n;j++) {
-      for(let k=0;k<4;k++){
-        colors.push(k<2?tint*.50:k===2?tint:tint*.76);
-        if(j) {
-          const a=vertices,b=first+4*j+(k+1)%4;
-          indices.push(a-4,b-4,b,b,a,a-4);
-        }
-        vertices++;
-      }
-      if(j===0||j===n){
-        const v=vertices-4;
-        indices.push(v,v+1,v+2, v+2,v+3,v);
-      }
+      profiles.push(-1,j/n,tint,1,j/n,tint);
+      const v=vertices;
+      if(j)indices.push(v-2,v-1,v, v,v-1,v+1);
+      vertices+=2;
     }
-    strips.push({start,end,width,offset,thickness,lift,n,fixed});
+    strips.push({start,end,width,offset,lift,n,fixed});
   }
-  // 起止位置按臂长计，胶条有 12 段，抬起的短臂只需四段。
+  // 起止位置按臂长计，轴座固定在前挡下沿，连到雨槽。
   for (let k=0;k<2;k++) {
-    strip(.125,1,.0054,0,.002,.003,12,.102);
-    strip(.137,.996,.0071,0,.003,.008,12,.183);
-    strip(.255,.83,.005,0,.002,.013,7,.253);
-    strip(-.022,.572,.0078,-.019,.004,.022,5,.179);
-    strip(.49,.602,.0088,-.008,.008,.018,1,.127);
-    strip(.516,.556,.012,0,.004,.021,1,.301);
-    strip(-.026,.093,.014,-.018,.007,.015,1,.131);
-    // 轴座固定在前挡下沿，连到雨槽，刮臂抬起时不悬空。
-    strip(-.092,.003,.012,.009,.007,.014,1,.125,true);
+    strip(-.022,.572,.009,-.019,.022,5,.175);
+    strip(.516,.556,.013,0,.021,1,.298);
+    strip(.49,.602,.010,-.008,.018,1,.137);
+    strip(-.026,.093,.016,-.018,.015,1,.138);
+    strip(-.092,.003,.014,.009,.014,1,.122,true);
+    strip(.255,.83,.006,0,.013,7,.253);
+    strip(.137,.996,.008,0,.008,12,.195);
+    strip(.125,1,.006,0,.003,12,.098);
   }
   const pos=new T.Float32BufferAttribute(new Float32Array(vertices*3),3).setUsage(T.DynamicDrawUsage);
   g.setAttribute('position',pos);
-  g.setAttribute('shade',new T.Float32BufferAttribute(colors,1));
+  g.setAttribute('profile',new T.Float32BufferAttribute(profiles,3));
   g.setIndex(indices);
   const material=new T.ShaderMaterial({
-    uniforms:{daylight,linearOutput,cabinDepth}, side:T.DoubleSide,
+    uniforms:{daylight,linearOutput,cabinDepth}, side:T.DoubleSide, forceSinglePass:true,
+    transparent:true, depthWrite:false,
+    blending:T.CustomBlending, blendSrc:T.SrcAlphaFactor, blendDst:T.OneMinusSrcAlphaFactor,
+    blendSrcAlpha:T.OneFactor, blendDstAlpha:T.OneFactor,
     vertexShader:`
-    attribute float shade;
+    attribute vec3 profile;
     uniform float cabinDepth;
-    varying float light;
+    varying vec3 blade;
     void main() {
-      light=shade;
+      blade=profile;
       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       if(gl_Position.w>0.&&gl_Position.w<cabinDepth) {
         gl_Position.z=gl_Position.w*(-projectionMatrix[2][2]+projectionMatrix[3][2]/(cabinDepth+.006));
@@ -155,15 +149,19 @@ export function wiperPair(scene, uniforms) {
     }`,
     fragmentShader:outputGLSL+`
     uniform float daylight;
-    varying float light;
+    varying vec3 blade;
     void main() {
-      vec3 rgb=vec3(.89,.94,1.)*light*(.33+.67*daylight);
-      gl_FragColor=vec4(emitColor(rgb),1.);
+      vec2 edge=vec2(1.-abs(blade.x),min(blade.y,1.-blade.y))/max(fwidth(blade.xy),vec2(.0001));
+      float coverage=clamp(min(edge.x,edge.y),0.,1.);
+      float ridge=max(0.,1.-3.*abs(blade.x-.58));
+      vec3 rgb=vec3(.89,.94,1.)*blade.z*(.68+.17*blade.x+.37*ridge)*(.48+.52*daylight);
+      gl_FragColor=vec4(linearOutput>.5?eotf(rgb):rgb,coverage);
     }`,
   });
 
   const mesh=new T.Mesh(g,material);
   mesh.name='wipers';
+  mesh.renderOrder=13;
   mesh.visible=mesh.frustumCulled=false;
   scene.add(mesh);
   const p=new T.Vector3(), n=p.clone(), t=new T.Vector2();
@@ -203,11 +201,10 @@ export function wiperPair(scene, uniforms) {
         const strip=strips[j];
         for(let v=0;v<=strip.n;v++){
           const a=(strip.fixed?1:arm.outer)*(strip.start+(strip.end-strip.start)*v/strip.n);
-          for(let k=0;k<4;k++) {
-            const b=strip.offset+(k===1||k===2?strip.width:-strip.width);
-            const lift=strip.lift+(k<2?-1:1)*strip.thickness;
-            if(strip.fixed) glass.point(p,arm.pivot-glass.side*b,arm.base+a,lift);
-            else glass.point(p,arm.pivot-glass.side*(a*c-b*s),arm.base+a*s+b*c,lift);
+          for(let k=-1;k<=1;k+=2) {
+            const b=strip.offset+k*strip.width;
+            if(strip.fixed) glass.point(p,arm.pivot-glass.side*b,arm.base+a,strip.lift);
+            else glass.point(p,arm.pivot-glass.side*(a*c-b*s),arm.base+a*s+b*c,strip.lift);
             pos.setXYZ(i++,p.x,p.y,p.z);
           }
         }

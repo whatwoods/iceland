@@ -1,9 +1,10 @@
 import * as T from 'three';
+import { sceneColorType } from '../render/scene-color.js';
 import { cameraRange } from './camera-fade.js';
 
 export function carReflection(renderer, scene, objects) {
   const target = new T.WebGLCubeRenderTarget(96, {
-    minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false, type: T.HalfFloatType,
+    minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false, type: sceneColorType(renderer),
   });
   const eye = new T.CubeCamera(.32, 14000, target);
   eye.coordinateSystem = renderer.coordinateSystem;
@@ -11,7 +12,8 @@ export function carReflection(renderer, scene, objects) {
   eye.layers.set(1);
   for (const root of objects) root.traverse(obj => obj.layers.enable(1));
   const uniforms = { carReflection: { value: null }, localReflection: { value: 0 }, reflectionCenter: { value: eye.position } };
-  let face = 0, tick = 0;
+  // 每面仍每 24 帧刷新一次。第 3、9、15、21 帧留给水面。
+  const faces = [0, -1, 1, 2, -1, -1, 4, -1, 5, 3, -1, -1];
   return {
     uniforms,
     prepare(materials, camera) {
@@ -23,13 +25,14 @@ export function carReflection(renderer, scene, objects) {
         renderer.setRenderTarget(previous, previousFace);
       }
     },
-    update(body, enabled, jumped) {
+    update(body, enabled, jumped, phase) {
       if (!enabled) {
         uniforms.localReflection.value = 0;
         return;
       }
       const refresh = jumped || !uniforms.localReflection.value;
-      if (!refresh && ++tick % 4) return;
+      const next = phase % 2 === 1 ? faces[phase >> 1] : -1;
+      if (!refresh && next < 0) return;
       eye.position.copy(body.position);
       eye.position.y += 1.18;
       eye.updateMatrixWorld();
@@ -44,9 +47,9 @@ export function carReflection(renderer, scene, objects) {
       renderer.setClearAlpha(0);
       try {
         for (let i = 0; i < (refresh ? 6 : 1); i++) {
+          const face = refresh ? i : next;
           renderer.setRenderTarget(target, face);
           renderer.render(scene, eye.children[face]);
-          face = (face + 1) % 6;
         }
       } finally {
         renderer.setRenderTarget(previous, previousFace);

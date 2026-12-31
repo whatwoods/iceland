@@ -65,6 +65,7 @@ export function createSkid(u) {
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -5,
   }));
   marks.frustumCulled = false;
+  marks.material.visible = false;
   marks.renderOrder = 1;
   const chips = tyreDebris(u);
   marks.add(chips.mesh);
@@ -156,6 +157,7 @@ export function createSkid(u) {
       if (count) for (const a of last) a.active = false;
       count = head = clock.value = until = 0;
       g.setDrawRange(0, 0);
+      marks.material.visible = false;
     }
     if (!visible || dt <= 0) return;
     const first = head, controls = car.core.controls;
@@ -196,6 +198,7 @@ export function createSkid(u) {
         attr.needsUpdate = true;
       }
       g.setDrawRange(0, count * 6);
+      marks.material.visible = true;
     }
   }
   return { marks, shift, update };

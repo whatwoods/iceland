@@ -49,16 +49,22 @@ for (const half of [12,32]) {
     }
     const gap=[0,4,7,12,64][t%5], dx=gap*Math.sin(t), dz=gap*Math.cos(t);
     selectTerrain(g,groundFrustum(eye,cone),gap);
-    const [inner,outer]=g.groups;
-    assert.ok(!inner.start && inner.count<=outer.start && outer.start+outer.count<=index.length);
-    assert.ok(!(inner.count%6 || outer.count%6 || outer.start%6));
-    if(t%6===5) assert.equal(inner.count+outer.count,index.length);
+    let end = 0, drawn = 0;
+    for (const { start, count } of g.groups) {
+      assert.ok(start >= end && count >= 0 && start+count <= index.length);
+      assert.ok(!(count%6 || start%6));
+      end = start+count;
+      drawn += count;
+    }
+    if(t%6===5) assert.equal(drawn,index.length);
     const coord=(p,i,s)=>{
       const parent=Math.round(p/(2*s))*2*s, r=ringExtent(s,half)*s;
       return Math.min(parent+r,Math.max(parent-r,(Math.round(p/s)+i)*s))-p;
     };
-    for(let k=inner.count;k<index.length;k+=6) {
-      if(k>=outer.start && k<outer.start+outer.count) continue;
+    let group = 0;
+    for(let k=0;k<index.length;k+=6) {
+      while (group < g.groups.length && k >= g.groups[group].start+g.groups[group].count) group++;
+      if (group < g.groups.length && k >= g.groups[group].start) continue;
       const a=index[k], i=pos.getX(a), j=pos.getY(a), s=pos.getZ(a);
       const x=coord(cx,i,s)-dx, X=coord(cx,i+1,s)-dx;
       const z=-coord(cy,j+1,s)-dz, Z=-coord(cy,j,s)-dz;
@@ -73,8 +79,9 @@ for (const half of [12,32]) {
 }
 
 // 局部实测区和港口的中心不随车走，机位故意落在边界内外。
-for (const n of [64, 108, 144, 208, 224]) {
-  const g = patchGrid(n), index = g.index.array, cells = new Set();
+for (const multiDraw of [true, false]) for (const n of [64, 108, 144, 208, 224]) {
+  const g = patchGrid(n, multiDraw), index = g.index.array, cells = new Set();
+  if (!multiDraw) assert.ok(g.groups.length <= 6);
   const r = new T.Vector4(500000,400000,n+1,n===108?2:10);
   assert.equal(index.length,n*n*6);
   for (let i = 0; i < index.length; i += 6) {
@@ -100,5 +107,5 @@ for (const n of [64, 108, 144, 208, 224]) {
     }
   }
   assert.ok(skipped>n*n*10);
-  console.log({patch:n,views:40,skipped});
+  console.log({patch:n,multiDraw,views:40,skipped});
 }

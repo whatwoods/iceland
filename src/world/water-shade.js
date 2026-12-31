@@ -42,30 +42,27 @@ vec3 shoreMirror(vec3 env,vec3 V,vec2 tilt,float rough,float dist,float level){
 export const waterShadeGLSL = `
 float reflectedShare=0.;
 vec3 waterGlow=vec3(.02);
-struct Water{float inland,sea,fringe,fetch,calm,channel,silt,steep;vec2 flow;float shallow;};
-// 河面细波：三角格上每个顶点各按自己那一格的流向旋转、推移，再按重心坐标混合。
-// 流向逐格不同，直接拿它转全局坐标会把导数撑爆。
-int riverCode(vec2 at){return int(mapByte(ivec2(floor((at-gridOrigin)/400.)),hydroSize,0)*255.+.5);}
+${braidGLSL}
+struct Water{float inland,sea,fringe,fetch,calm,channel,silt,steep;vec2 flow;float shallow;RiverGrid grid;};
+vec2 riverFlow(int code,vec2 other){
+ if(code<1)return other;
+ float a=(float(code%128)-1.)*6.283185/126.-3.14159;return vec2(cos(a),sin(a));
+}
 vec2 streamType(vec4 weight,vec4 water,vec4 mud){
  float river=dot(weight,water),silt=dot(weight,mud);
  return vec2(smoothstep(.12,.45,river),smoothstep(.12,.45,silt/max(.01,river))*smoothstep(.04,.16,river));
 }
 // 同一组 400 米格网同时提供泥沙颜色和河滩轮廓。水色按距离连续插值；
 // 河滩保留 braidDepth 的权重和覆盖范围，车轮碰水的位置不随调色改变。
-vec2 riverNature(vec2 at,out vec2 bed){
- vec2 g=(at-gridOrigin)/400.-.5,f=fract(g);ivec2 i=ivec2(floor(g));
- vec4 w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);
- vec4 c=255.*vec4(mapByte(i,hydroSize,0),mapByte(i+ivec2(1,0),hydroSize,0),mapByte(i+ivec2(0,1),hydroSize,0),mapByte(i+1,hydroSize,0));
- vec4 water=step(.5,c),mud=step(127.5,c);
+vec2 riverNature(RiverGrid grid,out vec2 bed,out vec2 flow){
+ vec4 w=riverWeights(grid.f),water=step(.5,grid.code),mud=step(127.5,grid.code);
+ int nearest=int(grid.f.x>=.5)+2*int(grid.f.y>=.5);
+ flow=riverFlow(int(grid.code[nearest]),vec2(.914,.406));
  bed=streamType(w+.04,water,mud);
  return streamType(w*1.16,water,mud);
 }
-${braidGLSL}
-vec2 riverFlow(int code,vec2 other){
- if(code<1)return other;
- float a=(float(code%128)-1.)*6.283185/126.-3.14159;return vec2(cos(a),sin(a));
-}
-vec4 riverWaves(vec2 p,vec2 anchor,vec2 dx,vec2 dy,vec2 flow,float t,out float streak){
+// 流向逐格不同，三角格上每个顶点各按自己的流向旋转、推移，再按重心坐标混合。
+vec4 riverWaves(vec2 p,RiverGrid grid,vec2 dx,vec2 dy,vec2 flow,float t,out float streak){
  const float size=34.;
  vec2 home=wavePhase[6],q=(p+home)/size,s=q+(q.x+q.y)*.36602540,i=floor(s),f=s-i;
  vec2 mid=f.x>f.y?vec2(1.,0.):vec2(0.,1.);
@@ -76,7 +73,7 @@ vec4 riverWaves(vec2 p,vec2 anchor,vec2 dx,vec2 dy,vec2 flow,float t,out float s
   float share=k==0?w.x:k==1?w.y:w.z;
   if(share<.02)continue;
   vec2 c=i+(k==0?vec2(0.):k==1?mid:vec2(1.)),corner=(c-(c.x+c.y)*.21132487)*size;
-  vec2 run=riverFlow(riverCode(corner-home+anchor+vec2(500000.,400000.)),flow),side=vec2(-run.y,run.x);
+  vec2 run=riverFlow(riverCode(grid,corner-home+origin),flow),side=vec2(-run.y,run.x);
   vec2 key=c+wavePhase[7];
   vec2 r=p+home-corner,shift=fract(key*vec2(.618,.381)+key.yx*.27);
   mat2 M=mat2(run.x,side.x,run.y,side.y);
@@ -98,20 +95,20 @@ vec3 foamLight(float grain,float visibility){
  vec3 bright=max(vec3(0.),lit-.82);
  return lit-bright*bright/(.18+bright);
 }
-float riverBars(vec2 bed,vec2 point,float height,float cover,float grain){
+float riverBars(RiverGrid grid,vec2 bed,vec2 point,float height,float cover,float grain,float full){
  float wide=bed.y*(1.-smoothstep(60.,130.,height)),narrow=bed.x*(1.-smoothstep(.80,.93,cover))*(1.-wide);
  // 大瀑布的上下游水面是满的。
- float full=1.-fallsSilt(point);wide*=full;narrow*=full;
+ wide*=full;narrow*=full;
  if(wide+narrow<.01)return 0.;
  vec2 p=vec2(local.x,-local.z),dx=dFdx(p),dy=dFdy(p);
  float px=max(length(dx),length(dy)),dry=0.;
  for(int i=0;i<2;i++){
   float share=i==0?wide:narrow,scale=i==0?1.:2.6;
   if(share<.01)continue;
-  vec3 b=braidAt(point,scale,dx,dy);
+  vec3 b=braidAt(grid,point,scale,dx,dy);
   // 石头把水边咬得毛糙。
   // 出了河滩水道越来越宽，直到整片是水：岸线始终是一条清楚的边，不会半干半湿。
-  float d=b.x+(grain-.5)*.45*(1.-smoothstep(1.,4.,px))-34.*(1.-share),soft=max(.12,.6*px);
+  float d=b.x+(grain-.5)*.45*(1.-smoothstep(1.,4.,px))-34.*(1.-share),soft=max(.18,.78*px);
   // 一个像素罩住数米水道时，覆盖率还没有计入局部涨水。用水边距离补回淹到的浅滩。
   float channel=1.-smoothstep(-soft,soft,d);
   float filled=max(b.y,.80*channel*(1.-smoothstep(9.,25.,px*scale)));
@@ -145,33 +142,36 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  // 冰河湖有自己的水质，出湖河段的泥沙和流纹不往湖里漫。
  w.silt*=1.-glacierAt.x;w.channel*=1.-glacierAt.x;
  float open=w.sea*(1.-w.inland)*(1.-w.calm),river=w.channel*w.inland,lake=w.inland*(1.-w.channel);
- // 阵风：成片的皱面和镜面。湖和峡湾靠它有大小，外海只让浪轻重不一。
- vec2 drift=vec2(.0009,.0005)*seconds;
- // 大尺度阵风带动细皱，使用两种方向、速度和波长；远望湖面时不再每 588 米重复一块。
- vec4 front=textureGrad(field,frontBasis*p*.00061+wavePhase[5]-drift,frontBasis*dx*.00061,frontBasis*dy*.00061);
- vec2 streakUV=windBasis*p*.0037+wavePhase[4]-drift*3.1;
- vec4 windlet=textureGrad(field,streakUV+(front.ar-.5)*.12,windBasis*dx*.0037,windBasis*dy*.0037);
- float gust=front.r*.49+front.a*.13+windlet.a*.25+windlet.r*.13;
- float ruffle=smoothstep(.34,.66,gust+.42*(wind-.28));
- float exposed=max(open*w.fetch,.0);
- // 湖和峡湾里头吹不出大浪：小风只剩一层看不出形状的细皱，倒影轮廓清楚；风过三级才一片片起皱。
- float breeze=smoothstep(.24,.56,wind);
- vec3 still=mix(vec3(0.,.030,.085)*(.45+.9*ruffle),vec3(.03,.24,.52)*(.22+1.02*ruffle)*(.55+.9*wind),breeze);
- vec3 strength=mix(still,mix(still,vec3(.86,.78,.72)*(.42+.85*wind)*(.72+.42*ruffle),smoothstep(.02,.45,w.fetch)*.9+.1),open);
- float glacial=w.inland*max(glacierAt.x,glacierAt.y);
- strength*=1.-.45*glacial;
- float streak=.5,streamMix=0.;
+ float streak=.5,streamMix=0.,gust=.5;
  Waves waves;
 #if LOW_TERRAIN != 1
  streamMix=smoothstep(.28,.54,river)*(1.-smoothstep(1.55,2.2,px));
  if(streamMix>.001){
-   vec4 a=riverWaves(p,anchor,dx,dy,w.flow,seconds,streak);
+   vec4 a=riverWaves(p,w.grid,dx,dy,w.flow,seconds,streak);
    float k=(.16+1.9*smoothstep(.006,.06,w.steep))*(.75+.5*macro.r);
    waves=Waves(a.xy*k,a.z*k*k+.002,a.w);
  }
 #endif
  if(streamMix<.999){
-   strength=mix(strength,vec3(0.,.10,.55)*(.6+2.*smoothstep(.004,.05,w.steep)),river);
+   // 纯河道的波纹和白沫只随流速，省去两次阵风取样。
+   vec3 strength=vec3(0.,.10,.55)*(.6+2.*smoothstep(.004,.05,w.steep));
+   if(river<1.){
+     // 阵风：成片的皱面和镜面。湖和峡湾靠它有大小，外海只让浪轻重不一。
+     vec2 drift=vec2(.0009,.0005)*seconds;
+     // 大尺度阵风带动细皱，使用两种方向、速度和波长；远望湖面时不再每 588 米重复一块。
+     vec4 front=textureGrad(field,frontBasis*p*.00061+wavePhase[5]-drift,frontBasis*dx*.00061,frontBasis*dy*.00061);
+     vec2 streakUV=windBasis*p*.0037+wavePhase[4]-drift*3.1;
+     vec4 windlet=textureGrad(field,streakUV+(front.ar-.5)*.12,windBasis*dx*.0037,windBasis*dy*.0037);
+     gust=front.r*.49+front.a*.13+windlet.a*.25+windlet.r*.13;
+     float ruffle=smoothstep(.34,.66,gust+.42*(wind-.28));
+     // 湖和峡湾里头吹不出大浪：小风只剩一层看不出形状的细皱，倒影轮廓清楚；风过三级才一片片起皱。
+     float breeze=smoothstep(.24,.56,wind);
+     vec3 still=mix(vec3(0.,.030,.085)*(.45+.9*ruffle),vec3(.03,.24,.52)*(.22+1.02*ruffle)*(.55+.9*wind),breeze);
+     vec3 windStrength=mix(still,mix(still,vec3(.86,.78,.72)*(.42+.85*wind)*(.72+.42*ruffle),smoothstep(.02,.45,w.fetch)*.9+.1),open);
+     float glacial=w.inland*max(glacierAt.x,glacierAt.y);
+     windStrength*=1.-.45*glacial;
+     strength=mix(windStrength,strength,river);
+   }
    Waves calm=waterWaves(p,dx,dy,strength,seconds);
    if(streamMix>.001){
      waves.tilt=mix(calm.tilt,waves.tilt,streamMix);
@@ -181,7 +181,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
    }else waves=calm;
  }
  vec2 tilt=waves.tilt+lean;
- if(open>.01)tilt+=open*w.fetch*openSwell(xy,seconds).yz*(1.-smoothstep(6.,22.,px));
+ if(open>.01&&px<22.)tilt+=open*w.fetch*openSwell(xy,seconds).yz*(1.-smoothstep(6.,22.,px));
  float shower=rain*(1.-smoothstep(14.,46.,dist));
  if(shower>.02)tilt+=rainRings(p,anchor,seconds)*.17*shower;
  vec3 wake=dist<60.?carWake(local.xz):vec3(0.);tilt+=vec2(wake.x,-wake.y);

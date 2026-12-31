@@ -234,8 +234,10 @@ async function startGame() {
   const markCars = roadCars(env.u);
   const sceneryLevel = env.u.sceneryLevel = { value: profiles[profile].detail };
   Object.assign(env.u, { roadMirror: { value: null }, roadMatrix: { value: new T.Matrix4() }, roadPlane: { value: new T.Vector4(0, 1, 0, 0) }, roadMirrorOn: { value: 0 } });
-  const land = landscape(scene, geo, ground, env, terrainGeometry),
+  const land = landscape(scene, geo, ground, env, terrainGeometry, renderer.extensions.has('WEBGL_multi_draw')),
     road = pavement(scene, ground, jobs, env);
+  // 车身和街景先写深度，被它们挡住的路面无需计算车辙和倒影。地形在第 8 层。
+  road.mesh.renderOrder = 7;
   land.lowDetail(profile === 'low');
   atmosphere(scene, env);
   const life = roadLife(scene, ground, env, jobs);
@@ -614,19 +616,18 @@ async function startGame() {
       (mode === 'photo' && alt < 32 && scenery.hasBuildings));
   }
   const shadowAt = new T.Vector3(), shadowDir = new T.Vector3(), shadowView = new T.Quaternion();
-  let shadowRevision = -1, shadowAge = 0, shadowMoving = false, animalShadow = false, rivalShadow = false;
-  function updateSunlight() {
+  let shadowRevision = -1, shadowMoving = false, animalShadow = false, rivalShadow = false;
+  function updateSunlight(phase = 0) {
     scene.updateMatrixWorld();
     // 玩家车影单独跟车。其余近影只在静态路段短暂复用，最后一个动态物体离开也要清图。
     const moving = !!(rivalShadow || roadside?.scene || convoy?.visibleCars.length || animalShadow);
     const dir = env.u.keyDir.value;
     renderer.shadowMap.needsUpdate = !!env.u.nearShadow.value && (moving || shadowMoving ||
-      shadowRevision !== scenery.revision || ++shadowAge >= (scenery.hasWoodland ? 2 : 6) ||
+      shadowRevision !== scenery.revision || phase % (scenery.hasWoodland ? 2 : 6) === 0 ||
       shadowAt.distanceToSquared(car.body.position) > 2.25 || shadowDir.distanceToSquared(dir) > .000001 ||
       Math.abs(shadowView.dot(camera.quaternion)) < .9998);
     if (renderer.shadowMap.needsUpdate) {
       shadowRevision = scenery.revision;
-      shadowAge = 0;
       shadowMoving = moving;
       shadowAt.copy(car.body.position);
       shadowDir.copy(dir);
@@ -675,7 +676,8 @@ async function startGame() {
       : Math.min(1, Math.max(0, highLevel + dt * (farBeam ? 3.6 : -7.2)));
     return highLevel * highLevel * (3 - 2 * highLevel);
   }
-  function wetPass(force) {
+  let reflectionFrame = 0;
+  function wetPass(refresh) {
     const show = car.body.visible;
     markCars(car, litCars, ox, oy, camera.position, show || mode === 'hood' || mode === 'cockpit');
     const hit = car.hit, on = profile !== 'low' && hit && env.u.wetness.value > .12 && env.u.winter.value < .5 && car.surface < 2 && !hit.s.edge.attr[5];
@@ -685,7 +687,7 @@ async function startGame() {
       slope = (ground.roadHeight(s, b) - ground.roadHeight(s, a)) / Math.max(.1, (b - a) * s.len);
       tx = s.dx / s.len; tz = -s.dy / s.len; h = ground.roadHeight(s, hit.t) + .04;
     }
-    wetRoad(camera, { h, tx, tz, slope }, car.x - ox, oy - car.y, on, 2, profile === 'high' ? 720 : 420, force);
+    wetRoad(camera, { h, tx, tz, slope }, car.x - ox, oy - car.y, on, profile === 'high' ? 720 : 420, refresh);
   }
   function terrainGrid(coarse) {
     land.mesh.geometry = coarse ? coarseGeometry : terrainGeometry;
@@ -1979,18 +1981,20 @@ async function startGame() {
       if (!document.body.classList.contains('opaque')) {
         const drawAt = performance.now();
         gpu.begin();
-        updateSunlight();
-        // 96 像素车漆探针、湿路和水面倒影共用后视镜网格，局部地形补丁照常绘制。
+        // 只数实际画出的帧。偶数帧更新湿路和静态近影，奇数帧错开水面与车漆。
+        const phase = reflectionFrame++ % 24;
+        updateSunlight(phase);
+        // 倒影共用后视镜网格，局部地形补丁照常绘制。
         terrainGrid(true);
-        reflections.update(car.body, streetReflection(), transferring);
+        reflections.update(car.body, streetReflection(), transferring, phase);
         rearGlass(car, camera, profile === 'high' && post.on && effects.reflection && mode === 'cockpit', performance.now(), transferring);
-        wetPass(transferring);
+        wetPass(transferring || phase % 2 === 0);
         mirror(
           camera,
           car.x,
           car.y,
           profile === 'high' && effects.reflection && mode !== 'surface',
-          transferring,
+          transferring || phase % 6 === 3,
         );
         renderWorld();
         gpu.end();

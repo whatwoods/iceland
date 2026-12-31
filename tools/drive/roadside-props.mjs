@@ -37,6 +37,9 @@ const stations = [
   ['城市干道', ...project(64.106489, -21.904278)],
   ['弯道护栏', bend.x, bend.y],
   ['单车道桥', narrow.x, narrow.y],
+  ['海湾桥头', ...project(65.892569, -22.852459)],
+  ['冰川河岸', ...project(63.940209, -17.369670)],
+  ['南岸牧场', ...project(63.523695, -19.544190)],
   ['road-06', 300], ['road-06', 1313], ['road-08', 60], ['cross-05', 200],
   ['市区', ...project(64.145, -21.94)], ['街区', ...project(64.14, -21.934)],
   ['维克', ...project(63.419, -19.01)], ['阿库雷里', ...project(65.683, -18.09)],
@@ -44,7 +47,7 @@ const stations = [
 ];
 
 function placements(x, y, ox, oy) {
-  const list = { trees: [], walls: [], parked: [], rails: [], supports: [], signs: [], markers: [], lamps: [] };
+  const list = { trees: [], walls: [], parked: [], rails: [], supports: [], signs: [], markers: [], lamps: [], fences: [], wires: [] };
   for (const m of model.root.children) {
     if (!m.isInstancedMesh || !m.visible || !m.count) continue;
     const attrs = m.geometry.attributes, a = m.instanceMatrix.array;
@@ -55,7 +58,8 @@ function placements(x, y, ox, oy) {
       const box = (width, height) => Math.abs(w - width) < .0005 && Math.abs(h - height) < .0005;
       const kind = attrs.treeSurface ? 'trees' : attrs.buildingInfo ? 'walls' : attrs.signSlot ? 'signs'
         : attrs.bodyPaint ? 'parked' : box(.16, .28) ? 'rails' : box(.105, 4.6) || box(.15, 8.1) ? 'lamps'
-          : box(.14, 1.22) ? 'markers' : attrs.bridgePart?.getX(i) && h > .45 ? 'supports' : null;
+          : box(.1, 1.12) ? 'fences' : box(.014, .014) ? 'wires'
+            : box(.14, 1.22) ? 'markers' : attrs.bridgePart?.getX(i) && h > .45 ? 'supports' : null;
       if (!kind) continue;
       if (kind === 'supports') assert(m.castShadow && m.receiveShadow && attrs.fixtureCut.getX(i) === 0);
       const row = { x: px, y: py, dx: a[k+8], dy: -a[k+10] };
@@ -96,6 +100,22 @@ for (const [tag, a, b] of stations) {
   car.reset(x, y, 0);
   car.solids();
   const near = (rows, cx, cy, tol = .002) => rows.find(v => Math.hypot(cx - v.x, cy - v.y) < tol);
+  // 海湾桥头的百米格仍是草场，水深为零的桩也可能落在画面里的海面上。
+  const fence = car.set.props.map(p => p.fixture).filter(f => f?.kind === 'fence');
+  for (const p of visual.fences) assert(near(fence, p.x, p.y), tag + ' 木桩缺碰撞');
+  for (const f of fence) {
+    if (Math.hypot(f.x-x, f.y-y) > 90) continue;
+    assert(near(visual.fences, f.x, f.y), tag + ' 缺木桩');
+    assert.equal(ground.geo.waterDepth(f.x, f.y), 0, tag + ' 桩在水中');
+    assert(f.z >= 5 || ground.geo.coastDistance(f.x, f.y) >= 0, tag + ' 桩在海中');
+    if (!f.wire || Math.hypot(f.wire[0]-x, f.wire[1]-y) > 90) continue;
+    const [qx, qy] = f.wire;
+    assert(near(visual.fences, qx, qy), tag + ' 铁丝末端缺桩');
+    const mx = (f.x+qx)/2, my = (f.y+qy)/2;
+    assert.equal(ground.geo.waterDepth(mx, my), 0, tag + ' 铁丝跨水');
+    assert.equal(visual.wires.filter(w => Math.hypot(w.x-mx, w.y-my) < .002).length, 3, tag + ' 铁丝与碰撞错位');
+  }
+  if (tag === '南岸牧场') assert(visual.fences.length > 40 && visual.wires.length > 90, '牧场围栏缺失');
   const walls = new Set(car.set.walls);
   function box(cx, cy, w, d, c, s, material) {
     const corners = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([u, v]) =>

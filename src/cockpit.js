@@ -86,7 +86,7 @@ export async function loadCockpit(id, jobs, climate) {
         // 仪表漫反射落在方向盘和附近的饰板上。光源挂在座舱，打方向和转头都不会挪。
         shader.uniforms.daylight = climate.u.daylight;
         shader.uniforms.cabinWorld = { value: group.matrixWorld };
-        shader.uniforms.dialCenter = { value: new T.Vector3(pos[0], pos[1] + .03, pos[2] + .23) };
+        shader.uniforms.dialCenter = { value: dialCenter };
         const glow = `varying vec4 vDial;
           #ifdef CABIN_LAMPS
             varying vec3 vCabinLight;
@@ -103,42 +103,54 @@ export async function loadCockpit(id, jobs, climate) {
             vDial.w=dot(vDial.xyz,mat3(viewMatrix)*cabinWorld[1].xyz);
             #ifdef CABIN_LAMPS
               // 灯在车顶正上方时被遮住，从前挡或侧窗斜照进来时才扫过饰板。
-              vec3 P=(modelMatrix*vec4(transformed,1.)).xyz;
-              vec3 N=normalize(mat3(modelMatrix)*objectNormal);
               vCabinLight=vec3(0.);
-              for(int i=0;i<4;i++){
-                if(float(i)>=lampN)break;
-                vec3 L=lampP[i].xyz-P;
-                float d2=dot(L,L),edge=max(0.,1.-lampP[i].w*d2);
-                L*=inversesqrt(d2+.001);
-                float window=1.-smoothstep(.46,.94,dot(L,cabinWorld[1].xyz));
-                float incidence=max(0.,dot(N,L));
-                vCabinLight+=lampC[i].rgb*(edge*edge*window*(.11+.89*incidence)/(d2+2.));
+              if(lampN>.5){
+                vec3 N=normalize(mat3(modelMatrix)*objectNormal);
+                vec3 R=reflect(normalize(vLampWorld-cameraPosition),N);
+                for(int i=0;i<4;i++){
+                  if(float(i)>=lampN)break;
+                  vec3 L=lampP[i].xyz-vLampWorld;
+                  float d2=dot(L,L),edge=max(0.,1.-lampP[i].w*d2);
+                  L*=inversesqrt(d2+.001);
+                  float window=1.-smoothstep(.46,.94,dot(L,cabinWorld[1].xyz));
+                  float incidence=max(0.,dot(N,L));
+                  float gloss=max(0.,dot(R,L));
+                  gloss*=gloss;gloss*=gloss;
+                  float light=.10+incidence*(.90+4.*(1.-finish.x)*gloss*gloss);
+                  vCabinLight+=lampC[i].rgb*(edge*edge*window*light/(d2+2.));
+                }
+                vCabinLight*=smoothstep(-.39,-.17,vDial.w);
               }
             #endif`)
           .replace('#include <begin_vertex>', '#include <begin_vertex>\n vFinish=finish;vGrain=46.*vec2(position.x+.72*position.z,position.y-.65*position.z);');
-        shader.fragmentShader = glow + 'uniform float daylight;varying vec2 vFinish,vGrain;uniform vec4 leatherGrain,clothGrain;\n' + shader.fragmentShader
+        shader.fragmentShader = glow + 'uniform float daylight;uniform mat4 cabinWorld;varying vec2 vFinish,vGrain;uniform vec4 leatherGrain,clothGrain;\n' + shader.fragmentShader
           .replace('#include <map_fragment>', `#include <map_fragment>
+            float grain=1.;
             if(vFinish.x>.5&&vFinish.y<.1){
               vec4 tile=vFinish.x>.8?clothGrain:leatherGrain;
-              diffuseColor.rgb*=1.+(texture2D(map,tile.xy+abs(fract(vGrain*.5)*2.-1.)*tile.zw).r-.5)*.85;
+              grain=1.+(texture2D(map,tile.xy+abs(fract(vGrain*.5)*2.-1.)*tile.zw).r-.5)*.85;
+              diffuseColor.rgb*=grain;
             }`)
           .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.specularColor*=mix(.4,1.,metalnessFactor);')
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=max(.2,vFinish.x);')
           .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vFinish.y*.6;')
           .replace('#include <opaque_fragment>', `
-            float rim=1.-abs(dot(normal,normalize(vViewPosition)));
+            float rim=1.-abs(dot(normal,geometryViewDir));
             #ifdef CABIN_LAMPS
-              float sheen=(1.-roughnessFactor)*(.009+.042*rim*rim);
+              float sheen=grain*(1.-roughnessFactor)*(.014+.074*rim*rim);
               outgoingLight+=vCabinLight*(diffuseColor.rgb*.48+sheen);
             #endif
             if(daylight<.999){
               float d2=dot(vDial.xyz,vDial.xyz);
-              float facing=max(0.,dot(normal,vDial.xyz)*inversesqrt(.001+d2));
+              vec3 L=vDial.xyz*inversesqrt(.003+d2);
+              float facing=max(0.,dot(normal,L));
+              float up=max(0.,dot(normal,mat3(viewMatrix)*cabinWorld[1].xyz));
+              float glint=max(0.,dot(reflect(-geometryViewDir,normal),L));
               // 仪表罩截住朝顶棚的光。
-              float spill=smoothstep(-.34,-.08,vDial.w)*.14/(.14+d2);
-              vec3 bounce=diffuseColor.rgb*(.57+.54*facing)+vec3(.023+.084*rim*rim);
-              outgoingLight+=vec3(.095,.119,.138)*bounce*((1.-daylight)*spill);
+              float spill=smoothstep(-.34,-.08,vDial.w)*.12/(.12+d2);
+              float reflected=.027+.090*rim*rim+.09*up*up+.52*(1.-roughnessFactor)*facing*glint*glint;
+              vec3 bounce=diffuseColor.rgb*(.67+.92*facing+.42*up)+reflected*grain;
+              outgoingLight+=vec3(.115,.156,.185)*bounce*((1.-daylight)*spill);
             }
             #include <opaque_fragment>`);
       };
@@ -157,6 +169,10 @@ export async function loadCockpit(id, jobs, climate) {
     (g.part === 'steer' ? wheel : group).add(mesh);
   }
   const gauges = instruments(id, pos, group, climate.u.daylight, file.meters);
+  // 中置仪表与方向盘相距可超过三十厘米，反光的位置以表盘实际范围为准。
+  const dials = group.getObjectByName('instruments').geometry;
+  dials.computeBoundingBox();
+  const dialCenter = dials.boundingBox.getCenter(new T.Vector3());
   return {
     group, mirror: gauges?.mirror, mirrors: gauges?.mirrors || [], navigate: gauges?.navigate,
     /** 前轮转角 → 方向盘转角。 */
