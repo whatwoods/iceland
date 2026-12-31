@@ -703,7 +703,9 @@ async function startGame() {
     terrainGrid(profile === 'low');
     detail.cull(camera);
     gpu.trace?.('cull');
-    post.render(scene, camera, car.body, { dt: Math.min(.1, dtMs / 1000), time: performance.now() / 1000, daylight: env.u.daylight.value, still, sun });
+    post.render(scene, camera, car.body, { dt: Math.min(.1, dtMs / 1000), time: performance.now() / 1000, daylight: env.u.daylight.value, still, sun,
+      sunlight: 1 - T.MathUtils.smoothstep(env.u.cloud.value, .45, .95),
+      photo: mode === 'photo' && settings.sharp !== 'high', shutter: mode === 'photo' ? 0 : .13 * settings.shake * T.MathUtils.smoothstep(Math.abs(car.speed), 12, 33) });
   }
   function stats() {
     const [lat, lon] = unproject(car.x, car.y),
@@ -1956,7 +1958,7 @@ async function startGame() {
     const frozen = ui.screen === 'pause' || ui.screen === 'map' ||
       (ui.screen === 'shell' && document.body.classList.contains('opaque'));
     if (!frozen || snap || transferring || postcardSession || geo.pending.size || sites.pending || jobs.queue.length) restingFrames = 0;
-    else if (++restingFrames > 4) {
+    else if (++restingFrames > 8) {
       ui.tick(now);
       frameCount++;
       requestAnimationFrame(tick);

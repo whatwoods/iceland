@@ -4,7 +4,8 @@ import { lookTable } from './looks.js';
 import { ditherPhase } from '../world/camera-fade.js';
 
 const VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
-const phases = [[-.375, .125], [.125, .375], [.375, -.125], [-.125, -.375]];
+// 每四帧覆盖四个象限，第二轮换一组子像素，八帧质心回到像素中心。
+const phases = [[-5,1],[3,5],[7,-3],[-1,-7],[-7,3],[1,7],[5,-1],[-3,-5]].map(([x,y])=>[x/16,y/16]);
 const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) r += (f /= b) * (i % b); return r; };
 
 // 画面目标是半浮点，个别材质的坏值（NaN、溢出）一旦进了历史图和泛光就会扩成发光的方块，读进来先滤掉。
@@ -16,7 +17,7 @@ varying vec2 vUv;
 uniform sampler2D uShade;uniform float uShadeK;
 uniform sampler2D uColor,uDepth,uHistory;
 uniform mat4 uScene,uLocal,uVehicle,uRival[${rivalCount}];
-uniform vec2 uTexel,uOutputTexel,uJitter;uniform vec3 uBoxC,uBoxH;uniform float uWeight,uStill;
+uniform vec2 uTexel,uOutputTexel,uJitter;uniform vec3 uBoxC,uBoxH;uniform float uWeight,uStill,uShutter;
 vec3 tm(vec3 c){return c/(1.+max(c.r,max(c.g,c.b)));}
 vec3 it(vec3 c){return c/max(1.-max(c.r,max(c.g,c.b)),.02);}
 void main(){
@@ -27,15 +28,10 @@ void main(){
   float z=texture2D(uDepth,uv).r;
   float shade=1.;
   if(uShadeK>0.){
-    // 四个半分辨率点按深度选同一个面上的，物体轮廓外不发黑。
-    float sum=1e-5,total=0.,mark=sqrt(max(0.,1.-z));
-    vec2 g=uv*vec2(textureSize(uShade,0))-.5;ivec2 i=ivec2(floor(g)),top=textureSize(uShade,0)-1;
-    for(int k=0;k<4;k++){
-      ivec2 o=ivec2(k&1,k>>1);vec2 q=texelFetch(uShade,clamp(i+o,ivec2(0),top),0).rg;
-      float e=1./(3e-4+abs(q.g-mark));
-      sum+=e;total+=e*q.r;
-    }
-    shade=mix(1.,total/sum,uShadeK);
+    // 双线性放大遮蔽，深度不一致的轮廓退回无遮挡，避免把地面的暗边带到天空。
+    vec2 ao=texture2D(uShade,uv).rg;
+    float edge=abs(ao.g-sqrt(max(0.,1.-z)));
+    shade=1.-uShadeK*(1.-ao.r)*(1.-smoothstep(.0006,.004,edge));
   }
   s.rgb=clean(s.rgb)*shade;
   if(uStill>0.){gl_FragColor=vec4(mix(s.rgb,texture2D(uHistory,vUv).rgb,uStill),1.);return;}
@@ -69,18 +65,21 @@ void main(){
   vec3 hist=tm(max(h.rgb/h.a,vec3(0.))),safe=clamp(hist,lo,hi);
   vec2 motion=(vUv-old)/uTexel;
   float reject=min(1.,dot(abs(hist-safe),vec3(.7,1.4,.4)));
-  float k=uWeight*(1.-.4*reject)*(1.-.28*smoothstep(.2,15.,dot(motion,motion)));
+  float travel=dot(motion,motion);
+  float k=uWeight*(1.-.65*reject)*(1.-.38*smoothstep(.25,36.,travel));
   vec2 delta=center-atPixel;
-  k=mix(k,.97,smoothstep(.04,.40,dot(delta,delta)));
+  k=mix(k,.96,smoothstep(.035,.46,dot(delta,delta)));
   // 雨丝、雪、水花把覆盖率写进 alpha（大于 1 的部分），这些像素多用当前帧。
   k*=1.-min(1.,max(0.,s.a-1.)*2.5);
   // 旧取样区完全落在另一台车上才丢弃。边缘要保留跨相位的覆盖，否则静止时也会闪。
   float interior=min(anchor.a,min(min(top.a,bottom.a),min(left.a,right.a)));
   if(interior>.75&&abs(anchor.a-owner)>.75)k=0.;
   if(prev.w<=0.||max(abs(old.x-.5),abs(old.y-.5))>.5)k=0.;
-  // 按真实采样的偏移重建当前像素，避免窄边随四个采样相位忽明忽暗。
-  vec3 correction=(a+b+d+e)-4.*c+2.*((b-a)*delta.x+(e-d)*delta.y);
-  c+=correction*(onCar?.06:.035);
+  // 近采样保留纹理，偏离像素中心时按梯度复位。只沿运动方向混入相邻路面，车身不拉丝。
+  vec3 dx=a+b-2.*c,dy=d+e-2.*c;
+  vec2 blur=motion*motion*(uShutter/max(travel,1.))*smoothstep(16.,324.,travel);
+  c+=.20*((b-a)*delta.x+(e-d)*delta.y)+dx*blur.x+dy*blur.y;
+  c=clamp(c,lo,hi);
   gl_FragColor=vec4(it(mix(c,safe,k)),owner);
 }`;
 // 逆深度在平面上线性。中心和两端必须落在对称的完整像素上，避免半分辨率采样在像素边界来回取整，把平地误判为凹角。
@@ -137,7 +136,7 @@ float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715
 void main(){vec2 d=(at.xy-vUv)*.062;vec3 c=vec3(0.);float k=1.;vec2 p=vUv+d*noise(gl_FragCoord.xy);
 for(int i=0;i<12;i++){c+=textureLod(t,p,0.).rgb*k;p+=d;k*=.90;}
 gl_FragColor=vec4(c*at.z,1.);}`;
-const FINAL = CLEAN + `varying vec2 vUv;uniform sampler2D tScene,tBloom,tEye;uniform highp sampler3D tLook;
+const FINAL = CLEAN + `varying vec2 vUv;uniform sampler2D tScene,tBloom,tEye,tDepth;uniform vec2 uFocus;uniform highp sampler3D tLook;
 uniform vec4 uK;uniform float uSharp,uTime,uAspect;
 ${curveGLSL}
 float noise(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
@@ -146,10 +145,18 @@ void main(){
   ivec2 p=ivec2(gl_FragCoord.xy);
   vec3 c=clean(texelFetch(tScene,p,0).rgb);
   if(uSharp>0.){
-    ivec2 hiP=min(p+1,textureSize(tScene,0)-1),loP=max(p-1,ivec2(0));
-    vec3 n=(texelFetch(tScene,ivec2(hiP.x,p.y),0).rgb+texelFetch(tScene,ivec2(loP.x,p.y),0).rgb
-      +texelFetch(tScene,ivec2(p.x,hiP.y),0).rgb+texelFetch(tScene,ivec2(p.x,loP.y),0).rgb)*.25;
-    c*=mix(vec3(1.),clamp((c+.02)/(n+.02),vec3(.7),vec3(1.4)),uSharp);
+    // 限幅避免逆光山脊和车窗出现亮圈。
+    vec2 stepUV=1./vec2(textureSize(tScene,0));
+    float defocus=0.;
+    if(uFocus.x>0.){
+      float z=texture2D(tDepth,vUv).r;
+      defocus=1.-smoothstep(uFocus.x,uFocus.y,1.-z);
+    }
+    vec2 r=(.65+.76*defocus)*stepUV;
+    vec3 n=(texture2D(tScene,vUv+r).rgb+texture2D(tScene,vUv-r).rgb
+      +texture2D(tScene,vUv+vec2(r.x,-r.y)).rgb+texture2D(tScene,vUv+vec2(-r.x,r.y)).rgb)*.25;
+    vec3 edge=c-n;
+    c+=clamp(edge,-.26*(c+.01),.32*(c+.01))*uSharp*(1.-defocus)-edge*(.42*defocus);
   }
   c+=textureLod(tBloom,vUv,0.).rgb*uK.y;
   // 眼睛的快慢适应，加上白天整体测光：背阴的山谷提亮一点，雪地压一点，夜里不动。
@@ -163,7 +170,6 @@ void main(){
 }`;
 
 export function createPost(renderer) {
-  const gl = renderer.getContext();
   const float = renderer.extensions.has('EXT_color_buffer_float'), type = sceneColorType(renderer);
   const half = type === T.HalfFloatType;
   const wide = { type, generateMipmaps: false };
@@ -173,13 +179,13 @@ export function createPost(renderer) {
   const mat = (fragmentShader, uniforms, extra) => new T.ShaderMaterial({ vertexShader: VS, fragmentShader,
     uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])), depthTest: false, depthWrite: false, ...extra });
   const taa = mat(TAA, { uColor: null, uDepth: null, uHistory: null, uScene: new T.Matrix4(), uLocal: new T.Matrix4(), uVehicle: new T.Matrix4(), uRival: new Float32Array(16 * rivalCount),
-    uTexel: new T.Vector2(), uOutputTexel: new T.Vector2(), uJitter: new T.Vector2(), uBoxC: new T.Vector3(), uBoxH: new T.Vector3(), uWeight: 0, uStill: 0, uShade: null, uShadeK: 0 });
+    uTexel: new T.Vector2(), uOutputTexel: new T.Vector2(), uJitter: new T.Vector2(), uBoxC: new T.Vector3(), uBoxH: new T.Vector3(), uWeight: 0, uStill: 0, uShutter: 0, uShade: null, uShadeK: 0 });
   const shadeMat = mat(SHADE, { uDepth: null, uLens: new T.Vector3(), uTurn: 0 });
   const lum = mat(LUM, { t: null }), eyeMat = mat(EYE, { t: null, o: null, dt: .016, reset: 1, day: 1 });
   const down = mat(DOWN, { t: null, e: new T.Vector2(), th: 0 });
   const up = mat(UP, { t: null, e: new T.Vector2(), k: .8 }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor });
   const rays = mat(RAYS, { t: null, at: new T.Vector3() }, { transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor }), glare = new T.Vector4();
-  const final = mat(FINAL, { tScene: null, tBloom: null, tEye: null, tLook: lookTable(), uK: new T.Vector4(1.12, .09, .115, .006), uSharp: 0, uTime: 0, uAspect: 1 });
+  const final = mat(FINAL, { tScene: null, tBloom: null, tEye: null, tDepth: null, uFocus: new T.Vector2(), tLook: lookTable(), uK: new T.Vector4(1.12, .062, .095, .004), uSharp: 0, uTime: 0, uAspect: 1 });
   let main = null, a, b, shade = null, chain = [], tier = { taa: false, samples: 0, bloom: 0 }, w = 0, h = 0;
   const meter = new T.WebGLRenderTarget(64, 64, { ...wide, depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter });
   const one = { ...wide, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter };
@@ -233,9 +239,9 @@ export function createPost(renderer) {
       main.texture.minFilter = main.texture.magFilter = T.NearestFilter;
       a = new T.WebGLRenderTarget(nw, nh, { ...wide, depthBuffer: false });
       b = a.clone();
-      shade = new T.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { ...wide, format: T.RGFormat, depthBuffer: false, minFilter: T.NearestFilter, magFilter: T.NearestFilter });
+      shade = new T.WebGLRenderTarget(Math.ceil(w / 2), Math.ceil(h / 2), { ...wide, format: T.RGFormat, depthBuffer: false });
     }
-    for (let i = 0, x = w, y = h; i < tier.bloom; i++) { x = Math.max(2, x >> 1); y = Math.max(2, y >> 1); chain.push(new T.WebGLRenderTarget(x, y, packed)); }
+    for (let i = 0, x = tier.taa ? w >> 1 : w, y = tier.taa ? h >> 1 : h; i < tier.bloom; i++) { x = Math.max(2, x >> 1); y = Math.max(2, y >> 1); chain.push(new T.WebGLRenderTarget(x, y, packed)); }
     taa.uniforms.uTexel.value.set(1 / w, 1 / h);
     taa.uniforms.uOutputTexel.value.set(1 / nw, 1 / nh);
     final.uniforms.uAspect.value = nw / nh;
@@ -279,7 +285,7 @@ export function createPost(renderer) {
       box.getCenter(taa.uniforms.uBoxC.value);
       box.getSize(taa.uniforms.uBoxH.value).multiplyScalar(.5).addScalar(.06);
     },
-    render(scene, camera, car, { dt = .016, time = 0, daylight = 1, still = 0, sun = null } = {}) {
+    render(scene, camera, car, { dt = .016, time = 0, daylight = 1, still = 0, sun = null, sunlight = 1, shutter = 0, photo = false } = {}) {
       if (!tier.on) { renderer.setRenderTarget(null); renderer.render(scene, camera); Object.assign(this.info, renderer.info.render); return; }
       resize(still);
       const auto = renderer.autoClear, u = taa.uniforms, e = camera.projectionMatrix.elements, x = e[8], y = e[9];
@@ -288,7 +294,7 @@ export function createPost(renderer) {
         if (tier.taa) {
           camera.updateMatrixWorld();
           vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-          const j = still ? [halton(i + 1, 2) - .5, halton(i + 1, 3) - .5] : phases[frame % 4];
+          const j = still ? [halton(i + 1, 2) - .5, halton(i + 1, 3) - .5] : phases[frame % phases.length];
           u.uJitter.value.set(j[0], j[1]);
           e[8] = x + 2 * j[0] / w; e[9] = y + 2 * j[1] / h;
           camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
@@ -306,6 +312,7 @@ export function createPost(renderer) {
         u.uScene.value.multiplyMatrices(last, inv);
         if (car?.visible) u.uLocal.value.copy(car.matrixWorld).invert().multiply(inv); else u.uLocal.value.multiplyScalar(0);
         u.uWeight.value = !still && frame && eye.distanceToSquared(camera.position) < 25 ? .8 : 0;
+        u.uShutter.value = still || photo ? 0 : shutter;
         u.uStill.value = still ? i / (i + 1) : 0;
         {
           const { near, far } = camera, m = shadeMat.uniforms;
@@ -334,7 +341,7 @@ export function createPost(renderer) {
         if (sun && tier.taa) {
           glare.set(sun.x, sun.y, sun.z, 0).applyMatrix4(last);
           const px = glare.x / glare.w, py = glare.y / glare.w, edge = Math.max(Math.abs(px), Math.abs(py));
-          const k = glare.w > 0 ? .16 * daylight * (1 - T.MathUtils.smoothstep(edge, 1, 1.7)) * (1 - .6 * T.MathUtils.smoothstep(sun.y, .2, .7)) : 0;
+          const k = glare.w > 0 ? .14 * daylight * sunlight * (1 - T.MathUtils.smoothstep(edge, 1, 1.7)) * (1 - .6 * T.MathUtils.smoothstep(sun.y, .2, .7)) : 0;
           if (k > .002) { rays.uniforms.t.value = chain[1].texture; rays.uniforms.at.value.set(px * .5 + .5, py * .5 + .5, k); draw(rays, chain[0]); }
         }
         for (let i = chain.length - 1; i > 0; i--) {
@@ -343,7 +350,9 @@ export function createPost(renderer) {
           draw(up, chain[i - 1]);
         }
         const f = final.uniforms;
-        f.tScene.value = src; f.tBloom.value = chain[0]?.texture || null; f.tEye.value = e1.texture; f.uSharp.value = tier.taa ? .25 : 0; f.uTime.value = still ? 0 : time;
+        f.tScene.value = src; f.tBloom.value = chain[0]?.texture || null; f.tEye.value = e1.texture; f.uSharp.value = tier.taa ? .53 : 0;
+        f.tDepth.value = tier.taa && photo ? main.depthTexture : null;
+        f.uFocus.value.set(photo ? camera.near/500 : 0, camera.near/90); f.uTime.value = still ? 0 : time;
         draw(final, null);
       });
       m.reset.value = 0; [e0, e1] = [e1, e0];
