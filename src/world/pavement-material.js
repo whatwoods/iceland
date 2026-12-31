@@ -152,7 +152,6 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
   float damp=0.,pools=0.,film=0.,rutWater=0.;
   c=vec3(.30);vec3 Nd=N;
   float relief=.5,cavity=1.,rough=.85,seal=0.,retro=0.,porous=0.;
-  float earthMix=.51*shoulder+.28*repair+.21*aggregate.r;
   float roadWidth=fwidth(v.x);
   bool terminalLot=apronEdge(xy)<0.;
   float grows=terminalLot?0.:(1.-roadData.w)*(1.-winter)*(1.-smoothstep(370.,580.,local.y))*(1.-.38*autumn);
@@ -205,25 +204,30 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       float dryFilm=1.-smoothstep(.36,.65,rain);
       if(dryFilm>0.){
         float aaq=max(.004,.7*pixel);
-        float bend=.5*(shoulder-.5)+.16*(chips-.5);
-        float split_=divider-.16-.14*(shoulder-.5)-.017*(aggregate.a-.5);
-        joint=lanes>1.?stripeCoverage(abs(split_),.009,aaq)*smoothstep(.45,.66,earthMix):0.;
-        // 较长的细裂从轮迹内侧向外游移，窄于像素时按覆盖率衰减。
-        float splitLane=abs(q.x-laneCenter+.47+.41*(repair-.5)+.34*(shoulder-.5)+.08*(aggregate.r-.5)+.024*(chips-.5));
-        joint=max(joint,stripeCoverage(splitLane,.006,aaq)*smoothstep(.45,.67,repair+.24*(shoulder-.5)))*wear*(1.-fresh)*dryFilm;
-        float slab=floor(q.y/19.+.8*bend/19.),pick=hash(vec2(slab,5.));
-        float across_=abs(q.y+1.1*bend+.10*sin(q.x*2.3+pick*40.)-(slab+.3+.4*pick)*19.);
-        crack=dryFilm*wear*step(pick,.42)*(1.-smoothstep(.006,.014+aaq,across_))*min(1.,.02/aaq);
-        float band=dryFilm*wear*step(pick,.09)*(1.-smoothstep(.045,.060+aaq,across_+.03*(h-.5)));
-        float crazed=dryFilm*(1.-smoothstep(.03,.17,chips))*smoothstep(.60,.76,repair+.22*tracks-.1*lat)*close;
+        // 每段只有一处裂源。支缝从主缝分出，越靠尖端越细，远处按像素覆盖率消隐。
+        float slab=floor(q.y/19.),pick=hash(vec2(slab,5.));
+        float band=0.;
+        if(pick<.42 && pixel<.11){
+          float side=fract(pick*71.);
+          vec2 d=q-vec2((side-.5)*halfRoad*1.48,(slab+.23+.54*fract(pick*17.))*19.);
+          vec2 axis=pick<.21?vec2(1.,.23):vec2(-.19,1.);
+          float along=dot(d,axis),gap=dot(d,vec2(-axis.y,axis.x));
+          gap+=.31*(shoulder-.5)+.114*(chips-.5)+.042*(aggregate.a-.5)+.013*grain;
+          float tip=1.-smoothstep(.34,1.+1.15*side,abs(along));
+          float fork=abs(gap-along*(side>.5?.53:-.37)+.042*(chips-.5));
+          float aged=wear*(1.-fresh)*dryFilm*(1.-smoothstep(.035,.11,pixel));
+          joint=aged*stripeCoverage(fork,.005,aaq)*smoothstep(.0,.08,along)*(1.-smoothstep(.14,.62,along));
+          crack=aged*tip*stripeCoverage(abs(gap),.007,aaq);
+          if(fract(pick*23.)<.23)band=aged*tip*stripeCoverage(abs(gap)+.019*(h-.5),.025,aaq);
+        }
         vec3 fix=patchwork(q);fix.z*=dryFilm*wear*(1.-smoothstep(.78,.94,lat));
         float fd=fix.x+.05*(chips-.5);
         inside=fix.z*(1.-smoothstep(-aaq,aaq+.01,fd));float rim=fix.z*(1.-smoothstep(.025,.04+aaq,abs(fd)))*min(1.,.05/aaq);
         asphalt*=1.+inside*(fix.y>0.?.10:-.16);
-        joint*=1.-inside;crack*=1.-inside;crazed*=1.-inside;band*=1.-inside;
-        asphalt*=1.-.50*max(joint,max(crack,.36*crazed));
+        joint*=1.-inside;crack*=1.-inside;band*=1.-inside;
+        asphalt*=1.-.46*max(joint,crack);
         seal=max(band,.8*rim);
-        asphalt=mix(asphalt,vec3(.170,.168,.166)+.04*(h-.5),seal*.55);
+        asphalt=mix(asphalt,vec3(.188,.192,.198)+.11*(h-.5),seal*.65);
         flatten_*=1.-.7*seal;
       }
       vec3 crown=across*sign(v.x)*(.012*(lat-.48)+.18*smoothstep(.95,1.022,ballast)) * wear;
