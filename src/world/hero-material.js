@@ -80,7 +80,9 @@ vec3 heroColor(float k,vec2 face,vec3 surfaceNormal,vec3 local,vec3 V,float grai
     vec3 skinColor=mix(metal,vec3(.55,.54,.50),.32);
     result=skinColor*mix(vec3(1.),vec3(.66,.48,.36),corrosion)
       *(1.-.23*seam-.31*rivet-.47*low);
-    float inside=step(.53,abs(local.z)) * step(surfaceNormal.z*local.z,0.);
+    // 透过舷窗才看得到对面的内壁。机头凹痕的法线也会偏转，不能据此判内外。
+    float across=dot(V.xz,vec2(-axisX.z,axisX.x));
+    float inside=smoothstep(.18,.72,-across*local.z)*(1.-smoothstep(1.1,1.46,abs(local.z)));
     result*=1.-.81*inside;
   }
   else if(k==25.)result=vec3(.41,.14,.092)*(.7+.45*grain);
