@@ -16,12 +16,18 @@ float iceSparkle(vec3 P,vec3 V,vec3 N,vec3 L,float dist){
 }
 float groundDrift(vec2 q,vec2 anchor,float dist){
  if(roadWx.w<.03||dist>170.)return 0.;
- mat2 along=mat2(.898,-.440,.440,.898);
+ mat2 along=winter>.5?mat2(.912,.410,-.410,.912):mat2(.898,-.440,.440,.898);
  vec2 k=along*q,A=along*anchor;
  float t=seconds*(6.+9.*wind);
  vec2 s=vec2(.0055,.041),f=vec2(.013,.11);
  float a=texture(field,k*s+fract(A*s)-vec2(fract(t*s.x),0.)).a;
  float b=texture(field,k*f+fract(A*f)-vec2(fract(t*1.4*f.x),0.)).a;
+ if(winter>.5){
+   vec2 wisps=vec2(.023,.237);
+   vec4 plume=texture(field,k*wisps+fract(A*wisps)-vec2(fract(t*wisps.x),.064*b));
+   float veil=smoothstep(.51,.83,.52*a+.28*b+.20*plume.r);
+   return min(1.,roadWx.w*2.2)*veil*(.13+.50*plume.a)*(1.-smoothstep(48.,153.,dist));
+ }
  return min(1.,roadWx.w*2.2)*smoothstep(.46,.78,a*.60+b*.44)*(1.-smoothstep(70.,170.,dist));
 }`;
 export const roadStateGLSL = `
