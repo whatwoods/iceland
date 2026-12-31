@@ -17,6 +17,7 @@ import { craterLake, poolWaterGLSL } from './landmark-pools.js';
 import { coastGLSL, basaltCliff, seaStacks, headland, lighthouse, stapiArch } from './coast-rocks.js';
 import { blackShore, hexagonsGLSL } from './hero-banks.js';
 import { bridgeEdge, fellGLSL } from './hero-kirkjufell.js';
+import { vikGarden, vikSample } from './hero-vik.js';
 import { plungeMaterials } from './falls-face.js';
 import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from './falls-material.js';
 import { loadHero, releaseHero } from './hero-assets.js';
@@ -513,6 +514,7 @@ export function* makeSite(s, level, geo, model, ground) {
       }
     }
     yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base, geo);
+    if (s.id === 'vikurkirkja') yield* vikGarden(m, s, base, ground, fine);
     if (s.id === 'hallgrimskirkja') squareBeds(m, (x, z) => elev(x, z) - base);
   } else if (s.type === 'arch') {
     base = 0;
@@ -527,6 +529,9 @@ export function* makeSite(s, level, geo, model, ground) {
     // 石柱按滩上看过去的位置摆（视线朝向 125°），不挪地标坐标。
     const [tx, ty] = project(63.40054, -19.03811), aim = 125 * Math.PI / 180;
     seaStacks(m, fine, (right, away) => {
+      // 外柱沿黑沙滩的视线向海伸出，错开维克一侧遮住柱顶的岬角。
+      if (right > 50) { right += 32; away += 128; }
+      else if (away > 50) away += 26;
       const dx = tx + Math.cos(aim) * right + Math.sin(aim) * away - s.x, dy = ty - Math.sin(aim) * right + Math.cos(aim) * away - s.y;
       return [dx * s.cs + dy * s.sn, dx * s.sn - dy * s.cs];
     });
@@ -789,6 +794,7 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
     mist = mistGeometry(env),
     plume = plumeGeometry(env);
   const plunge = plungeMaterials(material);
+  const vik = vikSample(material);
   const columns = reliefMaterial(material, hexagonsGLSL);
   const fell = reliefMaterial(material, fellGLSL);
   const { lakeMirror, mirrorMatrix, mirrorValid, mirrorHeight, reflecting } = land;
@@ -833,7 +839,7 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
   materials.add(warm, warmWater);
   root.add(materials);
   return {
-    materials,
+    materials, vik,
     get pending() {
       return pending;
     },
@@ -898,7 +904,7 @@ export function landmarks(scene, geo, env, jobs, ground, land) {
                   slot.paint = new T.ShaderMaterial({
                     uniforms: { ...material.uniforms, bakedFace: { value: bake } },
                     vertexShader: material.vertexShader,
-                    fragmentShader: material.fragmentShader,
+                    fragmentShader: s.id === 'vikurkirkja' ? vik.material.fragmentShader : material.fragmentShader,
                     side: T.DoubleSide,
                     vertexColors: true,
                   });
