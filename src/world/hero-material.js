@@ -1,5 +1,17 @@
 // 实拍式正射图集按米投影；悬挑外檐和朝上的湿岩使用不同苔盖。
 export const heroSurface = `
+// 哈帕低层能透过玻璃看到暗楼板与门厅，高处更多映出天空。
+vec3 harpaPane(vec3 glass,vec3 light,vec2 face,vec2 back,float seed,float fold){
+  float lobby=1.-smoothstep(3.,18.,face.y);
+  float floorEdge=abs(fract((back.y+.4)/6.3)-.5);
+  float deck=smoothstep(.431,.478,floorEdge);
+  float panel=smoothstep(.21,.88,seed);
+  float dust=texture2D(field,face*vec2(.27,.035)).r;
+  vec3 tint=mix(vec3(.61,.76,.79),vec3(.93,.97,.91),panel);
+  vec3 pane=mix(glass,vec3(dot(glass,vec3(.26,.64,.10))),.30*daylight);
+  pane*=tint*(.91+.15*dust)*(1.-.38*fold);
+  return mix(pane,vec3(.084,.09,.09)*light,daylight*(.13+.45*lobby)*deck);
+}
 vec3 sampleCell(sampler2D atlasMap,vec2 cell,vec2 uv){
   return textureGrad(atlasMap,(cell+.008+.984*fract(uv))*.5,dFdx(uv)*.492,dFdy(uv)*.492).rgb;
 }
@@ -57,10 +69,21 @@ vec3 heroColor(float k,vec2 face,vec3 surfaceNormal,vec3 local,vec3 V,float grai
     float angle=atan(local.z,local.y-1.39);
     vec2 skin=vec2(local.x*.59,angle*.76);
     vec3 metal=sampleCell(waterAtlas,vec2(0,1),skin);
-    float seam=1.-smoothstep(.012,.048,abs(fract(skin.x+.5)-.5));
-    float rivet=1.-smoothstep(.08,.24,length(vec2(seam>.04?abs(fract(skin.x+.5)-.5)*9.:1.,fract(angle*16.)-.5)));
+    float span=abs(fract(skin.x+.5)-.5);
+    float aa=min(.18,fwidth(skin.x));
+    float seam=(1.-smoothstep(.009,.032+aa,span))*(1.-smoothstep(.04,.18,aa));
+    float rivet=1.-smoothstep(.08,.24,length(vec2(seam>.04?span*9.:1.,fract(angle*16.)-.5)));
     float oxide=texture2D(field,skin*.33+vec2(.06,.2)).r;
-    result=mix(metal,metal*vec3(.66,.44,.33),smoothstep(.56,.86,oxide)*.48)*(.97-.22*seam-.28*rivet);
+    float drip=texture2D(field,vec2(local.x*1.3,local.y*.17)).g;
+    float corrosion=smoothstep(.45,.82,.6*oxide+.4*drip+.11*seam);
+    float low=1.-smoothstep(.26,1.36,local.y);
+    vec3 skinColor=mix(metal,vec3(.55,.54,.50),.32);
+    result=skinColor*mix(vec3(1.),vec3(.66,.48,.36),corrosion)
+      *(1.-.23*seam-.31*rivet-.47*low);
+    // 透过舷窗才看得到对面的内壁。机头凹痕的法线也会偏转，不能据此判内外。
+    float across=dot(V.xz,vec2(-axisX.z,axisX.x));
+    float inside=smoothstep(.18,.72,-across*local.z)*(1.-smoothstep(1.1,1.46,abs(local.z)));
+    result*=1.-.81*inside;
   }
   else if(k==25.)result=vec3(.41,.14,.092)*(.7+.45*grain);
   else if(k==34.)result=sampleCell(waterAtlas,vec2(0,0),face*.78)*(.78+.27*grain);
@@ -75,3 +98,56 @@ vec3 heroColor(float k,vec2 face,vec3 surfaceNormal,vec3 local,vec3 V,float grai
   }
   return result;
 }`;
+
+export const civicSurface = `
+// 错缝铺装。斜视时让砖缝和单砖色差一起退掉。
+vec3 streetStone(vec2 uv, vec3 paint, bool walk, float grain){
+  float across=abs(uv.x);
+  vec2 grid=uv*(walk?vec2(4.16667,6.25):vec2(1.22,2.04));
+  vec2 width=fwidth(grid);
+  grid.x+=.5*mod(floor(grid.y),2.);
+  float fade=1.-smoothstep(.36,1.25,max(width.x,width.y));
+  vec2 d=abs(fract(grid+.5)-.5);
+  vec2 aa=max(.5*width,vec2(.003));
+  vec2 gap=walk?vec2(.021,.031):vec2(.009,.015);
+  vec2 joint=1.-smoothstep(gap-aa,gap+aa,d);
+  float block=fract(41.71*fract(dot(floor(grid),vec2(.1391,.2417))))-.5;
+  float grit=texture(photoGround,vec3(uv*.38,11.)).r;
+  float chips=texture2D(field,uv*1.73).a;
+  float wear=smoothstep(.48,.84,.44*grain+.56*chips+.14*block*fade+.20*joint.y*fade);
+  vec3 stone=vec3(.35,.34,.32);
+  if(walk){
+    float lane=smoothstep(2.14,2.18,across);
+    stone=mix(mix(paint,stone,.36+.58*wear),vec3(.42,.40,.36),lane);
+    float kerb=smoothstep(2.49,2.52,across);
+    stone=mix(stone,vec3(.165,.161,.155)*(.72+.72*grit),kerb);
+    stone*=1.-.28*(1.-smoothstep(.012,.07,abs(across-2.52)));
+    fade*=1.-kerb;
+  }else{
+    float band=architectureJoint((uv.x+5.)/4.8,.025);
+    stone*=1.-.29*band;
+    float foot=length(max(abs(uv-vec2(-5.,42.))-vec2(2.55,3.05),vec2(0.)));
+    stone*=.60+.4*smoothstep(0.,1.65,foot);
+  }
+  return stone*(.53+.73*grit+.21*grain+.18*chips+fade*(.23*block-.45*max(joint.x,joint.y)));
+}
+// 两翼六边柱节距 .92 米，塔身的细肋节距 .68 米。
+vec3 castStone(float kind,vec2 face,float grain){
+  vec2 uv=vec2(local.x+local.z*.37,local.y);
+  float run=texture2D(field,uv*vec2(.62,.026)).r;
+  float sand=texture(photoGround,vec3(face*.58,11.)).r;
+  float joint=architectureJoint(local.y/2.65,.008)*(1.-abs(normalize(objectNormal).y));
+  float side=abs(local.x), groove=0.;
+  if(kind==62.&&local.z<15.&&local.y>1.){
+    float wing=architectureJoint((side-4.546)/.92,.105);
+    float rib=architectureJoint((side-1.94)/.68,.09);
+    groove=mix(wing*step(4.65,side),rib*step(1.95,side),step(12.,local.z));
+    groove*=smoothstep(2.,5.,local.z)*(1.-smoothstep(54.,56.,local.y));
+  }else if(kind==74.){
+    groove=architectureJoint((side-6.9)/.96+.5,.094)*step(11.,local.z);
+  }
+  float stain=smoothstep(.43,.74,run*.85+.15*grain);
+  float damp=1.-smoothstep(.1,3.2,local.y+grain);
+  return vec3(.701,.674,.622)*(.80+.29*sand+.16*grain-.21*stain-.19*joint-.31*groove-.28*damp);
+}
+`;

@@ -82,14 +82,15 @@ export function hverir(scene, ground, climate, vents) {
   const steam = new T.Mesh(geometry, new T.ShaderMaterial({
     uniforms: climate.u, transparent: true, depthWrite: false,
     vertexShader: lampGLSL + `
-    uniform float seconds,wind,mist;attribute vec3 vent;attribute vec2 phase;
+    uniform float seconds,wind,mist;uniform vec3 sun;attribute vec3 vent;attribute vec2 phase;
     varying vec2 st;varying float age,seed,strength;
-    varying float transmittance,beam;
+    varying float transmittance,beam;varying vec3 lightDir;
     void main(){seed=phase.x;strength=phase.y;age=fract(phase.x*7.31+seconds*.075);
-      float rise=age*(4.+17.*strength);
+      lightDir=mat3(viewMatrix)*sun;
+      float rise=age*(4.+17.*strength)*(.84+.31*fract(seed*45.));
       vec3 p=vent+vec3(sin(seed*91.+age*5.)*(.3+age*2.2),rise,sin(seed*37.+age*3.)*(.3+age*3.));
       // 水汽升起来后才逐渐被近地风带走，方向与降雪、车轮扬尘一致。
-      p.xz+=vec2(1.,.45)*age*age*(4.+22.*wind);
+      p.xz+=vec2(1.,.45)*age*(.25+age)*(9.+30.*wind+6.*(fract(seed*17.)-.5));
       vec4 eye=modelViewMatrix*vec4(p,1.);
       transmittance=exp(-max(.00004,mist)*length(eye.xyz))*smoothstep(.3,2.4,-eye.z);
       // 每团雾按中心点取一次照度，不让重叠的雾片逐片元重算灯锥。
@@ -99,20 +100,27 @@ export function hverir(scene, ground, climate, vents) {
         float dd=dot(ray,ray);
         if(dd<14400.)beam=min(.16,18.*beamLobe(ray*inversesqrt(.01+dd))*headAtt(dd));
       }
-      eye.xy+=position.xy*(1.+2.2*strength+age*(3.+7.*strength));
+      float size=1.3+2.3*strength+age*(3.+8.*strength);
+      eye.xy+=position.xy*size*vec2(.94+.34*age,1.26-.46*age);
       st=uv;gl_Position=projectionMatrix*eye;}`,
     fragmentShader: airGLSL + `varying vec2 st;varying float age,seed,strength;
-    varying float transmittance,beam;
+    varying float transmittance,beam;varying vec3 lightDir;
     void main(){vec2 q=(st-.5)*2.;
-      float grain=.5+.6*(texture2D(field,st*.55+vec2(seed*3.,age*.6-seconds*.03)).r-.5);
-      float fine=texture2D(field,st*.9+vec2(seed*7.,-seconds*.09)).r;
-      float puff=1.-smoothstep(.2,1.,length(q)+(.5-grain)*.9+(.5-fine)*.5);
-      float opacity=puff*smoothstep(0.,.05,age)*(1.-smoothstep(.45,1.,age))*(.30+.42*strength);
-      // 水滴散射整个半球的天光，阴天下部仍有漫反射。夜里只留月光和车灯扫到的亮面。
+      // 噪声只改变雾片内部浓度，四边始终平滑归零。
+      float core=max(0.,1.-dot(q,q));
+      vec2 drift=vec2(seed*3.,age*.28-seconds*.038);
+      vec4 curl=texture2D(field,st*.38+drift);
+      float vein=texture2D(field,st*.84+curl.ra*.21+drift*1.62).r;
+      float density=smoothstep(.17,.78,.63*curl.r+.37*vein);
+      float opacity=core*core*(.048+.32*density)*(.56+.44*strength)
+        *smoothstep(0.,.07,age)*(1.-smoothstep(.18,.98,age));
       float dusk=1.-smoothstep(.04,.54,daylight);
       float sky=.095+.19*moon.w+.89*mix(daylight,sqrt(daylight),.67);
-      float facing=clamp(.5+q.y*.52+(grain-.5)*1.52+(fine-.5)*.54,0.,1.);
-      vec3 lit=mix(vec3(.55,.62,.70),vec3(1.04,1.03,1.),facing)*sky*(1.-.096*smoothstep(.5,.95,cloud));
+      float wrap=dot(lightDir,vec3(q,sqrt(core)));
+      float facing=.39+.24*q.y+.20*age+.33*(vein-.5);
+      float direct=smoothstep(-.65,.91,wrap+.3*(curl.g-.5))*(1.-cloud);
+      vec3 lit=sky*(mix(vec3(.49,.56,.64),vec3(.92,.94,.95),facing)
+        +direct*mix(vec3(.28,.26,.22),vec3(.42,.24,.13),gold));
       lit*=mix(vec3(1.),vec3(.78,.93,1.12),dusk*moon.w);
       gl_FragColor=vec4(emitColor(lit+vec3(1.,.95,.85)*beam),opacity*transmittance*(1.-.36*dusk));}`,
   }));

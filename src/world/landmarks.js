@@ -19,7 +19,7 @@ import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from 
 import { loadHero, releaseHero } from './hero-assets.js';
 import { quayBase } from './harbours.js';
 import { fleetAt, boatDetailGLSL, boatFoldGLSL } from './harbour-boats.js';
-import { heroSurface } from './hero-material.js';
+import { civicSurface, heroSurface } from './hero-material.js';
 import { airGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 
@@ -60,6 +60,10 @@ export function heroFootprint(x, y) {
   return buildings.some((s) => {
     const dx = x - s.x,
       dy = y - s.y;
+    if (s.id === 'seydisfjardarkirkja' && Math.abs(dx) + Math.abs(dy) < 140) {
+      const z = dx * s.sn - dy * s.cs;
+      if (z > 34 && z < 87 && Math.abs(dx * s.cs + dy * s.sn) < 15) return true;
+    }
     if (Math.abs(dx) + Math.abs(dy) > s.size.width_m * 2 + 30) return false;
     // 草皮屋是一组房子，连同黄屋和教堂所在的整块地。
     if (s.id === 'glaumbaer') return Math.hypot(dx, dy) < 75;
@@ -143,6 +147,7 @@ function siteMaterial(env) {
     ${snowLightGLSL}
     ${heroSurface}
     ${architectureSurface}
+    ${civicSurface}
     ${fallsGLSL}
     ${poolWaterGLSL}
     ${coastGLSL}
@@ -299,6 +304,14 @@ function siteMaterial(env) {
       // 绿叶按季节换色：秋天转黄，冬天只剩灰褐的枝。
       if(kind>9.5&&kind<10.5 && c.g>c.r*1.04)color=mix(mix(color,color*vec3(1.45,1.0,.55),.85*autumn),vec3(.20,.165,.13),winter);
       if(kind>9.5&&kind<10.5)color*=.71+.49*grain;
+      if(kind==12.){
+        vec2 uv=vec2(atan(local.z,local.x)*3.7,local.y);
+        float rainMark=texture2D(field,uv*vec2(.46,.033)).r;
+        float grit=texture(photoGround,vec3(face*.56,11.)).r;
+        float rim=smoothstep(17.4,18.62,local.y)*(1.-smoothstep(18.7,19.42,local.y));
+        float foot=1.-smoothstep(.72,3.4,local.y+.56*grain);
+        color=vec3(.79,.766,.696)*(.78+.27*grit+.14*rainMark-.25*foot-.39*rim);
+      }
       if(kind>12.5)color*=.69+.43*grain;
       float alpha=1.;
       if(kind==7. || kind==17.){
@@ -311,7 +324,8 @@ function siteMaterial(env) {
         alpha=smoothstep(.33,.84,jet+.16*torn)*smoothstep(0.,.26,st.y)*(1.-smoothstep(.89,1.,st.y))*(.18+.48*st.y);
         color=mix(vec3(.72,.71,.66),vec3(.96,.95,.91),jet);
       }
-      if(kind>=53. && kind<=55.)color=forecourt(kind,c,kind==54.?face:local.xz,grain);
+      if(kind==53.)color=streetStone(local.xz,c,false,grain);
+      if(kind>=54. && kind<=55.)color=forecourt(kind,c,kind==54.?face:local.xz,grain);
       if(kind==56.){
         // 外沿下接实地时常有两米高差。压顶石之下用错缝的玄武岩挡土，苔沿石缝攀上来。
         bool outer=st.x>.8, inner=st.x<.2, cap=st.x>=.6&&!outer;
@@ -341,7 +355,8 @@ function siteMaterial(env) {
           color=mix(color,color*vec3(1.34,.90,.64),autumn);
         }
       }
-      if(kind==61.){
+      if(kind==61.&&st.z>61.2)color=streetStone(local.xz,c,true,grain);
+      else if(kind==61.){
         color*=.72+.34*grain+.27*texture2D(field,face*.69).g;
         if(st.z<61.2&&local.z>69.57&&norm.y>.3){
           vec2 slab=local.xz*vec2(1.12,1.94);
@@ -366,7 +381,8 @@ function siteMaterial(env) {
           color=basaltFace(p,outward,siteOrigin);
           // 峡谷陡壁是灰褐的柱状岩，苔只留在平处。
           color=mix(color,vec3(dot(color,vec3(.3,.56,.14)))*vec3(2.20,1.78,1.30),1.-smoothstep(.40,.78,abs(outward.y)));
-        }else if(kind>=62.)color=churchFinish(kind,face,norm,view,grain);
+        }else if(kind==62.||kind==73.||kind==74.)color=castStone(kind,face,grain);
+        else if(kind>=62.)color=churchFinish(kind,face,norm,view,grain);
         else color=heroColor(kind,face,norm,local,view,grain);
         if(kind!=43. && kind!=74. && st.x>0. && st.y>0. && st.x<1. && st.y<1.){
           vec3 bake=texture2D(bakedFace,st.xy).rgb;
@@ -378,6 +394,10 @@ function siteMaterial(env) {
       }
       bool glass=(kind>=50. && kind<=52.) || kind==69.;
       vec3 lit=glass ? buildingGlass(kind,face,norm,view,sunshine) : illuminate(color,max(0.,dot(norm,sun)),sunshine);
+      if(kind==62.||kind==73.||kind==74.){
+        float shade=1.-max(0.,dot(norm,sun))*sunshine;
+        lit+=color*vec3(.19,.15,.096)*daylight*shade;
+      }
       if(kind==55.)lit=plazaLight(local.xz,lit,color,view);
       if(daylight<.53 && (glass || kind==62.))
         lit+=buildingLight(kind,face)*(1.-smoothstep(.05,.53,daylight));
@@ -477,6 +497,17 @@ export function* makeSite(s, level, geo, model) {
     if (s.type === 'church') base = Math.min(base, elev(0, w * 0.34));
     if (s.id.endsWith('harbour')) base = quayBase;
     if (s.id === 'harpa') yield* plaza(m, elev, base);
+    if (s.id === 'reykjanesviti') {
+      // 灯室的挑檐、观察台底圈和立面小窗。
+      for (const [y, r] of [[18.65, 3.61], [20.36, 3.98], [23.93, 3.23]])
+        m.rings(0, y, 0, [[0,r,r],[.18,r,r]], 24, 0x323332);
+      for (const side of [-1, 1]) for (const y of [4.3, 9.6, 14.9]) {
+        const x = side * (3.93 - .046 * (y - 1.5));
+        m.box(x, y, 0, .28, 1.54, 1.04, 0x999586);
+        m.box(x + side * .15, y + .12, 0, .06, 1.27, .82, 0x222928);
+        m.box(x + side * .19, y + .7, 0, .04, .06, .82, 0x908f85);
+      }
+    }
     yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base, geo);
   } else if (s.type === 'arch') {
     base = 0;
@@ -499,6 +530,15 @@ export function* makeSite(s, level, geo, model) {
   } else if (s.id === 'solheimasandur-dc3') {
     // 残骸底板的最低点原先仍离沙面约 9 厘米。把机腹埋入黑沙，舷窗与破口保持在地表以上。
     base -= .30;
+    // 裸露的机舱隔框，留出贯通的舷窗和断口。
+    for (const x of [-5.3, -3.64, -1.98, -.32, 1.34, 3.0, 4.66]) {
+      m.grid(1, 18, (u, v) => {
+        const a = v * Math.PI * 2, r = .95 + u * .16;
+        return [x, 1.39 + x * .024 + r * Math.cos(a), r * Math.sin(a)];
+      }, 0x302b26);
+    }
+    m.box(-.2, .54, 0, 13.6, .42, 1.24, 0x201d19);
+    m.box(7.1, 1.33, 0, 2.05, .38, 1.12, 0x1d1a17);
   } else if (s.type === 'relic') {
     yield* relic(m, yield* farGeometry(model));
   } else if (s.kind === 'hotspring') {
