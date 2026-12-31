@@ -52,9 +52,9 @@ function scans() {
 // 每组的主脊决定碰撞高度，侧板和碎块共用同一实例。参数为编号、中心、半宽、半深、顶高、转角。
 const clusters = [
   [[7,-.18,.04,.86,.89,1.1,.4],[2,.33,-.28,.66,.81,.74,-.5],[5,.26,.33,.86,.86,.82,.95]],
-  [[3,.13,.08,.96,.86,1.1,-.7],[5,-.34,-.21,.82,.89,.76,.7],[6,.41,-.39,.69,.66,.69,1.8]],
-  [[1,-.08,-.12,.87,.79,1.1,-.59],[4,-.36,.36,.84,.78,.78,-.14],[6,.33,.14,.67,.82,.70,.91]],
-  [[0,-.17,-.14,.84,1.,1.1,1.9],[2,.32,.21,.82,.81,.72,-.83],[7,-.31,.32,.84,.8,.76,.32]],
+  [[5,.08,.08,.96,.93,1.1,-.7],[3,-.25,-.19,.82,.89,.71,.7],[6,.41,-.39,.69,.66,.69,1.8]],
+  [[4,-.08,-.08,.94,.92,1.1,-.59],[1,-.25,.26,.84,.78,.72,-.14],[6,.33,.14,.67,.82,.70,.91]],
+  [[2,-.09,-.09,.96,1.,1.1,1.9],[0,.22,.21,.82,.81,.66,-.83],[7,-.31,.32,.84,.8,.76,.32]],
 ];
 const aspect = [[2.1227, 2.3272, 3.0322],
   [1.9415, 1.9109, 2.0072],
@@ -119,8 +119,40 @@ function cluster(source, pieces) {
   }
   return levels;
 }
+// 4.8 米周期，最近两簇的距离差刻出枕边。顶点和像素共用同一张高度图。
+function cushionMap() {
+  const n=128, height=new Float32Array(n*n), pixels=new Uint8Array(n*n*4);
+  for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
+    const u=x*12/n+.115*Math.sin(y*Math.PI*22/n)+.054*Math.cos((x-y)*Math.PI*40/n);
+    const v=y*12/n+.126*Math.sin(x*Math.PI*20/n)+.062*Math.sin((x+y)*Math.PI*44/n);
+    let a=4,b=4;
+    for (let i=Math.floor(u)-1;i<=Math.floor(u)+1;i++) for (let j=Math.floor(v)-1;j<=Math.floor(v)+1;j++) {
+      const dx=u-i-.1-.8*hash((i+12)%12,(j+12)%12,35), dy=v-j-.1-.8*hash((i+12)%12,(j+12)%12,36);
+      const d=dx*dx+dy*dy;
+      if (d<a) { b=a; a=d; } else if (d<b) b=d;
+    }
+    height[y*n+x]=Math.sqrt(Math.min(1,(b-a)*1.85))*Math.max(.2,1-.88*a);
+  }
+  const h=(x,y)=>height[((y+n)%n)*n+(x+n)%n];
+  for (let y=0;y<n;y++) for (let x=0;x<n;x++) {
+    const i=y*n+x;
+    pixels[4*i]=128+120*(h(x-1,y)-h(x+1,y));
+    pixels[4*i+1]=128+120*(h(x,y-1)-h(x,y+1));
+    pixels[4*i+2]=255*height[i];
+    pixels[4*i+3]=255;
+  }
+  const t=new T.DataTexture(pixels,n,n);
+  t.wrapS=t.wrapT=T.RepeatWrapping;
+  t.magFilter=T.LinearFilter;
+  t.minFilter=T.LinearMipmapLinearFilter;
+  t.generateMipmaps=true;
+  t.needsUpdate=true;
+  return t;
+}
+
 const vertexShader = `
 #ifdef CLOSE
+ uniform sampler2D pillows;
  attribute vec4 scanTangent;
  varying vec3 scanUV;
  varying vec4 axis;
@@ -152,10 +184,10 @@ void main(){
  #if defined(DETAIL) || defined(MIDDLE)
   float scale=sqrt(max(max(size.x,size.z),size.y)*size.y)*focus;
   #ifdef CLOSE
-   float end=clamp(scale*7.,9.,14.);
+   float end=clamp(scale*5.5,8.,11.);
    float t=smoothstep(end*.72,end,d);
   #elif defined(DETAIL)
-   float t=smoothstep(19.,clamp(scale*11.,24.,band.z),d);
+   float t=smoothstep(19.,clamp(scale*10.,22.,band.z),d);
   #else
    float end=clamp(scale*19.,32.,52.);
    float t=smoothstep(end*.75,end,d);
@@ -167,11 +199,17 @@ void main(){
  #endif
  skin=st;
  local+=roughness*(lavaTrait.z*2.-1.);
- // 高窄的实心岩让侧块搭上主脊，顶点仍不越过碰撞柱顶。
- local.y+=st.z*(1.-st.y)*smoothstep(.65,1.4,size.y/max(size.x,size.z))*(.25+.46*lavaTrait.z);
- local.xz*=1.09-.085*st.w;
+ // 岩冠的竖向比例受短轴约束。基底和柱顶不动，尖角下方的肩部抬宽。
+ float cap=min(.97,.62*min(size.x,size.z)/size.y);
+ float lift=smoothstep(-.36,.51,local.y);
+ local.y+=lift*(1.-cap)*(1.1-local.y);
+ local.xz*=1.09-.085*st.w+(1.-cap)*(.44-.74*smoothstep(.15,.98,st.w));
  if(lavaTrait.x<=0. && band.x<0.)local.xz*=vec2(1.39,1.29);
  stoneP=m*local;
+ #ifdef CLOSE
+  float bed=textureLod(pillows,stoneP.xz/4.8+lavaTrait.z,0.).b;
+  stoneP.y-=(1.-bed)*.061*(1.-t)*smoothstep(.18,.73,N.y)*st.z*(1.-smoothstep(.97,1.1,local.y));
+ #endif
  vec3 p=stoneP*grow+ctr;p.y-=.1*(1.-grow);
  #ifdef CLOSE
   scanUV=vec3(uv,1.-t);
@@ -219,7 +257,7 @@ const fragmentShader = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL 
 #ifdef DETAIL
  ${carContactGLSL}
 #endif
-uniform sampler2D mossMap,rockMap;uniform vec2 stoneBlend;uniform float cameraRange,ditherPhase,shell;
+uniform sampler2D mossMap,rockMap,pillows;uniform vec2 stoneBlend;uniform float cameraRange,ditherPhase,shell;
 varying vec3 pos,norm,stoneP;varying vec4 trait,skin;
 #ifdef CLOSE
  varying vec3 scanUV;
@@ -239,8 +277,15 @@ void main(){
  // 留住跨过几何分档的苔斑和断面。投影坐标跟随岩石，避免行车时纹理游动。
  vec3 w=N*N;w*=w;w/=w.x+w.y+w.z;
  vec3 patchP=stoneP*.43+trait.z*vec3(7.,5.,13.);
+ #ifdef DETAIL
+ float detail=1.-smoothstep(13.,19.,dist);
+ w=mix(vec3(0.,1.,0.),w,detail);
  vec4 crust=detailAt(patchP.xz)*w.y+detailAt(patchP.zy)*w.x+detailAt(patchP.xy)*w.z;
  vec3 pore=texture2D(rockMap,patchP.xz).rgb*w.y+texture2D(rockMap,patchP.zy).rgb*w.x+texture2D(rockMap,patchP.xy).rgb*w.z;
+ #else
+ vec4 crust=detailAt(patchP.xz);
+ vec3 pore=texture2D(rockMap,patchP.xz).rgb;
+ #endif
  float fleck=dot(pore,vec3(.48,1.,.52))-.45;
  vec2 ridge=(crust.rg-.5)*stoneBlend.x;
  N=normalize(N+vec3(ridge.x,0.,ridge.y)*.84);
@@ -251,7 +296,6 @@ void main(){
   // 图集右下单元为扫描微表面，显式梯度避免重复边缘的 mip 接缝。
   vec3 p=stoneP*1.5+trait.z*vec3(14.,28.,7.);
   vec4 grain=detailAt(p.xz)*w.y+detailAt(p.zy)*w.x+detailAt(p.xy)*w.z;
-  float detail=1.-smoothstep(13.,19.,dist);
   micro=mix(micro,vec3(grain.rg,grain.b*(.68+.37*grain.a)),stoneBlend.x*detail);
   fibre=mix(.5,.45+fleck,stoneBlend.y*detail);
  #endif
@@ -267,9 +311,16 @@ void main(){
  #endif
  float mottling=(crust.b-.5)*stoneBlend.x+.36*fleck*stoneBlend.y;
  albedo+=mottling*mix(.38,1.10,smoothstep(4.,15.,dist));
+ float seam=0.;
+ #ifdef DETAIL
+  vec3 pad=texture2D(pillows,stoneP.xz/4.8+trait.z).rgb;
+  float loft=smoothstep(.24,.76,flatN.y)*detail;
+  N=normalize(N+vec3(pad.r-.5,0.,pad.g-.5)*1.04*loft);
+  seam=(1.-smoothstep(.02,.62,pad.b))*loft*clamp(.66-2.*mottling,.08,1.);
+ #endif
  float nap=micro.b-.5;
  float slope=.61*flatN.y+.39*N.y;
- float hold=slope*.71+.35*(above-.48)+.42*(mask-.35)+.28*nap+.14*(fibre-.5)+.34*mottling-.20*trait.x;
+ float hold=slope*.71+.35*(above-.48)+.42*(mask-.35)+.28*nap+.14*(fibre-.5)+.34*mottling-.20*trait.x-.19*seam;
  float cover=smoothstep(.015,.39,hold);
  #ifdef DETAIL
   vec3 tx=normalize(cross(N,vec3(.13,.06,1.)));
@@ -287,9 +338,9 @@ void main(){
  #endif
  vec3 moss=mix(vec3(.502,.510,.345),vec3(.361,.384,.204),wetness);
  moss*=mix(.73,.97,trait.y)*(.53+.84*albedo+.46*nap+.18*(fibre-.5));
- moss*=mix(vec3(.80,.94,1.11),vec3(.97,.96,.87),cloud)*(1.-.52*smoothstep(19.,82.,dist));
- vec3 rock=vec3(.22,.223,.23)*max(.23,.29+1.49*albedo+.66*nap+.38*fibre);
- vec3 c=mix(rock,moss,cover);
+ moss*=mix(vec3(.80,.94,1.11),vec3(.97,.96,.87),cloud)*(1.-.20*smoothstep(19.,82.,dist));
+ vec3 rock=vec3(.239,.228,.204)*max(.23,.29+1.49*albedo+.66*nap+.38*fibre);
+ vec3 c=mix(rock,moss,cover)*(1.-.32*seam);
  c*=mix(.33,1.,smoothstep(.17,.76,above))*mix(.28,1.,ao*ao);
  c*=1.-.27*wetness*(1.-cover);
  float snowed=winter*smoothstep(.08,.51,flatN.y+.18*nap);
@@ -307,6 +358,7 @@ void main(){
  // 绒苔的漫反射绕到背面一点。
  float diffuse=mix(max(0.,dot(N,sun)),max(0.,(dot(N,sun)+.18)/1.18),cover);
  vec3 lit=illuminate(c,diffuse,visibility)*mix(.70,1.,clamp(N.y*.7+.5,0.,1.));
+ lit=mix(lit,dot(lit,vec3(.3,.6,.1))*vec3(1.04,1.,.94),.76*(1.-cover)*(1.-snowed));
  lit*=1.+cloud*.37*dot(N,vec3(.74,.31,-.56));
  vec3 V=normalize(cameraPosition-pos);
  float rim=1.-clamp(dot(N,V),0.,1.);
@@ -481,12 +533,13 @@ export function lavaSolids(ground, clear, x, y, radius) {
 export function lavaField(root, ground, climate, jobs, clear) {
   const mossMap = lazyMap('moss'), rockMap = lazyMap('lava-rock');
   const stoneBlend = { value:new T.Vector2() };
+  const pillows={value:cushionMap()};
   const source = scans(), forms = clusters.map(pieces => cluster(source, pieces));
   const eye = new T.Vector2(), hairs = { value: 1 };
   const local = new T.Vector3(-1, 116, 33), remote = new T.Vector3(71, 294, 68);
   const focus = { value: 1 };
   function group(models, band, capacity, defines = {}) {
-    const uniforms = { ...climate.u, cameraRange, ditherPhase, mossMap, rockMap, stoneBlend,
+    const uniforms = { ...climate.u, cameraRange, ditherPhase, mossMap, rockMap, stoneBlend, pillows,
       eye: { value: eye }, hairs, focus, band: { value: band }, shell: { value: 0 } };
     const material = new T.ShaderMaterial({ defines, uniforms, vertexShader, fragmentShader });
     const fade = defines.DETAIL && new T.ShaderMaterial({ defines: { ...defines, FADE: 1 }, uniforms, vertexShader, fragmentShader });
@@ -725,9 +778,9 @@ export function lavaField(root, ground, climate, jobs, clear) {
         let group=far;
         if (!distant) {
           const scale=list[i+23]*focus.value;
-          const nearEnd=Math.min(band.z,Math.max(24,scale*11));
+          const nearEnd=Math.min(band.z,Math.max(22,scale*10));
           const smallEnd=Math.min(52,Math.max(32,scale*19));
-          const macroEnd=Math.min(14,Math.max(9,scale*7));
+          const macroEnd=Math.min(11,Math.max(8,scale*5.5));
           group=d2<macroEnd*macroEnd ? macro : d2<nearEnd*nearEnd ? close : d2<smallEnd*smallEnd ? middle : outer;
         }
         // 只有车尾到相机的走廊内需要逐像素淡出。其余整批不写 discard，允许显卡先剔除被挡住的岩面。
