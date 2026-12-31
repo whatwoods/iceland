@@ -1,11 +1,11 @@
 // 将草根、倒伏叶和透光的草尖绘在同一张无缝纹理上，RGB 分别记录覆盖率、枯黄程度和亮度。
 let swatch;
-export function turfSwatch() {
+export function* turfSwatch() {
   if (swatch) return swatch;
   const period = 512;
-  swatch = document.createElement('canvas');
-  swatch.width = swatch.height = period;
-  const ctx = swatch.getContext('2d');
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = period;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, period, period);
   let seed = 67341;
@@ -14,6 +14,7 @@ export function turfSwatch() {
     return seed / 4294967296;
   }
   for (let clump = 0; clump < 1230; clump++) {
+    if (clump % 8 === 0) yield;
     const x = random()*period, y = random()*period;
     // 相邻草丛受风向一致，低草和宽叶在风背面留出阴影。
     const lean = .35 + .48*Math.sin(y*.049087 + Math.sin(x*.024544)) + (random()-.5)*2.4;
@@ -44,5 +45,6 @@ export function turfSwatch() {
       ctx.fill();
     }
   }
+  swatch = canvas;
   return swatch;
 }

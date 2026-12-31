@@ -43,12 +43,13 @@ function rng(seed) {
   return () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
 }
 // 就地二维逆变换（基 2）。
-function inverseFFT(re, im, n) {
+function* inverseFFT(re, im, n) {
   const bits = Math.log2(n), rev = new Uint16Array(n), cs = new Float64Array(n / 2), sn = new Float64Array(n / 2);
   for (let i = 0; i < n; i++) for (let b = 0; b < bits; b++) if (i >> b & 1) rev[i] |= 1 << (bits - 1 - b);
   for (let i = 0; i < n / 2; i++) { cs[i] = Math.cos(2 * Math.PI * i / n); sn[i] = Math.sin(2 * Math.PI * i / n); }
   const a = new Float64Array(n), b = new Float64Array(n);
   for (const [line, step] of [[n, 1], [1, n]]) for (let j = 0; j < n; j++) {
+    if (j % 8 === 0) yield;
     const at = j * line;
     for (let i = 0; i < n; i++) { a[rev[i]] = re[at + i * step]; b[rev[i]] = im[at + i * step]; }
     for (let half = 1, w = n / 2; half < n; half *= 2, w /= 2) for (let k = 0; k < n; k += 2 * half) for (let i = 0; i < half; i++) {
@@ -60,11 +61,12 @@ function inverseFFT(re, im, n) {
 }
 
 /** 一块可平铺的风浪：平衡域谱 k^-4 再压一点短波（细的由更小的一层补），越短的浪方向越散。R、G 坡度，B 坡度平方，A 浪尖。 */
-export function waveSwatch(size) {
+export function* waveSwatch(size) {
   const n = size * size, random = rng(90173), gauss = () => Math.sqrt(-2 * Math.log(random() + 1e-9)) * Math.cos(2 * Math.PI * random());
   const re = new Float64Array(n), im = new Float64Array(n), hr = new Float64Array(n), hi = new Float64Array(n);
   const ar = new Float64Array(n), ai = new Float64Array(n), wave = (i) => (i < size / 2 ? i : i - size);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    if (!x) yield;
     const kx = wave(x), ky = wave(y), k = Math.hypot(kx, ky);
     if (k < 1.5 || k > size * .36) continue;
     const spread = 2 + 9 * Math.exp(-k / 12), facing = Math.max(0, .5 + .5 * kx / k) ** spread;
@@ -74,16 +76,22 @@ export function waveSwatch(size) {
   }
   // 先对称化，一次变换就能同时得到两组实数：x 坡度和 y 坡度，高度和浪尖的收拢程度。
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    if (!x) yield;
     const i = y * size + x, j = (size - y) % size * size + (size - x) % size, kx = wave(x), ky = wave(y), k = Math.hypot(kx, ky);
     const a = ar[i] + ar[j], b = ai[i] - ai[j];
     re[i] = -kx * b - ky * a; im[i] = kx * a - ky * b;
     hr[i] = a - k * b; hi[i] = b + k * a;
   }
-  inverseFFT(re, im, size); inverseFFT(hr, hi, size);
+  yield* inverseFFT(re, im, size);
+  yield* inverseFFT(hr, hi, size);
   let s2 = 0, h2 = 0, f2 = 0;
-  for (let i = 0; i < n; i++) { h2 += hr[i] ** 2; f2 += hi[i] ** 2; }
+  for (let i = 0; i < n; i++) {
+    if (i % 8192 === 0) yield;
+    h2 += hr[i] ** 2; f2 += hi[i] ** 2;
+  }
   const hs = 1 / Math.sqrt(h2 / n), fs = 1 / Math.sqrt(f2 / n);
   for (let i = 0; i < n; i++) {
+    if (i % 2048 === 0) yield;
     // 浪尖收窄、浪谷放平。
     const sharp = 1 + .38 * Math.max(-1.4, Math.min(1.9, hr[i] * hs));
     re[i] *= sharp; im[i] *= sharp;
@@ -94,6 +102,7 @@ export function waveSwatch(size) {
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { willReadFrequently: true }), image = ctx.createImageData(size, size);
   for (let i = 0; i < n; i++) {
+    if (i % 2048 === 0) yield;
     const a = clip(re[i] * unit), b = clip(im[i] * unit);
     image.data[i * 4] = Math.round(127.5 + 127.5 * a / reach);
     image.data[i * 4 + 1] = Math.round(127.5 + 127.5 * b / reach);
@@ -105,7 +114,7 @@ export function waveSwatch(size) {
 }
 
 /** 泡沫的耐久图：R 大网眼、G 细泡、B 成团的深浅。R、G 做过直方图均衡，拿 1-覆盖率 当门槛，露出的面积就等于覆盖率。 */
-export function foamSwatch(size) {
+export function* foamSwatch(size) {
   const n = size * size, random = rng(4711), seeds = Float32Array.from({ length: 4096 }, random), mask = 63;
   const at = (x, y, k) => seeds[((y & mask) * 64 + (x & mask) + k * 977) & 4095];
   const noise = (x, y, period, k) => {
@@ -125,6 +134,7 @@ export function foamSwatch(size) {
   };
   const big = new Float32Array(n), small = new Float32Array(n), clump = new Float32Array(n);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    if (!x) yield;
     const u = x / size, v = y / size, i = y * size + x;
     const wx = noise(u * 6, v * 6, 6, 3) + .5 * noise(u * 14, v * 14, 14, 5), wy = noise(u * 6, v * 6, 6, 7) + .5 * noise(u * 14, v * 14, 14, 9);
     const a = web(u * 11 + .55 * wx, v * 11 + .55 * wy, 11, 1), b = web(u * 27 + .9 * wy, v * 27 + .9 * wx, 27, 4), c = web(u * 60 + 1.2 * wx, v * 60 + 1.2 * wy, 60, 6);
@@ -132,16 +142,42 @@ export function foamSwatch(size) {
     big[i] = -(1.0 * a + .62 * b + .30 * c) + .85 * soft;
     small[i] = -(.8 * b + 1. * c) + .45 * noise(u * 30, v * 30, 30, 15);
   }
-  const even = (f) => {
-    const order = Float32Array.from(f).sort(), out = new Uint8ClampedArray(n);
-    for (let i = 0; i < n; i++) { let a = 0, b = n - 1; while (a < b) { const m = a + b >> 1; if (order[m] < f[i]) a = m + 1; else b = m; } out[i] = 255 * a / n; }
+  function* even(f) {
+    // 整层排序无法中途让出主线程。先排短段，再合并，保留相同值的最低名次。
+    let order = f.slice(), scratch = new Float32Array(n);
+    const block = 4096;
+    for (let i = 0; i < n; i += block) {
+      order.subarray(i, i + block).sort();
+      yield;
+    }
+    for (let step = block; step < n; step *= 2) {
+      for (let i = 0; i < n; i += step * 2) {
+        const mid = i + step, end = mid + step;
+        let a = i, b = mid;
+        for (let j = i; j < end; j++) {
+          if (j % block === 0) yield;
+          scratch[j] = b === end || (a < mid && order[a] <= order[b]) ? order[a++] : order[b++];
+        }
+      }
+      [order, scratch] = [scratch, order];
+    }
+    const out = new Uint8ClampedArray(n);
+    for (let i = 0; i < n; i++) {
+      if (i % 512 === 0) yield;
+      let a = 0, b = n - 1;
+      while (a < b) { const m = a + b >> 1; if (order[m] < f[i]) a = m + 1; else b = m; }
+      out[i] = 255 * a / n;
+    }
     return out;
-  };
-  const r = even(big), g = even(small), b = even(clump);
+  }
+  const r = yield* even(big), g = yield* even(small), b = yield* even(clump);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { willReadFrequently: true }), image = ctx.createImageData(size, size);
-  for (let i = 0; i < n; i++) { image.data[i * 4] = r[i]; image.data[i * 4 + 1] = g[i]; image.data[i * 4 + 2] = b[i]; image.data[i * 4 + 3] = 255; }
+  for (let i = 0; i < n; i++) {
+    if (i % 8192 === 0) yield;
+    image.data[i * 4] = r[i]; image.data[i * 4 + 1] = g[i]; image.data[i * 4 + 2] = b[i]; image.data[i * 4 + 3] = 255;
+  }
   ctx.putImageData(image, 0, 0);
   return canvas;
 }

@@ -2,27 +2,31 @@ import { heightScale, heightBias } from './grid.js';
 
 // 坡面图是七格灰度（tools/tex/hillside.py），拼成两张 RGBA：横坡度、顺坡度、岩石、凹处明暗。
 // 凹处明暗放在 alpha 的上半段，免得画布的预乘把颜色压丢。
-export function hillsideSwatch(image) {
+export function* hillsideSwatch(image) {
   const n = image.width, canvas = document.createElement('canvas');
   canvas.width = n;
-  canvas.height = n * 7;
+  canvas.height = n;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(image, 0, 0);
-  const planes = ctx.getImageData(0, 0, n, n * 7).data;
-  return [[0, 1, 2, 3], [4, 5, -1, 6]].map((cells) => {
+  const faces = [];
+  for (const cells of [[0, 1, 2, 3], [4, 5, -1, 6]]) {
     const face = document.createElement('canvas');
     face.width = face.height = n;
-    const out = face.getContext('2d'), pixels = out.createImageData(n, n);
-    cells.forEach((cell, k) => {
-      if (cell < 0) return;
+    const out = face.getContext('2d', { willReadFrequently: true }), pixels = out.createImageData(n, n);
+    for (const [k, cell] of cells.entries()) {
+      if (cell < 0) continue;
+      yield;
+      ctx.drawImage(image, 0, cell * n, n, n, 0, 0, n, n);
+      const plane = ctx.getImageData(0, 0, n, n).data;
       for (let i = 0; i < n * n; i++) {
-        const value = planes[(cell * n * n + i) * 4];
+        if (i % 16384 === 0) yield;
+        const value = plane[i * 4];
         pixels.data[i * 4 + k] = k < 3 ? value : 128 + (value >> 1);
       }
-    });
+    }
     out.putImageData(pixels, 0, 0);
-    return face;
-  });
+    faces.push(face);
+  }
+  return faces;
 }
 
 export const frameGLSL = `

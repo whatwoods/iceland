@@ -28,7 +28,6 @@ import { loadCockpit } from './cockpit.js';
 import { climate } from './world/climate.js';
 import { createSunlight } from './world/sunlight.js';
 import { tunnelLighting } from './world/road-tunnel.js';
-import TextureWorker from './quality.js?worker&inline';
 import { photoTextures } from './world/photo-textures.js';
 import { surfaceField } from './world/surface-field.js';
 import { nearGround } from './world/near-ground.js';
@@ -153,53 +152,7 @@ async function startGame() {
       return assemble();
     }
   }
-  // 在首批地块生成期间准备图集。换档期间每帧只上传一张，旧档的异步结果不能覆盖新档。
-  const preview = photoTextures();
-  let generation = 0, loadingTier, loaded;
-  async function loadMaps(tier) {
-    if (loadingTier === tier) return;
-    loadingTier = tier;
-    const id = ++generation;
-    loaded = null;
-    const maps = await preview;
-    if (id !== generation) return;
-    let layers;
-    if (requested !== 'high' && globalThis.OffscreenCanvas && globalThis.Worker) {
-      let worker;
-      try {
-        worker = new TextureWorker();
-        layers = await new Promise((resolve, reject) => {
-          worker.onerror = reject;
-          worker.onmessage = ({ data }) => data.error ? reject(Error(data.error)) : resolve(data);
-          worker.postMessage({ tier, base: document.baseURI });
-        });
-      } catch (error) {
-        console.warn('图集转回主线程生成', error);
-      } finally {
-        worker?.terminate();
-      }
-    }
-    if (id !== generation) return;
-    if (!layers) {
-      await maps.change(tier);
-    } else {
-      for (const { name, data, width, height, depth, options } of layers) {
-        if (id !== generation) return;
-        const map = depth ? new T.DataArrayTexture(data, width, height / depth, depth) : new T.DataTexture(data, width, height);
-        Object.assign(map, options);
-        map.needsUpdate = true;
-        maps.u[name].value.dispose();
-        maps.u[name].value = map;
-        if (name === 'roadDetail') maps.u.roadHD.value = +(tier === 'high');
-        if (!boot) {
-          renderer.initTexture(map);
-          await frame();
-        }
-      }
-    }
-    if (id === generation) loaded = tier;
-  }
-  const mapsReady = profile !== 'high' && loadMaps(profile).catch(console.error);
+  const uploads = [];
   const assetsAt = timings.assetsStartMs = performance.now();
   const [, , model, field, photos, coarseGeometry, terrainGeometry] = await Promise.all([
     geo.start((p) => {
@@ -208,7 +161,7 @@ async function startGame() {
     jobs.add(roads.build(graph, events.events), 0, 'roads'),
     initialModel(),
     jobs.add(surfaceField(), 0, 'surfaceField'),
-    preview,
+    photoTextures(jobs, renderer, resolve => uploads.push(resolve)),
     jobs.add(clipmapGeometry(12), 0, 'terrainLow'),
     jobs.add(clipmapGeometry(), 0, 'terrain'),
   ]);
@@ -791,7 +744,8 @@ async function startGame() {
       photoSize: photos.u.photoGround.value.image.width,
       cloudSize: photos.u.cloudPhoto.value.image.width,
       roadHD: photos.u.roadHD.value,
-      texturesReady: loaded === profile,
+      texturesReady: photos.loaded === profile,
+      atlasSliceMs: jobs.slowest.atlas || 0,
       programs: info.programs.length,
       environment: env.read(),
       heapBytes: performance.memory ? performance.memory.usedJSHeapSize : null,
@@ -1243,7 +1197,7 @@ async function startGame() {
     };
   }
   function resolution(tier) {
-    if (!boot) loadMaps(tier).catch(console.error);
+    if (!boot) photos.change(tier).catch(console.error);
     profile = tier;
     renderer.shadowMap.enabled = tier !== 'low';
     if (!boot && tier === 'high') reflections.prepare(sites.materials, camera);
@@ -1252,7 +1206,20 @@ async function startGame() {
     renderer.setPixelRatio(sharpness());
     post.setTier(postTier(tier));
     // 自动换档在旧帧提交后执行。先分配主目标，下一帧绘制时再分配泛光链。
-    if (!boot && post.on) renderer.initRenderTarget(post.target);
+    if (!boot && post.on) {
+      renderer.initRenderTarget(post.target);
+      // 交车后才出现的动物也需要线性目标下的蒙皮程序。
+      if (tier === 'mid') {
+        renderer.setRenderTarget(post.target);
+        try {
+          scene.traverseVisible(mesh => {
+            if (mesh.customDepthMaterial) renderer.compile(mesh, camera, scene);
+          });
+        } finally {
+          renderer.setRenderTarget(null);
+        }
+      }
+    }
     snap = true;
   }
   /** 一项设置怎么生效；读存档时逐项再走一遍。 */
@@ -2262,6 +2229,8 @@ async function startGame() {
         ' draw';
       debugAt = now;
     }
+    // 浏览器可能在两帧驾驶之间回调多次，按游戏帧放行一张图。
+    if (uploads.length) uploads.shift()();
     gpu.trace?.('end');
     if (free && !gpu.ready()) waitForGPU();
     // 不限帧驾驶时队列已空也不等屏幕下一拍，避免起步时多等一次刷新。
@@ -2295,7 +2264,6 @@ async function startGame() {
   } while (bootTerrain !== geo.version || geo.pending.size || sites.pending || jobs.queue.length);
   car.reset(car.x, car.y, car.heading);
   snap = true;
-  await mapsReady;
   boot = false;
 
   timings.bootGenerationPeakMs = jobs.peak;
@@ -2332,7 +2300,7 @@ async function startGame() {
   timings.firstFrameMs = performance.now();
   // 出生点在首帧前已经等过地形队列，后续路牌和导航任务不应推迟就绪读数。
   readyMs = timings.firstFrameMs - teleportAt;
-  if (profile === 'high') loadMaps(profile).catch(console.error);
+  photos.change(profile).catch(console.error);
   console.info('M1 加载', timings);
   drawProgress(1);
   loading.hidden = true;

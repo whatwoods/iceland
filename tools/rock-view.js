@@ -44,7 +44,7 @@ const scene = new T.Scene(), camera = new T.PerspectiveCamera(53,gl.domElement.w
 scene.background = new T.Color(.52,.65,.76);
 const field = finish(surfaceField());
 const env = climate(field,new T.Vector3(),new T.DirectionalLight(), new T.HemisphereLight());
-const photos = await photoTextures();
+const photos = await photoTextures(jobs, gl);
 await photos.change('high');
 Object.assign(env.u, photos.u, {
   sunVisibilityMap: { value: field },
