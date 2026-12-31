@@ -6,11 +6,12 @@ export function carReflection(renderer, scene, objects) {
   const target = new T.WebGLCubeRenderTarget(96, {
     minFilter: T.LinearFilter, magFilter: T.LinearFilter, generateMipmaps: false, type: sceneColorType(renderer),
   });
-  const eye = new T.CubeCamera(.32, 14000, target);
+  const eye = new T.CubeCamera(.32, 240, target);
   eye.coordinateSystem = renderer.coordinateSystem;
   eye.updateCoordinateSystem();
   eye.layers.set(1);
-  for (const root of objects) root.traverse(obj => obj.layers.enable(1));
+  // 远山由 carHorizon 给轮廓。探针只收近处道路、街景和灯，跳过两套地形。
+  for (const root of objects.slice(2)) root.traverse(obj => obj.layers.enable(1));
   const uniforms = { carReflection: { value: null }, localReflection: { value: 0 }, reflectionCenter: { value: eye.position } };
   // 每面仍每 24 帧刷新一次。第 3、9、15、21 帧留给水面。
   const faces = [0, -1, 1, 2, -1, -1, 4, -1, 5, 3, -1, -1];
