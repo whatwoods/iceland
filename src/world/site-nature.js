@@ -33,7 +33,8 @@ export function gorge(m, site, groundAt, fine) {
       const i = Math.round(u * n);
       if (stations[i]) return stations[i];
       const z = (u - .5) * 460, mid = channel(z);
-      const tie = smooth((230 - Math.abs(z)) / 45);
+      // 东岸最下游有两条路，提前把崖唇和草沿一起埋回高程面。
+      const tie = smooth((230 - Math.abs(z)) / 45) * (side > 0 ? 1 - smooth((z - 139) / 43) : 1);
       const rib = fbm(z * .061, seed + 5), spur = fbm(z * .017, seed + 11);
       const x = mid + side * (17 + 3 * rib + 8 * spur);
       // 岩嘴有宽底和窄脊，窄沟从顶缘一直切到中层。下游东岸向停车道内侧收口。
@@ -41,7 +42,7 @@ export function gorge(m, site, groundAt, fine) {
       const reach = side > 0 ? 1 - .86 * smooth((z - 86) / 86) : 1;
       const bank = lip + side * (24 + reach * (132 + 19 * fbm(z * .027, seed)));
       const bed = groundAt(x, z);
-      const depth = 52 + 34 * smooth((220 - Math.abs(z + 31)) / 165);
+      const depth = 52 + 40 * smooth((220 - Math.abs(z + 31)) / 165);
       const height = depth + 18 * fbm(z * .011, seed) + 6 * rib - 37 * Math.max(0, spur);
       const top = bed - 4 + tie * (4 + height * reach);
       return stations[i] = { x, z, lip, top, bank, tie, foot: bed - 4 };
