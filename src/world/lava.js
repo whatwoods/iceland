@@ -5,7 +5,7 @@ import * as T from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
-import { cameraRange, ditherPhase, cameraDiscard, groundDiscard } from './camera-fade.js';
+import { cameraRange, ditherPhase, groundDiscard } from './camera-fade.js';
 import { carContactGLSL } from './road-cars.js';
 import { hash } from './meadow-plants.js';
 import { junctionClearance } from './road-junction.js';
@@ -23,7 +23,7 @@ const rings = [
   { spacing: 1.75, variants: 3, salt: 800 },
   { spacing: 11, variants: 2, salt: 840 },
 ];
-const extent = [72, 83, 96], horizon = [180, 230, 288];
+const extent = [62, 72, 80], horizon = [155, 186, 214];
 const solidTall = 1.0;
 const near = {};
 
@@ -40,12 +40,12 @@ export function obsidian(x, y) {
 // 低模顶点留在原位，每条边插入一个中点得到近景。退远时中点沿原边收拢，
 // 直到位置、法线和苔纹都和低模的三角插值重合才换网格。
 function dome(seed, refine) {
-  const raw = new T.IcosahedronGeometry(1, 1);
+  const raw = new T.IcosahedronGeometry(1, refine ? 1 : 0);
   raw.deleteAttribute('uv');
   raw.deleteAttribute('normal');
   const coarse = mergeVertices(raw);
   const p = coarse.attributes.position, unit = new T.Vector3();
-  const skin = new T.BufferAttribute(new Float32Array(p.count*3), 3);
+  const skin = new T.BufferAttribute(new Float32Array(p.count*4), 4);
   const sphere = p.clone();
   function shape(i, v, attr, st) {
     v.normalize();
@@ -58,14 +58,17 @@ function dome(seed, refine) {
       + .035 * Math.sin(v.x * 7.4 + seed + 2 * v.y) * Math.sin(v.z * 6.8 - v.y * 5.1)
       + .04 * Math.sin(v.x * 12.6 - v.z * 4 + seed) * Math.sin(v.z * 11.8 + v.y * 9);
     const skirt = 1 + .28 * Math.max(0, 1 - Math.max(0, v.y) / .45) ** 2;
-    // 近岩各留一条偏心的熔沟或斜肩，沟底在母网格上也有采样。裙边和远丘不动。
-    let cap = v.y > 0 ? Math.pow(v.y, .9) : v.y * .6;
+    // 熔壳在沟两侧隆起，断口沿同一条沟压暗。深度随网格一起收拢。
+    let cap = v.y > 0 ? Math.pow(v.y, refine ? .79 : .9) : v.y * .6;
+    let hollow = 0;
     if (refine && v.y > .18) {
-      const crest = T.MathUtils.smoothstep(v.y, .18, .69);
-      const cut = v.x + .18*Math.sin(v.z*3.2 + seed) - .25*Math.cos(seed);
-      const cleft = 1 - T.MathUtils.smoothstep(Math.abs(cut), .02, .47);
-      cap -= crest * ((.14 + .12*Math.sin(seed))*cleft + .16*v.z*Math.cos(seed));
+      const crest = T.MathUtils.smoothstep(v.y, .18, .65);
+      const cut = v.x + .15*Math.sin(v.z*4 + seed) - .29*Math.cos(seed);
+      const fork = v.z + .38*v.x + .4*Math.sin(seed);
+      hollow = crest * (1 - T.MathUtils.smoothstep(Math.min(Math.abs(cut), Math.abs(fork)*1.55), .025, .32));
+      cap += crest*(.035 - .19*v.z*Math.cos(seed) - .11*Math.abs(v.x)) - hollow*(.29 + .08*Math.sin(seed));
     }
+    st.setW(i, hollow);
     attr.setXYZ(i, v.x * r * skirt, cap * r, v.z * r * skirt);
   }
   for (let i=0; i<p.count; i++) shape(i, unit.fromBufferAttribute(sphere,i), p, skin);
@@ -133,7 +136,7 @@ function dome(seed, refine) {
   const outer = new T.BufferGeometry(), reduced = [];
   const keep = i => {
     const y = sphere.getY(i);
-    return y < 0 || y > .99 || (y > .4 && y < .84);
+    return (y < -.29 && y > -.65) || y > .99 || (y > .49 && y < .54);
   };
   const parent = Array.from({ length:p.count }, (_,i) => {
     if (keep(i)) return i;
@@ -161,19 +164,19 @@ function dome(seed, refine) {
 }
 const vertexShader = `
 attribute vec4 lavaTrait;
-attribute vec3 lavaSkin;
+attribute vec4 lavaSkin;
 attribute vec2 lavaRange;
 attribute vec3 rugged;
 #if defined(DETAIL) || defined(MIDDLE)
  uniform float focus;
  attribute vec3 low_position,low_normal,low_rugged;
- attribute vec3 low_lavaSkin;
+ attribute vec4 low_lavaSkin;
 #endif
 uniform vec2 eye;uniform vec3 band;uniform float shell,winter,hairs;
 #ifdef DETAIL
  uniform vec4 nearCar[4],nearWay[4],underCar;
 #endif
-varying vec3 pos,norm,skin;varying vec4 trait;varying float above;
+varying vec3 pos,norm;varying vec4 skin,trait;varying float above;
 void main(){
  mat3 m=mat3(instanceMatrix);vec3 ctr=instanceMatrix[3].xyz;
  float d=length(ctr.xz-eye);
@@ -181,15 +184,15 @@ void main(){
  if(band.x>0.)grow*=smoothstep(band.x,band.x+band.z,d);
  if(grow<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
  vec3 local=position, N=normal, roughness=rugged;
- vec3 st=lavaSkin;
+ vec4 st=lavaSkin;
  vec3 scale2=vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2]));
  vec3 size=sqrt(scale2);
  #if defined(DETAIL) || defined(MIDDLE)
   float scale=sqrt(max(max(size.x,size.z),size.y)*size.y)*focus;
   #ifdef DETAIL
-   float t=smoothstep(19.,clamp(scale*15.,24.,band.z),d);
+   float t=smoothstep(19.,clamp(scale*11.,24.,band.z),d);
   #else
-   float end=clamp(scale*27.,46.,85.);
+   float end=clamp(scale*21.,36.,68.);
    float t=smoothstep(end*.75,end,d);
   #endif
   local=mix(position,low_position,t);
@@ -225,9 +228,9 @@ void main(){
    p.y-=max(0.,p.y-limit)*cover;
   }
  #endif
- float near=(1.-smoothstep(12.,19.,d))*(1.-.6*lavaTrait.w)*(1.-winter)*hairs;
+ float near=(1.-smoothstep(12.,19.,d))*(1.-winter)*hairs;
  if(shell>0.&&near<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
- skin=vec3(st.xy*size.xz,shell*near);trait=lavaTrait;trait.x=abs(trait.x);
+ skin=vec4(st.xy*size.xz,shell*near,st.w);trait=lavaTrait;trait.x=abs(trait.x);
  if(lavaTrait.w>.9&&band.x<0.)skin.xy*=.78+.44*fract(lavaTrait.z*5.37);
  norm=m*(N/scale2);
  p+=normalize(norm)*skin.z;
@@ -235,100 +238,98 @@ void main(){
  gl_Position=projectionMatrix*viewMatrix*wp;}`;
 
 // trait：岩石露出度（入顶点前非正数代表软苔）、色调、种子、熔岩区类型。
-// 苔的底色，团块和绒片共用。
-const mossGLSL = `
-vec3 mossTone(vec4 wear,float patchy,float tone){
- vec3 moss=mix(vec3(.300,.278,.198),vec3(.405,.385,.312),smoothstep(.30,.72,tone+wear.r-.5));
- moss=mix(moss,vec3(.352,.340,.172),smoothstep(.50,.88,wear.g*.35+wear.r*.45+patchy*.15));
- moss=mix(moss,vec3(.500,.482,.412),smoothstep(.62,.88,patchy)*.7);
- return moss*vec3(1.0,1.01,.99)*mix(vec3(1.),vec3(1.12,.86,.60),autumn*.6);
-}`;
-const fragmentShader = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + mossGLSL + `
+const fragmentShader = airGLSL + snowLightGLSL + shadowGLSL + localSunlightGLSL + `
 #ifdef DETAIL
  ${carContactGLSL}
 #endif
 uniform sampler2D mossMap,rockMap;uniform vec2 stoneBlend;uniform float cameraRange,ditherPhase,shell;
-varying vec3 pos,norm,skin;varying vec4 trait;varying float above;
+varying vec3 pos,norm;varying vec4 skin,trait;varying float above;
 void main(){
  vec3 N=normalize(norm);
  vec2 st=skin.xy+trait.z*vec2(17.,29.);
  vec2 dx=dFdx(skin.xy),dy=dFdy(skin.xy);
  vec4 wear=textureGrad(field,st*.11,dx*.11,dy*.11);
- vec3 tuft=mix(vec3(.502),textureGrad(mossMap,st*.42,dx*.51,dy*.51).rgb,stoneBlend.x);
- // 三层共用苔纹会把亮斑重复成排。按绒片实际高度错开斑点，退远收拢时仍贴回原位。
- vec2 cushion=st*.13+wear.rg*.016+skin.z*vec2(.33,-.19);
- float patchy=mix(.502,textureGrad(mossMap,cushion,dFdx(cushion),dFdy(cushion)).b,stoneBlend.x);
+ vec3 tuft=mix(vec3(.502),textureGrad(mossMap,st*.38,dx*.38,dy*.38).rgb,stoneBlend.x);
+ #ifdef DETAIL
+ vec3 fiber=mix(vec3(.502),textureGrad(mossMap,st*1.14+wear.ar*.023,dx*1.14,dy*1.14).rgb,stoneBlend.x);
+ #else
+ vec3 fiber=vec3(.502);
+ #endif
+ vec3 stone=mix(vec3(.23),textureGrad(rockMap,st*.43,dx*.43,dy*.43).rgb,stoneBlend.y);
  float dist=length(pos-cameraPosition);
- // 按照片取样的灰绿绒苔：偏灰、低饱和，团与团之间略黄或发白。
- vec3 moss=mossTone(wear,patchy,trait.y);
- vec2 fiber=st*.92+wear.ar*.034;
- vec3 clump=mix(vec3(.502),textureGrad(mossMap,fiber,dFdx(fiber),dFdy(fiber)).rgb,stoneBlend.x);
- vec4 grain=textureGrad(field,st*.34+wear.ar*.048,dx*.40,dy*.40);
- float knob=.48*grain.r+.32*grain.a+.20*grain.g;
- moss*=(.40+.36*tuft.r+.24*tuft.g+.26*clump.b+.38*patchy)*(.91+.22*smoothstep(.15,.82,knob))*1.04;
- // 雷克雅内斯的苔薄而发灰暗。
- moss*=mix(vec3(1.),vec3(.72,.75,.75),trait.w);
- // 团顶受天光发亮，团脚稍深。
- moss*=mix(.78,1.12,smoothstep(.0,.9,above+(wear.g-.5)*.4));
- // 低处的红褐色矮草。
- float rust=smoothstep(.54,.68,wear.b*.55+wear.a*.45+.20*patchy)*(1.-smoothstep(.25,.75,above))*step(.40,trait.z);
- moss=mix(moss,vec3(.24,.16,.092)*(.67+.64*clump.g),rust*(.58+.39*autumn));
- vec3 rock=mix(vec3(.502),textureGrad(rockMap,st*.36,dx*.36,dy*.36).rgb,stoneBlend.y);
- rock=mix(vec3(dot(rock,vec3(.3,.6,.1))),rock,.40)*vec3(1.55,1.48,1.38)*(1.-.45*trait.w)+.035*(1.-trait.w);
- // 黑岩上的灰白地衣。
- rock=mix(rock,vec3(.36,.36,.31),smoothstep(.55,.72,wear.g*.6+clump.r*.45)*.7);
- // 苔几乎盖满，只有露岩团的侧面和零星破口见黑岩。
- float hold=N.y*.44+above*.32+(wear.r-.5)*.80+(tuft.b-.5)*.23-trait.x*.95+.31;
- // 露岩、覆苔沿着同一条裂缝分布，薄苔区保留破碎的玄武岩斑。
- hold+=trait.w*(.22*(grain.a-.5)+.28*(patchy-.5)+.21*(trait.y-.5)
-                -.19*(1.-smoothstep(.09,.48,wear.g)));
- float cover=smoothstep(.12,.35,hold);
+ #ifdef DETAIL
+ fiber=mix(fiber,vec3(.502),smoothstep(12.,22.,dist));
+ #endif
+ // 苔色由整片的含水量和局部绒头共同决定。秋季枯黄只留在薄苔间。
+ float nap=dot(tuft,vec3(.45,.22,.33))+.42*(fiber.g-.5);
+ float patchy=smoothstep(.24,.79,.48*wear.r+.28*trait.y+.24*tuft.b);
+ vec3 moss=mix(vec3(.284,.302,.219),vec3(.477,.489,.371),patchy);
+ moss*=mix(.82,1.,trait.y)*(.55+.89*nap);
+ moss*=mix(vec3(1.),vec3(1.04,.91,.76),autumn*(1.-patchy));
+ // 流动的熔壳留下弯曲绳纹，亚像素时淡出。
+ #ifdef DETAIL
+ float phase=st.y*32.+wear.r*21.+wear.a*6.+tuft.b*1.8;
+ float rope=sin(phase)*(1.-smoothstep(.65,3.,fwidth(phase)))*smoothstep(.32,.72,wear.a)*(1.-smoothstep(12.,22.,dist));
+ #else
+ float rope=0.;
+ #endif
+ float grit=dot(stone,vec3(.28,.6,.12));
+ float pore=smoothstep(.24,.51,tuft.r*.6+fiber.r*.4);
+ vec3 rock=vec3(.18,.176,.168)*(.48+1.88*grit+.38*pore+.14*rope);
+ rock+=vec3(.15,.154,.125)*smoothstep(.40,.63,grit+.14*(wear.g-.5));
+ float fissure=max(skin.w,1.-smoothstep(.015,.19,wear.g+.12*(tuft.b-.5)));
+ float hold=N.y*.48+above*.34+.11*N.x+.75*(wear.r-.5)+.43*(nap-.5)-trait.x*.75+.15-.39*fissure;
+ float cover=smoothstep(.045,.27,hold);
  vec3 c=mix(rock,moss,cover);
- // 只在缝里压暗。
- float crevice=smoothstep(-.20,.48,above+(wear.a-.5)*.45);
- c*=mix(.30,1.,crevice);
+ float crevice=smoothstep(.04,.58,above+.27*(wear.a-.5));
+ c*=mix(.24,1.,crevice)*(1.-.61*fissure*(1.-.57*cover));
  vec3 flatN=N;
  float snowed=winter*smoothstep(.12,.55,N.y+.35*(wear.r-.5)+.2*above);
  c=mix(c,vec3(.82,.86,.91),snowed);
  c*=1.-wetness*.28*(1.-winter);
- // 团脚的法线并向地面，和底下连成一片。
- N=normalize(mix(vec3(0.,1.,0.),N,.35+.65*smoothstep(-.15,.45,above)));
- // 盖了雪表面就抹平。
- float near=(1.-smoothstep(14.,55.,dist))*(1.-.75*winter*cover);
- // 表面起伏以米计。细苔只起伏几毫米，避免一个像素内的明暗跳变把法线掰向两极。
- float relief=.018*wear.a+.007*wear.g+mix(.013*rock.r,.013*patchy+.004*tuft.g+.006*grain.r,cover);
+ #ifdef DETAIL
+ float near=(1.-smoothstep(12.,23.,dist))*(1.-.75*winter*cover);
+ float relief=.023*wear.a-.035*fissure+.018*cover+mix(.032*grit+.004*rope+.006*pore,.019*nap,cover);
  vec2 dh=vec2(dFdx(relief),dFdy(relief));
  vec3 a=dFdx(pos),b=dFdy(pos);
- #ifdef DETAIL
+ #ifdef FADE
   ${groundDiscard}
- #else
-  ${cameraDiscard}
  #endif
- // 两层绒片沿同一条苔纹生长，随高度逐渐稀疏。
- if(shell>0.&&(.35*tuft.g+.38*patchy+.27*wear.a<.418+shell*2.65||above<.02))discard;
+ #ifdef FLEECE
+  if(nap+.22*(fiber.b-.5)<.43+shell*6.||cover<.68||above<.02)discard;
+ #endif
  if(near>0.){
   vec3 bump=cross(b,N)*dh.x+cross(N,a)*dh.y;
   float area=dot(a,cross(b,N));
-  N=normalize(N-bump*(sign(area)*near*inversesqrt(area*area+8.*dot(bump,bump)+1e-14)));
+  N=normalize(N-bump*(sign(area)*near*inversesqrt(area*area+3.2*dot(bump,bump)+1e-14)));
  }
- #ifdef DETAIL
   // 绒片和苔垫共用轮下明暗。绒苔还有散射光，贴地处保留一部分亮度。
   vec2 delta=pos.xz-nearCar[0].xz;
   float d2=dot(delta,delta);
   if(d2<30.)c*=mix(1.,carContact(pos),.65*(1.-smoothstep(16.,30.,d2)));
  #endif
- float visibility=castVisibility(pos)*localSunlight(pos);
- vec3 lampBase=c;moonDiffuse=max(0.,dot(N,moon.xyz));
+ float visibility=localSunlight(pos);
+ #ifdef DETAIL
+ visibility*=castVisibility(pos);
+ #endif
+ moonDiffuse=max(0.,dot(N,moon.xyz));
  // 绒苔的漫反射绕到背面一点。
  float diffuse=mix(max(0.,dot(N,sun)),max(0.,(dot(N,sun)+.35)/1.35),cover);
  vec3 lit=illuminate(c,diffuse,visibility)*mix(.72,1.,clamp(N.y*.7+.5,0.,1.));
  vec3 V=normalize(cameraPosition-pos);
- float rim=1.-max(0.,dot(N,V));
- lit+=lit*rim*rim*(shell>0.?.18:.28)*cover*(1.-winter);
- vec3 E=headLight(pos,N,.05);
- lit=mix(lit,snowLight(vec3(.93,.925,.91),lit,normalize(mix(flatN,N,.12)),visibility,1.),snowed);
- lit=haze(lit,-V,dist,pos.y);
- gl_FragColor=vec4(finishColor(lit,toScene(lampBase)*E*airTransmit),1.);
+ float rim=1.-clamp(dot(N,V),0.,1.);
+ lit+=lit*rim*rim*(.16+.69*visibility*max(0.,dot(-V,sun)))*(.55+nap)*cover*(1.-winter);
+
+ if(snowed>0.)lit=mix(lit,snowLight(vec3(.93,.925,.91),lit,normalize(mix(flatN,N,.12)),visibility,1.),snowed);
+ // 晴朗白天只画到两百余米，此时近地消光可用一阶近似。
+ if(mist<.0001&&groundMist<.00001&&daylight>.99){
+  vec3 tau=dist*(mist*.73+vec3(.000016,.000026,.000037)*smoothstep(8.,155.,dist));
+  tau+=vec3(.070,.077,.089)*.00083*max(0.,dist-90.);
+  airTransmit=1.-tau;
+  lit=sqrt(mix(lit*lit,vec3(.49,.59,.68),tau));
+ }else lit=haze(lit,-V,dist,pos.y);
+ if(headK.x<.002&&lampN<.5)gl_FragColor=vec4(emitColor(lit),1.);
+ else gl_FragColor=vec4(finishColor(lit,toScene(c)*headLight(pos,N,.05)*airTransmit),1.);
 }`;
 
 // 同一块岩纹也会在间歇泉、裂谷和地热区使用。只解码上传一次。
@@ -351,7 +352,6 @@ export function lazyMap(name) {
           if (img.decode) await img.decode().catch(() => {});
           const next = new T.Texture(img);
           next.wrapS = next.wrapT = T.RepeatWrapping;
-          next.anisotropy = 4;
           next.needsUpdate = true;
           t.dispose();
           map.value = next;
@@ -497,6 +497,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
     const uniforms = { ...climate.u, cameraRange, ditherPhase, mossMap, rockMap, stoneBlend,
       eye: { value: eye }, hairs, focus, band: { value: band }, shell: { value: 0 } };
     const material = new T.ShaderMaterial({ defines, uniforms, vertexShader, fragmentShader });
+    const fade = defines.DETAIL && new T.ShaderMaterial({ defines: { ...defines, FADE: 1 }, uniforms, vertexShader, fragmentShader });
     const meshes = models.map(g => {
       g.setAttribute('lavaTrait', new T.InstancedBufferAttribute(new Float32Array(capacity*4), 4).setUsage(T.DynamicDrawUsage));
       g.setAttribute('lavaRange', new T.InstancedBufferAttribute(new Float32Array(capacity*2), 2).setUsage(T.DynamicDrawUsage));
@@ -513,8 +514,8 @@ export function lavaField(root, ground, climate, jobs, clear) {
       return m;
     });
     // 绒毛沿用真实近景表面，两个绒片层只提交能看见的前缀。
-    const fur = !defines.DETAIL ? [] : [.025, .052].flatMap(offset => {
-      const strand = new T.ShaderMaterial({ defines, uniforms: { ...uniforms, shell: { value: offset } }, vertexShader, fragmentShader });
+    const fur = !defines.DETAIL ? [] : [.011, .023].flatMap(offset => {
+      const strand = new T.ShaderMaterial({ defines: { ...defines, FADE: 1, FLEECE: 1 }, uniforms: { ...uniforms, shell: { value: offset } }, vertexShader, fragmentShader });
       return meshes.map((base,i) => {
         const m = new T.InstancedMesh(forms[i].fleece, strand, capacity);
         m.instanceMatrix = base.instanceMatrix;
@@ -524,7 +525,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
         return [m, base];
       });
     });
-    return { meshes, fur };
+    return { meshes, fur, material, fade };
   }
   const close = group(forms.map(f => f.high), local, 510, { DETAIL: 1 });
   const middle = group(forms.map(f => f.coarse), local, 2600, { MIDDLE: 1 });
@@ -561,7 +562,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
     const wear = rocky ? (glass ? .9 : .42) + (glass ? .4 : .34)*hash(i,j,salt+11) : west ? -.46 : 0;
     const kind = glass ? .6 : west ? 1 : (px-397015)**2+(py-419068)**2 < 900**2 ? .85 : 0;
     const variant = Math.floor(hash(i,j,salt+13)*variants);
-    const span = distant ? .82+.18*seed : .67+.24*Math.min(1,tall*.77+r*.2)+.09*seed;
+    const span = distant ? .82+.18*seed : .55+.36*Math.min(1,tall*.77+r*.2)+.09*seed;
     const radius = Math.max(2.1*r,1.5*tall)+.1;
     // 用岩高和最大轴的几何平均估算屏幕占比，扁苔垫可比同宽的尖岩早收拢。
     const spanSize = Math.sqrt(Math.max(size.x,size.y,size.z)*size.y);
@@ -681,6 +682,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
     const rim = distant ? 0 : 3;
     const limit = distant ? band.y : Math.max(band.y,84);
     const planes = frustum.planes;
+    const look = planes[5].normal, horizontal = Math.hypot(look.x,look.z);
     tileLoop: for (let t=0; t<tiles.visible.length; t++) {
       const tile = tiles.visible[t];
       const dist = (tile.x-x)**2 + (tile.y-y)**2;
@@ -726,9 +728,14 @@ export function lavaField(root, ground, climate, jobs, clear) {
         let group=far;
         if (!distant) {
           const scale=list[i+23]*focus.value;
-          const nearEnd=Math.min(band.z,Math.max(24,scale*15));
-          const smallEnd=Math.min(85,Math.max(46,scale*27));
+          const nearEnd=Math.min(band.z,Math.max(24,scale*11));
+          const smallEnd=Math.min(68,Math.max(36,scale*21));
           group=d2<nearEnd*nearEnd ? close : d2<smallEnd*smallEnd ? middle : outer;
+        }
+        // 只有车尾到相机的走廊内需要逐像素淡出。其余整批不写 discard，允许显卡先剔除被挡住的岩面。
+        if (group === close && d2 < 16*16 && dx*look.x-dy*look.z < 4 &&
+            Math.abs(dx*look.z+dy*look.x) <= horizontal*(2.2+list[i+5]*.82)) {
+          close.meshes[list[i+6]].material = close.fade;
         }
         const start = distant ? end*.70 : peak ? Math.max(51,end*.57) : end*.57;
         const delay = progress >= end-start ? 0 :
@@ -782,7 +789,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
       stoneBlend.value.set(mossMap.blend.value,rockMap.blend.value);
       ox = originX; oy = originY; height = sampleHeight;
       eye.set(x-ox,oy-y);
-      local.set(-1,atDetail(level,...extent),atDetail(level,25,30,34));
+      local.set(-1,atDetail(level,...extent),atDetail(level,24,25,27));
       remote.set(local.y*.59,atDetail(level,...horizon),local.y*.48);
       rocks.update(x,y,Math.max(extent[preload],84),ground.geo,jobs,climate.u.seconds?.value);
       ridges.update(x,y,horizon[preload],ground.geo,jobs,climate.u.seconds?.value);
@@ -805,6 +812,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
         s.fading=false;
         m.count=s.furCount=s.pending=0;
       }
+      for (const m of close.meshes) m.material = close.material;
       gather(rocks,false,frustum);
       gather(ridges,true,frustum);
       const shifted = ox!==oxLast || oy!==oyLast;
