@@ -2,6 +2,7 @@ import { district, finish, roofs } from './building-style.js';
 import { houses, nearbyBuildingCount } from './settlement-data.js';
 import { shopFront, shopDetail, yardAccess } from './streets.js';
 import { junctionClearance } from './road-junction.js';
+import { plantingHeight } from './near-ground.js';
 import { raced } from './rocks.js';
 
 const pipeColors = [0x707b77, 0x87908d, 0x626c6b];
@@ -206,7 +207,13 @@ export function drawBuilding(row, ctx, kindOnly = false) {
     (!street || normalDistance - (front % 2 ? width : depth) / 2 - street.s.half > 2.9);
   const z = plot.z + (raised ? 0.5 + 0.11 * (seed % 4) : 0);
   let bottom = Math.min(z, ground.height(px, py)) - 0.48;
-  if (distance < (tier ? 1050 : 320)) {
+  // 远房只按中心定墙底会露出下坡侧。裙基延伸至当前地形三角面，楼面和屋顶不动。
+  if (distance >= (tier ? 1050 : 320)) {
+    for (const u of [-width / 2, width / 2]) for (const v of [-depth / 2, depth / 2]) {
+      const h = plantingHeight(ground, px + u * cos + v * sin, py + u * sin - v * cos, ctx.x, ctx.y, tier ? 32 : 12);
+      bottom = Math.min(bottom, h - .48);
+    }
+  } else {
     const step = distance < 220 ? 1 : 2;
     for (let i = -1; i <= 1; i += step)
       for (let j = -1; j <= 1; j += step) {
