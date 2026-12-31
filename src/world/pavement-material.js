@@ -241,7 +241,7 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       float dy=max(.035,fwidth(v.y));
       if((marked||edgeStrip||tunnelFloor) && (giveWay||abs(divider)<.09+roadWidth*halfRoad||lat>.78)){
         float aa=max(.002,roadWidth*halfRoad);
-        float ragged=.013*(aggregate.b-.5)+.023*(h-.5)*close+.011*(aggregate.a-.5);
+        float ragged=.008*grain+.029*(h-.5)*close+.006*(aggregate.a-.5);
         float center=stripeCoverage(abs(divider)+ragged,.060,aa);
         float style=laneData.z;
         float period=${dashPeriod.toFixed(1)};
@@ -260,9 +260,10 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
           float rimDist=edging>center*dash?(lat-1.)*halfRoad+inset:divider;
           float rimSign=edging>center*dash?sign(v.x):sideSign;
           float bevel=sign(rimDist)*rimSign*smoothstep(.038,.055,abs(rimDist)+ragged)*close;
-          float erosion=.44*(h-.5)+.52*(aggregate.a-.5)+.37*(aggregate.b-.5)+.15*(chips-.5);
-          float lost=smoothstep(.105,.214,erosion+.18*tracks+.11*(repair-.5)+.065*abs(bevel));
-          float coat=mix(.84-.28*tracks,1.-lost,close)*(1.-.90*max(inside,max(crack,joint)));
+          float fleck=textureGrad(field,tile*1.62,gx*1.62,gy*1.62).b;
+          float erosion=.46*(h-.5)+.72*(fleck-.5)+.22*grain+.16*(aggregate.a-.5);
+          float lost=smoothstep(.083,.22,erosion+.16*tracks+.045*(repair-.5)+.098*abs(bevel));
+          float coat=mix(.81-.25*tracks,1.-lost,close)*(1.-.90*max(inside,max(crack,joint)));
           float paint=stripe*coat*(1.-.08*wetness);
           retro=paint;
           asphalt=mix(asphalt,vec3(.88,.856,.792)*(.87+.15*h-.08*aggregate.r),paint);
@@ -321,14 +322,17 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
         vec3 straw=mix(vec3(.197,.188,.098),vec3(.454,.38,.211),leaf.g)*(.62+.83*leaf.b);
         stone=mix(stone,straw,roots*grows*leaf.r);
       }
-      float broken=ballast-1.+.088*(hs-.5)*close+.026*(aggregate.a-.5);
+      // 封层断口下的暗槽和上沿亮面共享同一条破碎轮廓。
+      float broken=ballast-1.+(.118*(hs-.5)-.068*(relief-.5))*close+.032*(aggregate.a-.5);
       float aa=clamp(.5*roadWidth,.005,.04);
       float over=v.z>.5?1.:junction?smoothstep(.25,.75,gravelMix+.6*(hs-.5)*close):
         smoothstep(-.016-aa,.016+aa,broken)*smoothstep(.94,.97,lat);
       if(graded && v.z<=.5){
-        float lip=1.-smoothstep(.0,.036+aa,abs(broken-.009));
-        stone*=1.-.34*lip;
-        tilt+=vec2(across.x,-across.z)*sign(v.x)*lip*.37;
+        float lip=(1.-smoothstep(.002,.019+aa,abs(broken-.009)))*close;
+        float face=(1.-smoothstep(.0,.013+aa,abs(broken+.013)))*close;
+        stone*=1.-.46*lip;
+        c*=1.+.24*face-.30*lip;
+        tilt+=vec2(across.x,-across.z)*sign(v.x)*lip*.68;
       }
       over=max(over,smoothstep(.03,.95,terminal+.18*(chips-.5)+.14*(hs-.5)*close)*step(.001,terminal));
       c=mix(c,stone,over);
