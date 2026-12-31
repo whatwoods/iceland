@@ -1,3 +1,4 @@
+import { lightCabin } from './car-cabin.js';
 import { numberPlate, mileage } from './number-plate.js';
 import { reverseLamp } from './reverse-lamp.js';
 import { roadStateReader } from './world/road-state.js';
@@ -380,7 +381,11 @@ export class Vehicle extends Motion {
     };
   }
   /** 舱内视角：装上座舱，收起从车外看的内衬和玻璃。cabin 为空就是在车外。 */
-  setInside(cabin) { seatView(this, cabin); }
+  setInside(cabin) {
+    if (cabin && !this.cockpit) this.innerGlass = lightCabin(this, cabin);
+    seatView(this, cabin);
+    if (this.innerGlass) this.innerGlass.visible = this.inside;
+  }
   draw(ox, oy, dt) {
     if (this.inside) this.cockpit.turn(this.steer, this.core, this.speed);
     if (this.reverseLamp) this.reverseLamp.visible = !this.inside && !!this.core.controls.reverse;
