@@ -4,7 +4,7 @@ export const approachStone = 61.125; // 画面与 61 号阶石相同
 export const rainbowPaving = 61.25;
 export const gorgeRim = Math.fround(81.2);
 const cell = v => Math.floor(v / 3);
-export const pavingSurfaces = { fjadrargljufur: gorgeRim, harpa: 55, hallgrimskirkja: 53, seydisfjardarkirkja: rainbowPaving, akureyrarkirkja: approachStone };
+export const pavingSurfaces = { skogafoss: 89, fjadrargljufur: gorgeRim, harpa: 55, hallgrimskirkja: 53, seydisfjardarkirkja: rainbowPaving, akureyrarkirkja: approachStone };
 
 // 哈帕和哈尔格林姆斯相距不到一公里，常会同时加载。换档、卸载只动各自的一项。
 // 仅在地标进出时分配数组。轮胎每次采样先检查局部范围，靠近其中一处才进格查询。
@@ -27,7 +27,7 @@ export function pavingLayers() {
 
 export function* pavingContact(site, geometry, base) {
   const surface = pavingSurfaces[site.id];
-  const range = surface === gorgeRim ? 340 : 135;
+  const range = surface === gorgeRim ? 340 : surface === 89 ? 230 : 135;
   const p = geometry.attributes.position.array, mat = geometry.attributes.surface.array;
   const indices = geometry.index.array, bins = new Map();
   // 地标局部三米格，逐帧建表。地表采样不遍历全广场。

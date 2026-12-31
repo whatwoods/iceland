@@ -337,9 +337,9 @@ export function skogafoss(m, s, fine, groundAt) {
   }
   // 落水到路口这一段是灰色卵石滩。
   m.grid(fine ? 40 : 14, fine ? 60 : 24, (u, v) => {
-    const z = -1 + v * 170, half = mix(30, 44, ease(0, 40, z)) * (1 + .22 * fbm(z * .06, u < .5 ? 3 : 8)) * (1 - .55 * ease(110, 170, z));
+    const z = -1 + v * 218, half = mix(30, 49, ease(0, 65, z)) * (1 + .17 * fbm(z * .06, u < .5 ? 3 : 8));
     const x = (u - .5) * 2 * half + 8 * ease(30, 110, z) - 4;
-    return [x, groundAt(x, z) + .3 * Math.min(1, 8 * Math.min(u, 1 - u)) - .04, z];
+    return [x, groundAt(x, z) + (.33 + .14 * fbm(x * .22, z * .26)) * Math.min(1, 8 * Math.min(u, 1 - u), 7 * (1 - v)) - .19, z];
   }, () => [1, 0, 0], 89);
   // 卵石滩两侧的草地直接画到地表，避免遮住贴地的草根和步道。
   for (let i = 0; i < (fine ? 260 : 60); i++) {

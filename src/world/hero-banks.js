@@ -41,3 +41,27 @@ vec3 ravine(inout vec3 N,vec3 view){
   return mix(stone,turf,mat)*(.43+.57*smoothstep(.0,.67,st.y));
 }
 `;
+
+export const shingleGLSL = `
+vec3 wetShore(inout vec3 N,vec3 view,bool beach){
+  vec2 q=local.xz;
+  vec4 bar=texture(field,q*vec2(.027,.051));
+  vec4 pool=texture(field,q*vec2(.071,.18)+bar.ar*.19);
+  vec4 stone=texture(photoGround,vec3(q*.113+bar.ar*.049,17.));
+  vec4 grit=texture(photoGround,vec3(mat2(.22,.18,-.18,.22)*q,2.));
+  float g=mix(grit.g,stone.g,smoothstep(.18,.67,bar.a));
+  float level=beach?(q.y-40.)*.009+.40*(bar.a-.5):
+    .154-.014*abs(q.x+13.-q.y*.165)+.40*(bar.r-.5);
+  float h=level+.39*(pool.r-.5)+.31*(pool.a-.5)-.34*(g-.31);
+  float wet=smoothstep(-.24,.19,h);
+  float water=smoothstep(.065,.24,h);
+  N=tilted(N,g*.042*(1.-water));
+  vec3 gravel=(beach?vec3(.183,.184,.187):vec3(.386,.39,.394))*max(.32,3.3*g-.15);
+  vec3 colour=gravel*(1.-.29*wet);
+  vec2 ripple=texture(field,q*vec2(.64,1.4)+vec2(.05,-.25)*seconds).ra-.5;
+  vec3 sky=horizonColor(view);
+  float glint=clamp(.21+.85*ripple.x+.4*ripple.y,0.,1.);
+  vec3 shallow=mix(vec3(.115,.181,.185),sky,.31+.32*glint);
+  return mix(colour+sky*(wet*.085*glint),shallow,water*(beach?.41:.77));
+}
+`;

@@ -703,7 +703,7 @@ export function* makeSite(s, level, geo, model) {
 }
 // 各瀑布水雾：落点处的宽、向下游的长、离落点前移多少、雾头高度、浓度（米）。
 const sprays = {
-  skogafoss: { width: 55, length: 28, out: 5, height: 9, strength: .43 },
+  skogafoss: { width: 55, length: 28, out: 5, height: 9.5, strength: .44 },
   seljalandsfoss: { width: 18, length: 32, out: 4, height: 13, strength: .85 },
   gullfoss: { width: 108, length: 14, out: 11, height: 9.5, strength: .8 },
   kirkjufellsfoss: { width: 17, length: 10, out: -1, height: 2.6, strength: .7 },
@@ -965,7 +965,7 @@ export function landmarks(scene, geo, env, jobs) {
           if (falls >= plume.at.count) continue;
           const spray = { width: Math.min(150, s.size.width_m) * .9, length: h * .5, out: h * .12, height: h * .2, strength: .8, ...sprays[s.id] };
           const base = Math.min(geo.base(s.x, s.y), geo.base(s.x + s.sn * (h * 0.9 + 6), s.y - s.cs * (h * 0.9 + 6)));
-          plume.at.setXYZW(falls, s.x + s.sn * spray.out, base + .3, -s.y + s.cs * spray.out, 0);
+          plume.at.setXYZW(falls, s.x + s.sn * spray.out, base + .3, -s.y + s.cs * spray.out, s.id === 'skogafoss' ? 1 : 0);
           plume.shape.setXYZW(falls, spray.width / 2, spray.length, spray.height, spray.strength);
           plume.axis.setXY(falls++, s.cs, s.sn);
           continue;

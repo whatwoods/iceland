@@ -329,9 +329,9 @@ void main(){vec2 q=sprite;
 // 瀑布的水雾是一整片体积：从落点贴着水面铺开，往下游和下风侧越拉越长、越薄。
 // 一个瀑布只画一个盒子的背面，沿视线在盒子里积分，所以没有一团团的圆片，填充也只有一层。
 export const plumeVertex = `attribute vec4 plumeAt,plumeShape;attribute vec2 plumeAxis;
-varying vec3 ray,rayFrom;varying vec4 shape;varying vec3 axisU,axisZ;
+varying vec3 ray,rayFrom;varying float rainbow;varying vec4 shape;varying vec3 axisU,axisZ;
 void main(){
- shape=plumeShape;
+ shape=plumeShape;rainbow=plumeAt.w;
  // 落入窄峡谷的宽瀑，雾沿对壁翻上来。
  shape.z*=1.+1.62*smoothstep(1.,3.,shape.x/shape.y);
  axisU=vec3(plumeAxis.x,0.,-plumeAxis.y);axisZ=vec3(plumeAxis.y,0.,plumeAxis.x);
@@ -347,7 +347,7 @@ void main(){
 
 export const plumeFragment = `uniform sampler2D field;uniform float daylight,cloud,gold,seconds,wind;uniform vec3 sun;
 uniform mat4 projectionMatrix;
-varying vec3 ray,rayFrom;varying vec4 shape;varying vec3 axisU,axisZ;
+varying vec3 ray,rayFrom;varying float rainbow;varying vec4 shape;varying vec3 axisU,axisZ;
 void main(){
  vec3 dir=normalize(ray),safe=mix(dir,vec3(1e-4),vec3(lessThan(abs(dir),vec3(1e-4))));
  float W=shape.x,L=shape.y,H=shape.z;
@@ -402,6 +402,9 @@ void main(){
  float deg=degrees(acos(clamp(dot(view,-sun),-1.,1.)));
  vec3 band=exp(-(vec3(42.1,41.2,40.2)-deg)*(vec3(42.1,41.2,40.2)-deg)*1.1);
  float bow=.55*(1.-smoothstep(.45,.85,cloud))*daylight;
+ // 斯科加浓雾的外虹光谱顺序相反，晴天从河滩上看更接近这个角度。
+ vec3 outer=vec3(50.8,52.1,53.4)-deg;
+ band+=rainbow*(band*1.2+1.05*exp(-outer*outer*.75));
  vec3 tone=mix(vec3(.895,.913,.942),vec3(1.0,.87,.73),gold*(.56-.28*cloud))*(.14+.86*daylight)+band*bow*.10;
  gl_FragColor=vec4(emitColor(tone*(.67+.43*litMass/total)),a);
 }`;

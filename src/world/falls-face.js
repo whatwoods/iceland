@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { basaltGLSL } from './basalt.js';
 import { gorgeRim } from './plaza-contact.js';
-import { ravineGLSL } from './hero-banks.js';
+import { ravineGLSL, shingleGLSL } from './hero-banks.js';
 import { atlasCell } from './hero-material.js';
 import { airGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
@@ -37,7 +37,7 @@ vec3 plungeWall(inout vec3 N, bool south) {
   float shelf=.19*lip+.39*max(N.y,0.)+.26*st.y+.45*fault.r+.29*crack.a;
   float moss=smoothstep(.61,.97,shelf+.48*(leaf.g-.42)-.34*water);
   vec3 matColor=mix(vec3(.142,.148,.081),vec3(.281,.292,.162),fault.r)*(.59+1.02*leaf.g);
-  return mix(rock*(.44-.14*water),matColor,moss);
+  return mix(rock*(.65-.18*water),matColor*vec3(1.13,1.24,1.05),smoothstep(.01,.74,moss+.24*leaf.g));
 }`;
 
 // 两座宽瀑在近景占满屏幕。保留岩岸和水体两个批次，分开编译以免每个像素走通用地标程序。
@@ -51,7 +51,7 @@ export function plungeMaterials({ uniforms, vertexShader }) {
     ${atlasCell}
     ${fallsGLSL}
   `;
-  const bank = common + basaltGLSL + snowLightGLSL + fallsFace + ravineGLSL + `
+  const bank = common + basaltGLSL + snowLightGLSL + fallsFace + ravineGLSL + shingleGLSL + `
     void main(){
       ${cameraDiscard}
       vec3 ray=p-cameraPosition;
@@ -63,7 +63,7 @@ export function plungeMaterials({ uniforms, vertexShader }) {
       vec3 shade=c*.72;
       if(kind==88.||kind==83.)shade=plungeWall(N,kind==88.);
       else if(kind==80.||abs(st.z-${gorgeRim})<.01)shade=ravine(N,ray/dist);
-      else if(kind==89.)shade=shingle(world,N,dist);
+      else if(kind==89.)shade=wetShore(N,ray/dist,false);
       else if(kind==81.)shade=rockyTurf(world,N,c.g,dist);
       else if(kind==84.)shade=barrenCap(world,dist);
       else if(kind==85.)shade=columnFace(local,N,c,dist);
