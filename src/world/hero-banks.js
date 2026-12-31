@@ -47,15 +47,31 @@ vec3 wetShore(inout vec3 N,vec3 view,bool beach){
   vec2 q=local.xz;
   vec4 bar=texture(field,q*vec2(.027,.051));
   vec4 pool=texture(field,q*vec2(.071,.18)+bar.ar*.19);
-  vec4 stone=texture(photoGround,vec3(q*.113+bar.ar*.049,17.));
-  vec4 grit=texture(photoGround,vec3(mat2(.22,.18,-.18,.22)*q,2.));
-  float g=mix(grit.g,stone.g,smoothstep(.18,.67,bar.a));
+  vec4 grit=texture(photoGround,vec3(mat2(.22,.18,-.18,.22)*q*(beach?1.:1.94),2.));
+  float g,relief;
+  if(beach){
+    float stone=texture(photoGround,vec3(q*.113+bar.ar*.049,17.)).g;
+    g=mix(grit.g,stone,smoothstep(.18,.67,bar.a));
+    relief=g*.042;
+  }else{
+    // 扫描图的 alpha 以 .75 为基面。沿局部视线偏移，限制掠射时的位移，保持原始像素足迹。
+    vec2 uv=q*.236+bar.ar*.012;
+    vec2 dx=dFdx(uv),dy=dFdy(uv);
+    vec2 ray=vec2(dot(view,axisX),dot(view.xz,vec2(-axisX.z,axisX.x)));
+    ray*=.032/max(.26,abs(view.y));
+    float height=texture(photoGround,vec3(uv,17.)).a-.75;
+    vec4 stone=textureGrad(photoGround,vec3(uv-ray*height,17.),dx,dy);
+    float cover=.36+.57*smoothstep(.18,.71,bar.a);
+    g=mix(grit.g,stone.g,cover);
+    relief=mix(grit.g*.036,(stone.a-.65)*.115,cover);
+    g*=.94+.49*(stone.a-.75);
+  }
   float level=beach?(q.y-40.)*.009+.40*(bar.a-.5):
     .154-.014*abs(q.x+13.-q.y*.165)+.40*(bar.r-.5);
   float h=level+.39*(pool.r-.5)+.31*(pool.a-.5)-.34*(g-.31);
   float wet=smoothstep(-.24,.19,h);
   float water=smoothstep(.065,.24,h);
-  N=tilted(N,g*.042*(1.-water));
+  N=tilted(N,relief*(1.-water));
   vec3 gravel=(beach?vec3(.183,.184,.187):vec3(.386,.39,.394))*max(.32,3.3*g-.15);
   vec3 colour=gravel*(1.-.29*wet);
   vec2 ripple=texture(field,q*vec2(.64,1.4)+vec2(.05,-.25)*seconds).ra-.5;
