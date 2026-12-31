@@ -128,8 +128,15 @@ vec3 streetStone(vec2 uv, vec3 paint, bool walk, float grain){
     stone*=1.-.28*(1.-smoothstep(.012,.07,abs(across-2.52)));
     fade*=1.-kerb;
   }else{
-    float band=architectureJoint((uv.x+5.)/4.8,.025);
-    stone*=1.-.29*band;
+    // 雕像为圆心。放射步道用浅花岗石，深色小方砖勾出环道和两侧镶边。
+    vec2 q=uv-vec2(-5.,42.);
+    float r=length(q),lane=abs(sin(6.*atan(q.x,q.y+.001)+.42))*r/6.;
+    float band=min(abs(r-12.),min(abs(r-32.),lane));
+    float aaBand=clamp(fwidth(r)*.5,.05,.8);
+    float path=1.-smoothstep(1.58-aaBand,1.58+aaBand,band);
+    stone=mix(vec3(.41,.399,.38),vec3(.61,.604,.58),path);
+    stone*=1.-.54*(1.-smoothstep(.18,.25+aaBand,abs(band-1.63)));
+    stone*=1.-.18*architectureJoint(r*.25,.032);
     float foot=length(max(abs(uv-vec2(-5.,42.))-vec2(2.55,3.05),vec2(0.)));
     stone*=.60+.4*smoothstep(0.,1.65,foot);
   }

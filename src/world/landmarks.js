@@ -9,7 +9,7 @@ import { project, convergence } from './projection.js';
 import { farGeometry, loadCar } from '../fleet.js';
 import { LandmarkMesh, SiteMesh, finish as f, noise } from './site-mesh.js';
 import { architecture, architectureSurface, churchMaterial, plaza } from './site-buildings.js';
-import { pavingContact, pavingLayers, pavingSurfaces } from './plaza-contact.js';
+import { squareBeds, pavingContact, pavingLayers, pavingSurfaces } from './plaza-contact.js';
 import { flowerAtlas } from './meadow-flowers.js';
 import { skogafoss, seljalandsfoss, kirkjufellsfoss, dettifoss, hengifoss, godafoss, svartifoss, gullfoss } from './falls.js';
 import { gorge, gorgeBed, stackSurface } from './site-nature.js';
@@ -510,6 +510,7 @@ export function* makeSite(s, level, geo, model) {
       }
     }
     yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base, geo);
+    if (s.id === 'hallgrimskirkja') squareBeds(m, (x, z) => elev(x, z) - base);
   } else if (s.type === 'arch') {
     base = 0;
     if (s.id === 'dyrholaey') {
@@ -861,7 +862,7 @@ export function landmarks(scene, geo, env, jobs) {
                     side: T.DoubleSide,
                     vertexColors: true,
                   });
-                  if (s.id === 'akureyrarkirkja') slot.paint.uniforms.flowerMap = { value: flowerAtlas() };
+                  if (s.id === 'akureyrarkirkja' || s.id === 'hallgrimskirkja') slot.paint.uniforms.flowerMap = { value: flowerAtlas() };
                 }
               })
               .catch((error) => console.error(error))
@@ -950,7 +951,7 @@ export function landmarks(scene, geo, env, jobs) {
           if (slot.model && !slot.loading && s.type !== 'relic') releaseHero(s.kind === 'hotspring' ? 'spring-basin' : s.id);
           if (slot.paint) {
             slot.paint.uniforms.bakedFace.value.dispose();
-            if (s.id === 'akureyrarkirkja') slot.paint.uniforms.flowerMap.value.dispose();
+            if (s.id === 'akureyrarkirkja' || s.id === 'hallgrimskirkja') slot.paint.uniforms.flowerMap.value.dispose();
             slot.paint.dispose();
           }
           pool.delete(s);

@@ -67,3 +67,25 @@ export function* pavingContact(site, geometry, base) {
     return terrain;
   };
 }
+
+// 雕像以北的低花池。外圈和车用碰撞共用中心与半径。
+export function squareBeds(m, grade) {
+  for (const [x, z, radius] of [[-42, 61, 3], [-15, 63, 2.5], [-41, 77, 2.6], [-22, 79, 2.9]]) {
+    const h = grade(x, z) + .69;
+    m.rings(x, h, z, [[-1,radius,radius],[-.12,radius,radius],[-.11,radius+.07,radius+.07],
+      [0,radius+.07,radius+.07],[0,radius-.18,radius-.18],[-.09,radius-.18,radius-.18]], 32, 0x91897d, 61);
+    m.pillar(x, h - 1, z, radius + .07, 1, 'concrete');
+    m.grid(32, 3, (u, v) => {
+      const a = u * Math.PI * 2, r = v * (radius - .16);
+      return [x + Math.cos(a) * r, h - .06 + .19 * (1 - v), z + Math.sin(a) * r];
+    }, 0x485328, 56);
+    for (let i = 0; i < 64; i++) {
+      const a = i * 2.4, r = Math.sqrt(i / 64) * (radius - .25);
+      m.grid(1, 1, (u, v) => {
+        const dx = .99 * (u - .5);
+        return [x + Math.sin(a) * r + Math.cos(a) * dx, h - .10 + .64 * v,
+          z + Math.cos(a) * r - Math.sin(a) * dx];
+      }, 0xffffff, 57 + (i % 4));
+    }
+  }
+}

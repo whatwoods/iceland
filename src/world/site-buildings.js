@@ -739,12 +739,12 @@ export function churchMaterial(id, kind, normalZ, z) {
 // 莱夫雕像前的广场按周围巷口收边。每排给出纵向位置、左右边界。
 // 用各边内法线上的距离定坡度，避免两排交界处的石板高低不齐。
 function forecourt(m, grade) {
-  const rows = [[-1, -25, 33], [4, -33, 37.5], [8, -34, 37], [38, -34, 21],
-    [47, -28, 15], [52, -24, 6], [58, -16, -6]];
+  const rows = [[-1, -25, 33], [4, -33, 37], [38, -51, 21], [47, -54, 14],
+    [54, -56, 5], [69, -56, 3], [80, -54, -2], [86, -50, -10], [91, -38, -20]];
   const sides = [];
   for (let i = 1; i < rows.length; i++) for (const axis of [1, 2]) {
     const a = rows[i - 1], b = rows[i], k = (b[axis] - a[axis]) / (b[0] - a[0]);
-    sides.push({ z: a[0], x: a[axis], k, normal: (axis === 1 ? 1 : -1) / Math.hypot(1, k) });
+    sides.push({ z: a[0], x: a[axis], k, span: b[0] - a[0] });
   }
   for (let i = 1; i < rows.length; i++) {
     const [z0, a, b] = rows[i - 1], [z1, c, d] = rows[i];
@@ -752,7 +752,11 @@ function forecourt(m, grade) {
       const z = z0 + (z1 - z0) * v, left = a + (c - a) * v, right = b + (d - b) * v;
       const x = left + (right - left) * u;
       let margin = Math.min(z - rows[0][0], rows[rows.length - 1][0] - z);
-      for (const edge of sides) margin = Math.min(margin, (x - edge.x - (z - edge.z) * edge.k) * edge.normal);
+      for (const edge of sides) {
+        const dx = x - edge.x, dz = z - edge.z;
+        const t = Math.max(0, Math.min(edge.span, (dx * edge.k + dz) / (1 + edge.k * edge.k)));
+        margin = Math.min(margin, Math.hypot(dx - t * edge.k, dz - t));
+      }
       const slope = Math.max(0, 1 - margin / 5.5);
       return [x, grade(x, z) + .20 - .46 * slope, z];
     }, 0x928e84, 53);
