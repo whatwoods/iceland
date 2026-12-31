@@ -1,5 +1,17 @@
 // 实拍式正射图集按米投影；悬挑外檐和朝上的湿岩使用不同苔盖。
 export const heroSurface = `
+// 哈帕低层能透过玻璃看到暗楼板与门厅，高处更多映出天空。
+vec3 harpaPane(vec3 glass,vec3 light,vec2 face,vec2 back,float seed,float fold){
+  float lobby=1.-smoothstep(3.,18.,face.y);
+  float floorEdge=abs(fract((back.y+.4)/6.3)-.5);
+  float deck=smoothstep(.431,.478,floorEdge);
+  float panel=smoothstep(.21,.88,seed);
+  float dust=texture2D(field,face*vec2(.27,.035)).r;
+  vec3 tint=mix(vec3(.61,.76,.79),vec3(.93,.97,.91),panel);
+  vec3 pane=mix(glass,vec3(dot(glass,vec3(.26,.64,.10))),.30*daylight);
+  pane*=tint*(.91+.15*dust)*(1.-.38*fold);
+  return mix(pane,vec3(.084,.09,.09)*light,daylight*(.13+.45*lobby)*deck);
+}
 vec3 sampleCell(sampler2D atlasMap,vec2 cell,vec2 uv){
   return textureGrad(atlasMap,(cell+.008+.984*fract(uv))*.5,dFdx(uv)*.492,dFdy(uv)*.492).rgb;
 }
@@ -57,10 +69,19 @@ vec3 heroColor(float k,vec2 face,vec3 surfaceNormal,vec3 local,vec3 V,float grai
     float angle=atan(local.z,local.y-1.39);
     vec2 skin=vec2(local.x*.59,angle*.76);
     vec3 metal=sampleCell(waterAtlas,vec2(0,1),skin);
-    float seam=1.-smoothstep(.012,.048,abs(fract(skin.x+.5)-.5));
-    float rivet=1.-smoothstep(.08,.24,length(vec2(seam>.04?abs(fract(skin.x+.5)-.5)*9.:1.,fract(angle*16.)-.5)));
+    float span=abs(fract(skin.x+.5)-.5);
+    float aa=min(.18,fwidth(skin.x));
+    float seam=(1.-smoothstep(.009,.032+aa,span))*(1.-smoothstep(.04,.18,aa));
+    float rivet=1.-smoothstep(.08,.24,length(vec2(seam>.04?span*9.:1.,fract(angle*16.)-.5)));
     float oxide=texture2D(field,skin*.33+vec2(.06,.2)).r;
-    result=mix(metal,metal*vec3(.66,.44,.33),smoothstep(.56,.86,oxide)*.48)*(.97-.22*seam-.28*rivet);
+    float drip=texture2D(field,vec2(local.x*1.3,local.y*.17)).g;
+    float corrosion=smoothstep(.45,.82,.6*oxide+.4*drip+.11*seam);
+    float low=1.-smoothstep(.26,1.36,local.y);
+    vec3 skinColor=mix(metal,vec3(.55,.54,.50),.32);
+    result=skinColor*mix(vec3(1.),vec3(.66,.48,.36),corrosion)
+      *(1.-.23*seam-.31*rivet-.47*low);
+    float inside=step(.53,abs(local.z)) * step(surfaceNormal.z*local.z,0.);
+    result*=1.-.81*inside;
   }
   else if(k==25.)result=vec3(.41,.14,.092)*(.7+.45*grain);
   else if(k==34.)result=sampleCell(waterAtlas,vec2(0,0),face*.78)*(.78+.27*grain);

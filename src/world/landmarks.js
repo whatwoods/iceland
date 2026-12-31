@@ -304,6 +304,14 @@ function siteMaterial(env) {
       // 绿叶按季节换色：秋天转黄，冬天只剩灰褐的枝。
       if(kind>9.5&&kind<10.5 && c.g>c.r*1.04)color=mix(mix(color,color*vec3(1.45,1.0,.55),.85*autumn),vec3(.20,.165,.13),winter);
       if(kind>9.5&&kind<10.5)color*=.71+.49*grain;
+      if(kind==12.){
+        vec2 uv=vec2(atan(local.z,local.x)*3.7,local.y);
+        float rainMark=texture2D(field,uv*vec2(.46,.033)).r;
+        float grit=texture(photoGround,vec3(face*.56,11.)).r;
+        float rim=smoothstep(17.4,18.62,local.y)*(1.-smoothstep(18.7,19.42,local.y));
+        float foot=1.-smoothstep(.72,3.4,local.y+.56*grain);
+        color=vec3(.79,.766,.696)*(.78+.27*grit+.14*rainMark-.25*foot-.39*rim);
+      }
       if(kind>12.5)color*=.69+.43*grain;
       float alpha=1.;
       if(kind==7. || kind==17.){
@@ -489,6 +497,17 @@ export function* makeSite(s, level, geo, model) {
     if (s.type === 'church') base = Math.min(base, elev(0, w * 0.34));
     if (s.id.endsWith('harbour')) base = quayBase;
     if (s.id === 'harpa') yield* plaza(m, elev, base);
+    if (s.id === 'reykjanesviti') {
+      // 灯室的挑檐、观察台底圈和立面小窗。
+      for (const [y, r] of [[18.65, 3.61], [20.36, 3.98], [23.93, 3.23]])
+        m.rings(0, y, 0, [[0,r,r],[.18,r,r]], 24, 0x323332);
+      for (const side of [-1, 1]) for (const y of [4.3, 9.6, 14.9]) {
+        const x = side * (3.93 - .046 * (y - 1.5));
+        m.box(x, y, 0, .28, 1.54, 1.04, 0x999586);
+        m.box(x + side * .15, y + .12, 0, .06, 1.27, .82, 0x222928);
+        m.box(x + side * .19, y + .7, 0, .04, .06, .82, 0x908f85);
+      }
+    }
     yield* architecture(m, s, fine, (x,z)=>elev(x,z)-base, geo);
   } else if (s.type === 'arch') {
     base = 0;
@@ -511,6 +530,15 @@ export function* makeSite(s, level, geo, model) {
   } else if (s.id === 'solheimasandur-dc3') {
     // 残骸底板的最低点原先仍离沙面约 9 厘米。把机腹埋入黑沙，舷窗与破口保持在地表以上。
     base -= .30;
+    // 裸露的机舱隔框，留出贯通的舷窗和断口。
+    for (const x of [-5.3, -3.64, -1.98, -.32, 1.34, 3.0, 4.66]) {
+      m.grid(1, 18, (u, v) => {
+        const a = v * Math.PI * 2, r = .95 + u * .16;
+        return [x, 1.39 + x * .024 + r * Math.cos(a), r * Math.sin(a)];
+      }, 0x302b26);
+    }
+    m.box(-.2, .54, 0, 13.6, .42, 1.24, 0x201d19);
+    m.box(7.1, 1.33, 0, 2.05, .38, 1.12, 0x1d1a17);
   } else if (s.type === 'relic') {
     yield* relic(m, yield* farGeometry(model));
   } else if (s.kind === 'hotspring') {
