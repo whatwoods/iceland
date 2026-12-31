@@ -1,5 +1,5 @@
 // node tools/gpu-cost.mjs shots/b south [shots/cost] [depth] [cpu] [fast]
-// depth 对照关闭预绘，cpu 只量行驶，fast 从 86 km/h 起步。时间单位 ms，分项是吞吐差值，小项可能在噪声内为负。
+// depth 对照关闭预绘，cpu 只量行驶且不拦截 GL 调用，fast 从 86 km/h 起步。时间单位 ms，分项是吞吐差值，小项可能在噪声内为负。
 // 和 gpu-look 共用排队、机位、浏览器和分辨率。一次只量一个机位，输出 rows.json。
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -30,7 +30,9 @@ async function profile(depth, cpuOnly, fast, halfFloat) {
   for (const key of ['cube','town','car','water','wet','rear','sun','near']) hits[key]=0;
   // 浏览器命令队列满时会在任意一次 uniform / bind 中等前帧。只拆出毫秒级阻塞。
   const calls={};
-  for(const name in gl) if(/^(uniform|bind|activeTexture|draw|buffer|texSub|useProgram|vertexAttrib|enable|disable|clear|flush)/.test(name) && typeof gl[name]==='function'){
+  const submit=/^(uniform|bind|activeTexture|draw|buffer|texSub|useProgram|vertexAttrib|enable|disable|clear|flush)/;
+  if (!cpuOnly) for (const name in gl) {
+    if (!submit.test(name) || typeof gl[name]!=='function') continue;
     const fn=calls[name]=gl[name];
     gl[name]=function(...args) {
       const begin=performance.now(), value=fn.apply(gl,args), dt=performance.now()-begin;
@@ -68,16 +70,20 @@ async function profile(depth, cpuOnly, fast, halfFloat) {
   r.shadowMap.render=shadows;
   const state=game.stats(), n=frames.length;
   const end=frames.pop().start, gaps=[];
+  const loading=['stream','jobs','terrain','road','town','cover','sites'];
   for (const [i,row] of frames.entries()) {
     row.gap=(frames[i+1]?.start ?? end)-row.start;
     row.wait=row.gap-row.busy;
+    row.generation=loading.reduce((sum,k)=>sum+(row.cpu[k]||0),0);
     gaps.push(row.gap);
   }
   const cpu=Object.fromEntries(Object.keys(frames[0].cpu).map(k=>[k,stats(frames.map(row=>row.cpu[k]||0))]));
   const longest=key=>[...frames].sort((a,b)=>b[key]-a[key]).slice(0,4);
   const result={ scene:state.sceneSize, frames:n, km:state.km-km, speed:state.speedKmh, hits,
     gap:stats(gaps), pairs:stats(gaps.slice(1).map((v,i)=>(v+gaps[i])/2)),
-    blocked:stats(frames.map(row=>row.blocked)), busy:stats(frames.map(row=>row.busy)),cpu, longCPU:longest('busy'),longGap:longest('gap'),sequence:gaps.slice(0,30) };
+    blocked:cpuOnly ? null : stats(frames.map(row=>row.blocked)),
+    generation:stats(frames.map(row=>row.generation)), slowGeneration:longest('generation'),
+    busy:stats(frames.map(row=>row.busy)),cpu, longCPU:longest('busy'),longGap:longest('gap'),sequence:gaps.slice(0,30) };
   // Metal 的连续 TIME_ELAPSED 查询会重复计入队列等待。固定一帧，整批提交后才等 GPU。
   const pixel=new Uint8Array(4), floatPixel=new Float32Array(4);
   function drain() {
@@ -175,7 +181,6 @@ async function profile(depth, cpuOnly, fast, halfFloat) {
         prepass=true; pairs.push(batch(draw,6)-normal);
       }
       result.depthDelta=q(pairs);
-
     }
     r.renderBufferDirect=direct;
     r.render=render;
