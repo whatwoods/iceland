@@ -278,6 +278,17 @@ void main(){
 #ifdef WATER_PASS
  if(fordInterior(local,altitude,pixel)||offshorePixel(V,dist,pixel))return;
 #endif
+ vec2 toFord=local.xz-fordCenter;
+ // 只让河槽和湿砾接管地面，外沿与 fordColor 的最大浸湿宽度相同。
+ vec2 course=fordCourse(toFord);
+ bool nearFord=dot(toFord,toFord)<=2704.&&abs(course.y)<=21.&&abs(course.x)<51.;
+ if(nearFord){
+   vec2 shape=fordShape(course.x,course.y);
+   nearFord=shape.x<=shape.y+6.6;
+ }
+#ifndef WATER_PASS
+ if(nearFord&&!reflecting)discard;
+#endif
  vec2 uvLocal=vec2(local.x,-local.z);
  vec2 du=dFdx(uvLocal)*.29,dv=dFdy(uvLocal)*.29;
  Soil soil=soilAt(xy,n,uvLocal);
@@ -295,10 +306,6 @@ void main(){
  float sandCover=max(0.,groundType),moss=max(0.,-groundType);
  // 岸线仍逐像素取样，只在整格远离海岸时跳过。
  bool coastalPixel=altitude<26.&&(coastRange<134.||dist>1500.);
- vec2 toFord=local.xz-fordCenter;
- // 涉水点只在河槽和湿砾的包围盒内接管地面，范围与 fordWater 一致。
- vec2 course=fordCourse(toFord);
- bool nearFord=dot(toFord,toFord)<=2704.&&abs(course.y)<=21.&&abs(course.x)<51.;
 #ifdef WATER_PASS
  // 远离岸线、河床和涉水口的格子不需要第二次求地表。
  if(!coastalPixel&&inland<=.015&&!nearFord)discard;
@@ -344,9 +351,9 @@ void main(){
  // 湖面本身不进倒影图，否则远处的水域格在倒影里是一个个方块。
  if(reflecting&&lakeOnly)discard;
  // 混合岸线只在水面通道着色一次，普通陆地程序不带河床、浪和反射。
- bool wetPixel=!reflecting&&(inland>.015||seaCover>.015||nearFord);
+ bool wetPixel=!reflecting&&(inland>.015||seaCover>.015);
 #ifdef WATER_PASS
- if(!wetPixel)discard;
+ if(!wetPixel&&!nearFord)discard;
 #else
  if(wetPixel)discard;
 #endif

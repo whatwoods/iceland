@@ -3,7 +3,6 @@ import { frameGLSL } from './mountain-light.js';
 import { islandGLSL, lakeGLSL } from './photo-ground.js';
 import { provincesGLSL } from './volcanic-ground.js';
 import { turfGLSL } from './meadow-ground.js';
-
 import { size, stride, steps, width, height, soilAddressGLSL } from './soil-layout.js';
 
 const vertexShader = `
@@ -179,6 +178,7 @@ void main(){
 
 export const readCacheGLSL = `
 ${soilAddressGLSL}
+uniform int firstSoil;
 struct Soil {vec4 color,response,mask;};
 Soil cachedSoil(int level,vec2 meters){
  vec2 uv=soilAddress(level,origin,meters);
@@ -189,7 +189,7 @@ Soil soilAt(vec2 p,vec3 N,vec2 meters){
  float r=max(delta.x,delta.y);
  int i=r<67.?0:r<452.?1:r<2900.?2:r<6500.?3:4;
  // 传送后先让已填好的外环覆盖中心，内环到齐再渐入。
- while(i<4&&soilReady[i]==0.)i++;
+ i=max(i,firstSoil);
  const float reach[5]=float[5](67.,452.,2900.,6500.,20300.);
  float weight=(1.-smoothstep(.64,1.,r/reach[i]))*soilReady[i];
  Soil a=cachedSoil(i,meters);
@@ -222,6 +222,7 @@ export function groundCache(uniforms, sampling) {
   const target = new T.WebGLRenderTarget(width, height, { depthBuffer: false });
   const ready = new Float32Array(steps.length);
   uniforms.soilReady = { value: ready };
+  uniforms.firstSoil = { value: steps.length-1 };
   uniforms.soilCache = { value: target.texture };
   const scene = new T.Scene(), camera = new T.Camera();
   const geometry = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1));
@@ -263,6 +264,8 @@ export function groundCache(uniforms, sampling) {
     }
     count = 0;
     let budget = 64;
+    // 从外向内填充，全图共用一个就绪下限，避免每个片元循环查找。
+    uniforms.firstSoil.value = levels.length-1;
     for (let i=levels.length-1; i>=0; i--) {
       const l = levels[i], step = steps[i];
       const x = Math.floor(c.x/step) - size/2, y = Math.floor(c.y/step) - size/2;
@@ -287,6 +290,7 @@ export function groundCache(uniforms, sampling) {
       if (y < l.y) strip(i,left,y,right,l.y);
       l.x=x; l.y=y;
       ready[i] = Math.min(1, ready[i]+.25);
+      uniforms.firstSoil.value = i;
     }
     budget = Math.min(8, budget);
     for (let i=0; i<levels.length && budget; i++) {
