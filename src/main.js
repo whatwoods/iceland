@@ -1108,6 +1108,14 @@ async function startGame() {
       renderer.setRenderTarget(previous);
     }
   }
+  function prepareSiteTextures() {
+    // 地标可能先出现在水面。编译材质不会上传贴图，趁交车前提交已经解码的图集。
+    const uniforms = sites.materials.children[0].material.uniforms;
+    for (const key of ['atlas', 'heroAtlas', 'waterAtlas', 'fallRock']) {
+      const texture = uniforms[key].value;
+      if (texture.image) renderer.initTexture(texture);
+    }
+  }
   function resolution(tier) {
     if (!boot) photos.change(tier).catch(console.error);
     profile = tier;
@@ -2023,6 +2031,7 @@ async function startGame() {
     if (!transferring || (!geo.pending.size && !sites.pending && !jobs.queue.length)) {
       if (transferring) {
         car.endView();
+        if (profile === 'high') prepareSiteTextures();
         if (!postcardSession) car.reset(car.x, car.y, car.heading);
         snap = true;
         car.beginView(1);
@@ -2152,7 +2161,10 @@ async function startGame() {
   updateSunlight();
   if (profile !== 'low') prepareWorld(scene);
   // 倒影目标使用线性颜色；在交出操控前编译水中和街窗中可见的地标材质。
-  if (profile === 'high') reflections.prepare(sites.materials, camera);
+  if (profile === 'high') {
+    reflections.prepare(sites.materials, camera);
+    prepareSiteTextures();
+  }
   timings.firstDrawStartMs = performance.now();
   terrainGrid(true);
   reflections.update(car.body, streetReflection(), false);
