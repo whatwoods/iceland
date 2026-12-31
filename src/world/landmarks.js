@@ -759,7 +759,7 @@ const sprays = {
   skogafoss: { width: 55, length: 28, out: 5, height: 9.5, strength: .44, mode: 1 },
   seljalandsfoss: { width: 32, length: 25, out: 6, height: 13.5, strength: .76, lift: -.5, mode: -1 },
   gullfoss: { width: 94, length: 14, out: 10, height: 12.6, strength: 1.19, lift: 9, mode: -1 },
-  kirkjufellsfoss: { width: 17, length: 8, out: -1, height: 1.92, strength: .39, lift: 1.37 },
+  kirkjufellsfoss: { width: 19, length: 5, out: -1.7, height: 1.55, strength: .54, lift: 1.86, mode: -1 },
   svartifoss: { width: 6, length: 10, out: -8, height: 4, strength: .7 },
   hengifoss: { width: 16, length: 18, out: -8, height: 10, strength: .7 },
   dettifoss: { width: 92, length: 34, out: 10, height: 10.6, strength: .48 },

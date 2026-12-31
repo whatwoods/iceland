@@ -28,7 +28,9 @@ export function fellPool(m, grade) {
     const z = v * 36 - 4, centre = -1 + 22 * v * v * (3 - 2 * v);
     const x = centre + (u - .5) * (34 - v * 18 + 2.9 * Math.sin(z * .41) + 1.08 * Math.sin(z * 1.37));
     const fade = Math.min(1, 10 * Math.min(u, 1 - u), 6 * (1 - v));
-    const y = Math.max(h - .009 * z, grade(x, z) + .41);
+    // 右股落水处的浅滩在粗地形上会顶穿潭面。让涌水向下游和两岸平缓退去。
+    const swell = Math.max(0, 1 - ((x - 6) / 12) ** 2 - ((z + 1) / 11) ** 2);
+    const y = Math.max(h - .009 * z + 1.06 * swell * swell, grade(x, z) + .41);
     return [x, y - (1 - fade) * 1.5, z];
   }, 0xffffff, 82);
 }
