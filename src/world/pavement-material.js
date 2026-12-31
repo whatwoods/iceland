@@ -192,9 +192,12 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
       // 冷灰封层保留骨料的原始色差。街道和路口没有连续里程，避免每一段都判作新铺。
       if(!graded)fresh=0.;
       vec3 asphalt=mix(vec3(.343),tar.rgb,.92-.16*fresh)+.102*(h-.5)*close;
-      asphalt*=vec3(.966,1.031,1.09)*(1.018+.17*(repair-.5)+.12*(shoulder-.5)-.154*fresh);
+      asphalt*=vec3(1.002,1.038,1.036)*(1.018+.17*(repair-.5)+.12*(shoulder-.5)-.154*fresh);
       asphalt*=1.+wear*(.067*(streak.r-.5)+.038*(streak.a-.5))+.043*polish;
-      if(!graded)asphalt*=1.135;
+      // 浅色石英只在露出的尖端闪光，随像素覆盖衰减。
+      float glint=smoothstep(.627,.815,h+.42*grain)*close;
+      asphalt+=.116*glint*(1.-fresh*.53);
+      if(!graded)asphalt*=1.32;
       cavity=mix(answer.a,1.,.48*polish);
       float flatten_=1.-.53*polish-.16*fresh;
       // 摊铺缝、横向温度裂缝和灌缝的沥青带
@@ -261,8 +264,8 @@ void shadeRoad(vec3 v,vec3 V,float dist,out vec3 c,out vec3 extra,out float cove
           float rimSign=edging>center*dash?sign(v.x):sideSign;
           float bevel=sign(rimDist)*rimSign*smoothstep(.038,.055,abs(rimDist)+ragged)*close;
           float fleck=textureGrad(field,tile*1.62,gx*1.62,gy*1.62).b;
-          float erosion=.46*(h-.5)+.72*(fleck-.5)+.22*grain+.16*(aggregate.a-.5);
-          float lost=smoothstep(.083,.22,erosion+.16*tracks+.045*(repair-.5)+.098*abs(bevel));
+          float erosion=.49*(h-.5)+.72*(fleck-.5)+.28*grain+.22*(aggregate.a-.5);
+          float lost=smoothstep(.056,.196,erosion+.16*tracks+.045*(repair-.5)+.098*abs(bevel));
           float coat=mix(.81-.25*tracks,1.-lost,close)*(1.-.90*max(inside,max(crack,joint)));
           float paint=stripe*coat*(1.-.08*wetness);
           retro=paint;
