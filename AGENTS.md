@@ -36,6 +36,7 @@
 - 精致档帧时上限：基础款 M3 每机位均值 10 毫秒（用户定），改画面后按 `docs/M3精致档实测.md` 复测。
 - 实时画面里别让采样方向逐帧旋转（环境遮蔽、软阴影）：TAA 的邻域裁剪留不住历史，车影会闪。改后处理后跑 `tools/vehicle-check.mjs --continuity`。
 - 新加会中途切换的材质变体要在启动时实际画一次（`main.js` 的 `warm`）：`compile` 不建 Metal 管线，首次绘制会卡一百多毫秒。
+- 地表颜色三档共用 `ground-cache.js`，别给低档另写配色。命令行画质参数是 `low|mid|high`，写错会落到自动档。
 - 熔岩用 Poly Haven 扫描岩（`lava-scans.js`），别换回程序生成的团块。
 - 带 `playwright` 的检查脚本要设 `CHROME_BIN` 和 `NODE_PATH`。
 - 本机真 GPU 拍图、量不限帧的帧时用 `tools/gpu-look.mjs`（机位表 `tools/gpu-views.json`，全机一把锁）；codex 关沙箱后能直接用。改代码时开发页会不停刷新，测试改用 `vite build --mode m3 --outDir <scratch>` 加静态服务器。
