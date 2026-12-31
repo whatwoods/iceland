@@ -6,12 +6,13 @@ export function fordUniforms(ground) {
   const u = {
     wakeStrength: { value: 0 },
     fordCenter: { value: new T.Vector2(1e6, 1e6) },
+    fordPosts: { value: new T.Vector4() },
     fordAxis: { value: new T.Vector2() },
     fordWake: { value: new T.Vector4() },
     wakeHull: { value: new T.Vector2() },
   };
   const hull = {};
-  let gx,
+  let fixtures, posts, gx,
     gy,
     point = null;
   return {
@@ -22,6 +23,7 @@ export function fordUniforms(ground) {
       if (cx !== gx || cy !== gy) {
         gx = cx;
         gy = cy;
+        posts = null;
         point = null;
         let nearest = 220;
         for (const p of localFords(car.x, car.y, 240)) {
@@ -35,7 +37,18 @@ export function fordUniforms(ground) {
           u.fordAxis.value.set(s.dy / s.len, s.dx / s.len);
         }
       }
-      if (point) u.fordCenter.value.set(point[0] - ox, oy - point[1]);
+      if (point) {
+        u.fordCenter.value.set(point[0] - ox, oy - point[1]);
+        // 用场景里实际立着的最近一对标杆，撞倒后一起消失。
+        if (!posts || fixtures !== ground.fixtures) {
+          fixtures = ground.fixtures;
+          const d = f => (f.x-point[0])**2 + (f.y-point[1])**2;
+          posts = fixtures ? fixtures.markers().filter(f => d(f)<196).sort((a,b) => d(a)-d(b)) : [];
+        }
+        const [a,b] = posts;
+        u.fordPosts.value.set(a && fixtures.standing(a) ? a.x-ox : 1e6, a ? oy-a.y : 0,
+          b && fixtures.standing(b) ? b.x-ox : 1e6, b ? oy-b.y : 0);
+      }
       else u.fordCenter.value.set(1e6, 1e6);
       u.wakeStrength.value = wakeContact(car, hull);
       if (u.wakeStrength.value > 0) {
@@ -57,7 +70,7 @@ vec2 fordShape(float stream,float crossing){
 `;
 export const fordGLSL = `
 uniform highp sampler2DArray photoGround;
-uniform float wakeStrength;uniform vec2 fordCenter,fordAxis,wakeHull;uniform vec4 fordWake;
+uniform float wakeStrength;uniform vec2 fordCenter,fordAxis,wakeHull;uniform vec4 fordWake,fordPosts;
 ${fordShapeGLSL}
 // 迎水轮向两侧推起的弓波、后方逐渐散开的斜浪与两道车辙，返回 (坡度, 白沫)。
 vec3 carWake(vec2 at){
@@ -85,6 +98,17 @@ vec3 carWake(vec2 at){
 vec2 fordCourse(vec2 rel){
  return vec2(dot(rel,fordAxis),dot(rel,vec2(-fordAxis.y,fordAxis.x)));
 }
+// 投到水面上的倒影按掠射角拉长，波坡只打碎离开杆脚的部分。
+float postImage(vec2 delta,vec3 V,vec2 tilt,float px){
+ if(dot(delta,delta)>36.)return 0.;
+ vec2 ray=normalize(V.xz+.00001);
+ float run=-dot(delta,ray);
+ float lateral=dot(delta,vec2(-ray.y,ray.x));
+ float spread=.042+min(.12,px)+abs(run)*.044;
+ float miss=abs(lateral+dot(tilt,vec2(-ray.y,ray.x))*run*1.5);
+ return (1.-smoothstep(.022,spread+.046,miss))*smoothstep(-.09,.04,run)
+   *(1.-smoothstep(.67,1.22,run*max(.16,V.y)/max(.18,length(V.xz))));
+}
 vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
  float reach=1.-smoothstep(36.,51.,abs(q.x));
  if(edge>6.6)return bed;
@@ -94,7 +118,7 @@ vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
  float shingle=(1.-smoothstep(.8,3.6+3.*pool.a,edge))*reach*(1.-.85*winter);
  if(shingle<=0.)return bed;
  float cover=(1.-smoothstep(-.40,.32,edge))*reach;
- float wet=1.-smoothstep(-.2,1.45+.72*(pool.a-.5),edge);
+ float wet=1.-smoothstep(.12,1.68+1.2*(pool.a-.5),edge);
  // 砂砾层的实测高度留下零星突石。底石才随折射偏移，露头和背水涡始终锚在原地。
  // 河面上的三层贴图共用像素足迹，避免掠视时逐层重复各向异性过滤。
  float lod=log2(max(.001,px)*float(textureSize(photoGround,0).x));
@@ -110,18 +134,19 @@ vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
  vec3 lace=vec3(.5);
  if(cover>0.){
    vec2 current=q+(pool.ra-.5)*vec2(.36,.19);
-   vec2 k=vec2(.208,.43);
+   vec2 k=vec2(.43,.62);
    wave=textureGrad(field,current*k-vec2(fract(seconds*.21),0.),dx*k,dy*k);
    // 短波和气泡顺流越过长波，显式足迹避免折射把河床的 mip 冲糊。
-   vec2 scale=vec2(.35,.65);
-   lace=textureLod(photoGround,vec3(current*scale-vec2(fract(seconds*.34),0.)+.042*(wave.ar-.5),10.),lod-1.).rgb;
-   slope=((wave.ra-.5)*vec2(.39,.47)+(lace.br-.5)*vec2(.15,.145)*detail)*(.80+.63*shoal);
+   vec2 scale=vec2(.58,.86);
+   lace=textureLod(photoGround,vec3(current*scale-vec2(fract(seconds*.34),0.)+.042*(wave.ar-.5),10.),lod-.5).rgb;
+   vec2 ripple=textureLod(field,mat2(1.08,.64,-.81,1.37)*current-vec2(.72,.39)*seconds,lod+.52).ar-.5;
+   slope=((wave.ra-.5)*vec2(.24,.28)+detail*(ripple*.30+(lace.br-.5)*.17))*(.89+.45*shoal);
    wake=carWake(pos.xz);
  }
  vec2 uv=(q+slope*depth*.65)*.225+(pool.ar-.5)*.055;
  vec3 rock=textureLod(photoGround,vec3(uv,2.),lod-2.47).rgb;
  rock=mix(rock,bar.rgb,smoothstep(.45,.72,pool.a)*.58);
- rock=max(vec3(.042),rock*1.26-.086)*mix(vec3(.76,.74,.70),vec3(.65,.595,.51),wet);
+ rock=max(vec3(.042),rock*1.26-.086)*mix(vec3(.76,.74,.70),vec3(.54,.515,.465),wet);
  vec3 result=mix(bed,illuminate(rock,max(.12,sun.y),1.),shingle);
  if(cover<=0.)return result;
  vec2 tilt=fordAxis*slope.x+vec2(-fordAxis.y,fordAxis.x)*slope.y+wake.xy;
@@ -130,17 +155,27 @@ vec3 fordColor(vec3 bed,vec3 pos,vec3 V,vec2 q,float edge){
  vec3 reflection=reflect(-V,N);
  float angle=clamp(mix(V.y,view,.84),0.,1.);
  float grazing=1.-angle;
- float fresnel=.034+.88*grazing*grazing*grazing*grazing;
+ float fresnel=.043+.89*grazing*grazing*grazing*grazing;
  // 高岸挡住低仰角天光。迎光的小波脊才会映出亮天。
- vec3 sky=horizonColor(reflection)*mix(vec3(.26,.27,.27),vec3(1.04,1.06,1.06),smoothstep(.075,.32,reflection.y));
- vec3 through=exp(-depth*vec3(1.96,1.31,1.42));
- vec3 body=mix(vec3(.13,.169,.147),rock,through)*(.84+.32*wave.a);
+ vec3 sky=horizonColor(reflection)*mix(vec3(.26,.27,.27),vec3(1.04,1.06,1.06),smoothstep(.01,.39,reflection.y));
+ vec3 through=exp(-depth*vec3(1.56,1.21,1.42));
+ vec3 body=mix(vec3(.14,.162,.142),rock,through)*(.84+.32*wave.a);
  vec3 water=illuminate(body,.38+.58*max(0.,sun.y),1.);
  water=sqrt(mix(water*water,sky*sky,fresnel));
+ vec2 a=fordPosts.xy-pos.xz,b=fordPosts.zw-pos.xz;
+ float foot=min(dot(a,a),dot(b,b));
+ float reflectedPost=max(postImage(a,V,tilt,px),postImage(b,V,tilt,px));
+ water=mix(water,vec3(.22,.172,.055)*daylight,.74*reflectedPost);
+ water*=.62+.38*smoothstep(.005,.064,foot);
  float flash=pow(max(0.,dot(N,normalize(V+sun))),mix(56.,310.,detail));
  water+=vec3(1.,.94,.82)*daylight*(1.-.95*cloud)*step(.01,sun.y)*flash*(.09+.68*detail);
  // 水面穿过石顶，在露头边缘留下破碎的泡沫。
  float obstacle=smoothstep(.81,.94,bar.a)*shoal;
+ if(shoal>.04){
+   vec2 eye=fordCourse(V.xz);
+   float chip=textureLod(photoGround,vec3((q-eye*.16+slope*.075)*.109,9.),lod-3.4).a;
+   water*=1.-.53*shoal*smoothstep(.69,.90,chip);
+ }
  float froth=shoal*smoothstep(.47,.76,.50*wave.a+.50*lace.b)*(.40+.60*barTop);
  float amount=max(wake.z*.83,max(froth,obstacle*.74));
  float bubbles=smoothstep(.86-.67*amount,1.01-.67*amount,.70*lace.r+.30*lace.g);

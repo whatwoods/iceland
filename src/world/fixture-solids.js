@@ -125,7 +125,7 @@ export function fixtureSolids(batches, clock, fallen, bx, by) {
         for (const f of props) if (fallen.has(f.key)) topple(f, fallen.get(f.key));
         update();
       }
-      return { add, release, update, wires };
+      return { add, release, update, wires, markers: () => props.filter(f => f.kind === 'marker'), standing: f => !fallen.has(f.key) };
     },
   };
 }
