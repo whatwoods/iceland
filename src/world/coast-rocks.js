@@ -306,7 +306,7 @@ function spire(m, fine, o) {
     const white = Math.max(0, value(u * 31, v * 4 + seed) - .68) * 2.2 * Math.max(0, 1 - Math.abs(v - .55) * 2.4);
     const moss = Math.max(0, v - .62) * Math.max(0, value(u * 17 + 3, v * 11) - .45) * 2;
     return [tint[0] * s + white * .3 + moss * .07, tint[1] * s + white * .3 + moss * .06, tint[2] * s + white * .28];
-  }, o.surface || 79.125);
+  }, o.surface || column);
 }
 
 // 三组石柱：靠岸的是带锯齿双峰的大金字塔，中间一座多齿的岩堡，外面是细长的独柱。

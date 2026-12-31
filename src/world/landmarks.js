@@ -20,7 +20,7 @@ import { fallsGLSL, mistVertex, mistFragment, plumeVertex, plumeFragment } from 
 import { loadHero, releaseHero } from './hero-assets.js';
 import { quayBase } from './harbours.js';
 import { fleetAt, boatDetailGLSL, boatFoldGLSL } from './harbour-boats.js';
-import { civicSurface, heroSurface } from './hero-material.js';
+import { atlasCell, civicSurface, heroSurface } from './hero-material.js';
 import { airGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 
@@ -152,7 +152,6 @@ function siteMaterial(env) {
     ${fallsGLSL}
     ${poolWaterGLSL}
     ${coastGLSL}
-    ${stackSurface}
     void main(){
       ${cameraDiscard}
       vec3 norm=normalize(n);norm=faceforward(norm,normalize(p-cameraPosition),norm);
@@ -200,8 +199,7 @@ function siteMaterial(env) {
           if(c.r>.3 && c.r<.5) seen.a=smoothstep(0.,.3,bank+.22*(texture2D(field,local.xz*.19).r-.5))*smoothstep(0.,.06,st.y)*smoothstep(0.,.02,bank);
         }else if(level<90.){
           vec3 plain=norm;
-          if(abs(st.z-79.125)<.01)color=stackStone(p,norm,c);
-          else if(level<79.5)color=coastColumn(world,norm,c,range);
+          if(level<79.5)color=coastColumn(world,norm,c,range);
           else if(abs(level-86.)<.5){
             // 草帽山顶：水平岩阶之间长草，颜色和下面的山坡同一来源。
             float ledge=smoothstep(.30,.62,norm.y+.22*(texture2D(field,world.xz*.013).r-.5));
@@ -750,6 +748,18 @@ export function landmarks(scene, geo, env, jobs) {
     mist = mistGeometry(env),
     plume = plumeGeometry(env);
   const plunge = plungeMaterials(material);
+  const stacks = new T.ShaderMaterial({
+    uniforms: material.uniforms, vertexShader: material.vertexShader,
+    vertexColors: true, side: T.DoubleSide,
+    fragmentShader: airGLSL + localSunlightGLSL + atlasCell + snowLightGLSL + `
+      uniform highp sampler2DArray photoGround;
+      uniform sampler2D waterAtlas;
+      uniform vec2 siteOrigin;
+      varying vec3 p,n,st,c,local;
+      ${basaltGLSL}
+      ${stackSurface}
+    `,
+  });
   const water = material.clone();
   water.uniforms = material.uniforms;
   water.transparent = true;
@@ -889,7 +899,8 @@ export function landmarks(scene, geo, env, jobs) {
               }
               if (!slot.mesh) {
                 const river = s.id === 'skogafoss' || s.id === 'dettifoss' || s.id === 'fjadrargljufur';
-                slot.mesh = new T.Mesh(asset.geometry, river ? plunge : [slot.paint || material, water]);
+                const solid = s.type === 'sea_stack' ? stacks : slot.paint || material;
+                slot.mesh = new T.Mesh(asset.geometry, river ? plunge : [solid, water]);
                 slot.mesh.layers.enable(3);
                 if (['church', 'building', 'lighthouse'].includes(s.type)) slot.mesh.layers.enable(1);
                 root.add(slot.mesh);

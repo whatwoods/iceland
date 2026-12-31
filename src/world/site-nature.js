@@ -95,6 +95,27 @@ vec3 stackStone(vec3 p, inout vec3 N, vec3 paint){
   vec3 face=normalize(cross(dFdx(p),dFdy(p)));
   N=normalize(mix(N,face,.48));
   float wet=1.-smoothstep(1.,7.,p.y+4.*(fault.a-.5));
-  vec3 grey=vec3(luma3(stone))*vec3(.93,.94,.99);
+  vec3 grey=vec3(dot(stone,vec3(.27,.61,.12)))*vec3(.93,.94,.99);
   return mix(stone,grey,.62)*(.59+1.55*paint)*(1.-.37*joint)*(1.-.42*wet);
+}
+void main(){
+  vec3 ray=p-cameraPosition;
+  float dist=length(ray),sunshine=localSunlight(p);
+  vec3 N=faceforward(normalize(n),ray,n);
+  vec3 lit;
+  if(st.z<7.5){
+    vec2 q=local.xz*vec2(.083,.054);
+    float wash=sampleCell(waterAtlas,vec2(1,0),q+vec2(.28*texture(field,q*.35).r,-seconds*.11)).g;
+    lit=illuminate(mix(vec3(.50,.60,.58),vec3(.94,.96,.93),wash),max(0.,dot(N,sun)),sunshine);
+  }else{
+    vec3 stone=stackStone(p,N,c);
+    float diffuse=.55+.55*max(0.,dot(N,sun));
+    lit=illuminate(stone,diffuse,mix(1.,sunshine,.6));
+    if(winter>0.){
+      float frost=rockSnow(N.y,texture(field,local.xz*.11).r)*smoothstep(1.6,5.5,p.y);
+      vec3 ice=vec3(.80,.84,.87);
+      lit=mix(lit,snowLight(ice,illuminate(ice,diffuse,sunshine),N,sunshine,1.),winter*frost);
+    }
+  }
+  gl_FragColor=vec4(emitColor(haze(lit,ray/dist,dist,p.y)),1.);
 }`;
