@@ -624,19 +624,21 @@ async function startGame() {
       (mode === 'photo' && alt < 32 && scenery.hasBuildings));
   }
   const shadowAt = new T.Vector3(), shadowDir = new T.Vector3(), shadowView = new T.Quaternion();
-  let shadowRevision = -1, shadowMoving = false, animalShadow = false, rivalShadow = false;
+  let shadowRevision = -1, shadowMoving = false, hadAnimal = false, animalShadow = false, rivalShadow = false;
   function updateSunlight(phase = 0) {
     scene.updateMatrixWorld();
     // 玩家车影单独跟车。其余近影只在静态路段短暂复用，最后一个动态物体离开也要清图。
-    const moving = !!(rivalShadow || roadside?.scene || convoy?.visibleCars.length || animalShadow);
+    const moving = !!(rivalShadow || roadside?.scene || convoy?.visibleCars.length);
     const dir = env.u.keyDir.value;
     renderer.shadowMap.needsUpdate = !!env.u.nearShadow.value && (moving || shadowMoving ||
-      shadowRevision !== scenery.revision || phase % (scenery.hasWoodland ? 2 : 6) === 0 ||
+      shadowRevision !== scenery.revision || animalShadow !== hadAnimal ||
+      ((animalShadow || scenery.hasWoodland) && (phase % 2 === 0 || dtMs > 25)) ||
       shadowAt.distanceToSquared(car.body.position) > 2.25 || shadowDir.distanceToSquared(dir) > .000001 ||
       Math.abs(shadowView.dot(camera.quaternion)) < .9998);
     if (renderer.shadowMap.needsUpdate) {
       shadowRevision = scenery.revision;
       shadowMoving = moving;
+      hadAnimal = animalShadow;
       shadowAt.copy(car.body.position);
       shadowDir.copy(dir);
       shadowView.copy(camera.quaternion);
@@ -685,10 +687,20 @@ async function startGame() {
     return highLevel * highLevel * (3 - 2 * highLevel);
   }
   let reflectionFrame = 0;
-  function wetPass(refresh) {
+  const wetAt = new T.Vector3(Infinity, 0, 0), wetView = new T.Quaternion();
+  let wetNext = 0;
+  function wetPass(refresh, now) {
     const show = car.body.visible;
     markCars(car, litCars, ox, oy, camera.position, show || mode === 'hood' || mode === 'cockpit');
-    const hit = car.hit, on = profile !== 'low' && hit && env.u.wetness.value > .12 && env.u.winter.value < .5 && car.surface < 2 && !hit.s.edge.attr[5];
+    const hit = car.hit, on = effects.reflection && profile !== 'low' && hit && env.u.wetness.value > .12 && env.u.winter.value < .5 && car.surface < 2 && !hit.s.edge.attr[5];
+    // 镜像矩阵随纹理保存。低速直行复用，急转、换镜头和纵坡变化立即刷新。
+    refresh = transferring || !env.u.roadMirrorOn.value || (refresh && now >= wetNext) ||
+      wetAt.distanceToSquared(camera.position) > 1.44 || Math.abs(wetView.dot(camera.quaternion)) < .99995;
+    if (on && refresh) {
+      wetNext = now + 28;
+      wetAt.copy(camera.position);
+      wetView.copy(camera.quaternion);
+    }
     let slope = 0, tx = 0, tz = -1, h = car.h;
     if (on) {
       const s = hit.s, dt = Math.min(.5, 6 / s.len), a = Math.max(0, hit.t - dt), b = Math.min(1, hit.t + dt);
@@ -707,7 +719,8 @@ async function startGame() {
     gpu.trace?.('cull');
     post.render(scene, camera, car.body, { dt: Math.min(.1, dtMs / 1000), time: performance.now() / 1000, daylight: env.u.daylight.value, still, sun,
       sunlight: 1 - T.MathUtils.smoothstep(env.u.cloud.value, .45, .95),
-      photo: mode === 'photo' && settings.sharp !== 'high', shutter: mode === 'photo' ? 0 : .13 * settings.shake * T.MathUtils.smoothstep(Math.abs(car.speed), 12, 33) });
+      photo: mode === 'photo' && settings.sharp !== 'high',
+      shutter: mode === 'photo' ? 0 : .13 * settings.shake * T.MathUtils.smoothstep(Math.abs(car.speed), 12, 33) });
   }
   function stats() {
     const [lat, lon] = unproject(car.x, car.y),
@@ -1763,6 +1776,7 @@ async function startGame() {
   });
   perf.level(settings.perf);
   function tick(now) {
+    if (!gpu.ready()) return void requestAnimationFrame(tick);
     if (settings.frameCap !== 'max') {
       const beat = 1000 / +settings.frameCap;
       if (now < frameDue - 2) return void requestAnimationFrame(tick);
@@ -1777,7 +1791,8 @@ async function startGame() {
     geo.stream(car.x, car.y);
     ground.update(car.x, car.y);
     gpu.trace?.('stream');
-    jobs.run(travelBudget(car.speed,dt));
+    // 长帧后不把积压一次补完，给最后一段不可拆开的生成工作留余量。
+    jobs.run(Math.min(1.6, travelBudget(car.speed, dt)));
     gpu.trace?.('jobs', jobs.totals);
     generateMs = performance.now() - generationStart;
     // 加速验收时限制跨瓦片的积压，画面里的常驻生成任务不能挡住赛事时钟。
@@ -2000,15 +2015,17 @@ async function startGame() {
         gpu.trace?.('ui');
         const drawAt = performance.now();
         gpu.begin();
-        // 只数实际画出的帧。偶数帧更新湿路和静态近影，奇数帧错开水面与车漆。
-        const phase = reflectionFrame++ % 24;
+        // 偶数帧分给湿路和近影，奇数帧错开水面与车漆。
+        const cycle = reflectionFrame++ % 72, phase = cycle % 24;
         updateSunlight(phase);
         gpu.trace?.('shadows');
         // 倒影共用后视镜网格，局部地形补丁照常绘制。
         terrainGrid(true);
-        reflections.update(car.body, streetReflection(), transferring, phase);
+        // 停车时探针仍按整轮更新六面，避免固定跳帧饿死其中一面。
+        const parked = Math.abs(car.speed) < .3 && mode !== 'photo';
+        reflections.update(car.body, streetReflection(), transferring, parked && cycle >= 24 ? 0 : phase);
         rearGlass(car, camera, profile === 'high' && post.on && effects.reflection && mode === 'cockpit', performance.now(), transferring);
-        wetPass(transferring || phase % 2 === 0);
+        wetPass(phase % 2 === 0, now);
         mirror(
           camera,
           car.x,

@@ -1,6 +1,7 @@
 // 查询覆盖同帧的水面倒影、阴影和主画面，读取结果只在驱动报告可用时进行。
 export function gpuSamples(gl) {
   const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const queued = [];
   let run = null,
     active = null;
   function finish(values) {
@@ -9,6 +10,13 @@ export function gpuSamples(gl) {
     run = null;
   }
   return {
+    // 最多排三帧。命令队列满时在动画回调之间等，避免随机阻塞在上传和绘制中。
+    ready() {
+      if (queued.length < 3) return true;
+      if (gl.clientWaitSync(queued[0], 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+      gl.deleteSync(queued.shift());
+      return true;
+    },
     request(n = 40) {
       if (!ext) return Promise.resolve(null);
       if (run) throw Error('GPU 正在采样');
@@ -48,6 +56,9 @@ export function gpuSamples(gl) {
         run.pending.push(active);
         active = null;
       }
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (fence) queued.push(fence);
+      gl.flush();
     },
   };
 }
