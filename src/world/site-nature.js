@@ -1,3 +1,4 @@
+import { gorgeRim } from './plaza-contact.js';
 import { fbm } from './falls.js';
 
 // Fjaðrárgljúfur 十米高程图。沿峡谷每二十米量一次最低点上方 0.8 米内的河床中心。
@@ -9,7 +10,8 @@ function smooth(t) {
 }
 
 export function gorge(m, site, groundAt, fine) {
-  const n = fine ? 92 : 46, rows = fine ? 10 : 5, crown = fine ? 6 : 3;
+  // 崖顶参与轮下接触，换档只简化立面。
+  const n = 92, rows = fine ? 10 : 5, crown = 6;
   const edges = [];
   for (const side of [-1, 1]) {
     const seed = side > 0 ? 43 : 67;
@@ -28,7 +30,9 @@ export function gorge(m, site, groundAt, fine) {
       const bed = groundAt(x, z), hill = groundAt(bank, z);
       const rise = Math.max(0, hill - bed);
       const lip = x + side * (3.7 + 2.5 * fbm(z * .043, seed + 11));
-      const height = Math.min(36, rise * .85 + 2.5 + 3.6 * fbm(z * .051, seed + 65));
+      // 观景台所在的东岸顺实测坡面收口，避免苔顶盖到人眼以上。
+      const limit = side > 0 ? groundAt(lip, z) - bed + 3 + 2 * fbm(z * .063, seed) : 36;
+      const height = Math.min(limit, rise * .85 + 2.5 + 3.6 * fbm(z * .051, seed + 65));
       const top = bed - 4 + (4 + height) * tie;
       return stations[i] = { x, z, lip, top, bank, tie, foot: bed - 4 };
     }
@@ -47,10 +51,13 @@ export function gorge(m, site, groundAt, fine) {
       const edge = groundAt(x, z) - 4;
       const swell = 1.5 + 1.25 * fbm(z * .081, seed + v * 4);
       const y = top + (edge - top) * smooth(v) + Math.sin(v * Math.PI) * swell * tie;
-      return [x, Math.max(y, edge + 4.18 * tie * (1 - smooth((v - .48) / .52))), z];
+      const outer = smooth((v - .48) / .52);
+      const height = Math.max(y, edge + 4.18 * tie * (1 - outer));
+      const margin = side > 0 ? tie * smooth(v / .42) : 0;
+      return [x, height + (edge + 4.08 * (1 - outer) - height) * margin, z];
     };
     m.grid(n, rows, wall, (u, v) => [.84, .28 + .36 * v, (1 - v) ** 3], 80);
-    m.grid(n, crown, cap, () => [1, .78, 0], 81.2);
+    m.grid(n, crown, cap, () => [1, .78, 0], gorgeRim);
     edges.push([n, u => wall(u, 0)], [n, u => cap(u, 1)]);
     for (const u of [0, 1]) edges.push([rows, v => wall(u, v)], [crown, v => cap(u, v)]);
   }
