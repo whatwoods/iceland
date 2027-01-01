@@ -196,6 +196,7 @@ void main(){
  float lagDist=distance(xy,vec2(637702.,397165.));
  float lagoonShore=1.-smoothstep(1600.,4800.,lagDist);
  float inland=soil.mask.r*(1.-smoothstep(.002,.048,slope));
+ if(iceBed)inland=max(inland,smoothstep(.94,1.,lakeCut(xy)));
  ${myvatn}
  float groundType=(soil.mask.a*255.-128.)/127.;
  float sandCover=max(0.,groundType),moss=max(0.,-groundType);

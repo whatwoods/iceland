@@ -465,7 +465,7 @@ function moraineGeometry(ground) {
       if (ground.geo.type(lagoon[0] + dx * dist, lagoon[1] + dy * dist) === 1) { dry = 0; continue; }
       if (++dry === 4) { shore = dist - 135; break; }
     }
-    const turn = bearing % 360, gap = turn > 317 && turn < 331;
+    const turn = bearing % 360, gap = turn > 293 && turn < 347;
     spine.push(shore && !gap ? { dx, dy, dist: shore, bearing } : null);
   }
   const across = [[-30, 0], [10, .55], [55, 1], [100, .62], [150, .85], [240, 0]];
@@ -674,22 +674,6 @@ export function icebergs(scene, ground, climate) {
       const r = floating(x, y, 1 + hash(j, 33, 2) ** 3 * 11, j + 5000);
       r.look[0] *= .5;
       r.look[1] *= .35;
-    }
-    // 冰舌前缘：湖水尽头一道几十米高、参差的蓝白冰崖。沿湖面向西北找到地形抬起的地方。
-    for (let j = 0; j < 150; j++) {
-      const bearing = (268 + j * .66) * Math.PI / 180;
-      for (let dist = 3500; dist < 10500; dist += 60) {
-        const x = lagoon[0] + Math.sin(bearing) * dist, y = lagoon[1] + Math.cos(bearing) * dist;
-        const h = ground.geo.coarseHeight(x, y);
-        if (h < 9 || ground.geo.type(x, y) > 2) continue;
-        const s = 45 + hash(j, 41, 3) * 45;
-        const r = floe(x - lagoon[0], y - lagoon[1], h - 9, s, j + 7000);
-        r.kind = hash(j, 43, 5) < .6 ? 0 : 1;
-        r.matrix.scale(new T.Vector3(1, .9 + .9 * hash(j, 44, 7), 1));
-        r.look = [.25 + .5 * hash(j, 45, 1), .15 + .6 * hash(j, 46, 1) ** 2, .5, hash(j, 47, 1)];
-        list.push(r);
-        break;
-      }
     }
     // 费亚德尔东岸观景处眼前的一片。
     for (let j = 0; j < 320; j++) {

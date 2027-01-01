@@ -17,6 +17,7 @@ import { braidRows, packBraidEdge } from './braids.js';
 import { bedSize, bedStep, outerSize, outerStep, bedTextureWidth } from './ground.js';
 
 import { localPlaces } from './local-places.js';
+import { iceBedGLSL } from './ice-bed.js';
 import { airfieldGLSL } from './airfield-ground.js';
 
 const sampling = `
@@ -28,6 +29,7 @@ uniform highp usampler2D baseMap;
 uniform highp sampler2D detailMap,bedMap;
 uniform highp sampler2DArray geoMaps;
 ${airfieldGLSL}
+${iceBedGLSL}
 float coastAt(ivec2 p){
  return texelFetch(geoMaps,ivec3(clamp(p,ivec2(0),textureSize(geoMaps,0).xy-1),2),0).r;
 }
@@ -130,6 +132,7 @@ float terrain(vec2 p){
     h+=.43*flow*ribs+.15*sin(dot(p,vec2(.71,-.49)));
   }
   if(atAirport)h=mix(h,bedrock,smoothstep(-6.,0.,pavingDepth(p)));
+  if(iceBed)h*=1.-lakeCut(p);
   if(h<8.)h=mix(h,${waterline},basinWater(p));
   if(springBed.w>0.){
     vec2 delta=p-springBed.xy;

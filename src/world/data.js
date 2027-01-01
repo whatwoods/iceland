@@ -413,6 +413,7 @@ export class Geography {
     return this.relief.sample(x,y,h);
   }
   waterDepth(x, y) {
+    if (this.localPlace?.iceDepth) { const d=this.localPlace.iceDepth(x,y); if(d!==undefined)return d; }
     if (onHarpaQuay(x, y) || townDry(x, y) || skogaField(x, y)) return 0;
     // 海拱下潮沟窄于百米水域格，直接取和破浪同一份十米岸距。超过退潮线后逐渐加深。
     if (this.relief.active?.name==='gatklettur' && inStapiInlet(x,y)) {

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { SiteMesh } from './site-mesh.js';
+import { SiteMesh, noise } from './site-mesh.js';
 import { raced } from './rocks.js';
 import { houses } from './settlement-data.js';
 import { surface } from './rock-window.js';
@@ -9,16 +9,17 @@ import { localSunlightGLSL } from './sunlight.js';
 // 发行入口是单文件 IIFE。将无外部依赖的地点模块作为独立资源，进范围才请求。
 // Node 的地形检查只构造网格，不经过 Vite 的资源管线。
 const files = import.meta.env ? import.meta.glob([
-  './keflavik.js','./keflavik.png','./hayfields.js','./hay-*.bin',
+  './keflavik.js','./keflavik.png','./hayfields.js','./hay-*.bin','./ice-front.js','./ice-bed.png',
 ], { eager:true, query:'?url&no-inline', import:'default' }) : {};
 const tiles = {};
 for (const [name,url] of Object.entries(files)) {
   const tile=name.match(/hay-(\d+)/);
   if (tile) tiles[tile[1]]=url;
 }
-const air = files['./keflavik.js'], fields = files['./hayfields.js'];
+const air = files['./keflavik.js'], ice = files['./ice-front.js'], fields = files['./hayfields.js'];
 const graphics = {
   Mesh:T.Mesh, ShaderMaterial:T.ShaderMaterial, DoubleSide:T.DoubleSide,
+  BufferGeometry:T.BufferGeometry, Float32BufferAttribute:T.Float32BufferAttribute,
   CanvasTexture:T.CanvasTexture, LinearFilter:T.LinearFilter,
 };
 
@@ -52,8 +53,9 @@ async function readMap(geo,url,current) {
 
 export function localPlaces(scene, ground, uniforms) {
   const geo=ground.geo;
-  const context={ T:graphics, houses, raced, SiteMesh, surface, scene, ground, uniforms, lighting:airGLSL+localSunlightGLSL };
+  const context={ T:graphics, houses, raced, SiteMesh, noise, surface, scene, ground, uniforms, lighting:airGLSL+localSunlightGLSL };
   uniforms.atAirport={ value:false };
+  uniforms.iceBed={ value:false };
   uniforms.hayOrigin={ value:new T.Vector2() };
   uniforms.hayWide={ value:new T.Vector2() };
   uniforms.hayNear={ value:null };
@@ -65,7 +67,7 @@ export function localPlaces(scene, ground, uniforms) {
     try {
       const module=await import(/* @vite-ignore */ url);
       if (!current())return;
-      const data=url===air ? files['./keflavik.png'] : tiles;
+      const data=url===air ? files['./keflavik.png'] : url===ice ? files['./ice-bed.png'] : tiles;
       const place=await module.default({...context,readMap:src=>readMap(geo,src,current)},data);
       if(!current())return;
       active=geo.localPlace=place;
@@ -78,6 +80,7 @@ export function localPlaces(scene, ground, uniforms) {
   }
   return (x,y,ox,oy)=>{
     const url=Math.abs(x-322600)<11500 && Math.abs(y-391500)<11500 ? air
+      : Math.abs(x-633000)<18500 && Math.abs(y-403000)<18500 ? ice
       : x>386000 && x<547000 && y>314000 && y<389000 ? fields : null;
     if(wanted!==url){
       request=Symbol(url);
