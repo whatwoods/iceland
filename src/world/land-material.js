@@ -1,6 +1,8 @@
 import { tuffGLSL } from './coast-rocks.js';
 import { carContactGLSL } from './road-cars.js';
 import { parkingGLSL, reynisLot } from './reynis-parking.js';
+import { calvingReflectionGLSL } from './ice-bed.js';
+import { runwayGLSL } from './airfield-ground.js';
 import { apronPaintGLSL } from './airport-apron.js';
 import { fallsDesertGLSL } from './falls-ground.js';
 import { basaltGLSL } from './basalt.js';
@@ -136,6 +138,8 @@ ${fallsDesertGLSL}
 ${waterShadeGLSL}
 ${stokksnesGLSL}
 ${apronPaintGLSL}
+${runwayGLSL}
+${calvingReflectionGLSL}
 bool underPatch(){
  if(!patchVisible||reflecting||patchPass)return false;
  // 边缘和底层三角折线不完全重合，留一格重叠封住掠视像素缝。
@@ -194,6 +198,7 @@ void main(){
  float lagDist=distance(xy,vec2(637702.,397165.));
  float lagoonShore=1.-smoothstep(1600.,4800.,lagDist);
  float inland=soil.mask.r*(1.-smoothstep(.002,.048,slope));
+ if(iceBed)inland=max(inland,smoothstep(.94,1.,lakeCut(xy)));
  ${myvatn}
  float groundType=(soil.mask.a*255.-128.)/127.;
  float sandCover=max(0.,groundType),moss=max(0.,-groundType);
@@ -470,6 +475,7 @@ void main(){
  // 迪霍拉里：岬角的陡坡和海里的小岛露岩，颜色和石拱网格一致（coast-rocks.js）。
  if(dyr.x>.001)
    col=mix(col,dyrTuff(dyrFrame(vec3(xy.x,altitude,-xy.y)),dot(texture(photoGround,vec3(uvLocal*.11+fract(mod(origin,100.)*.11),2.)).rgb,vec3(.27,.61,.12))),dyr.x*(1.-.87*snowCover));
+ if(atAirport)col=airfieldSurface(col,uvLocal,snowCover,n);
  vec2 lightUV=sunlightUV(local);
  float localWeight=sunlightCoverage(lightUV);
  visibility=localWeight>0.?mappedSunlight(lightUV,local.y):1.;
@@ -657,6 +663,7 @@ void main(){
      // 立起来的前坡看不到天，比周围暗。
      liquid*=1.-.42*min(1.,face*1.3);
      if(face>.02)liquid=mix(liquid,illuminate(vec3(.20,.47,.43),.5+.5*max(0.,dot(-V,sun)),visibility),min(.55,face*1.1)*(1.-.75*cloud)*smoothstep(.7,1.6,surf.next));
+     if(iceBed)liquid=glacierEcho(liquid,xy,V,visibility);
      liquid=frozenWater(liquid,xy,V,w.flow,inland,w.channel,dist,visibility);
      col=mix(col,liquid,share);
    }

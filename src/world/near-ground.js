@@ -404,6 +404,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           skoga = skogaField(px, py, true),
           type = skoga || inFallsMeadow(px, py) || inFallsDry(px, py, () => ground.height(px, py)) ? 6 : ground.geo.type(px, py);
         if (type < 3 || type === 9 || cleared(px, py) || inParking(px, py) || inFallsDesert(px, py)) continue;
+        if (ground.geo.localPlace?.clearGrass?.(px,py,step)) continue;
         if (ground.geo.port && inHarbour(px, py)) continue;
         const plot = (type === 6 || type === 8) && ground.geo.townLand ? townPlanting(ground.geo.townLand, px, py, type === 6) : 0;
         if (plot < 0 || type === 8 && (!dense || !plot)) continue;
@@ -487,7 +488,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           if (wet > pick) { cover[0] = plant.sedge; cover[1] = plant.tussock; cover[2] = .42; }
           else if (woods > pick) { cover[0] = plant.shrub; cover[1] = value < .55 ? plant.grass : plant.heath; cover[2] = .24 + .50*(1-patch); }
           else if (exposed > .22 && !worked) { cover[1] = value < .82 ? plant.heath : plant.shrub; cover[2] = Math.min(.82, .16 + .78*exposed); }
-          if (worked) { cover[0] = value < .3 ? plant.panicle : plant.grass; cover[1] = plant.grass; cover[3] = .02 + .98*cutHay(px, py); }
+          if (worked) { cover[0] = value < .3 ? plant.panicle : plant.grass; cover[1] = plant.grass; cover[3] = .02 + .98*cutHay(px, py, ground.geo.localPlace); }
           size = (.86 + .30*value)*(1 - .34*exposed);
           // 瀑布前的草地按牧草的亮黄绿。
           if (inFallsMeadow(px, py)) cover[3] = .85;

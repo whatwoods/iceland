@@ -506,6 +506,7 @@ function lumpAt(ground, clear, index, i, j, tile, contact) {
   else if (glass) tall *= 1.15 + 1.5 * Math.max(0, Math.min(1, (flow - .66) / .24));
 
   if (contact && tall <= solidTall) return;
+  if (ground.geo.localPlace?.clearRocks?.(px,py,r)) return null;
   if (ground.geo.base(px, py) < 1.5) return null;
   const q = nearRoad(ground.roads, px, py, tile);
   if (q) {

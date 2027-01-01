@@ -430,6 +430,7 @@ export class Geography {
     return this.relief.sample(x,y,h);
   }
   waterDepth(x, y) {
+    if (this.localPlace?.iceDepth) { const d=this.localPlace.iceDepth(x,y); if(d!==undefined)return d; }
     if (lagoonArea(x, y)) return Math.max(0, Math.min(1.6, lagoonInset(x, y) * .18));
     if (onHarpaQuay(x, y) || townDry(x, y) || skogaField(x, y)) return 0;
     // 海拱下潮沟窄于百米水域格，直接取和破浪同一份十米岸距。超过退潮线后逐渐加深。
@@ -466,6 +467,8 @@ export class Geography {
     return (((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b) - 127) * 3;
   }
   type(x, y) {
+    const local = this.localPlace?.type(x,y);
+    if (local !== undefined) return local;
     const cell = this.cellType(x, y);
     // 水域插值保留原百米格，只在草甸本身给车轮覆草。
     return cell === 1 && skogaField(x, y) ? 6 : cell;

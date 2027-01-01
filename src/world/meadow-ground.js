@@ -70,7 +70,9 @@ export function meadowPatch(x, y) {
   return south * (1 - t) + north * t;
 }
 
-export function cutHay(x, y) {
+export function cutHay(x, y, place) {
+  const mapped = place?.cut?.(x,y);
+  if (mapped !== undefined) return mapped;
   const dx = x - 460000,
     dy = y - 365000;
   const u = 0.934 * dx + 0.357 * dy;
@@ -294,5 +296,39 @@ vec3 townYard(vec2 point,vec3 mapped,vec3 gravel,vec3 aerial,float grit,float we
  vec3 path=mix(vec3(.67,.67,.64),vec3(.84,.827,.8),grit)*(.87+.27*stone);
  c+=turf*mapped.r+asphalt*mapped.g+path*mapped.b;
  return surveyColor(c,aerial,(1.-mapped.r)*(1.-residential)*(.14+.23*smoothstep(60.,450.,eyeDistance)));
+}
+`;
+
+// 近环保留沟渠和机割行，远环只保留田界与收割进度。未测地块仅用在低地草场。
+export const hayGLSL = `
+uniform sampler2D hayNear,hayFar;
+uniform vec2 hayOrigin,hayWide;
+void fieldGrass(inout vec3 grass,vec3 base,vec2 p,float grade,float height,float green,bool surveyed,float footprint){
+ if(hayOrigin.x==0.||green<.05||grade>.18||height>135.||footprint>=20.)return;
+ // 影像已有地块颜色，低地只留草冠的明暗起伏。粗环直接用影像。
+ float level=green*(1.-smoothstep(.066,.166,grade))*(1.-smoothstep(96.,135.,height));
+ grass=mix(grass,base*(1.06+.35*(grass.g-.42)),level);
+ if(surveyed&&footprint>=4.)return;
+ vec2 uv=(p-hayWide)/18432.;
+ if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return;
+ vec2 localUV=(p-hayOrigin)/1536.;
+ vec4 data=footprint<4.?textureLod(hayNear,localUV,0.):textureLod(hayFar,uv,0.);
+ if(data.b<.005)return;
+ float mapped=smoothstep(.34,.55,data.b);
+ float weight=green*smoothstep(.02,.23,data.b)*(1.-smoothstep(.066,.166,grade))*
+   (1.-smoothstep(49.+47.*mapped,89.+46.*mapped,height));
+ float cut=data.r;
+ float angle=data.g*3.141593;
+ float lane=0.;
+ if(footprint<2.){
+   vec2 axis=vec2(cos(angle),sin(angle));
+   vec2 v=p-vec2(460000.,350000.);
+   float along=dot(axis,v),across=dot(vec2(-axis.y,axis.x),v);
+   lane=sin((across+.55*sin(along*.023))*.85)*(1.-smoothstep(.75,3.9,footprint));
+ }
+ float ditch=smoothstep(.61,.83,data.b);
+ float change=surveyed?.065:.23;
+ float value=1.+change*(cut-.5)+lane*.037;
+ grass*=mix(1.,value*(1.-.47*ditch),weight);
 }
 `;

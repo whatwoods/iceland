@@ -13,7 +13,7 @@ export function surface(geo, x, y, size) {
       const id = i + j * 1024;
       key += Number(geo.loaded.has(id)) + 2 * Number(geo.fine.slots[geo.fine.slot(id)] === id);
     }
-  return key;
+  return geo.localPlace?.runways ? 'runway'+key : key;
 }
 
 export function rockWindow(spacing, block, label, priority, place, finish) {
