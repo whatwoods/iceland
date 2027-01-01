@@ -94,7 +94,7 @@ def smooth(arr, passes):
     return arr
 
 
-def branches(points, distance, sides, normals):
+def branches(points, distance, sides, normals, sandur):
     # 以整段河谷定下游方向，避免法线在急弯内侧相交、把支流折回上游。
     axis = smooth(normals, 14)
     axis /= np.maximum(.55, np.linalg.norm(axis, axis=1)[:, None])
@@ -103,14 +103,18 @@ def branches(points, distance, sides, normals):
         if room.max() < 65:
             continue
         bank = smooth(room, 5)
-        for j, (length, scale) in enumerate([(2300, .74), (1410, .48), (790, .26), (1120, .91)]):
-            t = distance / length + i*.31 + j*.19 + .065*np.sin(distance*.004+j)
-            wave = np.sin(np.pi*t)**2
-            sway = .12*np.sin(distance*.012+j)+.065*np.sin(distance*.039+i)
-            spread = np.minimum(length*.19, bank*scale)*(wave+sway)
-            if j == 3:
-                spread = bank*(.62+.23*wave+.5*sway)
-            active = bank > (34 if j < 2 else 105)
+        for j, (length, scale) in enumerate([(1020, .72), (630, .40), (425, .24), (1420, .94)]):
+            # 沿程错开汇入口。外汊也回到主槽，不沿河谷边界画一条平行线。
+            phase = distance/length + i*.37 + j*.24 + .21*np.sin(distance*.005+j+i)
+            wave = np.sin(np.pi*phase)**2
+            sway = .11*np.sin(distance*.019+j)+.06*np.sin(distance*.037+i)
+            spread = np.minimum(length*.22, bank*scale)*(wave+sway-.09)
+            if sandur:
+                # 宽谷中的外汊向相邻水道汇入，不让所有支流都绕同一条主槽。
+                base = (0, .16, .07, .46)[j]
+                turn = .14*np.sin(distance*.011+i+j)+.045*np.sin(distance*.032-j)
+                spread = bank*(base+(.65,.38,.28,.38)[j]*wave+turn)
+            active = bank > (54 if j < 2 else 135)
             for a, b in np.flatnonzero(np.diff(active, prepend=False, append=False)).reshape(-1, 2):
                 if b-a < 5:
                     continue
@@ -118,11 +122,14 @@ def branches(points, distance, sides, normals):
                 d = distance[a:b]
                 reach = np.minimum(d-d[0], d[-1]-d)*.43
                 move = np.minimum(reach, np.minimum(spread[a:b], room[a:b]*.88))
-                part = smooth(points[a:b]+(sign*move[:, None])*axis[a:b], 3)
+                part = smooth(points[a:b]+(sign*move[:, None])*axis[a:b], 4 if sandur else 2)
                 part[0], part[-1] = points[a], points[b-1]
-                curve = sh.LineString(part).simplify(4, preserve_topology=False)
-                half = np.clip(np.median(bank[a:b])*(.035-.006*j), 2.5, 11)
-                yield sh.get_coordinates(curve), np.full(len(curve.coords), half)
+                curve = sh.LineString(part).simplify(2 if sandur else 6.5, preserve_topology=False)
+                path = sh.get_coordinates(curve)
+                size = np.clip(bank[a:b]*(.041-.005*j), 3, 13)
+                size *= .94+.45*np.sin(d*.016+j+i)+.21*np.sin(d*.039-j)
+                along = np.r_[0., np.cumsum(np.linalg.norm(np.diff(part, axis=0), axis=1))]
+                yield path, 2*np.rint(np.maximum(2, np.interp(sh.line_locate_point(curve, sh.points(path)), along, size))*.5)
 
 
 def estuary(banks):
@@ -157,7 +164,10 @@ def courses(lines, banks, bridges):
         x, y, east, north = line.bounds
         plain = east > 440000 and x < 685000 and y < 408000
         if plain:
-            pts = sh.get_coordinates(sh.segmentize(sh.LineString(pts), 85))
+            # Gígjukvísl 的 OSM 中线长直段达数百米，最宽的沙洲要分清支汊的转弯。
+            sandur = tag.get('name') == 'Gígjukvísl'
+            spacing = 24 if sandur else 85
+            pts = sh.get_coordinates(sh.segmentize(sh.LineString(pts), spacing))
         sides, normals = transects(pts, banks, index)
         width = sides.sum(axis=1)
         radius = np.maximum(half, np.minimum(.43*width, sides.min(axis=1)+.12*width))
@@ -165,10 +175,15 @@ def courses(lines, banks, bridges):
             dist = np.r_[0., np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
             radius = np.minimum(radius, np.clip(width*.075, 8, 25)*(.88+.24*np.sin(dist*.014)))
             if width.max() > 120:
-                yield from branches(pts, dist, sides, normals)
                 shift = np.minimum(24, width*.054)*(np.sin(dist*.011)+.49*np.sin(dist*.025))
                 shift[0] = shift[-1] = 0
                 pts = pts + (shift*np.clip((width-85)/180, 0, 1))[:, None]*normals
+                if sandur:
+                    extent = np.clip((width-135)/260, 0, 1)
+                    pts += (extent*(12*np.sin(dist*.022)+4*np.sin(dist*.041)))[:, None]*normals
+                    radius *= 1 - extent*(.35+.19*np.sin(dist*.013))
+                yield from branches(pts, dist, sides, normals, sandur)
+                radius *= 1 + .29*np.sin(dist*.021)*np.clip((width-145)/220, 0, 1)
         yield pts, np.minimum(112, smooth(radius, 1))
 
 
