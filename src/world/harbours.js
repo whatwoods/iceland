@@ -13,6 +13,8 @@ export const harbours = {
   'reykjavik-harbour': {
     at: [64.1531, -21.9392],
     calm: [-70, -5, 270],
+    // 港口东侧航道的窄水隙在岸距场上被两边的堤头填平。
+    channels: [[[252,-166],[281,-231],17], [[329,-45],[357,-45],12]],
     moles: [],
     // Ægisgarður 突堤上有双向车道。两侧各从堤岸接引桥，不在车道下停船。
     piers: [
@@ -82,6 +84,7 @@ const basins = Object.values(harbours).map(h => {
     bound = Math.max(bound, Math.hypot(...a) + half + 12, Math.hypot(...b) + half + 12);
   };
   for (const pier of h.piers) strip(pier, 12.9, 1);
+  for (const [a,b,half] of h.channels || []) strip([a,b], half, 1);
   if (h.ferry) strip(h.ferry, 4.7, 1.2);
   if (h.schooner) strip(h.schooner, 4.9, 1.5);
   return {x:h.x,y:h.y,bound,lines};
