@@ -229,13 +229,13 @@ void main(){
  ${myvatn}
  float groundType=(soil.mask.a*255.-128.)/127.;
  float sandCover=max(0.,groundType),moss=max(0.,-groundType);
- // 局地沙滩也要读沉积纹理，否则海岸和水域格的取样边界会切断整片沙原。
- float carpark=float(reynisParking(xy));
- float localSand=max(max(reynisSand(xy),carpark),lagoonShore*(1.-smoothstep(8.,40.,altitude)));
 #ifdef WATER_PASS
  // 远离岸线、河床和涉水口的格子不需要第二次求地表。
  if(!coastalPixel&&inland<=.015&&!nearFord&&!riverBed)discard;
 #endif
+ // 局地沙滩也要读沉积纹理，否则海岸和水域格的取样边界会切断整片沙原。
+ float carpark=float(reynisParking(xy));
+ float localSand=max(max(reynisSand(xy),carpark),lagoonShore*(1.-smoothstep(8.,40.,altitude)));
  if(coastalPixel||inland>0.||max(sandCover,localSand)>.01||winter>.01||soil.mask.g+soil.mask.b>0.){
    macro=texture(field,xy*.00039);
    middle=texture(field,xy*.0068);
@@ -351,8 +351,6 @@ void main(){
  float bare=1.-max(ice,snowCover);
  vec2 px=dFdx(uvLocal),py=dFdy(uvLocal);
  vec2 dh=vec2(dFdx(altitude),dFdy(altitude));
- Footprint groundUV,rockUV;
- tileFootprints(uvLocal,origin,mat2(.8,.6,-.6,.8),macro,middle,dist,groundUV,rockUV);
  float hillside=smoothstep(.004,.055,slope)*(1.-smoothstep(4000.,9500.,dist))*bare;
  // 扫描已完全覆盖的近坡不再取百米级岩层、碎石和草甸，交接带内才混合两种尺度。
  float nearSlope=smoothstep(.019,.037,slope)*(1.-smoothstep(24.,96.,dist))*bare;
@@ -396,20 +394,22 @@ void main(){
    vec2 perturb=vec2(grain+cut,pocket+grit)*(.83+.59*ledge);
    n=normalize(n+vec3(-perturb.x,0.,perturb.y)*hillside*(1.-smoothstep(3400.,7000.,dist)));
  }
- // 剪裁环负责地貌分布，采样足迹内的石屑与草根仍由扫描图提供。
+ // 两组地貌只提供色调，用同一像素足迹选择层级；近景颗粒和法线保留各向异性过滤。
 #if LOW_TERRAIN == 1
- // 近处连续的苔垫会完全盖住草床。
  bool matCover=detailLevel<.5&&moss>.99&&dist<120.&&bare>.99;
  if(dist<430.&&bare>.01&&!matCover&&dist>20.&&nearSlope<.999){
-   vec4 detail=scanFootprint(groundUV,20);
+   vec4 detail=textureGrad(photoGround,vec3((uvLocal+vec2(ivec2(origin)%13))/13.,20.),px/13.,py/13.);
    col*=1.+smoothstep(20.,40.,dist)*bare*clamp(2.*(detail.g-.39)+.45*(detail.a-.75),-.52,.67)*(1.-.52*hillside)*(1.-smoothstep(55.,430.,dist));
  }
 #else
  const bool matCover=false;
  if(dist<1400.&&bare>.01&&nearSlope<.999){
    float level=smoothstep(55.,490.,dist);
-   vec4 dune=scanFootprint(groundUV,20);
-   vec4 clast=scanFootprint(rockUV,17);
+   float footprint=.5*log2(max(.000001,max(dot(px,px),dot(py,py))))+log2(float(textureSize(photoGround,0).x))-.45;
+   vec2 turf=(uvLocal+vec2(ivec2(origin)%13))/13.;
+   vec2 stonesUV=mat2(.8,.6,-.6,.8)*(uvLocal+vec2(ivec2(origin)%360))/72.;
+   vec4 dune=textureLod(photoGround,vec3(turf,20.),footprint-log2(13.));
+   vec4 clast=textureLod(photoGround,vec3(stonesUV,17.),footprint-log2(72.));
    float speck=dot(clast.rgb,vec3(.27,.62,.11))-.289;
    float glint=dot(dune.rgb,vec3(.25,.65,.10))-.386;
    float detail=clamp((glint*2.06+.45*(dune.a-.75))*(1.-level*.78)
@@ -417,12 +417,14 @@ void main(){
    col*=1.+bare*detail*(1.-.52*hillside)*(1.-smoothstep(430.,1400.,dist));
  }
 #endif
- if(dist<170.&&bare>.01&&max(hillside,nearSlope)<.999&&!matCover){
+ // 内陆满铺的风积砂已有细砂与两级砾石，不再垫一层海滩法线。
+ float topCover=max(hillside,sandCover*smoothstep(44.,80.,fringe)*(1.-cliff));
+ if(dist<170.&&bare>.01&&max(topCover,nearSlope)<.999&&!matCover){
    float layer=sandCover>.5?19.:plant>.5?(moss>.5?16.:15.):cliff>.5?18.:17.;
    vec2 uv=uvLocal*.29+fract(mod(origin,100.)*.29);
    vec4 grain=textureGrad(photoGround,vec3(uv,layer),du,dv);
    vec4 response=textureGrad(photoResponse,vec3(uv,layer),du,dv);
-   float fine=(1.-smoothstep(36.,170.,dist))*bare*(1.-hillside);
+   float fine=(1.-smoothstep(36.,170.,dist))*bare*(1.-topCover);
    float avg=layer==17.?.29:layer==18.?.31:.38;
    float tone=dot(grain.rgb,vec3(.28,.58,.14));
    col*=1.+fine*clamp(1.23*(tone/avg-1.)+1.36*(grain.a-.75)+.99*(response.a-.89),-.52,.65);

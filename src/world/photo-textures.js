@@ -51,6 +51,7 @@ function sheet(size, layers) {
 }
 
 // 15–20 依次为草、苔、碎石、玄武岩、黑沙、山地草甸。每行是颜色、位移、GL 法线、AO/粗糙度。
+// 应答第 21 层供近坡投影，RG 为苔的法线，B 为苔垫起伏，A 为砾石明暗。
 function* scanLayers(img, size, ctx, out) {
   const [, temp] = sheet(size, 4);
   const means = [88,155,109,143,127,137], spread = [17,40,20,49,5,33];
