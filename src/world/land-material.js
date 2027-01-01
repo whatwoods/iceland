@@ -283,7 +283,15 @@ void main(){
  snowCover=max(winter,soil.mask.b)*snowBare(fringe,altitude)*(1.-thawed(xy,middle.a-.5));
  lampBase=mix(soil.color.rgb*(1.-.26*wetness),vec3(.73,.75,.77),snowCover);
  col=illuminate(lampBase,diffuse,visibility);
- if(seaCover<1.&&seaCover>.0&&fringe>-14.&&surfZone>0.)col=swashBed(col,surf,fringe,V,clods.a,surfZone*sandCover*(1.-snowCover)*waterPixel.swash);
+ if(seaCover<1.&&seaCover>.0&&fringe>-14.&&surfZone>0.){
+   float wash=surfZone*sandCover*(1.-snowCover)*waterPixel.swash;
+#if LOW_TERRAIN == 1
+   // 水陆两遍交界也保留滩上的白沫，横移时不会一像素一像素地跳掉。
+   col=shadeSwash(col,lampBase,surf,xy,fringe,V,visibility,wash);
+#else
+   col=swashBed(col,surf,fringe,V,clods.a,wash);
+#endif
+ }
 #else
  vec2 tilt=(soil.response.rg-.5)*2.;
  vec3 measured=vec3(tilt.x,sqrt(max(.001,1.-dot(tilt,tilt))),tilt.y);

@@ -8,6 +8,11 @@ export const onFjordCoast = (x,y) => x>fjords[0] && y>fjords[1] && x<fjords[2] &
 // 顶点和片元共用，要求前面已声明 field、wind。
 export const surfGLSL = `
 const float swellT=9.2;
+#ifdef LOW_TERRAIN
+const bool softSurf=LOW_TERRAIN==1;
+#else
+const bool softSurf=false;
+#endif
 struct Surf{float age,height,last,next,ahead,broken,brokenLast,brokenNext,offshore,reach,wetEdge,ebb;};
 float surfHeight(vec2 q,float n){
  vec4 a=textureLod(field,q*.0021+vec2(n*.3819,n*.2361),2.);
@@ -19,7 +24,7 @@ Surf surfAt(vec2 xy,float coast,float fetch,float t){
  float travel=s<300.?3.333*(sqrt(.6*s+1.)-1.):41.5+(s-300.)/13.4;
  vec4 bend=textureLod(field,q*.0009+.37,2.);
  // 岸距带来的弧形长锋上，较短的峰段先冲出去，两侧随后合拢。
- float curl=textureLod(field,q*.0051,1.).a-.5;
+ float curl=textureLod(field,q*.0051,softSurf?3.:1.).a-.5;
  float F=(t+travel)/swellT+1.5*(bend.a-.5)+.5*(bend.r-.5)+.19*curl,n=floor(F),f=F-n;
  w.age=f*swellT;w.ahead=(1.-f)*swellT;
  float top=(.06+3.*fetch*sqrt(fetch))*(.80+.34*wind),depth=s*.058;
@@ -28,7 +33,8 @@ Surf surfAt(vec2 xy,float coast,float fetch,float t){
  w.broken=b.x;w.brokenLast=b.y;w.brokenNext=b.z;
  w.height=H.x;w.last=H.y;w.next=H.z;
  // 水舌：前后两道的抛物线取高的。lobe 让前缘是一段段弧。
- float lobe=.62+.76*textureLod(field,q*.017+vec2(n*.31,n*.17),0.).a,lobeLast=.62+.76*textureLod(field,q*.017+vec2(n-1.,n-1.)*vec2(.31,.17),0.).a;
+ float lod=softSurf?3.:0.;
+ float lobe=.62+.76*textureLod(field,q*.017+vec2(n*.31,n*.17),lod).a,lobeLast=.62+.76*textureLod(field,q*.017+vec2(n-1.,n-1.)*vec2(.31,.17),lod).a;
  float up=(1.2+3.2*H.x)*lobe,upLast=(1.2+3.2*H.y)*lobeLast;
  float v=w.age/(1.35*swellT),vLast=(w.age+swellT)/(1.35*swellT);
  float now=up*4.*v*(1.-v),before=upLast*4.*vLast*max(0.,1.-vLast);
@@ -51,6 +57,8 @@ float surfCrest(float x,float height,float broken,float s,float grain){
  float H=min(height,.72*(.058*s)+.22)*(1.-.30*broken);
  float steep=smoothstep(.16,.68,height)*smoothstep(4.,16.,s);
  float w=x<0.?mix(1.35,6.5,smoothstep(20.,120.,s)):mix(13.,8.,broken);
+ // 粗网格会把浪尖摊宽。越过峰顶时宽度连续，水面反光才不会跳一帧。
+ if(softSurf)w=mix(mix(2.5,6.5,smoothstep(20.,120.,s)),mix(13.,8.,broken),smoothstep(-2.,2.,x));
  // 卷起的唇部向前探，下面留一道窄而暗的浪槽。像素盖过浪唇时合回主浪。
  float roll=steep*(1.-smoothstep(1.,3.,grain))*(.24+.76*broken);
  float lip=(x+.52)/.71,trough=(x+1.96)/1.20;
@@ -61,20 +69,38 @@ float surfLift(Surf w,float grain){
  float c=sqrt(.6*w.offshore+1.),edge=smoothstep(0.,7.,w.offshore)*(1.-smoothstep(110.,190.,w.offshore));
  return edge*(surfCrest(w.age*c,w.height,w.broken,w.offshore,grain)+surfCrest(-w.ahead*c,w.next,w.brokenNext,w.offshore,grain));
 }
+#ifdef WATER_PASS
 // 泡沫的覆盖率：浪前沿翻滚的白，浪过去以后按秒消散；上一道留下的残沫还在。
 // 破浪打进水里的气泡；半米以下的小浪不翻白，也没有气泡。
 float surfBubbles(Surf w){
+#if LOW_TERRAIN == 1
+ // 峰顶前半秒就开始裹气，换浪序号时不会突然亮起一整条浪脊。
+ float now=w.broken*smoothstep(.12,.70,w.height),next=w.brokenNext*smoothstep(.12,.70,w.next);
+ float old=w.brokenLast*smoothstep(.12,.70,w.last);
+ return (now+old*exp(-swellT/6.)*(1.-smoothstep(.0,swellT,w.age)))*exp(-w.age/6.)+
+   next*(1.-smoothstep(0.,.5,w.ahead));
+#else
  return w.broken*exp(-w.age/6.)*smoothstep(.12,.70,w.height)+.7*w.brokenLast*exp(-(w.age+swellT)/6.)*smoothstep(.12,.70,w.last);
+#endif
 }
 float surfFoam(Surf w){
  float c=sqrt(.6*w.offshore+1.);
  // 三列浪各自按浪高碎成白沫。相邻浪头的破碎程度交叉时也不截断整段浪脊。
  vec3 spill=vec3(w.brokenNext,w.broken,w.brokenLast)*smoothstep(vec3(.12),vec3(.70),vec3(w.next,w.height,w.last));
  float lip=w.ahead*c;
+#if LOW_TERRAIN == 1
+ // 低档远处一个像素盖过浪唇，展开前缘并保留前一列浪尾的泡沫。
+ float front=spill.x*.96*exp(-lip*lip*.32);
+ float trail=spill.y*(.60*exp(-w.age/.83)+.36*exp(-w.age/4.6));
+ float remnant=spill.z*.36*exp(-(w.age+swellT)/4.6)*(1.-smoothstep(.0,swellT,w.age));
+ return min(1.,front+trail+remnant)*smoothstep(0.,1.5,w.offshore)*(1.-smoothstep(120.,190.,w.offshore));
+#else
  float front=spill.x*(.84*exp(-lip*lip*.63)+.32*exp(-1.8*(lip-.79)*(lip-.79)));
  float trail=spill.y*(.60*exp(-w.age/.83)+.36*exp(-w.age/4.6))+spill.z*.36*exp(-(w.age+swellT)/4.6);
  return min(1.,max(front,trail))*smoothstep(0.,1.5,w.offshore)*(1.-smoothstep(120.,190.,w.offshore));
+#endif
 }
+#endif
 // 外海涌浪：两列斜交的长浪，返回 (高度, 坡度)。
 vec3 openSwell(vec2 xy,float t){
  vec2 q=xy-vec2(500000.,400000.),k1=vec2(-.0113,.0587),k2=vec2(.0402,.0934);

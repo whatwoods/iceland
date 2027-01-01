@@ -353,6 +353,10 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  float amount=max(foamy*(.86+.34*(waves.crest-.5)+.26*(gust-.5)),wake.z);
  if(open>.01){
    float worn=smoothstep(3.,30.,px),top=1.02-.62*sqrt(caps*2.);
+#if LOW_TERRAIN == 1
+   // 流畅档没有时间抗锯齿，小白帽在远处按覆盖率显示。
+   worn=smoothstep(.12,2.4,px);
+#endif
    amount=max(amount,open*w.fetch*mix(smoothstep(top-.05,top+.08,waves.crest+.10*(gust-.5))*.85,caps,worn));
  }
 #if LOW_TERRAIN != 1
@@ -368,7 +372,12 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
    mat2 F=mat2(run.x*.72,-run.y,run.y*.72,run.x);
    if(open<=.01&&river<=.24)F=mat2(1.);
    float grain,lace=foamLace(F*p,F*anchor,F*dx,F*dy,amount,grain);
+#if LOW_TERRAIN == 1
+   // 小于一个像素的泡沫网眼直接按面积混色，避免低分辨率下门槛图反复开关。
+   lace=mix(lace,amount*.92,smoothstep(.035,.32,px));
+#else
    lace=mix(lace,amount,.55*streamMix);
+#endif
    c=mix(c,foamLight(grain,visibility),min(1.,lace));
  }
 #if LOW_TERRAIN != 1
@@ -394,7 +403,8 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
  float inside=s.reach-coast;
  if(inside<-26.||amount<.01)return sand;
  vec2 p=vec2(local.x,-local.z),anchor=origin-vec2(500000.,400000.),dx=dFdx(p),dy=dFdy(p);
- float feather=min(.9,.4*max(length(dx),length(dy)));
+ float span=max(length(dx),length(dy));
+ float feather=LOW_TERRAIN==1?min(2.5,.65*span):min(.9,.4*span);
  vec2 rip=textureGrad(field,p*.17+fract(anchor*.17)+vec2(0.,seconds*.03),dx*.17,dy*.17).ra-.5;
  inside+=.58*rip.x+.23*rip.y;
  float film=smoothstep(-.05-feather,.12+feather,inside)*amount;
@@ -426,6 +436,9 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
    float cover=clamp(rim*mix(.90,.46,s.ebb)+sheet*mix(.36,.52,s.ebb)*(.25+.98*ribbon),0.,1.);
    float grain;cover*=film*(.10+.90*smoothstep(.10,.55,wave));
    float lace=foamLace(q,o,(M*dx)*stretch,(M*dy)*stretch,cover,grain);
+#if LOW_TERRAIN == 1
+   lace=mix(lace,cover*.92,smoothstep(.035,.32,span));
+#endif
    c=mix(c,foamLight(grain,visibility),lace*smoothstep(0.,.06,cover));
  }
  return c;
