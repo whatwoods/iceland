@@ -1927,7 +1927,7 @@ async function startGame() {
     gpu.trace?.('stream');
     // 长帧后不把积压一次补完，给最后一段不可拆开的生成工作留余量。
     jobs.run(Math.min(1.6, travelBudget(car.speed, dt)));
-    gpu.trace?.('jobs', jobs.totals);
+    gpu.trace?.('jobs', jobs.totals, geo);
     generateMs = performance.now() - generationStart;
     // 加速验收时限制跨瓦片的积压，画面里的常驻生成任务不能挡住赛事时钟。
     const streamingRace = game.race && playRate > 1 && geo.pending.size > 9;
