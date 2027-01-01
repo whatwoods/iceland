@@ -25,6 +25,7 @@ const rings = [
 ];
 const extent = [62, 72, 80], horizon = [155, 186, 214];
 const solidTall = 1.0;
+export const fleeceEnd = 8;
 const near = {};
 
 // Laugahraun 黑曜岩熔岩舌，三个椭圆加边界起伏，和 mountain-light.js 的 rhyolite() 同一个式子。小于 1 在熔岩上。
@@ -234,7 +235,7 @@ void main(){
  trait=lavaTrait;trait.x=abs(trait.x);
  norm=m*(N/scale2);
  #ifdef FLEECE
-  float near=(1.-smoothstep(5.,8.,d))*(1.-winter)*hairs;
+  float near=(1.-smoothstep(5.,${fleeceEnd.toFixed(1)},d))*(1.-winter)*hairs;
   if(near<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   p+=normalize(norm)*shell*near*smoothstep(.05,.65,N.y);
  #endif
@@ -807,7 +808,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
         const start = distant ? end*.70 : peak ? Math.max(51,end*.57) : end*.57;
         const delay = progress >= end-start ? 0 :
           Math.max(0, end - Math.sqrt(d2) - progress * Math.max(1,(end-start)/27));
-        send(group.meshes[list[i+6]],list,i,!distant && strands && list[i+9]===0 && d2<19*19,start-delay,end-delay);
+        send(group.meshes[list[i+6]],list,i,!distant && strands && list[i+9]===0 && d2<fleeceEnd*fleeceEnd,start-delay,end-delay);
       }
     }
   }
