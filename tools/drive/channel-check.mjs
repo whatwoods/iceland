@@ -30,9 +30,10 @@ for (const [lat, lon, ford] of [
   console.log(lat,lon, {wet,dry,water:m.water});
   far.move(x,y);
   const before = geo.fine.codes.slice();
+  const initial = near.distance(x,y);
   for (const [dx, dy] of [[300,0],[-300,300],[0,0]]) {
-    near.move(x+dx,y+dy);
-    far.move(x+dx*6,y+dy*6);
+    while (!near.move(x+dx,y+dy)) { assert(Math.abs(near.distance(x,y)-initial)<1e-8); }
+    while (!far.move(x+dx*6,y+dy*6)) {}
   }
   assert.equal(Buffer.compare(geo.fine.codes,before),0);
 }

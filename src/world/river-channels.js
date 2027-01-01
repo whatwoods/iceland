@@ -5,8 +5,7 @@ import { fineLayer, fineSlots } from './fine-relief.js';
 // 远山高程只占第五层左下角的 1024²。其余两块存同一水线的近、远岸距，5 级/米。
 // 255 留给海湖和专用水体，248 是原百米水域格里退出来的干地。
 const side = fineSlots * 128, block = 3000;
-function reader(source) {
-  const bytes = atob(source);
+function reader(bytes) {
   let k = 0;
   function uint() {
     let v = 0, shift = 0, b;
@@ -24,7 +23,7 @@ function reader(source) {
 export function riverChannels(geo) {
   const stride = geo.w, field = geo.fine.codes;
   const mask = new Uint8Array(stride * geo.h);
-  const runs = reader(channels.runs), index = reader(channels.index), paths = reader(channels.paths);
+  const runs = reader(atob(channels.runs)), index = reader(atob(channels.index)), lines = atob(channels.paths);
   for (let i = 0; runs.position() < runs.length;) {
     i += runs.uint();
     const end = i + runs.uint();
@@ -50,64 +49,91 @@ export function riverChannels(geo) {
     return Math.max(0, gap-2);
   }
   function chart(left, bottom, width, height, step, snap, origin) {
-    let x0, y0, leftEdge, rightEdge, lower, upper;
-    const offset = bottom * stride + left;
-    function paint(x, y, r, u, v, s) {
-      const pad = Math.max(r, s, .55*step) + 34;
+    let x0, y0, west, south, job, deadline, leftEdge, rightEdge, lower, upper;
+    const offset = bottom * stride + left, paths = reader(lines);
+    // 在备用图中分帧补带。最后才一起切换纹理、物理水线和图心。
+    const next = new Uint8Array(width*height);
+    const rows = Array.from({length: height}, (_, j) => next.subarray(j*width,(j+1)*width));
+    const overlap = [-snap/step,0,snap/step].map(dx => Array.from({length:height}, (_, j) => {
+      const row=offset+j*stride;
+      return field.subarray(row+Math.max(0,dx),row+width+Math.min(0,dx));
+    }));
+    function paint(x, y, r, u, v, s, start) {
+      const pad = Math.max(r, s, .72*step) + 34;
       const a = Math.max(leftEdge, Math.ceil((Math.min(x,u)-pad-x0)/step));
       const b = Math.min(rightEdge-1, Math.floor((Math.max(x,u)+pad-x0)/step));
-      if (b < a) return;
+      if (b < a) return -1;
       const c = Math.max(lower, Math.ceil((Math.min(y,v)-pad-y0)/step));
       const d = Math.min(upper-1, Math.floor((Math.max(y,v)+pad-y0)/step));
       const dx = u-x, dy = v-y, inv = 1/Math.max(1, dx*dx+dy*dy);
-      for (let j = c; j <= d; j++) {
-        const row = offset + j*stride, py = y0+j*step-y;
+      for (let j = Math.max(c,start); j <= d; j++) {
+        if (!(j&15) && performance.now()>=deadline) return j;
+        const row = j*width, py = y0+j*step-y;
         for (let i = a; i <= b; i++) {
           const k = row+i;
-          if (!field[k] || field[k] === 255) continue;
+          if (!next[k] || next[k] === 255) continue;
           const px = x0+i*step-x;
           const t = Math.min(1, Math.max(0, (px*dx+py*dy)*inv));
           const ex = px-dx*t, ey = py-dy*t;
           // 远图至少跨一格，避免弯道两侧采样都落在干滩上。
-          const edge = Math.sqrt(ex*ex+ey*ey)-Math.max(.55*step, r+(s-r)*t);
-          field[k] = Math.min(field[k], Math.max(0, Math.round(80+5*edge)));
+          const edge = Math.sqrt(ex*ex+ey*ey)-Math.max(.72*step, r+(s-r)*t);
+          next[k] = Math.min(next[k], Math.max(0, Math.round(80+5*edge)));
         }
       }
+      return -1;
     }
     function move(x, y) {
       const cx = Math.round(x/snap)*snap, cy = Math.round(y/snap)*snap;
-      const west = cx-width*step/2, south = cy-height*step/2;
-      if (west === x0 && south === y0) return;
-      const dx = (west-x0)/step, dy = (south-y0)/step;
-      x0 = west;
-      y0 = south;
-      origin.set(cx,cy);
-      if (origin.isVector3) origin.z = dryRadius(cx,cy);
-      if (Math.abs(dx)<width && Math.abs(dy)<height) {
-        // 坐标对齐世界格点，平移后只需补两条新带。按源行方向拷贝以免覆盖未读的行。
+      if (cx===origin.x && cy===origin.y && west!==undefined) {
+        job = null;
+        return true;
+      }
+      if (!job || cx!==x0+width*step/2 || cy!==y0+height*step/2) {
+        x0 = cx-width*step/2;
+        y0 = cy-height*step/2;
+        job = prepare(cx,cy);
+      }
+      // 首次定位和跨区传送没有可沿用的旧图，在载入画面内完成。
+      const drift = Math.max(Math.abs(origin.x-cx), Math.abs(origin.y-cy));
+      deadline = west===undefined || drift>snap ? Infinity : performance.now()+.39;
+      const ready = job.next().done;
+      if (ready) job = null;
+      return ready;
+    }
+    function* prepare(cx, cy) {
+      const dx = (x0-west)/step, dy = (y0-south)/step;
+      if (deadline!==Infinity) {
         const a = Math.max(0,-dx), b = Math.min(width,width-dx);
         const c = Math.max(0,-dy), d = Math.min(height,height-dy);
-        for (let j = c; j < d; j++) {
-          const row = offset + (dy<0 ? d-1-j+c : j)*stride;
-          field.copyWithin(row+a, row+a+dx+dy*stride, row+b+dx+dy*stride);
+        const input = overlap[1+dx*step/snap];
+        for (let j=c; j<d; j++) {
+          if (!(j&63) && performance.now()>=deadline) yield;
+          next.set(input[j+dy],j*width+a);
         }
-        if (dx) strip(dx>0?b:0, c, dx>0?width:a, d);
-        if (dy) strip(0, dy>0?d:0, width, dy>0?height:c);
-      } else strip(0, 0, width, height);
+        if (dx) yield* strip(dx>0?b:0, c, dx>0?width:a, d);
+        if (dy) yield* strip(0, dy>0?d:0, width, dy>0?height:c);
+        yield;
+      } else yield* strip(0, 0, width, height);
+      for (let j=0; j<height; j++) field.set(rows[j],offset+j*stride);
+      west=x0;
+      south=y0;
+      origin.set(cx,cy);
+      if (origin.isVector3) origin.z = dryRadius(cx,cy);
       geo.fine.upload();
     }
-    function strip(x1, y1, x2, y2) {
+    function* strip(x1, y1, x2, y2) {
       leftEdge=x1;
       rightEdge=x2;
       lower=y1;
       upper=y2;
       // 整段填同一地类，避开在车位换格时遍历每一个远图像素。
       for (let j = y1; j < y2; j++) {
-        const row = offset + j*stride, line = Math.floor((y0+j*step-geo.y)/200)*stride;
+        if (!(j&15) && performance.now()>=deadline) yield;
+        const row = j*width, line = Math.floor((y0+j*step-geo.y)/200)*stride;
         let col = Math.floor((x0+x1*step-geo.x)/200);
         for (let i = x1; i < x2; col++) {
           const end = Math.min(x2, Math.ceil((geo.x+(col+1)*200-x0)/step));
-          field.fill(mask[line+col] ? 248 : 255, row+i, row+end);
+          next.fill(mask[line+col] ? 248 : 255, row+i, row+end);
           i = end;
         }
       }
@@ -118,6 +144,7 @@ export function riverChannels(geo) {
           if (!range) continue;
           paths.seek(range[0]);
           while (paths.position() < range[1]) {
+            if (performance.now()>=deadline) yield;
             let n = paths.uint(), x = paths.uint()*3, y = paths.uint()*3, r = paths.uint();
             while (--n) {
               let dx = paths.step(), dy = paths.step(), s = r;
@@ -126,7 +153,8 @@ export function riverChannels(geo) {
                 dx = paths.step();
                 dy = paths.step();
               }
-              paint(x,y,r,x+3*dx,y+3*dy,s);
+              let start=0;
+              while ((start=paint(x,y,r,x+3*dx,y+3*dy,s,start))>=0) yield;
               x += 3*dx;
               y += 3*dy;
               r = s;
@@ -135,7 +163,7 @@ export function riverChannels(geo) {
         }
     }
     function distance(x, y) {
-      const u = (x-x0)/step, v = (y-y0)/step;
+      const u = (x-west)/step, v = (y-south)/step;
       if (!(u>=0 && v>=0 && u<width-1 && v<height-1)) return null;
       const i = Math.floor(u), j = Math.floor(v), k = offset + j*stride+i;
       const a = u-i, b = v-j;
@@ -170,10 +198,10 @@ float bankRoughness(vec2 p){
 float channelEdge(vec2 p){
  vec2 d=abs(p-center);
  float span=max(d.x,d.y);
- if(span>7700.)return 255.;
+ if(span>7500.)return 255.;
  vec2 size=vec2(textureSize(geoMaps,0).xy);
  float a=0.;
- if(span<590.){
+ if(span<510.){
    vec2 localP=p-riverNear.xy;
    if(span<=335.&&max(abs(localP.x),abs(localP.y))<riverNear.z)return 255.;
    vec2 uv=localP/1.5+vec2(${side/2}.,${side*1.5}.)+.5;
@@ -182,5 +210,5 @@ float channelEdge(vec2 p){
  }
  vec2 uv=(p-riverFar)*.1+(size+vec2(${side}.,0.))*.5+.5;
  float b=textureLod(geoMaps,vec3(uv/size,${fineLayer}.),0.).r;
- return 255.*mix(a,b,smoothstep(335.,590.,span));
+ return 255.*mix(a,b,smoothstep(335.,510.,span));
 }`;
