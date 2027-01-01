@@ -55,6 +55,7 @@ document.currentScript.createPlace = async function({T, SiteMesh, scene, ground,
       uniforms.atAirport.value=true;
     },
     type(x,y) { if (depth(x,y)>=0) return 8; },
+    clearGrass(x,y,step) { return depth(x,y)>-.58*step; },
     clearRocks(x,y,r) {
       // 距离图只存外侧八米。大苔丘再探四个侧边，避免外缘伸进铺装。
       if (depth(x,y)>-Math.min(7.99,2.55*r+1)) return true;

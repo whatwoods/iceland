@@ -49,20 +49,31 @@ vec3 airfieldSurface(vec3 grass,vec2 meters,float snow,inout vec3 normal){
  if(reverseEnd)p=vec2(-p.x,len-p.y);
  float x=abs(p.x),y=p.y;
  vec2 w=max(fwidth(p),vec2(.018));
- vec4 wear=texture(field,a*vec2(.043,.019));
+ // 微表面只用浮动原点内的米数。绝对坐标在此处已经量化到 3.125 厘米。
  vec2 tile=meters*.76+fract(mod(origin,100.)*.76);
- vec4 grit=texture(photoGround,vec3(tile,11.));
+ vec2 dx=dFdx(meters),dy=dFdy(meters);
+ vec4 grit=textureGrad(photoGround,vec3(tile,11.),dx*.76,dy*.76);
  float grain=dot(grit.rgb,vec3(.28,.58,.14))-.35;
- float close=1.-smoothstep(.02,.14,span);
+ float close=1.-smoothstep(.012,.10,span);
  float slab=smoothstep(6.,7.7,depth);
- vec2 joint=abs(mod(a,6.)-3.);
- vec2 line=clamp(.5+(.02-joint)/aa,0.,1.)*min(vec2(1.),.04/aa);
+ mat2 turn=mat2(.8,.6,-.6,.8);
+ vec4 wear=texture(field,a*vec2(.043,.019));
+ vec4 stain=texture(field,turn*a*.012+wear.rr*.013);
+ vec4 speck=textureGrad(photoGround,vec3(turn*(meters*.47+mod(origin,500.)*.47),11.),turn*dx*.47,turn*dy*.47);
+ float fleck=dot(speck.rgb,vec3(.27,.6,.13))-.34;
+ vec2 soil=texture(field,turn*a*.083+stain.ra*.06).ra;
+ float grime=smoothstep(.55,.86,.39*stain.r+.34*soil.r+.27*soil.y+.28*fleck);
+ vec2 joint=abs(mod(a+(.005*soil.y+.013*wear.r),6.)-3.);
+ vec2 width=max(fwidth(a),vec2(.003));
+ vec2 line=clamp(.5+(.014-joint)/width,0.,1.)*min(vec2(1.),.028/width);
  float crack=max(line.x,line.y);
- vec3 road=mix(vec3(.326,.326,.316),vec3(.56,.546,.50),slab);
- road*=1.+(1.5-.67*slab)*grain+.14*(wear.a-.5)-.53*crack-.25*wetness;
- road+=close*.09*(grit.a*2.-1.5);
+ float rim=(1.-smoothstep(.01,.14,min(joint.x,joint.y)))*close;
+ vec3 road=mix(vec3(.326,.326,.316),vec3(.535,.523,.495),slab);
+ road*=1.+(1.37-.52*slab)*grain+(.24+.46*slab)*fleck+.09*(stain.r-.5)+.18*(soil.r-.5)-.28*grime-.25*wetness;
+ road*=1.-(.13+.5*slab)*crack-rim*(.06+.18*wear.a);
+ road+=close*.088*(grit.a*2.-1.5);
  if(close>0.){
-   vec2 bump=texture(photoResponse,vec3(tile,4.)).rg-.5;
+   vec2 bump=textureGrad(photoResponse,vec3(tile,4.),dx*.76,dy*.76).rg-.5;
    normal=normalize(normal+vec3(bump.x,0.,-bump.y)*close);
  }
  float paint=0.,black=0.,yellow=0.;
