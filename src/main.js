@@ -1113,6 +1113,18 @@ async function startGame() {
     if (geometry.hasAttribute('lavaTrait') && material.defines.FADE && !material.defines.FLEECE)
       warmMeshes.set(material, geometry);
   });
+  // 涉水口离开视野后可能直接切回干路。三种程序共用同一批道路顶点。
+  function prepareRoad(draw) {
+    const mesh = road.mesh, material = mesh.material;
+    for (const [noFord, dry] of [[false, false], [true, false], [true, true]]) {
+      material.defines.WINTER_ROAD = env.u.winter.value > .5;
+      material.defines.NO_FORD = noFord;
+      material.defines.DRY_ROAD = dry;
+      material.needsUpdate = true;
+      if (draw) renderer.renderBufferDirect(camera, scene, mesh.geometry, material, mesh, null);
+      else renderer.compile(mesh, camera, scene);
+    }
+  }
   function prepareWorld(root) {
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(post.target);
@@ -1128,6 +1140,18 @@ async function startGame() {
           const sample = new T.InstancedMesh(geometry, material, 1);
           sample.frustumCulled = false;
           warm.add(sample);
+        }
+        if (profile === 'high') {
+          const tree = scenery.root.children.find(m => m.geometry?.hasAttribute('treeSurface'));
+          for (const mesh of [tree, ...animals]) {
+            const sample = new T.InstancedMesh(mesh.geometry, mesh === tree ? mesh.customDepthMaterial : mesh.material, 1);
+            sample.instanceColor = new T.InstancedBufferAttribute(new Float32Array(3), 3);
+            sample.frustumCulled = false;
+            warm.add(sample);
+          }
+          // 借主场景实际裁出的批次预热，后续正常绘制会按天气和河心重新选程序。
+          warm.children.push(road.mesh);
+          warm.onAfterRender = () => prepareRoad(true);
         }
         renderer.render(warm, camera);
         for (const mesh of warm.children) if (mesh.isInstancedMesh) mesh.dispose();
@@ -2256,7 +2280,13 @@ async function startGame() {
   });
 
   // 让当前档着色器的编译和地块的生成重叠。
-  if (profile !== 'high') {
+  const animals = profile === 'high' ? ['sheep','horse'].map(life.animals.warm) : [];
+  if (profile === 'high') {
+    renderer.setRenderTarget(post.target);
+    prepareRoad(false);
+    for (const mesh of animals) renderer.compile(mesh, camera, scene);
+    renderer.setRenderTarget(null);
+  } else {
     renderer.setRenderTarget(post.target);
     if (profile === 'mid' || requested === 'auto') renderer.compile(scene, camera);
     else for (const root of [land.mesh, road.mesh, car.body]) renderer.compile(root, camera, scene);

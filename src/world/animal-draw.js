@@ -336,5 +336,6 @@ export function animalDraw(scene, ground, climate, jobs) {
     }
     return castsShadow;
   }
-  return { start, draw, finish, root, nearby };
+  const warm = name => batch(name, 2, model(name, Infinity).far);
+  return { start, draw, finish, root, nearby, warm };
 }
