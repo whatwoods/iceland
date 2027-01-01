@@ -1,3 +1,4 @@
+import { lagoonArea, lagoonInset } from './lagoon-bank.js';
 import { apronEdge } from './airport-apron.js';
 import { inFallsDry, inFallsRiver, skogaField } from './falls-ground.js';
 import { onHarpaQuay } from './harpa-quay.js';
@@ -225,12 +226,16 @@ export class Geography {
       if (j % 4 === 0) yield;
     }
     // 伊萨菲厄泽路堤和港区误标的孤立湖格。直接改解包结果，让车轮、房屋和地表缓存同读。
-    for (const [x, y] of [[312600,625500], [312900,625700], [313300,625900], [313400,625900],
-      [313700,625900], [313300,625400], [313400,625400]]) {
+    // 蓝湖只留湖心两格供远景定位，岸外恢复熔岩，避免主池的百米插值延伸到邻池。
+    for (const [x, y, type] of [
+      [312600,625500,8], [312900,625700,8], [313300,625900,8], [313400,625900,8],
+      [313700,625900,8], [313300,625400,8], [313400,625400,8],
+      [330600,379800,3], [330700,379800,3], [330800,379600,3], [330800,379700,3], [330900,379700,3],
+    ]) {
       const i = (x - this.x) / 100, j = (y - this.y) / 100, col = i >> 1;
       if (col < f.x || col >= f.x + f.sw || j < f.y || j >= f.y + f.sh) continue;
       const at = j * this.w + col, shift = i % 2 ? 0 : 4;
-      if (((this.classes[at] >> shift) & 15) === 1) this.classes[at] ^= (1 ^ 8) << shift;
+      if (((this.classes[at] >> shift) & 15) === 1) this.classes[at] ^= (1 ^ type) << shift;
     }
   }
   async start(progress, focus) {
@@ -421,6 +426,7 @@ export class Geography {
     return this.relief.sample(x,y,h);
   }
   waterDepth(x, y) {
+    if (lagoonArea(x, y)) return Math.max(0, Math.min(1.6, lagoonInset(x, y) * .18));
     if (onHarpaQuay(x, y) || townDry(x, y) || skogaField(x, y)) return 0;
     // 海拱下潮沟窄于百米水域格，直接取和破浪同一份十米岸距。超过退潮线后逐渐加深。
     if (this.relief.active?.name==='gatklettur' && inStapiInlet(x,y)) {

@@ -1,3 +1,4 @@
+import { lagoonGLSL } from './lagoon-bank.js';
 import layout from './imagery-layout.json';
 
 // 全岛真彩色和重点区域的高分辨率影像共用一张图。
@@ -71,6 +72,7 @@ vec4 scanFootprint(Footprint f,int layer){
 vec3 macroLayer(Footprint f,int layer){return scanFootprint(f,layer).rgb;}
 `;
 export const photoGLSL = `
+${lagoonGLSL}
 uniform highp sampler2DArray photoResponse;
 ${footprintGLSL}
 ${surveyGLSL}

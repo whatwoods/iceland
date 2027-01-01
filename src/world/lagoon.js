@@ -4,41 +4,15 @@ import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 import { noise } from './site-mesh.js';
 import { landformJobs } from './landform-jobs.js';
-import { project } from './projection.js';
+import { bank, bankPoint, centre, lagoonInset, margin, mx, my, scallop, turns } from './lagoon-bank.js';
 
-// 蓝湖：不透明的乳蓝水贴着黑熔岩岸，北边几间低矮的黑色木石房子。水面贴着地形铺（和地类里的水一致）。
-const centre = project(63.8796, -22.4481);
-const turn = -.45, cs = Math.cos(turn), sn = Math.sin(turn);
-const major = 112, minor = 66;
-
-// 湖岸：椭圆叠两层起伏；返回值小于 1 在水里。
-function shore(x, y) {
-  const dx = x - centre[0] - 34, dy = y - centre[1] + 4;
-  const u = cs * dx + sn * dy, v = cs * dy - sn * dx, a = Math.atan2(v / minor, u / major);
-  const wobble = 1 + .13 * Math.sin(a * 3 + 1) + .09 * Math.sin(a * 7 + 2) + .05 * Math.sin(a * 17);
-  return Math.hypot(u / major, v / minor) / wobble;
-}
-export const inLagoon = (x, y, r) => Math.abs(x - centre[0]) < 260 && Math.abs(y - centre[1]) < 200 && shore(x, y) < 1 + r / minor;
+export const inLagoon = (x, y, r) => Math.abs(x - mx) < 220 && Math.abs(y - my) < 200 && lagoonInset(x, y) > -r;
 
 // [自湖心的方向, 离岸距离, 长, 宽, 层数]。西南岸那组在常用机位里看得见。
-const huts = [[-2.36, 13, 34, 11, 2], [-2.68, 11, 18, 9, 1], [-2.04, 17, 14, 8, 1], [2.55, 16, 20, 9, 1]];
+const huts = [[-2.36, 13, 34, 11, 2], [-2.93, 11, 18, 9, 1], [-2.04, 17, 14, 8, 1], [2.55, 16, 20, 9, 1]];
 
 // 湖岸线、房子和岸外的熔岩丘：画面和碰撞用同一份。
 function* layout(ground) {
-  const turns = 128, bank = [], mx = centre[0] + 34, my = centre[1] - 4;
-  for (let j = 0; j < turns; j++) {
-    if (j % 16 === 0) yield;
-    const a = j / turns * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
-    let r = 20;
-    // 地类里的水面比椭圆大的地方跟着地类走（容得下十几米的缺口），不露出底下另一种水。
-    for (let s = 20; s < 230 && s - r < 16; s += 1.5)
-      if (shore(mx + dx * s, my + dy * s) < 1 || ground.geo.type(mx + dx * s, my + dy * s) === 1) r = s + 1.5;
-    // 地面材质的水边比地类再宽几米。
-    bank.push([dx, dy, r + 9]);
-  }
-  // 缺角补圆。
-  const raw = bank.map((b) => b[2]);
-  bank.forEach((b, j) => { b[2] = Math.max(raw[j], (raw[(j + turns - 2) % turns] + raw[(j + 2) % turns]) / 2); });
   const along = (a) => bank[((Math.round(a / 6.28319 * turns) % turns) + turns) % turns][2];
   const houses = huts.map(([a, out, long, wide, floors]) => {
     const r = along(a) + out;
@@ -50,7 +24,7 @@ function* layout(ground) {
     if (i % 96 === 0) yield;
     const a = noise(i, 91) * 6.28319, out = 3 + noise(i, 92) ** 1.3 * 190, r = along(a) + out;
     const x = mx + Math.cos(a) * r, y = my + Math.sin(a) * r;
-    if (ground.geo.type(x, y) === 1 || shore(x, y) < 1.04) continue;
+    if (inLagoon(x, y, 1) || ground.geo.type(x, y) === 1) continue;
     const rise = Math.min(1, Math.max(0, (out - 8) / 45));
     const swell = .5 + .5 * Math.sin(x * .061 + 2 * Math.sin(y * .043)) * Math.sin(y * .074);
     const size = (1.4 + 3.4 * noise(i, 93) ** 2) * (.4 + .6 * Math.min(1, out / 30));
@@ -60,11 +34,10 @@ function* layout(ground) {
     if (houses.some((h) => Math.hypot(h.x - x, h.y - y) < h.long * .6 + size + 3)) continue;
     mounds.push([x, y, size, tall, i]);
   }
-  return { turns, bank, mx, my, houses, mounds };
+  return { houses, mounds };
 }
 
-// 岸线和碰撞只问静态的 100 米地类和道路，细地形分块到达时不必重跑几千次邻路查询。
-// 仅当初次远区数据补上并改变湖区水陆时替换。玩家直接传送到岸上时，碰撞可同步做完余下部分。
+// 邻池的水格会影响熔岩丘落点，水格补齐后才需要重排。
 const layouts = new WeakMap();
 function plan(ground) {
   const prev = layouts.get(ground), { geo } = ground;
@@ -253,20 +226,9 @@ void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.x
   });
   function* build(site, entry) {
     while (!advance(entry)) yield;
-    const { turns, bank, mx, my, houses, mounds } = entry.data;
+    const { houses, mounds } = entry.data;
     const height = (x, y) => ground.height(x, y) - site.position.y;
-    // 以轮廓线的实际线段插值。窄水道的内弯也让水、沉积层和碎石共享一条岸线。
-    const bankPoint = (s, d) => {
-      const j = Math.floor(s), f = s - j, a = bank[j], b = bank[(j + 1) % turns];
-      const u = (1 - f) * (a[2] + d), v = f * (b[2] + d);
-      return [mx + u * a[0] + v * b[0], my + u * a[1] + v * b[1]];
-    };
-    const scallop = (s) => {
-      const a = s * Math.PI * 2 / turns;
-      return -3.35 + 2.1 * Math.sin(a * 13 + .5) + 1.43 * Math.sin(a * 23 + .24) + .94 * Math.sin(a * 37);
-    };
     const width = turns * 3, bankPos = [], metres = [], faces = [];
-    const margin = j => scallop(j / 3) + .96 * (noise(j, 203) - .5);
     // 水只铺到硅砂脊的正下方。外三圈与岸坡共用折线，中间每三段合并一段。
     const rings = 18, position = [mx - centre[0], height(mx, my) + .5, centre[1] - my], rim = [0], index = [];
     let prev = 0;

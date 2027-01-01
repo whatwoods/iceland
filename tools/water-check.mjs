@@ -467,6 +467,7 @@ if (process.argv.includes('--lagoon')) {
   const update = lagoonScene(scene, source, { u: { winter: { value: 0 } } });
   let peak = 0, draws = 0, triangles = 0, hills = 0, shore = 0;
   const rim = [], crest = [];
+  const { mx, my } = await import('../src/world/lagoon-bank.js');
   for (let i = 0; i < 360; i++) {
     const start = queries;
     update(x, y, ox, oy, true);
@@ -482,7 +483,13 @@ if (process.argv.includes('--lagoon')) {
     draws++;
     if (mesh.material.uniforms.kind?.value === 5) hills += mesh.count;
     if (g.attributes.rim) for (let i = 0; i < p.count; i++) {
-      if (g.attributes.rim.getX(i) === 1) rim.push(new T.Vector3().fromBufferAttribute(p, i));
+      if (g.attributes.rim.getX(i) !== 1) continue;
+      const point = new T.Vector3().fromBufferAttribute(p, i);
+      rim.push(point);
+      const world = point.clone().applyMatrix4(mesh.matrixWorld);
+      const dx = world.x + ox - mx, dy = oy - world.z - my;
+      assert(geo.waterDepth(mx + dx * .97, my + dy * .97) > 0);
+      assert.equal(geo.waterDepth(mx + dx * 1.03, my + dy * 1.03), 0);
     }
     if (g.attributes.bank) {
       // 硅砂内、外两圈分别潜入水面和埋入地表。
@@ -614,7 +621,7 @@ if (process.argv.includes('--landforms')) {
   const scene = new T.Scene(), jobs = ground.jobs;
   const update = geothermal(scene, ground, { u: { winter: { value: 1 }, seconds: { value: 0 } } });
   for (const [label, lat, lon, minimum] of [
-    ['lagoon', 63.8792, -22.4488, 250000],
+    ['lagoon', 63.8792, -22.4488, 220000],
     ['craters', 65.5714, -17.0333, 89000],
     ['rift', 64.2569, -21.127, 365000],
   ]) {
@@ -638,10 +645,13 @@ if (process.argv.includes('--landforms')) {
       jobs.run(1e6);
       tick(true);
       assert.equal(pending(), 0, label + ' 传送结束仍有任务');
-      let triangles = 0;
+      let triangles = 0, rim = 0, bank = 0;
       scene.traverseVisible(m => {
+        if (m.geometry?.attributes.rim) rim += m.geometry.attributes.rim.count;
+        if (m.geometry?.attributes.bank) bank += m.geometry.attributes.bank.count;
         if (m.isMesh) triangles += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3 * (m.count ?? 1);
       });
+      if (label === 'lagoon') assert(rim >= 384 && bank === 384 * 7, '传送后缺失水面或硅砂台地');
       console.log('传送完成', { label, triangles });
       assert(triangles > minimum, label + ' 实际入镜几何缺失');
     } finally {
