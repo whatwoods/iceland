@@ -51,9 +51,11 @@ function sheet(size, layers) {
 }
 
 // 15–20 依次为草、苔、碎石、玄武岩、黑沙、山地草甸。每行是颜色、位移、GL 法线、AO/粗糙度。
+// 应答第 21 层供近坡投影，RG 为苔的法线，B 为苔垫起伏，A 为砾石明暗。
 function* scanLayers(img, size, ctx, out) {
   const [, temp] = sheet(size, 4);
   const means = [88,155,109,143,127,137], spread = [17,40,20,49,5,33];
+  let slope;
   for (let i=0; i<6; i++) {
     for (let j=0; j<4; j++) {
       yield;
@@ -73,6 +75,26 @@ function* scanLayers(img, size, ctx, out) {
     }
     ctx.putImageData(color,0,(15+i)*size);
     out.putImageData(normal,0,(15+i)*size);
+    // 坡面要沿三个方向投影。把苔的法线、苔垫高低和砾石亮度打包，逐面只读一次。
+    if (i===1) {
+      slope = normal;
+      for (let k=0; k<color.data.length; k+=4) {
+        if (k % 16384 === 0) yield;
+        slope.data[k+2] = color.data[k+3] + .52*(color.data[k+1]-107);
+      }
+    } else if (i===2) {
+      // 以纹理对角线为轴转采碎石，两轴跨边仍回到同一像素。
+      const rocks = color.data, mask = size-1;
+      for (let y=0; y<size; y++) {
+        if (y % 8 === 0) yield;
+        for (let x=0; x<size; x++) {
+          const k=4*(((x+y)&mask)*size+((x-y)&mask));
+          const grain=.28*rocks[k]+.58*rocks[k+1]+.14*rocks[k+2]-74;
+          slope.data[(y*size+x)*4+3] = 192+.8*grain+.36*(rocks[k+3]-192);
+        }
+      }
+      out.putImageData(slope,0,21*size);
+    }
   }
 }
 
@@ -92,7 +114,7 @@ async function groundMaps(jobs, size, preview) {
 
 function* paintGround(size, preview, [img, scans, cliff, strata, hillside]) {
   const layers = 21;
-  const [canvas, ctx] = sheet(size, layers), [answer, out] = sheet(size, layers);
+  const [canvas, ctx] = sheet(size, layers), [answer, out] = sheet(size, layers+1);
   const cell = img.width / 3, half = scans.width / 2, n = size * size, mask = size - 1;
   const height = new Float32Array(n), scale = size / 512;
   yield;
@@ -166,6 +188,8 @@ function* paintGround(size, preview, [img, scans, cliff, strata, hillside]) {
   if (preview) {
     out.fillStyle = 'rgb(128,128,0)';
     out.fillRect(0, 11 * size, size, 2 * size);
+    out.fillStyle = 'rgba(128,128,192,.75)';
+    out.fillRect(0, 21 * size, size, size);
     out.fillStyle = 'rgb(0,255,0)';
     out.fillRect(0, braidLayer * size, size, size);
   } else {
@@ -186,7 +210,7 @@ function* paintGround(size, preview, [img, scans, cliff, strata, hillside]) {
         c.drawImage(c.canvas, 0, layer*size, size, size, 0, (15+i)*size, size, size);
     });
   }
-  return [layered(canvas, size, layers, size === 512 ? 6 : size === 128 ? 4 : 1), layered(answer, size, layers, size === 512 ? 2 : 1)];
+  return [layered(canvas, size, layers, size === 512 ? 6 : size === 128 ? 4 : 1), layered(answer, size, layers+1, size === 512 ? 2 : 1)];
 }
 
 // 路面近景单独一叠 1024 的图，只有高画质读；层序：碎石封层颜色和应答，路肩碎石颜色和应答。

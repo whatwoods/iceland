@@ -62,26 +62,12 @@ float lakeBoundary(vec2 point,vec2 base,ivec4 ids,float water,vec2 surveyUV,vec3
  return mix(water,match,strength*3.8*water*(1.-water));
 }
 `;
-// 只对局部坐标求导。原点按1024 米跳动，两种频率的相位都在跳动前折回。
-export const footprintGLSL = `
-struct Footprint {vec2 uv;vec2 dx;vec2 dy;};
-Footprint footprint(vec2 uv){return Footprint(uv,dFdx(uv),dFdy(uv));}
-void tileFootprints(vec2 meters,vec2 anchor,mat2 turn,vec4 macro,vec4 basin,float dist,
-                    out Footprint a,out Footprint b){
- a=footprint(meters/13.);
- b=footprint(turn*meters/72.);
- a.uv+=fract(mod(anchor,13.)/13.);
- b.uv+=fract(turn*mod(anchor,360.)/72.);
-}
-vec4 scanFootprint(Footprint f,int layer){
- return textureGrad(photoGround,vec3(f.uv,float(layer)),f.dx,f.dy);
-}
-vec3 macroLayer(Footprint f,int layer){return scanFootprint(f,layer).rgb;}
-`;
 export const photoGLSL = `
 uniform highp sampler2DArray photoResponse;
-${footprintGLSL}
 ${surveyGLSL}
+vec4 slopeScan(vec2 p,vec2 dx,vec2 dy){
+ return textureGrad(photoResponse,vec3(p*.20,21.),dx*.20,dy*.20)-vec4(.5,.5,.753,.753);
+}
 #if LOW_TERRAIN == 1
 ${islandGLSL}
 #endif

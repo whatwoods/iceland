@@ -322,8 +322,9 @@ void main(){
  vec4 grit=texture(photoGround,vec3(gritUV,2.));
  float r=dot(at,at)*(.62+.87*grit.g);
  float gritBed=smoothstep(.39,.63,grit.a)*(1.-smoothstep(.19,.89,r))*(1.-winter);
- float contact=.40*(1.-smoothstep(.12,.52,r))+.30*(1.-smoothstep(.10,1.,r));
- gl_FragColor=vec4(.32*grit.rgb*gritBed,strength*max(.74*gritBed,(1.-.27*winter)*contact));
+ // 遮蔽只削弱原地表的光，不把未受光的碎石贴图叠到暗砂上。
+ float contact=.54*(1.-smoothstep(.12,.48,r))+.23*(1.-smoothstep(.10,.91,r));
+ gl_FragColor=vec4(0.,0.,0.,strength*((1.-.27*winter)*contact+.16*gritBed));
 }`,
   }), capacity*2);
   dark.count = 0;
