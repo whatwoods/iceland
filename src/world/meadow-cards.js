@@ -652,6 +652,11 @@ void main(){
  c+=vec3(.34,.22,.10)*edge*(through+.33*lowSun*detail+.12*away*grazing*light.x)*(1.-winter);
  vec3 lampBase=c;moonDiffuse=.55;
  c=illuminate(c,diffuse,light.y);
+ // 低阳光下枯叶和透光会叠出橙红，只把多出来的红移向暖黄。
+ if(kind<3||kind==7){
+   float amber=max(0.,c.r-c.g*1.08)*gold*detail*(1.-winter);
+   c+=vec3(-.63,.24,.10)*amber;
+ }
  if(winter>.5)c=mix(c,snowLight(lampBase,c,bedN,light.y,1.),max(frost,.65));
  // 草只到两百米，清朗天气近处不必计算远空和体积光。
  if(mist>.00014||groundMist>.0001||range>35.){
