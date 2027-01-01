@@ -467,6 +467,11 @@ void main(){
    dry=-1.;
  }
  if(cover.x==8.&&cover.y==0.)turf=mix(vec3(.30,.305,.19),vec3(.595,.548,.337),1.-float(moss))*(.85+.3*seed);
+ // 平地草穗按草丛分片成熟，根部和坡地仍沿用草床色。
+ if(!yard&&kind<3.){
+   float ripe=(.43+.57*smoothstep(.30,.70,colony))*(1.-smoothstep(.006,.04,dot(bed.xy,bed.xy)));
+   turf*=1.+ripe*(uv.y*vec3(.41,.105,-.065)-.047);
+ }
  float height=length(instanceMatrix[1].xyz);
  // 周围同一片根丛一齐拔高，夹着低伏的旧叶。
  float hummock=sin(xy.x*1.77+xy.y*.87)*sin(xy.y*2.18-xy.x*.71);

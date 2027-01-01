@@ -1,4 +1,6 @@
 import { lavaZones } from './projection.js';
+// 贴地苔垫和扫描岩顶共用灰绿色，低太阳下仍留一点冷色。
+export const mossTint = 'vec3(.81,.88,.99)';
 const inEllipse = (x, y, cx, cy, rx, ry) => Math.hypot((x - cx) / rx, (y - cy) / ry);
 const fade = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const { west, fields, towns } = lavaZones;

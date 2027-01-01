@@ -588,7 +588,7 @@ vec3 skyColor(vec3 v){return skyColor(v,1.);}
 vec3 haze(vec3 color,vec3 v,float dist,float alt){
  float t=airPath(dist,alt,mist,cloud);
  // 分子散射在蓝通道里衰减更快，雾浓时三个通道都收敛到天边。
- float shift=t*min(.31,dist*.000017);
+ float shift=min(1.-t,t*min(.31,dist*.000017));
  airTransmit=vec3(t+shift,t,t-shift);
  vec3 air=horizonColor(v);
  // 雪地以蓝色天光区分阴面，直射最强的雪脊保留暖白。

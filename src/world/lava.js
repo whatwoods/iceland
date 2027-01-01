@@ -13,7 +13,7 @@ import { inParking } from './reynis-parking.js';
 import { houses } from './settlement-data.js';
 import { onTrail } from './wild-trails.js';
 import { raced } from './rocks.js';
-import { mossyLavaAt, nearLava } from './volcanic-ground.js';
+import { mossyLavaAt, nearLava, mossTint } from './volcanic-ground.js';
 import { westLava } from './projection.js';
 import { inRift } from './rift.js';
 import { inLagoon, nearLagoon } from './lagoon.js';
@@ -341,7 +341,7 @@ void main(){
    ${groundDiscard}
   #endif
  #endif
- vec3 moss=mix(vec3(.502,.510,.345),vec3(.361,.384,.204),wetness);
+ vec3 moss=${mossTint}*mix(vec3(.502,.510,.345),vec3(.361,.384,.204),wetness);
  moss*=mix(.73,.97,trait.y)*(.53+.84*albedo+.46*nap+.18*(fibre-.5));
  moss*=mix(vec3(.80,.94,1.11),vec3(.97,.96,.87),cloud)*(1.-.20*smoothstep(19.,82.,dist));
  vec3 rock=vec3(.239,.228,.204)*max(.23,.29+1.49*albedo+.66*nap+.38*fibre);
