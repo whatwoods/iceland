@@ -113,12 +113,8 @@ export class FineRelief {
   slot(key) {
     return ((key % 1024) % fineSlots) + (Math.floor(key / 1024) % fineSlots) * fineSlots;
   }
-  upload(layer = fineLayer) {
-    const map = this.geo.mapTexture;
-    if (!map) return;
-    // 整张表还没上过显卡时不能只传一层，否则地类和海岸那几层永远是空的。
-    if (this.uploaded) map.addLayerUpdate(layer);
-    map.needsUpdate = true;
+  uploadSlot(slot) {
+    this.copy?.(fineLayer, (slot % fineSlots) * CELLS, Math.floor(slot / fineSlots) * CELLS, CELLS, CELLS);
   }
   row(slot, j) {
     return ((Math.floor(slot / fineSlots) * CELLS + j) * this.wide) + (slot % fineSlots) * CELLS;
@@ -126,7 +122,7 @@ export class FineRelief {
   clear(slot) {
     this.slots[slot] = -1;
     for (let j = 0; j < CELLS; j++) this.codes.fill(128, this.row(slot, j), this.row(slot, j) + CELLS);
-    this.upload();
+    this.uploadSlot(slot);
   }
   pump() {
     while (this.busy < 2 && this.queue.length) {
@@ -168,7 +164,7 @@ export class FineRelief {
       for (let j = 0; j < CELLS; j++) this.codes.set(buffer.codes.subarray(j * CELLS, (j + 1) * CELLS), this.row(slot, j));
       this.slots[slot] = key;
       this.installed++;
-      this.upload();
+      this.uploadSlot(slot);
       if (Math.max(Math.abs(tx - this.tx), Math.abs(ty - this.ty)) <= 1) this.geo.version++;
     } finally {
       this.buffers.push(buffer);

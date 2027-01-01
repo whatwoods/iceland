@@ -448,9 +448,19 @@ function groundMesh(geometry, material, select, capacity = 7) {
   return mesh;
 }
 
-export function landscape(scene, geo, ground, climate, geometry, multiDraw = true) {
+export function landscape(scene, geo, ground, climate, geometry, multiDraw = true, renderer) {
   const maps = new T.DataArrayTexture(geo.mapLayers, geo.w, geo.h, placeLayer + 1);
   geo.mapTexture = maps;
+  // 只在完整图集已经上卡后补矩形。源纹理只作 CPU 视图，不创建第二份显存。
+  const source = new T.DataTexture(null, geo.w, geo.h, T.RedFormat);
+  const region = new T.Box2(), dest = new T.Vector3();
+  geo.fine.copy = (layer, x, y, width, height) => {
+    if (!geo.fine.uploaded) return;
+    source.image.data = layer === placeLayer ? geo.fine.places : geo.fine.codes;
+    region.min.set(x,y);
+    region.max.set(x+width,y+height);
+    renderer.copyTextureToTexture(source, maps, region, dest.set(x,y,layer));
+  };
   maps.onUpdate = () => { geo.fine.uploaded = true; };
   maps.format = T.RedFormat;
   // 水道图连续取样，其余地图记录仍由 texelFetch 按格读取。

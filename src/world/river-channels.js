@@ -128,7 +128,7 @@ export function riverChannels(geo) {
       south=y0;
       origin.set(cx,cy);
       if (origin.isVector3) origin.z = dryRadius(cx,cy,next);
-      geo.fine.upload();
+      geo.fine.copy?.(fineLayer, left, bottom, width, height);
     }
     function* strip(x1, y1, x2, y2) {
       const xMin=Math.floor((x0+x1*step)/block)-1, xMax=Math.floor((x0+x2*step)/block)+1;

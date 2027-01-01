@@ -235,7 +235,7 @@ async function startGame() {
   const markCars = roadCars(env.u);
   const sceneryLevel = env.u.sceneryLevel = { value: profiles[profile].detail };
   Object.assign(env.u, { roadMirror: { value: null }, roadMatrix: { value: new T.Matrix4() }, roadPlane: { value: new T.Vector4(0, 1, 0, 0) }, roadMirrorOn: { value: 0 } });
-  const land = landscape(scene, geo, ground, env, terrainGeometry, renderer.extensions.has('WEBGL_multi_draw')),
+  const land = landscape(scene, geo, ground, env, terrainGeometry, renderer.extensions.has('WEBGL_multi_draw'), renderer),
     road = pavement(scene, ground, jobs, env);
   // 车身和街景先写深度，被它们挡住的路面无需计算车辙和倒影。地形在第 8 层。
   road.mesh.renderOrder = 7;
@@ -1113,6 +1113,18 @@ async function startGame() {
     if (geometry.hasAttribute('lavaTrait') && material.defines.FADE && !material.defines.FLEECE)
       warmMeshes.set(material, geometry);
   });
+  // 涉水口离开视野后可能直接切回干路。三种程序共用同一批道路顶点。
+  function prepareRoad(draw) {
+    const mesh = road.mesh, material = mesh.material;
+    for (const [noFord, dry] of [[false, false], [true, false], [true, true]]) {
+      material.defines.WINTER_ROAD = env.u.winter.value > .5;
+      material.defines.NO_FORD = noFord;
+      material.defines.DRY_ROAD = dry;
+      material.needsUpdate = true;
+      if (draw) renderer.renderBufferDirect(camera, scene, mesh.geometry, material, mesh, null);
+      else renderer.compile(mesh, camera, scene);
+    }
+  }
   function prepareWorld(root) {
     const previous = renderer.getRenderTarget();
     renderer.setRenderTarget(post.target);
@@ -1128,6 +1140,18 @@ async function startGame() {
           const sample = new T.InstancedMesh(geometry, material, 1);
           sample.frustumCulled = false;
           warm.add(sample);
+        }
+        if (profile === 'high') {
+          const tree = scenery.root.children.find(m => m.geometry?.hasAttribute('treeSurface'));
+          for (const mesh of [tree, ...animals]) {
+            const sample = new T.InstancedMesh(mesh.geometry, mesh === tree ? mesh.customDepthMaterial : mesh.material, 1);
+            sample.instanceColor = new T.InstancedBufferAttribute(new Float32Array(3), 3);
+            sample.frustumCulled = false;
+            warm.add(sample);
+          }
+          // 借主场景实际裁出的批次预热，后续正常绘制会按天气和河心重新选程序。
+          warm.children.push(road.mesh);
+          warm.onAfterRender = () => prepareRoad(true);
         }
         renderer.render(warm, camera);
         for (const mesh of warm.children) if (mesh.isInstancedMesh) mesh.dispose();
@@ -1927,7 +1951,7 @@ async function startGame() {
     gpu.trace?.('stream');
     // 长帧后不把积压一次补完，给最后一段不可拆开的生成工作留余量。
     jobs.run(Math.min(1.6, travelBudget(car.speed, dt)));
-    gpu.trace?.('jobs', jobs.totals);
+    gpu.trace?.('jobs', jobs.totals, geo);
     generateMs = performance.now() - generationStart;
     // 加速验收时限制跨瓦片的积压，画面里的常驻生成任务不能挡住赛事时钟。
     const streamingRace = game.race && playRate > 1 && geo.pending.size > 9;
@@ -2256,7 +2280,13 @@ async function startGame() {
   });
 
   // 让当前档着色器的编译和地块的生成重叠。
-  if (profile !== 'high') {
+  const animals = profile === 'high' ? ['sheep','horse'].map(life.animals.warm) : [];
+  if (profile === 'high') {
+    renderer.setRenderTarget(post.target);
+    prepareRoad(false);
+    for (const mesh of animals) renderer.compile(mesh, camera, scene);
+    renderer.setRenderTarget(null);
+  } else {
     renderer.setRenderTarget(post.target);
     if (profile === 'mid' || requested === 'auto') renderer.compile(scene, camera);
     else for (const root of [land.mesh, road.mesh, car.body]) renderer.compile(root, camera, scene);
