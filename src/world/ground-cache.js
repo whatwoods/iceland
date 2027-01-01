@@ -235,9 +235,10 @@ Soil cachedSoil(int level,vec2 meters){
  vec2 uv=soilAddress(level,origin,meters);
  return Soil(texture(soilCache,uv),texture(soilCache,uv+vec2(1./3.,0.)),texture(soilCache,uv+vec2(2./3.,0.)));
 }
-Soil soilAt(vec2 p,vec3 N,vec2 meters){
+Soil soilAt(vec2 p,vec3 N,vec2 meters,float dist){
  vec2 delta=abs(p-center);
- float r=max(delta.x,delta.y);
+ // 高空俯视时细环也远离相机，避免草冠色在画面中心铺成整块。
+ float r=max(max(delta.x,delta.y),min(452.,.25*dist));
  int i=r<67.?0:r<452.?1:r<2900.?2:r<6500.?3:4;
  // 传送后先让已填好的外环覆盖中心，内环到齐再渐入。
  i=max(i,firstSoil);

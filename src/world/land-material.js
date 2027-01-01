@@ -183,7 +183,7 @@ void main(){
 #endif
  vec2 uvLocal=vec2(local.x,-local.z);
  vec2 du=dFdx(uvLocal)*.29,dv=dFdy(uvLocal)*.29;
- Soil soil=soilAt(xy,n,uvLocal);
+ Soil soil=soilAt(xy,n,uvLocal,dist);
  float slope=1.-n.y;
  vec4 macro=vec4(.5),middle=vec4(.5),stones=vec4(.5),clods=vec4(.5);
  float coast=380.,port=0.,calm=0.,dryTown=0.,fringe=380.,sea=0.,surfZone=0.;
@@ -397,7 +397,9 @@ void main(){
      float blades=dot(lawn,vec3(.25,.63,.12));
      yard*=1.+clamp(2.6*(blades-.34),-.29,.36)*(1.-mapped.g-mapped.b)*(1.-smoothstep(48.,100.,dist));
    }
-   col=mix(col,yard,bare*urban);
+   // 远处的草坪和未标注庭院回到影像地块色，保留测绘的硬地和步道。
+   float hard=mapped.g+mapped.b;
+   col=mix(col,yard,bare*urban*mix(1.,hard,smoothstep(65.,520.,dist)));
    pressTownSnow(col,snowCover,mapped,1.,clods.r,dist);
  }
  col*=mix(vec3(1.),canopyShade(sun.y,cloud),plant*bare*(1.-urban));
