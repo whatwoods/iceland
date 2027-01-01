@@ -102,6 +102,16 @@ vec3 channelBank(vec3 ground,float d,float slope,vec2 p,float dist,float visibil
  vec2 grad=vec2(dFdx(d),dFdy(d))*mat2(dy.y,-dx.y,-dy.x,dx.x);
  grad/=max(.00001,length(grad));
  float off=max(0.,d);
+ vec3 bank=ground;
+ if(dist>350.){
+   vec2 shoal=textureGrad(field,p*.003+fract(origin*.003),dx*.003,dy*.003).ra;
+   float dry=smoothstep(0.,15.+14.*(shoal.x-.5),off);
+   vec3 gravel=mix(vec3(.126,.132,.125),vec3(.253,.245,.207),dry);
+   float floorWeight=(1.-smoothstep(.008,.026,slope))*(1.-smoothstep(2500.,4600.,dist));
+   bank=mix(ground,illuminate(gravel*(.66+.68*shoal.y),.32+.62*max(0.,sun.y),visibility),
+              floorWeight*(1.-snow)*(1.-dry)*.81);
+   if(dist>=950.)return bank;
+ }
  // 用地形法线沿垂岸方向估计短距离高差，不在每个砾石像素重新解码整套高程。
  float rise=abs(dot(grad,vec2(landNormal.x,-landNormal.z)))*off/max(.1,landNormal.y);
  float valleyFloor=(1.-smoothstep(.003,.026,slope))*(1.-smoothstep(.72,2.8,rise));
@@ -128,7 +138,7 @@ vec3 channelBank(vec3 ground,float d,float slope,vec2 p,float dist,float visibil
  leaf*=.66+.92*textureGrad(photoGround,vec3(p*.29+fract(origin*.29),3.),dx*.29,dy*.29).g;
  vec3 c=illuminate(mix(stone,leaf,grass),.31+.62*max(0.,sun.y),visibility);
  c=mix(c,horizonColor(vec3(0.,.04,1.)),.095*wet);
- return mix(ground,c,valleyFloor*(1.-snow)*(1.-smoothstep(20.,33.,off))*(1.-smoothstep(350.,950.,dist)));
+ return mix(mix(ground,c,valleyFloor*(1.-snow)*(1.-smoothstep(20.,33.,off))),bank,smoothstep(350.,950.,dist));
 }
 // 沿岸的方向，归成十六个：逐点变的方向去转几十万米的坐标，图案会被拧成漩涡。
 vec2 shoreRun(vec2 xy){vec2 d=swellDirection(xy);float a=floor(atan(d.y,d.x)*2.5464791+.5)*.39269908;return vec2(-sin(a),cos(a));}
@@ -188,7 +198,7 @@ bool offshorePixel(vec3 V,float dist,out vec4 result){
 }
 #endif
 /** 任何天然水面的颜色。under 是水底已经打好光的颜色（岸边用）；foamy 传入浪花覆盖率。 */
-vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,float foamy,float bubbles,vec2 lean,vec4 macro){
+vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,float foamy,float bubbles,vec2 lean,vec4 macro,float valley){
  vec2 p=vec2(local.x,-local.z),anchor=origin-vec2(500000.,400000.),dx=dFdx(p),dy=dFdy(p);
  float px=max(length(dx),length(dy));
  vec2 glacierAt=w.inland<=0.?vec2(0.):vec2(${disc(lagoon)},max(${milky.join(',')}));
@@ -343,12 +353,34 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
 #endif
  // 低岸遮一部分天。掠射时迎着视线的浪坡还能照见天光，横越风带时水色随之变化。
  // 先处理天空底色，避免西角湾和倒影图的半透明边缘被二次压黑。
- float shore=lost*level*(.69+.31*daylight)*(1.-smoothstep(.017,.092,V.y+min(.041,.18*(R.y-V.y))));
+ float shore=(1.-valley)*lost*level*(.69+.31*daylight)*(1.-smoothstep(.017,.092,V.y+min(.041,.18*(R.y-V.y))));
  env*=1.-vec3(.51,.43,.43)*shore;
 #if LOW_TERRAIN != 1
  env=shoreMirror(env,V,tilt,rough,dist,level);
 #endif
- float cosine=max(.02,mix(V.y,dot(V,wn),.72)),F=waterFresnel(cosine,rough);
+ float cosine=max(.02,mix(V.y,dot(V,wn),.72)),facetRough=rough;
+ float pathWeight=1.,whiteWater=0.;
+ if(valley>0.&&w.sea<.01){
+   // 用反射方向和浪坡的角宽估计可见天空，平面倒影已覆盖的部分不再遮挡。
+   vec2 ray=vec2(R.x,-R.z);
+   float rise=max((baseHeight((xy+ray*175.-gridOrigin)/200.)-altitude)/175.,
+                  (baseHeight((xy+ray*580.-gridOrigin)/200.)-altitude)/580.);
+   float spread=.035+1.35*sqrt(rough);
+   float sky=smoothstep(-spread,spread,R.y-rise);
+   float depth=smoothstep(.08,.72,w.shallow);
+   vec2 broken=textureLod(field,xy*.004,2.).ra;
+   // 深槽的长波和浅滩的碎浪改变迎光坡度。按世界坐标分布，远景不随帧跳动。
+   float riffles=smoothstep(.37,.63,broken.y*.65+macro.a*.35);
+   float rapid=smoothstep(.006,.085,w.steep);
+   float chop=(.25+.75*rapid)*(1.-.72*depth);
+   float facet=riffles*(.065+.21*depth+.11*rapid);
+   cosine+=valley*(facet-.045);
+   facetRough*=mix(1.,.24+chop+.94*riffles,valley);
+   pathWeight=mix(1.,sky*(1.-.84*riffles),valley);
+   env=mix(env,body,valley*(1.-sky)*(1.-reflectedShare));
+   whiteWater=valley*chop*smoothstep(.36,.76,broken.x)*(.26+.52*riffles);
+ }
+ float F=waterFresnel(clamp(cosine,.02,1.),facetRough);
  // 浑水流急，水面碎，朝着人的小坡面多，映天的少。
  F*=1.-.35*w.silt-.45*turbid;env=mix(env,dot(env,vec3(.27,.61,.12))*vec3(1.03,1.,.92),.8*turbid);
  vec3 c=sqrt(mix(squared(body),squared(env),F));
@@ -360,7 +392,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  // 太阳低的时候，太阳周围那团亮天也映在水上，铺成比日光本身宽得多的一片暖色。
  float path=sunGlitter(V,sun,tilt,rough);
  if(gold>.01)path+=(1.-ocean)*.34*gold*sunGlitter(V,sun,tilt*.6,rough+.035);
- c+=glitterTone()*visibility*path*(1.-reflectedShare);
+ c+=glitterTone()*visibility*path*pathWeight*(1.-reflectedShare);
  if(daylight<.6&&moon.w>.01)c+=vec3(.62,.72,.88)*moon.w*(1.-daylight)*(1.-cloud*.9)*.55*sunGlitter(V,moon.xyz,tilt,rough);
 
  // 白水：外海白帽按风速的覆盖率（Monahan 1980），河里看坡降，岸边是一线细沫。
@@ -381,7 +413,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
    amount=max(amount,river*smoothstep(.24,.58,river)*clamp(smoothstep(.60-.26*rapid,.98-.22*rapid,.62*streak+.38*waves.crest)*(.12*shallows+.88*rapid)+rim*streak,0.,mix(.95,.42,smoothstep(1.,6.,px))));
  }
 #endif
- if(amount>.015){
+ if(amount>.015||whiteWater>.015){
    // 泡沫在海里沿岸拉长，在河里沿流向拉长。
    vec2 run=open>.01?shoreRun(xy):w.flow;
    mat2 F=mat2(run.x*.72,-run.y,run.y*.72,run.x);
@@ -391,9 +423,10 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
    // 小于一个像素的泡沫网眼直接按面积混色，避免低分辨率下门槛图反复开关。
    lace=mix(lace,amount*.92,smoothstep(.035,.32,px));
 #else
-   lace=mix(lace,amount,.55*streamMix);
+   // 岸边的薄沫窄于远处一个像素，按覆盖率消退。
+   lace=mix(lace,amount*(1.-.81*valley),max(valley,.55*streamMix));
 #endif
-   c=mix(c,foamLight(grain,visibility),min(1.,lace));
+   c=mix(c,foamLight(grain,visibility),min(1.,max(lace,whiteWater)));
  }
 #if LOW_TERRAIN != 1
  if(w.sea>.01&&dist>65.){
