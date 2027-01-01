@@ -23,6 +23,23 @@ const graphics = {
   CanvasTexture:T.CanvasTexture, LinearFilter:T.LinearFilter,
 };
 
+// Toy 只收 ES2017 普通脚本，工厂挂在自己的 script 元素上，离开后没有全局引用。
+function loadScript(url) {
+  return new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src=url;
+    script.onload=()=>{
+      script.remove();
+      resolve(script.createPlace);
+    };
+    script.onerror=()=>{
+      script.remove();
+      reject(Error('地点脚本加载失败 '+url));
+    };
+    document.head.append(script);
+  });
+}
+
 // geoMaps 第五层左上 1024² 给远山高程，右边空位按地点复用。CPU 同样双线性读取。
 async function readMap(geo,url,current) {
   const image = new Image();
@@ -65,10 +82,10 @@ export function localPlaces(scene, ground, uniforms) {
     const current=()=>id===request;
     geo.pending.add(id);
     try {
-      const module=await import(/* @vite-ignore */ url);
+      const create=await loadScript(url);
       if (!current())return;
       const data=url===air ? files['./keflavik.png'] : url===ice ? files['./ice-bed.png'] : tiles;
-      const place=await module.default({...context,readMap:src=>readMap(geo,src,current)},data);
+      const place=await create({...context,readMap:src=>readMap(geo,src,current)},data);
       if(!current())return;
       active=geo.localPlace=place;
       place.install();

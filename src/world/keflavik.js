@@ -1,3 +1,5 @@
+(() => {
+'use strict';
 // 每条轴线从较小的跑道号指向另一端，坐标为 ISN93 米。
 const axes = [[323432.94,389600.32,323610.68,392650.95], [321143.88,392024,324202.55,391848.36]];
 const socks = [[323577,389961],[322719,392054],[321530,392129],[323640,391074]];
@@ -42,7 +44,7 @@ function equipment(SiteMesh, ground) {
   return mesh.geometry();
 }
 
-export default async function({T, SiteMesh, scene, ground, uniforms, lighting, readMap, surface}, url) {
+document.currentScript.createPlace = async function({T, SiteMesh, scene, ground, uniforms, lighting, readMap, surface}, url) {
   const geo=ground.geo, sample=await readMap(url);
   const depth=(x,y)=>sample((x-320400)*.4,(y-389200)*.4)/16-8;
   let mesh, version, revision;
@@ -105,4 +107,5 @@ export default async function({T, SiteMesh, scene, ground, uniforms, lighting, r
       }
     }
   };
-}
+};
+})();

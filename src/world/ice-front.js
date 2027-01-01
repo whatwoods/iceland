@@ -1,3 +1,5 @@
+(() => {
+'use strict';
 // OSM 798963168 是湖和冰川共同的边，u 轴沿冰崖向东北，v 朝湖心。
 // 两侧接回 1013218017 和 1019483167。单位米，相对 (632800,403200)。
 const edge = [[-2250,-460],[-1775,-29],[-1575,162],[-1464,-74],[-1391,-258],[-1187,-245],
@@ -97,7 +99,7 @@ void main(){
   gl_FragColor=vec4(emitColor(haze(lit,normalize(v),length(v),p.y)),1.);
 }`;
 
-export default async function({T,scene,ground,uniforms,lighting,noise,readMap},url) {
+document.currentScript.createPlace = async function({T,scene,ground,uniforms,lighting,noise,readMap},url) {
   const geo=ground.geo;
   const {geometry,surface}=await geo.jobs.add(tongue(T,geo,noise),1,'calving');
   const mask=await readMap(url);
@@ -135,4 +137,5 @@ export default async function({T,scene,ground,uniforms,lighting,noise,readMap},u
       mesh.material.dispose();
     }
   };
-}
+};
+})();

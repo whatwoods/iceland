@@ -1,3 +1,5 @@
+(() => {
+'use strict';
 // 田界按整米保存在 32 km 分区中。只在相邻分区变动时取新文件。
 function* decode(buffer, tile, rows) {
   const view = new DataView(buffer), cx=400000+32000*(tile%5), cy=336000+32000*Math.floor(tile/5);
@@ -66,7 +68,7 @@ function chart(T,size,step) {
   };
 }
 
-export default function({T,ground,uniforms,houses,raced}, urls) {
+document.currentScript.createPlace = function({T,ground,uniforms,houses,raced}, urls) {
   const geo=ground.geo, tiles=new Map();
   const near=chart(T,1024,1.5), far=chart(T,1536,12);
   let live=true, dirty=false, last='';
@@ -139,4 +141,5 @@ export default function({T,ground,uniforms,houses,raced}, urls) {
       uniforms.hayOrigin.value.set(0,0);
     }
   };
-}
+};
+})();
