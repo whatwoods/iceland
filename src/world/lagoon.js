@@ -8,6 +8,9 @@ import { bank, bankPoint, centre, lagoonInset, margin, mx, my, scallop, turns } 
 
 export const inLagoon = (x, y, r) => Math.abs(x - mx) < 220 && Math.abs(y - my) < 200 && lagoonInset(x, y) > -r;
 
+// 观景岸留出站位和向湖心望去的视线。
+const lookout = (x, y, r) => (x - 330582.2) ** 2 + (y - 379673.5) ** 2 < (4 + r) ** 2;
+
 // [自湖心的方向, 离岸距离, 长, 宽, 层数]。西南岸那组在常用机位里看得见。
 const huts = [[-2.36, 13, 34, 11, 2], [-2.93, 11, 18, 9, 1], [-2.04, 17, 14, 8, 1], [2.55, 16, 20, 9, 1]];
 
@@ -28,6 +31,7 @@ function* layout(ground) {
     const rise = Math.min(1, Math.max(0, (out - 8) / 45));
     const swell = .5 + .5 * Math.sin(x * .061 + 2 * Math.sin(y * .043)) * Math.sin(y * .074);
     const size = (1.4 + 3.4 * noise(i, 93) ** 2) * (.4 + .6 * Math.min(1, out / 30));
+    if (lookout(x, y, size)) continue;
     const tall = .7 + size * (.45 + 1.9 * rise * (.3 + swell) * noise(i, 94));
     const q = ground.roads.nearest(x, y, 24, hit);
     if (q && q.d - q.s.half < size + 5) continue;
@@ -327,6 +331,7 @@ void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.x
       const d = -1.10 + (noise(i, 72) ** 1.27) * 8;
       const s = noise(i, 71) * turns, [x, y] = bankPoint(s, d + scallop(s));
       const r = .15 + .92 * noise(i, 75) ** 2.6, kind = r < .48 ? 2 : i % 2;
+      if (lookout(x, y, r)) continue;
       const up = Math.min(.61, .67 - .058 * d);
       bins[kind].push([x, y, Math.max(0, up) + r * .07, r, r * (.5 + .54 * noise(i, 81)), r * (.7 + .6 * noise(i, 82)), i]);
       if (i % 384 === 0) yield;
