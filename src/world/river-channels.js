@@ -122,6 +122,8 @@ export function riverChannels(geo) {
       geo.fine.upload();
     }
     function* strip(x1, y1, x2, y2) {
+      const xMin=Math.floor((x0+x1*step)/block)-1, xMax=Math.floor((x0+x2*step)/block)+1;
+      const yMin=Math.floor((y0+y1*step)/block)-1, yMax=Math.floor((y0+y2*step)/block)+1;
       leftEdge=x1;
       rightEdge=x2;
       lower=y1;
@@ -138,8 +140,8 @@ export function riverChannels(geo) {
         }
       }
       // 线段从 3 km 格内起笔，跨格延伸不到一个格。
-      for (let j = Math.floor((y0+y1*step)/block)-1; j <= Math.floor((y0+y2*step)/block)+1; j++)
-        for (let i = Math.floor((x0+x1*step)/block)-1; i <= Math.floor((x0+x2*step)/block)+1; i++) {
+      for (let j=yMin; j<=yMax; j++)
+        for (let i=xMin; i<=xMax; i++) {
           const range = ranges.get(i+j*1024);
           if (!range) continue;
           paths.seek(range[0]);
