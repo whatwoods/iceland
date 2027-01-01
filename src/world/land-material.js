@@ -393,6 +393,37 @@ void main(){
    col*=1.+hillside*clamp(1.16*pocket+1.56*grain+.64*cut-.15*seam+.81*grit,-.39,.51);
    vec2 perturb=vec2(grain+cut,pocket+grit)*(.83+.59*ledge);
    n=normalize(n+vec3(-perturb.x,0.,perturb.y)*hillside*(1.-smoothstep(3400.,7000.,dist)));
+   if(dist<112.){
+     // 50 米是两组扫描的共同周期。整米原点先取整余数，避免浮点重排丢掉厘米级细节。
+     vec3 p=vec3(uvLocal+vec2(ivec2(origin)%50),-altitude);
+     // 三个投影面的切线方向不同，先将法线扰动转回世界空间再混合。
+#if LOW_TERRAIN == 1
+     w.y=1.;
+#endif
+     vec2 tiltTop;
+     vec3 surface=slopeScan(p.xy,px,py,tiltTop)*w.y;
+     vec3 bump=vec3(tiltTop.x,0.,-tiltTop.y)*w.y;
+#if LOW_TERRAIN != 1
+     if(w.x>.01){
+       vec2 t;
+       surface+=slopeScan(p.yz,vec2(px.y,-dh.x),vec2(py.y,-dh.y),t)*w.x;
+       bump+=vec3(0.,-t.y,-t.x)*w.x;
+     }
+     if(w.z>.01){
+       vec2 t;
+       surface+=slopeScan(p.xz,vec2(px.x,-dh.x),vec2(py.x,-dh.y),t)*w.z;
+       bump+=vec3(t.x,-t.y,0.)*w.z;
+     }
+#endif
+     float nearSlope=hillside*(1.-smoothstep(24.,112.,dist));
+     float pad=smoothstep(-.17,.16,surface.y+.52*surface.x+.50*cut+.32*grain+.13*plant-.13*ledge);
+     vec3 earth=mix(vec3(.287,.235,.181),vec3(.251,.246,.227),smoothstep(-.09,.12,surface.z));
+     vec3 turf=mix(col,vec3(.338,.359,.215),.43*(1.-cliff));
+     vec3 cover=mix(earth,turf,.19+.81*pad);
+     float detail=mix(2.55*surface.z,1.83*surface.x+.60*surface.y,pad);
+     col=mix(col,cover*(1.+clamp(detail,-.61,.72)),nearSlope);
+     n=normalize(n+nearSlope*bump*(.67+.85*pad));
+   }
  }
  // 剪裁环负责地貌分布，采样足迹内的石屑与草根仍由扫描图提供。
 #if LOW_TERRAIN == 1

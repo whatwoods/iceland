@@ -82,6 +82,16 @@ export const photoGLSL = `
 uniform highp sampler2DArray photoResponse;
 ${footprintGLSL}
 ${surveyGLSL}
+// 苔垫的高度和亮度来自同一块扫描，细碎石用另一组方向和尺度。
+vec3 slopeScan(vec2 p,vec2 dx,vec2 dy,out vec2 tilt){
+ vec3 st=vec3(p*.16,16.);
+ vec4 pad=textureGrad(photoGround,st,dx*.16,dy*.16);
+ vec4 nap=textureGrad(photoResponse,st,dx*.16,dy*.16);
+ mat2 turn=mat2(.24,.18,-.18,.24);
+ vec4 chips=textureGrad(photoGround,vec3(turn*p,17.),turn*dx,turn*dy);
+ tilt=nap.rg-.5;
+ return vec3(pad.g-.42,pad.a-.75,dot(chips.rgb,vec3(.28,.58,.14))-.29+.45*(chips.a-.75));
+}
 #if LOW_TERRAIN == 1
 ${islandGLSL}
 #endif
