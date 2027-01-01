@@ -96,6 +96,25 @@ vec3 barGravel(float broad,vec4 grit,float stone,float off){
  float damp=(1.-smoothstep(.0,1.8+1.7*grit.a,off))*(1.-.48*barRise);
  return c*mix(vec3(1.),vec3(.72,.74,.76),damp);
 }
+// 湿卵石向冲积滩和草根过渡，沿水线保留不规则的干湿斑。
+vec3 channelBank(vec3 ground,float d,float fan,vec2 p,float dist,float visibility,float snow){
+ vec2 dx=dFdx(p),dy=dFdy(p);
+ vec2 beds=textureGrad(field,p*.008+fract(origin*.008),dx*.008,dy*.008).ra;
+ float chips=.33;
+ if(dist<300.){
+   vec3 stones=textureGrad(photoGround,vec3(p*.29+fract(origin*.29),17.),dx*.29,dy*.29).rgb;
+   chips=mix(dot(stones,vec3(.27,.61,.12)),chips,smoothstep(110.,300.,dist));
+ }
+ float spread=mix(2.2,17.,fan)*(.48+.95*beds.x);
+ float share=1.-smoothstep(.1,spread,d+3.1*(chips-.33)+1.6*(beds.y-.5));
+ share=max(share,smoothstep(.26,.88,fan+.41*(beds.y-.5)));
+ vec3 gravel=mix(vec3(.186,.19,.19),vec3(.343,.327,.308),smoothstep(.24,.75,beds.x));
+ gravel*=clamp(.06+3.35*chips,.44,1.92)*(.74+.26*smoothstep(0.,3.8,d));
+ float wet=1.-smoothstep(.0,1.6+1.4*beds.x,d);
+ vec3 stone=illuminate(gravel,.46+.45*sun.y,visibility);
+ stone=mix(stone,horizonColor(vec3(0.,.04,1.)),.115*wet);
+ return mix(ground,stone,share*(1.-snow));
+}
 // 沿岸的方向，归成十六个：逐点变的方向去转几十万米的坐标，图案会被拧成漩涡。
 vec2 shoreRun(vec2 xy){vec2 d=swellDirection(xy);float a=floor(atan(d.y,d.x)*2.5464791+.5)*.39269908;return vec2(-sin(a),cos(a));}
 vec3 squared(vec3 c){return c*c;}
@@ -252,6 +271,10 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
      a=mix(a,vec3(.31,.100,.092),w.inland*glacierAt.x);b=mix(b,vec3(.050),w.inland*glacierAt.x);
      a=mix(a,vec3(.43,.50,.78),w.inland*glacierAt.y);b=mix(b,vec3(.60),w.inland*glacierAt.y);
      a=mix(a,vec3(.95,.98,1.10),sqrt(w.silt));b=mix(b,vec3(1.60),w.silt);
+     // 冲积平原的冰川岩粉偏浅灰褐，河心比浅滩遮底。
+     float plain=river*w.silt*(1.-smoothstep(100.,160.,altitude));
+     a=mix(a,vec3(.69,.76,.92),plain);
+     b=mix(b,vec3(1.56,1.50,1.42),plain);
      // 瀑布上下游的浑水带土黄，和急流、水帘同色（rapidsWater 的底色）。
      turbid=w.inland*fallsSilt(xy);
      a=mix(a,vec3(.36,.45,1.10),turbid);
@@ -282,6 +305,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
          vec2 st=(p+tilt*depth*.46)*.24+fract(mod(anchor,100.)*.24);
          stone=mix(textureGrad(photoGround,vec3(st,2.),dx*.24,dy*.24).rgb*vec3(.76,.72,.61),stone,smoothstep(.12,.9,px));
        }
+       stone*=mix(vec3(1.),vec3(.61,.72,.74),river*(1.-w.silt));
        stone*=1.+(waves.crest-.5)*1.5*smoothstep(.02,.4,depth)*visibility*(1.-cloud)*(1.-smoothstep(.1,.6,px));
        bed=illuminate(stone,light,visibility);
      }else bed*=.86;

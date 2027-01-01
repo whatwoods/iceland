@@ -483,6 +483,8 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
   const uniforms = {
     ...climate.u,
     habitatOffset: {value: habitatStart-row},
+    riverNear: { value: geo.channels.near.origin },
+    riverFar: { value: geo.channels.far.origin },
     fineBraid: { value: false },
     patchPass: { value: false },
     patchVisible: { value: false },
@@ -630,6 +632,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
         }
         currentCover = cover;
       }
+      geo.channels.far.move(x, y);
       // 预览图阶段不生成河床。地表图集换好后复用其原始字节，一次填好，切换档位不再上传。
       const width = uniforms.photoResponse.value.image.width;
       uniforms.fineBraid.value = width > 32 && width < 512;

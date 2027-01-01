@@ -16,6 +16,7 @@ import { stokksnesGLSL } from './stokksnes.js';
 import { shoreGroundGLSL, surfGLSL } from './shore-ground.js';
 import { waterSurfaceGLSL } from './water-surface.js';
 import { waterShadeGLSL } from './water-shade.js';
+import { channelGLSL } from './river-channels.js';
 import { braidCoverGLSL } from './braids.js';
 import { harbourPortGLSL, townDryGLSL } from './harbours.js';
 import { volcanicGLSL } from './volcanic-ground.js';
@@ -143,6 +144,7 @@ bool underPatch(){
 }
 vec3 waterBed(float visibility){return illuminate(vec3(.17,.168,.162),.6,visibility);}
 ${braidCoverGLSL}
+${channelGLSL}
 ${readCacheGLSL}
 #ifdef FORD_PASS
 void main(){
@@ -194,6 +196,19 @@ void main(){
  float lagDist=distance(xy,vec2(637702.,397165.));
  float lagoonShore=1.-smoothstep(1600.,4800.,lagDist);
  float inland=soil.mask.r*(1.-smoothstep(.002,.048,slope));
+ float channel=channelEdge(xy);
+ bool mappedRiver=channel<251.5;
+ float bankEdge=(channel-80.)*.2;
+ // 两遍只按水线附近分流，原百米格露出的地面仍走普通陆地材质。
+ bool riverBed=mappedRiver&&bankEdge<clamp(.6*fwidth(bankEdge),2.,7.);
+ if(mappedRiver)inland=0.;
+#ifdef WATER_PASS
+ if(riverBed){
+   float aa=clamp(.6*fwidth(bankEdge),.22,7.);
+   if(abs(bankEdge)<4.)bankEdge+=bankRoughness(xy)*(1.-smoothstep(.7,2.,aa));
+   inland=1.-smoothstep(-aa,aa,bankEdge);
+ }
+#endif
  ${myvatn}
  float groundType=(soil.mask.a*255.-128.)/127.;
  float sandCover=max(0.,groundType),moss=max(0.,-groundType);
@@ -201,7 +216,7 @@ void main(){
  bool coastalPixel=altitude<26.&&(coastRange<134.||dist>1500.);
 #ifdef WATER_PASS
  // 远离岸线、河床和涉水口的格子不需要第二次求地表。
- if(!coastalPixel&&inland<=.015&&!nearFord)discard;
+ if(!coastalPixel&&inland<=.015&&!nearFord&&!riverBed)discard;
 #endif
  if(coastalPixel||inland>0.||sandCover>.01||winter>.01||soil.mask.g+soil.mask.b>0.){
    macro=texture(field,xy*.00039);
@@ -245,7 +260,7 @@ void main(){
  // 湖面本身不进倒影图，否则远处的水域格在倒影里是一个个方块。
  if(reflecting&&lakeOnly)discard;
  // 混合岸线只在水面通道着色一次，普通陆地程序不带河床、浪和反射。
- bool wetPixel=!reflecting&&(inland>.015||seaCover>.015);
+ bool wetPixel=!reflecting&&(inland>.015||seaCover>.015||riverBed);
 #ifdef WATER_PASS
  if(!wetPixel&&!nearFord)discard;
 #else
@@ -560,11 +575,15 @@ void main(){
  }
  if(portWater>0.)col=mix(col,waterBed(visibility),portWater);
  }
+ if(mappedRiver&&seaCover<.01&&inland<.999){
+   float fan=soil.mask.r*smoothstep(.12,.68,sandCover+.62*float(xy.y<408000.));
+   if(bankEdge<5.||fan>.13)col=channelBank(col,bankEdge,fan,uvLocal,dist,visibility,snowCover);
+ }
  float water=max(inland,seaCover);
 #ifdef WATER_PASS
 #if LOW_TERRAIN == 1
  // 远离主水道的湿岸没有可辨认的波面，按覆盖率分配天光。
- if(inland>.015&&inland<.15&&seaCover<=.015&&winter<.01){
+ if(!mappedRiver&&inland>.015&&inland<.15&&seaCover<=.015&&winter<.01){
    float film=iceLagoonFilm(inland,clods.a,max(lagoonShore,.78*volcanicProvinces(xy).x),V.y);
    col=mix(col,horizonColor(reflect(-V,n)),film*waterFresnel(V.y,.08));
  }else
@@ -582,21 +601,27 @@ void main(){
      w.grid=riverGrid(xy);
      vec2 bed;vec2 nature=riverNature(w.grid,bed,w.flow);float dirty=fallsSilt(xy);
      w.channel=nature.x;w.silt=inland*max(nature.y,dirty);bed.y=max(bed.y,dirty);
-     vec2 base=gridOrigin+floor((xy-gridOrigin)/100.)*100.;
-     ivec4 ids=classQuad(ivec2(floor((xy-gridOrigin)/100.)));
-     float wetShare=bed.x>.01?braidCover(xy,base,ids):0.;
-     bars=riverBars(w.grid,bed,xy,altitude,wetShare,pebbly.a,1.-dirty);
-     bankSlope=riverBank(w.grid,landNormal,terrainBend,pebbly.a,w.channel*(1.-dirty),wetShare,w.steep);
-     bars=max(bars,bankSlope);
-     if(bed.x>.01)w.shallow=mix(w.shallow,max(0.,wetShare-.485)*2.,w.channel);
-     if(waterEdge>-31.)w.shallow=min(w.shallow,max(0.,-waterEdge*.09));
+     if(mappedRiver){
+       w.channel=1.;w.silt=nature.y;
+       w.shallow=clamp(.06-bankEdge*.10,0.,1.);
+       w.steep=max(0.,dot(vec2(landNormal.x,-landNormal.z),w.flow));
+     }else{
+       vec2 base=gridOrigin+floor((xy-gridOrigin)/100.)*100.;
+       ivec4 ids=classQuad(ivec2(floor((xy-gridOrigin)/100.)));
+       float wetShare=bed.x>.01?braidCover(xy,base,ids):0.;
+       bars=riverBars(w.grid,bed,xy,altitude,wetShare,pebbly.a,1.-dirty);
+       bankSlope=riverBank(w.grid,landNormal,terrainBend,pebbly.a,w.channel*(1.-dirty),wetShare,w.steep);
+       bars=max(bars,bankSlope);
+       if(bed.x>.01)w.shallow=mix(w.shallow,max(0.,wetShare-.485)*2.,w.channel);
+       if(waterEdge>-31.)w.shallow=min(w.shallow,max(0.,-waterEdge*.09));
+     }
    }
    vec3 under=col;
    float shore=water+(stones.r-.5)*.033+(clods.a-.5)*.010;
    // 高地河谷里，百米水域格与砾坡相交时会留下直而发黑的窄边。
    // 借已有岸边卵石和浅水反光把石滩连到水底，支流沙洲仍按原掩模露出。
    float upland=inland>.02?volcanicProvinces(xy).x*(1.-winter):0.;
-   if(inland>.02&&!lakeOnly||bars>.01){
+   if(!mappedRiver&&(inland>.02&&!lakeOnly||bars>.01)){
      // 裸露的高地砾滩用大颗粒扫描，保留掠视时横向仍能分辨的石子。
      bool coarse=upland>.5&&bars>.01;
      float scale=coarse?.123:.51;
@@ -633,7 +658,7 @@ void main(){
      film=0.;
    }
 #endif
-   share=mix(film,1.,share);
+   share=mappedRiver&&seaCover<.01?inland:mix(film,1.,share);
    if(share>0.){
      bool rolling=w.sea>.01&&surfZone>0.&&fringe>-190.;
      vec2 lean=vec2(0.);float foam=0.,bubbles=0.,face=0.;

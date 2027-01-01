@@ -3,7 +3,8 @@ import { inFallsDry, inFallsRiver, skogaField } from './falls-ground.js';
 import { onHarpaQuay } from './harpa-quay.js';
 import { townDry, basinWater, portGrid } from './harbours.js';
 import { inStapiInlet } from './stapi-inlet.js';
-import { braidDepth } from './braids.js';
+import { riverChannels } from './river-channels.js';
+import { braidDepth, channelDepth } from './braids.js';
 import { inParking } from './reynis-parking.js';
 import { DataTexture, RedFormat, RedIntegerFormat, FloatType, UnsignedShortType, NearestFilter } from 'three';
 import { LocalRelief } from './local-relief.js';
@@ -89,6 +90,7 @@ export class Geography {
     this.heightScale = heightScale;
     this.verified = 0;
     this.fine = new FineRelief(this);
+    this.channels = riverChannels(this);
     this.base800 = new Float32Array((this.w * this.h) / 16);
     this.fallback = 0;
     this.focusX = this.focusY = 0;
@@ -311,6 +313,7 @@ export class Geography {
     this.port = portGrid(x,y);
     this.relief.stream(x, y);
     this.fine.stream(x, y);
+    this.channels.near.move(x, y);
     const tx = Math.floor(x / span),
       ty = Math.floor(y / span);
     if (this.tx === tx && this.ty === ty) return;
@@ -419,6 +422,8 @@ export class Geography {
       const d=this.relief.sample(x,y,260,1);
       if(d<120 && this.base(x,y)<1.2) return Math.min(1.65,Math.max(0,-.083*(d+.65)));
     }
+    const edge = this.channels.near.distance(x, y);
+    if (edge != null && this.cellType(x, y) !== 0) return channelDepth(edge);
     const u = (x - this.x) / 100,
       v = (y - this.y) / 100,
       i = Math.floor(u),
