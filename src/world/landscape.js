@@ -16,6 +16,9 @@ import { fillTownGround } from './meadow-ground.js';
 import { braidRows, packBraidEdge } from './braids.js';
 import { bedSize, bedStep, outerSize, outerStep, bedTextureWidth } from './ground.js';
 
+import { localPlaces } from './local-places.js';
+import { airfieldGLSL } from './airfield-ground.js';
+
 const sampling = `
 ${basinGLSL}
 ${apronGLSL}
@@ -24,6 +27,7 @@ uniform vec4 springBed;uniform vec2 springAxis;
 uniform highp usampler2D baseMap;
 uniform highp sampler2D detailMap,bedMap;
 uniform highp sampler2DArray geoMaps;
+${airfieldGLSL}
 float coastAt(ivec2 p){
  return texelFetch(geoMaps,ivec3(clamp(p,ivec2(0),textureSize(geoMaps,0).xy-1),2),0).r;
 }
@@ -116,7 +120,7 @@ float elevation(vec2 p){
   return h;
 }
 float terrain(vec2 p){
-  float h=elevation(p);
+  float h=elevation(p),bedrock=h;
   float c=classAt(p),amp=c<2.?0.:c==3.?.23:c==5.?.14:.065;
   h+=amp*(sin(dot(p,vec2(.31,.19)))*.4+sin(dot(p,vec2(.081,-.117)))*.6);
   if(c==6.||c==7.)h+=.24*smoothstep(0.,4.,apronEdge(p))*pow(.5+.5*sin(p.x*.74+sin(p.y*.49))*cos(p.y*.87+p.x*.13),3.);
@@ -125,6 +129,7 @@ float terrain(vec2 p){
     float ribs=sin(dot(p,vec2(-.21,.39))+.76*sin(p.x*.18));
     h+=.43*flow*ribs+.15*sin(dot(p,vec2(.71,-.49)));
   }
+  if(atAirport)h=mix(h,bedrock,smoothstep(-6.,0.,pavingDepth(p)));
   if(h<8.)h=mix(h,${waterline},basinWater(p));
   if(springBed.w>0.){
     vec2 delta=p-springBed.xy;
@@ -519,6 +524,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
     carXY: { value: new T.Vector2() },
     carDir: { value: new T.Vector2() },
   };
+  const places = localPlaces(scene,ground,uniforms);
   const bake = groundCache(uniforms, sampling);
   climate.soil = { soilCache: uniforms.soilCache, soilReady: uniforms.soilReady, soilCenter: uniforms.center };
   let dirty = false;
@@ -614,6 +620,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
       }
     },
     update(x, y, ox, oy, heading) {
+      places(x,y,ox,oy);
       const tier = climate.u.detailLevel.value;
       if (terrainMaterial.defines.LOW_TERRAIN !== +(tier < 2)) this.lowDetail(tier === 0);
       dirty = true;

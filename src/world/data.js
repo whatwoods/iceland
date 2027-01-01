@@ -448,6 +448,8 @@ export class Geography {
     return (((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b) - 127) * 3;
   }
   type(x, y) {
+    const local = this.localPlace?.type(x,y);
+    if (local !== undefined) return local;
     const cell = this.cellType(x, y);
     // 水域插值保留原百米格，只在草甸本身给车轮覆草。
     return cell === 1 && skogaField(x, y) ? 6 : cell;

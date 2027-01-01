@@ -103,7 +103,8 @@ export class Ground {
     ];
   }
   natural(x, y, type = this.geo.type(x, y), noise = relief(x, y, type)) {
-    let h = this.geo.base(x, y) + noise;
+    const base = this.geo.base(x, y);
+    let h = this.geo.localPlace?.height?.(x,y,base,noise) ?? base + noise;
     if (h < 8) h += (waterline - h) * basinWater(x, y);
     const s = this.spring;
     if (!s || Math.abs(x-s.x)+Math.abs(y-s.y)>s.r*3) return h;
