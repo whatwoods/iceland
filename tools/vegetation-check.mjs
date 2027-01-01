@@ -413,7 +413,7 @@ if (process.argv.includes('--island') || process.argv.includes('--motion')) {
   }
 
   // 在两片实地熔岩上单独检查绒毛实例的排列。用向上的地面法线，排除坡度剔除的影响。
-  const { lavaField } = await import('../src/world/lava.js');
+  const { lavaField, fleeceEnd } = await import('../src/world/lava.js');
   const jobs = { add(task) { for (const _ of task); } };
   for (const at of lavaViews) {
     const [lat, lon, bearing] = at.split(',').map(Number), [x, y] = project(lat, lon);
@@ -450,7 +450,7 @@ if (process.argv.includes('--island') || process.argv.includes('--motion')) {
         assert(lavaSkin.array.every(Number.isFinite));
         for (let i = 0; i < m.count; ++i) {
           const a = m.instanceMatrix.array.subarray(i * 16, i * 16 + 16);
-          const visible = lavaTrait.getX(i) === 0 && Math.hypot(a[12] - eye.value.x, a[14] - eye.value.y) < 19;
+          const visible = lavaTrait.getX(i) === 0 && Math.hypot(a[12] - eye.value.x, a[14] - eye.value.y) < fleeceEnd;
           if (shell.value) {
             assert(visible, '裸岩或远处仍在绘制绒毛');
             fur++;
