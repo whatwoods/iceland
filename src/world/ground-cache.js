@@ -215,7 +215,7 @@ void main(){
  // 16 米格仍能分辨草场和砾滩。仅有全岛底图时，保留它们的平均色，细颗粒单独淡出。
  float detail=1.-smoothstep(2.5,20.,spacing);
  float plain=(1.-mountain)*(1.-coverage)*(1.-sand);
- float tone=mix(detail,1.,plain*(1.-smoothstep(5.,36.,spacing)));
+ float tone=mix(detail,1.,plain*(1.-smoothstep(8.,36.,spacing)));
  float grain=clamp(1.045+.94*(turf.r-.39)+.68*(hill.r-.31)+.54*(chips.a-.75),.74,1.4);
  // 百米格把村边空地也算作碎石。洼地潮暗，两侧长草；风向上的细带穿过大块苔原。
  float lowland=plain*(1.-smoothstep(115.,300.,h))*(1.-moss);
@@ -236,7 +236,7 @@ void main(){
    grain=mix(grain,1.10,.52*lowland*gravel);
  }
  col=mix(base,col,.73+.18*max(zones.x,zones.y));
- col=mix(base,col,tone)+col*(grain-1.)*detail;
+ col=mix(base,col*grain,detail)+(tone-detail)*(1.12*col-base);
  col*=1.+detail*mountain*(.12*shoulder-.11*hollow-.14*channel);
  result=vec4(col,plant);
 }`;
