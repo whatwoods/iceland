@@ -157,7 +157,14 @@ void main(){
  if(reflecting && altitude<mirrorHeight+.35)discard;
  vec3 V=normalize(cameraPosition-local),n=normalize(landNormal);
  float dist=length(cameraPosition-local);
+ bool coastalPixel=altitude<26.&&(coastRange<134.||dist>1500.);
+ // 车位和相机可以分离。只有前三层覆盖完整时才能用近图剔除水面。
+ vec2 offsetToChart=abs(xy-riverNear.xy),fromCenter=abs(xy-center);
+ bool dryRiver=max(offsetToChart.x,offsetToChart.y)<riverNear.z&&
+   max(max(fromCenter.x,fromCenter.y),.25*dist)<450.&&
+   firstSoil==0&&soilReady[0]==1.&&soilReady[1]==1.&&soilReady[2]==1.;
 #ifdef WATER_PASS
+ if(dryRiver&&!coastalPixel&&length(local.xz-fordCenter)>54.)discard;
 #if LOW_TERRAIN == 1
 #ifndef SEPARATE_FORD
  if(fordInterior(local,altitude,pixel))return;
@@ -196,11 +203,12 @@ void main(){
  float lagDist=distance(xy,vec2(637702.,397165.));
  float lagoonShore=1.-smoothstep(1600.,4800.,lagDist);
  float inland=soil.mask.r*(1.-smoothstep(.002,.048,slope));
- float channel=channelEdge(xy);
+ float channel=dryRiver?255.:channelEdge(xy);
  bool mappedRiver=channel<251.5;
  float bankEdge=(channel-80.)*.2;
- // 两遍只按水线附近分流，原百米格露出的地面仍走普通陆地材质。
+ // 近岸砾石随水面绘制。远处旧河道仍与影像地表混合。
  bool riverBed=mappedRiver&&bankEdge<clamp(.6*fwidth(bankEdge),2.,7.);
+ bool riverShore=riverBed||(bankEdge<33.&&slope<.026&&dist<950.);
  if(mappedRiver)inland=0.;
 #ifdef WATER_PASS
  if(riverBed){
@@ -212,11 +220,9 @@ void main(){
  ${myvatn}
  float groundType=(soil.mask.a*255.-128.)/127.;
  float sandCover=max(0.,groundType),moss=max(0.,-groundType);
- // 岸线仍逐像素取样，只在整格远离海岸时跳过。
- bool coastalPixel=altitude<26.&&(coastRange<134.||dist>1500.);
 #ifdef WATER_PASS
  // 远离岸线、河床和涉水口的格子不需要第二次求地表。
- if(!coastalPixel&&inland<=.015&&!nearFord&&!riverBed)discard;
+ if(!coastalPixel&&inland<=.015&&!nearFord&&!riverShore)discard;
 #endif
  if(coastalPixel||inland>0.||sandCover>.01||winter>.01||soil.mask.g+soil.mask.b>0.){
    macro=texture(field,xy*.00039);
@@ -260,7 +266,7 @@ void main(){
  // 湖面本身不进倒影图，否则远处的水域格在倒影里是一个个方块。
  if(reflecting&&lakeOnly)discard;
  // 混合岸线只在水面通道着色一次，普通陆地程序不带河床、浪和反射。
- bool wetPixel=!reflecting&&(inland>.015||seaCover>.015||riverBed);
+ bool wetPixel=!reflecting&&(inland>.015||seaCover>.015||riverShore);
 #ifdef WATER_PASS
  if(!wetPixel&&!nearFord)discard;
 #else
@@ -589,9 +595,11 @@ void main(){
  if(portWater>0.)col=mix(col,waterBed(visibility),port);
  }
  if(mappedRiver&&seaCover<.01&&inland<.999&&slope<.026){
+#ifdef WATER_PASS
    float off=bankEdge;
    if(dot(toFord,toFord)<2500.)off=min(off,length(vec2(max(0.,abs(course.x)-34.),max(0.,abs(course.y)-5.))));
    if(off<33.&&dist<950.)col=channelBank(col,off,slope,uvLocal,dist,visibility,snowCover);
+#endif
    // 冰川冲积扇上沿谷向的浅色旧河床。
    if(xy.x>510000.&&xy.x<682000.&&xy.y<400000.&&altitude<145.&&soil.mask.r>.01){
      vec2 valley=xy-vec2(600000.,360000.);

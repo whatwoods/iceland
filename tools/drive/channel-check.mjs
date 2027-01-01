@@ -37,3 +37,20 @@ for (const [lat, lon, ford] of [
   }
   assert.equal(Buffer.compare(geo.fine.codes,before),0);
 }
+
+// 干地捷径也要覆盖图心在岸上、图内仍有河道的换区时刻。
+const [sx,sy] = project(63.523132,-19.538381);
+await focus(sx,sy);
+let samples = 0;
+for (let step=0; step<7; step++) {
+  while (!near.move(sx+300*step,sy)) {}
+  const { x,y,z } = near.origin;
+  const edge = Math.floor(z/1.5)*1.5;
+  for (let j=-edge; j<z; j+=1.5) for (let i=-edge; i<z; i+=1.5) {
+    const d = near.distance(x+i,y+j);
+    assert(d == null || d>7);
+    samples++;
+  }
+}
+assert(samples>0);
+console.log('无水区复核', samples);

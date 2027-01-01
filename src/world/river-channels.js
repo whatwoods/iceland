@@ -38,15 +38,25 @@ export function riverChannels(geo) {
     ranges.set(id, [start, end]);
   }
 
-  // 近图中心到最近的接管格。留出双线性插值的边，干地上的两遍地形都能跳过取样。
-  function dryRadius(x, y) {
-    const u = x-geo.x, v = y-geo.y, col = Math.floor(u/200), row = Math.floor(v/200);
-    let gap = 500;
-    for (let j=row-3; j<=row+3; j++) for (let i=col-3; i<=col+3; i++) {
-      if (!mask[j*stride+i]) continue;
-      gap = Math.min(gap, Math.max(Math.abs(i*200+100-u), Math.abs(j*200+100-v))-100);
+  // 靠近车的三层地表缓存用 100 米地类和米湖专图。先排除可能插值到的水面。
+  function dryRadius(x, y, map) {
+    if (Math.abs(x-592300)<3800 && Math.abs(y-568400)<3000) return 0;
+    const u=x-geo.x, v=y-geo.y, col=Math.round(u/100), row=Math.round(v/100);
+    let gap=540;
+    for (let j=row-7; j<=row+7; j++) for (let i=col-7; i<=col+7; i++) {
+      const pair=geo.classes[j*stride+(i>>1)];
+      if ((i%2 ? pair&15 : pair>>4)===1)
+        gap=Math.min(gap,Math.max(Math.abs(i*100-u),Math.abs(j*100-v))-118);
     }
-    return Math.max(0, gap-2);
+    // 每 12 米找一次岸距小于 22 米的点，覆盖最细河道，并给 33 米砾滩留余量。
+    const end=Math.ceil(gap/12)*8;
+    for (let j=-end; j<=end; j+=8) {
+      const base=(side/2+j)*side+side/2;
+      for (let i=-end; i<=end; i+=8) {
+        if (map[base+i]<190) gap=Math.min(gap,Math.max(Math.abs(i),Math.abs(j))*1.5-60);
+      }
+    }
+    return Math.max(0,gap);
   }
   function chart(left, bottom, width, height, step, snap, origin) {
     let x0, y0, west, south, job, deadline, leftEdge, rightEdge, lower, upper;
@@ -118,7 +128,7 @@ export function riverChannels(geo) {
       west=x0;
       south=y0;
       origin.set(cx,cy);
-      if (origin.isVector3) origin.z = dryRadius(cx,cy);
+      if (origin.isVector3) origin.z = dryRadius(cx,cy,next);
       geo.fine.upload();
     }
     function* strip(x1, y1, x2, y2) {
@@ -205,7 +215,6 @@ float channelEdge(vec2 p){
  float a=0.;
  if(span<510.){
    vec2 localP=p-riverNear.xy;
-   if(span<=335.&&max(abs(localP.x),abs(localP.y))<riverNear.z)return 255.;
    vec2 uv=localP/1.5+vec2(${side/2}.,${side*1.5}.)+.5;
    a=textureLod(geoMaps,vec3(uv/size,${fineLayer}.),0.).r;
    if(span<=335.)return 255.*a;
