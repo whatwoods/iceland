@@ -455,6 +455,29 @@ void hillsideCover(inout vec3 color,Hillside hill,inout vec3 normal,float height
 }
 
 #endif
+// 两个立面按坡向交接。用未扰动的梯度选 mip，防止沟纹在陡坡和投影分界闪动。
+vec4 slopeSection(vec2 q,float h,vec2 px,vec2 py,vec2 dh,vec2 scale,float layer){
+ float w=smoothstep(-.16,.16,abs(landNormal.x)-abs(landNormal.z));
+ vec4 a=vec4(0.);
+ if(w<1.)a=textureGrad(photoResponse,vec3(vec2(q.x,h)*scale,layer),vec2(px.x,dh.x)*scale,vec2(py.x,dh.y)*scale);
+ if(w>0.)a=mix(a,textureGrad(photoResponse,vec3(vec2(q.y,h)*scale+vec2(.37,0.),layer),vec2(px.y,dh.x)*scale,vec2(py.y,dh.y)*scale),w);
+ return a;
+}
+vec3 fjordBeds(vec2 q,vec2 px,vec2 py,vec2 dh,float slope,float bed,float grit){
+ // 岩阶与冲沟分开投影，沟底切穿多层熔岩流。坡脚堆积的碎石逐渐埋住崖线。
+ vec4 fold=textureGrad(field,q*.00061,px*.00061,py*.00061)-.5;
+ vec4 rock=slopeSection(q+82.*fold.ra,bed+27.*fold.r+8.*fold.a,px,py,dh,vec2(.0011,.00183),11.);
+ vec4 cut=slopeSection(q+96.*fold.gr,altitude,px,py,dh,vec2(.00072,.00125),12.);
+ float channel=smoothstep(.05,.37,1.62-2.*cut.a-.47*terrainBend+.24*fold.r);
+ float foot=1.-smoothstep(45.,410.,altitude+120.*fold.r+120.*slope);
+ float talus=clamp(.67*foot+.84*channel+.3*fold.a-.35*terrainBend,0.,1.);
+ float wall=smoothstep(.09,.66,rock.b+.30*fold.r+.58*grit)*(1.-talus);
+ float turf=(1.-smoothstep(280.,780.,altitude+250.*fold.r))*(1.-.83*autumn);
+ turf*=smoothstep(.14,.67,.54+.74*fold.r-.44*channel+.55*foot-.95*slope+grit);
+ vec3 apron=mix(vec3(.378,.351,.315),vec3(.406,.405,.227),turf);
+ vec3 beds=mix(apron,vec3(.143,.138,.129),wall);
+ return beds*clamp(1.+.67*(rock.a-.81)+.94*(cut.a-.81)+.47*(cut.r-.5)+.51*fold.r-.17*channel,.52,1.39);
+}
 float mountainShadow(float dist,float height){
  float visibility=ridgeLight;
 #if LOW_TERRAIN != 1

@@ -384,13 +384,12 @@ void main(){
    // 东峡湾的缓阶积土留草，台阶前缘露出成层玄武岩。
    ${fellSlope}
    float terraces=fjordCoast*smoothstep(26.,110.,dist);
+   col=mix(col,vec3(.218,.221,.23),hillside*ledge*basalt*.79*(1.-terraces));
    if(terraces>.001){
-     float lip=sin(.119*bed+2.8*pocket+2.1*cut)*(1.-smoothstep(5.,14.,span));
-     float bench=smoothstep(.07,.62,.41+grain+1.13*cut-.24*seam-.38*slope+.14*lip+.47*terrainBend+.24*plant);
-     col=mix(col,mix(vec3(.149,.144,.127),vec3(.553,.491,.29),bench),terraces*hillside*.79);
+     vec3 beds=fjordBeds(q,px,py,dh,slope,bed,grain+cut);
+     col=mix(col,beds,terraces*hillside*.88);
    }
-   col=mix(col,mix(vec3(.218,.221,.23),vec3(.173,.167,.145),terraces),hillside*ledge*basalt*(.79-.34*terraces));
-   col*=1.+hillside*clamp(1.16*pocket+1.56*grain+.64*cut-.15*seam+.81*grit,-.39,.51);
+   col*=1.+hillside*clamp(1.16*pocket+1.56*grain+.64*cut-.15*seam*(1.-terraces)+.81*grit,-.39,.51);
    vec2 perturb=vec2(grain+cut,pocket+grit)*(.83+.59*ledge);
    n=normalize(n+vec3(-perturb.x,0.,perturb.y)*hillside*(1.-smoothstep(3400.,7000.,dist)));
  }
