@@ -229,11 +229,14 @@ void main(){
  ${myvatn}
  float groundType=(soil.mask.a*255.-128.)/127.;
  float sandCover=max(0.,groundType),moss=max(0.,-groundType);
+ // 局地沙滩也要读沉积纹理，否则海岸和水域格的取样边界会切断整片沙原。
+ float carpark=float(reynisParking(xy));
+ float localSand=max(max(reynisSand(xy),carpark),lagoonShore*(1.-smoothstep(8.,40.,altitude)));
 #ifdef WATER_PASS
  // 远离岸线、河床和涉水口的格子不需要第二次求地表。
  if(!coastalPixel&&inland<=.015&&!nearFord&&!riverBed)discard;
 #endif
- if(coastalPixel||inland>0.||sandCover>.01||winter>.01||soil.mask.g+soil.mask.b>0.){
+ if(coastalPixel||inland>0.||max(sandCover,localSand)>.01||winter>.01||soil.mask.g+soil.mask.b>0.){
    macro=texture(field,xy*.00039);
    middle=texture(field,xy*.0068);
    stones=texture(field,uvLocal*.031+fract(origin*.031));
@@ -303,10 +306,7 @@ void main(){
   if(!reflecting)visibility=localSunlight(local);
   col=lampBase=waterBed(visibility);
  }else{
- sandCover*=1.-port;
- float carpark=float(reynisParking(xy));
- sandCover=max(sandCover,max(reynisSand(xy),carpark));
- sandCover=max(sandCover,lagoonShore*(1.-smoothstep(8.,40.,altitude)));
+ sandCover=max(sandCover*(1.-port),localSand);
  float medium=smoothstep(10.,220.,dist);
 #ifdef WATER_PASS
  // 岸线只从缓存取底材。涉水砾石、河滩和浪花在覆盖率确定后各自取近景细节。
