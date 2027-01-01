@@ -10,8 +10,9 @@ vec2 islandUV(vec2 p){
 export const islandGLSL = `
 uniform sampler2D islandPhoto;
 ${islandUVGLSL}
-vec3 islandColor(vec2 p,out vec2 detailUV){
+vec3 islandColor(vec2 p,out vec2 detailUV,out float coverage){
  detailUV=vec2(-1.);
+ coverage=0.;
  vec2 worldUV=islandUV(p);
  vec2 uv=vec2(worldUV.x,(1.-worldUV.y)*.5);
  vec2 texel=1./vec2(textureSize(islandPhoto,0));
@@ -25,12 +26,13 @@ vec3 islandColor(vec2 p,out vec2 detailUV){
    if(min(edge.x,edge.y)>0.){
      vec2 st=vec2((float(i%3)+local.x)/3.,.5+(float(i/3)+1.-local.y)*.25);
      if(min(edge.x,edge.y)>.07)detailUV=st;
-     return mix(wide,textureGrad(islandPhoto,st,dx,dy).rgb,smoothstep(0.,.06,min(edge.x,edge.y)));
+     coverage=smoothstep(0.,.06,min(edge.x,edge.y));
+     return mix(wide,textureGrad(islandPhoto,st,dx,dy).rgb,coverage);
    }
  }
  return wide;
 }
-vec3 islandColor(vec2 p){vec2 unused;return islandColor(p,unused);}
+vec3 islandColor(vec2 p){vec2 unused;float coverage;return islandColor(p,unused,coverage);}
 `;
 // 卫星图负责地块颜色，路面的细节来自近景采样。
 export const surveyGLSL = `

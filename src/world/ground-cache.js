@@ -107,7 +107,8 @@ void main(){
  ivec4 ids=classQuad(ivec2(cell));
  vec4 w=vec4(1.-t.x,t.x,1.-t.x,t.x)*vec4(1.-t.y,1.-t.y,t.y,t.y);
  vec2 surveyUV;
- vec3 survey=islandColor(p,surveyUV);
+ float coverage;
+ vec3 survey=islandColor(p,surveyUV,coverage);
  float sand=cover(ids,w,4),rock=cover(ids,w,3),urban=cover(ids,w,8);
  float west=mossyLava(p);
  float moss=clamp(cover(ids,w,5)+west*(rock+.65*cover(ids,w,6)),0.,1.);
@@ -166,7 +167,7 @@ void main(){
  float plant=(1.-ash)*(1.-cliff)*(1.-sand);
  if(panel==1){
    vec2 micro=(turf.rg-.5)*.9+(hill.rg-.5)*1.24+(chips.rg-.5)*(.45+.65*ash);
-   vec3 bump=normalize(N+vec3(micro.x,0.,-micro.y)*(1.+.62*moss));
+   vec3 bump=normalize(N+vec3(micro.x,0.,-micro.y)*(1.+.62*moss-.46*urban));
    float ao=skyAt(p)*(.94-.15*hollow-.11*channel+.08*shoulder+.46*(turf.a-.75)+.26*(chips.a-.75));
    result=vec4(bump.xz*.5+.5,mix(chips.b,turf.b,plant),ao);
    return;
@@ -211,10 +212,31 @@ void main(){
    col=mix(col,mix(plain,rhy,smoothstep(.23,.57,grade+.08*shoulder)),zones.x);
  }
  col=mix(col,vec3(.531,.32,.172),zones.y*.65);
- // 细环保留草冠、苔垫和岩层间的相对反差，粗环只留地块色。
+ // 16 米格仍能分辨草场和砾滩。仅有全岛底图时，保留它们的平均色，细颗粒单独淡出。
  float detail=1.-smoothstep(2.5,20.,spacing);
+ float plain=(1.-mountain)*(1.-coverage)*(1.-sand);
+ float tone=mix(detail,1.,plain*(1.-smoothstep(8.,36.,spacing)));
  float grain=clamp(1.045+.94*(turf.r-.39)+.68*(hill.r-.31)+.54*(chips.a-.75),.74,1.4);
- col=mix(base,mix(base,col,.73+.18*max(zones.x,zones.y))*grain,detail);
+ // 百米格把村边空地也算作碎石。洼地潮暗，两侧长草；风向上的细带穿过大块苔原。
+ float lowland=plain*(1.-smoothstep(115.,300.,h))*(1.-moss);
+ if(lowland>.001&&spacing<=16.){
+   vec2 wind=mat2(.86,-.51,.51,.86)*q;
+   vec2 broad=textureLod(field,q*.00039,1.).ra-.5;
+   vec2 strip=textureLod(field,(wind+67.*broad)*vec2(.00081,.0032),log2(spacing)+.5).ra-.5;
+   float moisture=.73*broad.x+.26*broad.y+.52*strip.x+.24*strip.y+.48*hollow-.27*shoulder
+                 +.75*(hill.a-.75)+.52*(turf.a-chips.a);
+   float damp=smoothstep(.19,.46,moisture);
+   float coverGrass=smoothstep(-.06,.19,moisture);
+   vec3 heath=mix(vec3(.343,.349,.26),vec3(.285,.335,.18),coverGrass);
+   heath=mix(heath,vec3(.219,.233,.183),damp);
+   float colonized=smoothstep(-.17,.04,moisture)*lowland*gravel;
+   col=mix(col,heath,colonized);
+   plant=mix(plant,1.-.65*damp,colonized);
+   col*=1.+lowland*(.42*strip.x+.18*strip.y-.15*damp);
+   grain=mix(grain,1.10,.52*lowland*gravel);
+ }
+ col=mix(base,col,.73+.18*max(zones.x,zones.y));
+ col=mix(base,col*grain,detail)+(tone-detail)*(1.12*col-base);
  col*=1.+detail*mountain*(.12*shoulder-.11*hollow-.14*channel);
  result=vec4(col,plant);
 }`;

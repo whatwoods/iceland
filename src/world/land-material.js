@@ -419,7 +419,19 @@ void main(){
      vec3 beds=fjordBeds(q,px,py,dh,slope,bed,grain+cut,fold,rib,basin);
      col=mix(col,beds,terraces*hillside*.88);
    }
-   col*=1.+hillside*clamp(1.16*pocket+1.56*grain+.64*cut-.15*seam*(1.-terraces)+.81*grit,-.39,.51);
+   float relief=1.16*pocket+1.56*grain+.64*cut-.15*seam*(1.-terraces)+.81*grit;
+#if LOW_TERRAIN != 1
+   // 苔坡的沟纹顺坡下泄，缓和覆草处岩层扫描的亮暗截断。远处仍由岩阶接手。
+   float heath=plant*(1.-smoothstep(.09,.23,slope))*(1.-smoothstep(380.,1100.,dist))*(1.-autumn);
+   if(heath>.002){
+     vec2 scan=slopeSection(q+vec2(2.,-3.)*pocket,altitude,px,py,dh,vec2(.042,.032),21.).ba-.753;
+     float tuft=smoothstep(-.28,.32,.8*scan.x+.61*pocket+.46*cut+.33*grain);
+     vec3 mat=mix(vec3(.267,.258,.205),vec3(.398,.412,.244),tuft);
+     col=mix(col,mat,.49*heath*hillside);
+     relief=mix(relief,.45*relief+.68*scan.x+.74*scan.y,heath);
+   }
+#endif
+   col*=1.+hillside*clamp(relief,-.39,.51);
    vec2 perturb=vec2(grain+cut,pocket+grit)*(.83+.59*ledge);
    n=normalize(n+vec3(-perturb.x,0.,perturb.y)*hillside*(1.-smoothstep(3400.,7000.,dist)));
  }
@@ -432,18 +444,20 @@ void main(){
  }
 #else
  const bool matCover=false;
- if(dist<1400.&&bare>.01&&nearSlope<.999){
+ if(dist<1400.&&bare>.01&&nearSlope<.999&&hillside<.999){
    float level=smoothstep(55.,490.,dist);
    float footprint=.5*log2(max(.000001,max(dot(px,px),dot(py,py))))+log2(float(textureSize(photoGround,0).x))-.45;
-   vec2 turf=(uvLocal+vec2(ivec2(origin)%13))/13.;
-   vec2 stonesUV=mat2(.8,.6,-.6,.8)*(uvLocal+vec2(ivec2(origin)%360))/72.;
+   // 草甸扫描的亮斑每 13 米重复。两层用同一片不规则的地表起伏错开相位。
+   vec2 drift=textureGrad(field,q*.0017,px*.0017,py*.0017).ra-.5;
+   vec2 turf=mat2(.8,-.6,.6,.8)*(uvLocal+vec2(ivec2(origin)%65)+drift*7.)/13.;
+   vec2 stonesUV=mat2(.8,.6,-.6,.8)*(uvLocal+vec2(ivec2(origin)%360)+drift.yx*13.)/72.;
    vec4 dune=textureLod(photoGround,vec3(turf,20.),footprint-log2(13.));
    vec4 clast=textureLod(photoGround,vec3(stonesUV,17.),footprint-log2(72.));
    float speck=dot(clast.rgb,vec3(.27,.62,.11))-.289;
    float glint=dot(dune.rgb,vec3(.25,.65,.10))-.386;
-   float detail=clamp((glint*2.06+.45*(dune.a-.75))*(1.-level*.78)
-                +(speck*1.42+.67*(clast.a-.75))*(.35+.75*level),-.56,.71);
-   col*=1.+bare*detail*(1.-.52*hillside)*(1.-smoothstep(430.,1400.,dist));
+   float detail=clamp((glint*1.72+.34*(dune.a-.75))*(1.-level*.78)
+                +(speck*1.16+.48*(clast.a-.75))*(.35+.75*level),-.49,.58);
+   col*=1.+bare*detail*(1.-hillside)*(1.-smoothstep(430.,1400.,dist));
  }
 #endif
  // 内陆满铺的风积砂已有细砂与两级砾石，不再垫一层海滩法线。
@@ -521,7 +535,8 @@ void main(){
    }
    // 远处的草坪和未标注庭院回到影像地块色，保留测绘的硬地和步道。
    float hard=mapped.g+mapped.b;
-   col=mix(col,yard,bare*urban*mix(1.,hard,smoothstep(65.,520.,dist)));
+   float yardFade=mix(smoothstep(32.,145.,dist),smoothstep(65.,520.,dist),mapped.r);
+   col=mix(col,yard,bare*urban*mix(1.,hard,yardFade));
    pressTownSnow(col,snowCover,mapped,1.,clods.r,dist);
  }
  col*=mix(vec3(1.),canopyShade(sun.y,cloud),plant*bare*(1.-urban));
