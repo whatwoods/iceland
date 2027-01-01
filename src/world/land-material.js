@@ -420,14 +420,16 @@ void main(){
  float damp=beachMoisture(fringe,altitude,wetEdge,clods.a)*(1.-port);
  float wet=max(wetness,damp*sandCover);
  sand=clamp(sandCover*bare*(1.-max(sea,inland))*(1.-carpark)*(1.-cliff),0.,1.);
- if(sand>.01){
+ float sandDetail=1.-smoothstep(190.,1450.,dist);
+ if(sand*sandDetail>.01){
+   vec3 bedColor=col;
    vec4 response=vec4(.5,.5,rough,1.);
    volcanicSand(col,response,uvLocal,origin,fringe,altitude,wet,sand,dist,middle,clods);
    rough=response.b;
    braidedPlain(col,xy,altitude,slope,sand,middle);
    float plain=sand*smoothstep(24.,90.,fringe)*(1.-smoothstep(150.,360.,altitude));
    if(plain>.01){
-     col+=vec3(.040,.031,.032)*plain;
+     col+=vec3(.014,.011,.008)*plain;
      if(dist<180.){
        vec3 gravel=textureGrad(photoGround,vec3(uvLocal*.46+fract(origin*.46),9.),px*.46,py*.46).rgb;
        float chips=dot(gravel,vec3(.27,.61,.12));
@@ -437,6 +439,7 @@ void main(){
        col*=1.+k*clamp(2.47*(chips-.29)+.61*(clods.r-.5),-.41,.81);
      }
    }
+   col=mix(bedColor,col*vec3(.93,.905,.87),sandDetail);
  }
  col*=1.-wet*(.31-.21*sand)*(1.-snowCover);
  if(port>0.)col=mix(col,quayPaving(xy,middle.r),port*(1.-smoothstep(14.,26.,fringe))*bare);
