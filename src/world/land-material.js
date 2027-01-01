@@ -334,9 +334,33 @@ void main(){
  float rough=soil.response.b;
  float openSky=soil.response.a;
  float urban=0.;
+ vec2 px=dFdx(uvLocal),py=dFdy(uvLocal);
+ vec2 dh=vec2(dFdx(altitude),dFdy(altitude));
+ // 低分辨率的高程抹平了远处的支沟。大沟沿实测坡向，背阴的沟床留残雪，陡壁露岩。
+ float mountain=smoothstep(1050.,2860.,dist);
+ float ridge=mountain*smoothstep(48.,246.,altitude)*smoothstep(.001,.019,slope)*(1.-ice);
+ vec4 fold=vec4(0.);
+ float rib=0.,basin=0.;
+ vec2 q=uvLocal+(origin-vec2(500000.,400000.));
+ float terraces=fjordCoast*smoothstep(26.,110.,dist);
+ if(ridge>.002||terraces*slope>.0001){
+   fold=textureGrad(field,q*.00061,px*.00061,py*.00061)-.5;
+   vec4 cut=slopeSection(q+vec2(47.,-52.)*fold.r,altitude+37.*fold.r,px,py,dh,vec2(.00046,.00113),12.);
+   rib=cut.r-.5;
+   basin=1.62-2.*cut.a-.47*terrainBend+.24*fold.r;
+ }
  if(winter>.001||soil.mask.b>.001||altitude>600.){
    float crest=smoothstep(960.-autumn*350.,1260.-autumn*350.,altitude+macro.r*155.-cliff*165.);
-   float high=max(soil.mask.b,crest)*(1.-freshAsh(xy)*(1.-winter));
+   float high=max(soil.mask.b,crest);
+   if(ridge>.002&&winter<1.){
+     vec4 chips=textureGrad(field,q*.0036,px*.0036,py*.0036)-.5;
+     float drift=altitude+386.*basin+176.*fold.r+102.*fold.a+275.*chips.r+170.*chips.a-270.*slope;
+     float north=smoothstep(539000.,570000.,xy.y);
+     float patchSnow=smoothstep(881.,1100.,drift+376.*north+180.*autumn)*smoothstep(600.,715.,altitude);
+     float exposed=smoothstep(.055,.24,slope-.14*basin+.1*abs(rib));
+     high=mix(high,max(high,patchSnow)*(1.-.92*exposed),ridge*(1.-winter));
+   }
+   high*=1.-freshAsh(xy)*(1.-winter);
    float cover=snowRetention(max(winter,high),normalize(landNormal),terrainBend,macro.r,middle.a);
    snowCover=mix(smoothstep(.30,.56,cover+.16*(stones.a-.5)),smoothstep(.02,.64,cover),winter);
    snowCover*=mix(1.,snowBare(coast+14.*(middle.a-.5),altitude)*rockSnow(landNormal.y,middle.a),winter);
@@ -349,13 +373,10 @@ void main(){
    snowCover*=1.-melt;
  }
  float bare=1.-max(ice,snowCover);
- vec2 px=dFdx(uvLocal),py=dFdy(uvLocal);
- vec2 dh=vec2(dFdx(altitude),dFdy(altitude));
  Footprint groundUV,rockUV;
  tileFootprints(uvLocal,origin,mat2(.8,.6,-.6,.8),macro,middle,dist,groundUV,rockUV);
  float hillside=smoothstep(.004,.055,slope)*(1.-smoothstep(4000.,9500.,dist))*bare;
  if(hillside>.002){
-   vec2 q=uvLocal+(origin-vec2(500000.,400000.));
    // 缓坡由水平投影主导，越陡越偏向两个立面，避免把崖壁纵纹平铺在草坡上。
    vec3 w=landNormal*landNormal;
    w*=w; w/=dot(w,vec3(1.));
@@ -379,14 +400,13 @@ void main(){
    float span=abs(dh.x)+abs(dh.y);
    float seam=smoothstep(.29,1.08,sin(bed*.214)+.63*sin(bed*.107)+.46*sin(bed*.35));
    seam*=smoothstep(-.16,.11,grain+pocket+cut)*(1.-smoothstep(2.,9.,span));
+   seam*=1.-mountain;
    float ledge=smoothstep(.017,.105,slope)*smoothstep(.25,.77,.43*(1.-plant)+.79*seam+pocket+grain+.74*cut);
    float basalt=1.-volcanicProvinces(xy).x;
-   // 东峡湾的缓阶积土留草，台阶前缘露出成层玄武岩。
    ${fellSlope}
-   float terraces=fjordCoast*smoothstep(26.,110.,dist);
    col=mix(col,vec3(.218,.221,.23),hillside*ledge*basalt*.79*(1.-terraces));
    if(terraces>.001){
-     vec3 beds=fjordBeds(q,px,py,dh,slope,bed,grain+cut);
+     vec3 beds=fjordBeds(q,px,py,dh,slope,bed,grain+cut,fold,rib,basin);
      col=mix(col,beds,terraces*hillside*.88);
    }
    col*=1.+hillside*clamp(1.16*pocket+1.56*grain+.64*cut-.15*seam*(1.-terraces)+.81*grit,-.39,.51);
@@ -555,6 +575,14 @@ void main(){
    col=mix(col,snowLight(powder,col,snowNormal,visibility*(.71+.10*crust),snowSky),snowCover);
  }
  col+=apronLight;
+ // 阴天靠天光的方向和沟底遮蔽分开明暗，直射足时交回原来的日照。
+ if(ridge>.002){
+   float skylight=.58*landNormal.x-.30*landNormal.z+1.2*terrainBend;
+   float relief=skylight+.63*rib-.69*basin+.41*fold.r;
+   float crag=smoothstep(.029,.115,slope+.05*abs(rib)-.08*basin);
+   relief=(relief-.31*crag)*(1.-.69*snowCover)-.09*snowCover;
+   col*=1.+ridge*(1.-.52*terraces)*(.15+.85*cloud)*daylight*clamp(relief,-.50,.54)*(1.-.53*winter);
+ }
  if(ice>.015)col=glacierLight(col,ice,snowCover);
  if(fjordCoast>.001 && fringe<86. && altitude<17.){
    // 湾内滩脊的向海脚部被潮水浸暗，较高的砾石舌依坡面和冲沟间断露出。
