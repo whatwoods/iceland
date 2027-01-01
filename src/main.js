@@ -235,7 +235,7 @@ async function startGame() {
   const markCars = roadCars(env.u);
   const sceneryLevel = env.u.sceneryLevel = { value: profiles[profile].detail };
   Object.assign(env.u, { roadMirror: { value: null }, roadMatrix: { value: new T.Matrix4() }, roadPlane: { value: new T.Vector4(0, 1, 0, 0) }, roadMirrorOn: { value: 0 } });
-  const land = landscape(scene, geo, ground, env, terrainGeometry, renderer.extensions.has('WEBGL_multi_draw')),
+  const land = landscape(scene, geo, ground, env, terrainGeometry, renderer.extensions.has('WEBGL_multi_draw'), renderer),
     road = pavement(scene, ground, jobs, env);
   // 车身和街景先写深度，被它们挡住的路面无需计算车辙和倒影。地形在第 8 层。
   road.mesh.renderOrder = 7;

@@ -46,17 +46,20 @@ async function readMap(geo,url,current) {
   image.src=url;
   await image.decode();
   const canvas=document.createElement('canvas'), size=image.width;
-  canvas.width=canvas.height=size;
-  const ctx=canvas.getContext('2d');
-  ctx.drawImage(image,0,0);
+  canvas.width=size;
+  canvas.height=32;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
   const bytes=geo.fine.places, stride=geo.w;
   await geo.jobs.add((function*(){
     for(let j=0;j<size && current();j+=32) {
-      const rows=ctx.getImageData(0,j,size,32).data;
+      ctx.drawImage(image,0,j,size,32,0,0,size,32);
+      const rows=ctx.getImageData(0,0,size,32).data;
       for(let k=0,r=0;r<32;r++){
         const start=(j+r)*stride+1024;
         for(let i=0;i<size;i++,k+=4)bytes[start+i]=rows[k];
       }
+      // 换区时旧地点已退出。边解码边上传，全部完成后再打开新地点。
+      if ((j+32)%128===0) geo.fine.copy(5,1024,j-96,size,128);
       yield;
     }
   })(),2,'local-map');

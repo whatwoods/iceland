@@ -180,7 +180,7 @@ document.currentScript.createPlace = async function({T,scene,ground,uniforms,lig
       mesh.layers.enable(3);
       scene.add(mesh);
       for(let i=0;i<3;i++)geo.fine.places.set(profile.subarray(i*columns,(i+1)*columns),(512+i)*geo.w+1024);
-      geo.fine.upload(5);
+      geo.fine.copy(5,1024,512,columns,3);
       uniforms.iceBed.value=true;
     },
     height(x,y,h,noise){return sample(x,y,h+noise,false);},
