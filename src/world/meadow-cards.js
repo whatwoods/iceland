@@ -31,13 +31,13 @@ function blade(ctx, x, y, reach, rise, sag, width) {
 // 束心长叶直立，外层短叶向两边披散。
 function turf(ctx, r, count, tall, lean, bunch = false) {
   for (let i = 0; i < count; i++) {
-    const side = 2*r()-1, x = W*(.5+(bunch?.14:.465)*side), y = H*(.98-.19*r());
+    const side = 2*r()-1, x = W*(.5+(bunch ? .14 : .465)*side), y = H*(.98-.19*r());
     const height = tall*y*(.24+.73*r())*(bunch ? 1-.29*side*side : 1);
     const curve = (r()+r()-1)*lean+(bunch ? side*.98 : 0);
-    const straw = r()<(bunch?.18:.25);
+    const straw = r()<(bunch ? .18 : .25);
     const light = straw ? .82+.18*r() : .16+.61*r();
     ink(ctx, bunch ? .08+.77*light : light, straw ? .98 : .07*r());
-    blade(ctx, x, y, Math.max(PAD-x, Math.min(W-PAD-x, height*curve)), height, .15+.94*r(), (bunch?1.55:1)*(.72+.64*r()));
+    blade(ctx, x, y, Math.max(PAD-x, Math.min(W-PAD-x, height*curve)), height, .15+.94*r(), (bunch ? 1.55 : 1)*(.72+.64*r()));
   }
 }
 function stalk(ctx, x, reach, rise, width) {
@@ -482,7 +482,8 @@ void main(){
  float lookDown=max(view.y,dot(view,bedN));
  float overhead=smoothstep(.29,.94,lookDown);
  float grade=smoothstep(.015,.31,dot(bed.xy,bed.xy));
- float slopeGrass=max(fringe,smoothstep(.015,.145,dot(bed.xy,bed.xy)));
+ // 聚落边的矮草露土多，缓坡段也要保持同一丛形。
+ float slopeGrass=lawn&&!yard?1.:max(fringe,smoothstep(.015,.145,dot(bed.xy,bed.xy)));
  float spread=${close ? 'smoothstep(1.,2.,grassLevel)*(1.-winter)*smoothstep(1.6,4.,shoulder)*max(slopeGrass,overhead)' : '0.'};
  if(yard||kind==4.||kind==3.||kind==7.)spread=0.;
  fade*=1.-mix(.84*smoothstep(.68,.97,lookDown),.07*overhead,spread);
