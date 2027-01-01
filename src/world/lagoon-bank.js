@@ -1,50 +1,48 @@
-import { project } from './projection.js';
-import { noise } from './site-mesh.js';
+import { rings, points, water, bank } from '../generated/lagoon.js';
 
-export const centre = project(63.8796, -22.4481);
-export const mx = centre[0] + 34, my = centre[1] - 4;
-export const turns = 128;
-const step = Math.PI * 2 / turns;
+export const centre = [330800, 379800];
+export const lagoonArea = (x, y) => Math.abs(x - centre[0]) < 520 && Math.abs(y - centre[1]) < 350;
 
-// 主池占用的百米水格。北侧和东侧独立水塘保留。
-const reach = 215;
-export const lagoonArea = (x, y) => Math.abs(x - mx) < reach && Math.abs(y - my) < reach;
-export const lagoonGLSL = `
-bool lagoonMesh(vec2 p,vec2 eye){
- return all(lessThan(abs(p-vec2(${mx},${my})),vec2(${reach}.))) && distance(eye,vec2(${centre}))<1600.;
-}`;
-
-export const bank = Array.from({ length: turns }, (_, j) => {
-  const a = j * step, u = Math.cos(a + .45) / 134, v = Math.sin(a + .45) / 79;
-  const t = Math.atan2(v, u);
-  const swell = 1 + .16*Math.sin(3*t+1) + .12*Math.sin(7*t+2) + .053*Math.sin(17*t);
-  // 西南观景点所在的熔岩岬伸入主池，留出干燥的观景岸。
-  const cape = 25 * Math.exp(-(((a - 3.64) / .19) ** 2));
-  return [Math.cos(a), Math.sin(a), swell / Math.hypot(u, v) - cape];
-});
-export function scallop(s) {
-  const a = s * step;
-  return -3.35 + 2.1 * Math.sin(a * 13 + .5) + 1.43 * Math.sin(a * 23 + .24) + .94 * Math.sin(a * 37);
-}
-export const margin = j => scallop(j / 3) + .96 * (noise(j, 203) - .5);
-export function bankPoint(s, d) {
-  const j = Math.floor(s), f = s - j, a = bank[j], b = bank[(j + 1) % turns];
-  const u = (1 - f) * (a[2] + d), v = f * (b[2] + d);
-  return [mx + u * a[0] + v * b[0], my + u * a[1] + v * b[1]];
-}
-
-// 按方位选中水面外圈的线段，取到该边的有符号垂距，湖内为正。
-let rim;
-export function lagoonInset(x, y) {
-  rim ??= Array.from({length: turns * 3}, (_, j) => {
-    const [a,b] = bankPoint(j / 3, .65 + margin(j));
-    return [a-mx,b-my];
-  });
-  const u = x-mx, v = y-my, angle = Math.atan2(v,u);
-  const start = Math.floor((angle < 0 ? angle + 2*Math.PI : angle)/step) * 3;
-  for (let k = 0; k < 3; k++) {
-    const [a,b] = rim[(start+k)%rim.length], [c,d] = rim[(start+k+1)%rim.length];
-    if (k < 2 && c*v > d*u) continue;
-    return (a*d-b*c + u*(b-d) + v*(c-a)) / Math.hypot(c-a,d-b);
+const decode = data => Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer;
+let mesh;
+export function lagoonGeometry() {
+  if (mesh) return mesh;
+  const vertices = new Int16Array(decode(points)), rows = new Map(), edges = [];
+  // 各环水在左侧。按横条索引，射线奇偶判定同时处理岛和凹湾。
+  for (const count of rings) {
+    const start = edges.length;
+    for (let i = 0; i < count; i++) {
+      const a = (start + i) * 3, b = (start + (i + 1) % count) * 3;
+      const x = vertices[a] / 50, y = vertices[a + 1] / 50;
+      const dx = vertices[b] / 50 - x, dy = vertices[b + 1] / 50 - y;
+      const edge = { x, y, dx, dy, length: Math.hypot(dx, dy) };
+      edges.push(edge);
+      for (let j = Math.floor((Math.min(y, y + dy) - 10) / 10); j <= (Math.max(y, y + dy) + 10) / 10; j++) {
+        if (!rows.has(j)) rows.set(j, []);
+        rows.get(j).push(edge);
+      }
+    }
   }
+  return mesh = { vertices, rows, edges, water: new Uint16Array(decode(water)), bank: new Uint16Array(decode(bank)) };
+}
+
+// 车轮水深在岸内 9 米已饱和。
+export function lagoonInset(x, y) {
+  x -= centre[0];
+  y -= centre[1];
+  let inside = false, d2 = 100;
+  for (const e of lagoonGeometry().rows.get(Math.floor(y / 10)) ?? []) {
+    const u = x - e.x, v = y - e.y;
+    if ((v < 0) !== (v < e.dy) && u < e.dx * v / e.dy) inside = !inside;
+    if (Math.abs(u) > 15) continue;
+    const t = Math.max(0, Math.min(1, (u * e.dx + v * e.dy) / (e.length * e.length)));
+    d2 = Math.min(d2, (u - t * e.dx) ** 2 + (v - t * e.dy) ** 2);
+  }
+  return (inside ? 1 : -1) * Math.sqrt(d2);
+}
+
+export function bankPoint(s, d) {
+  const { edges } = lagoonGeometry(), t = s * edges.length, e = edges[Math.floor(t)];
+  return [centre[0] + e.x + e.dx * (t % 1) + d * e.dy / e.length,
+    centre[1] + e.y + e.dy * (t % 1) - d * e.dx / e.length];
 }

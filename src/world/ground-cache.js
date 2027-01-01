@@ -222,7 +222,6 @@ Soil soilAt(vec2 p,vec3 N,vec2 meters){
    a.response=mix(b.response,a.response,weight);
    a.mask=mix(b.mask,a.mask,weight);
  }
- if(a.mask.r>0.&&lagoonMesh(p,center))a.mask.r=0.;
  return a;
 }`;
 

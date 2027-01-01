@@ -454,6 +454,7 @@ if (process.argv.includes('--dettifoss')) {
   geo.version++;
 }
 
+const lagoonTriangles = 284528, poolTriangles = 7850, bankTriangles = 11538;
 if (process.argv.includes('--lagoon')) {
   const { project } = await import('../src/world/projection.js');
   const { lagoonScene, lagoonSolids } = await import('../src/world/lagoon.js');
@@ -466,14 +467,27 @@ if (process.argv.includes('--lagoon')) {
   const source = { roads, geo, height(a, b) { queries++; return ground.height(a, b); } };
   const update = lagoonScene(scene, source, { u: { winter: { value: 0 } } });
   let peak = 0, draws = 0, triangles = 0, hills = 0, shore = 0;
-  const rim = [], crest = [];
-  const { mx, my } = await import('../src/world/lagoon-bank.js');
+  const { lagoonGeometry, bankPoint } = await import('../src/world/lagoon-bank.js');
+  const { edges } = lagoonGeometry();
+  for (let east = 330500; east <= 331300; east += 100)
+    for (let north = 379500; north <= 380100; north += 100)
+      assert.notEqual(geo.type(east, north), 1, '蓝湖下残留百米水格');
+  for (let i = 0; i < edges.length; i++) {
+    const t = (i + .5) / edges.length;
+    assert(geo.waterDepth(...bankPoint(t, -.1)) > 0);
+    assert.equal(geo.waterDepth(...bankPoint(t, .1)), 0);
+  }
+  let pool, beach, area = 0, houses = 0;
   for (let i = 0; i < 360; i++) {
     const start = queries;
     update(x, y, ox, oy, true);
     peak = Math.max(peak, queries - start);
   }
   const solids = lagoonSolids(source, x, y, 500);
+  for (const [a, b] of [[x, y], [330720, 379744]]) {
+    assert.equal(geo.waterDepth(a, b), 0);
+    assert.equal(lagoonSolids(source, a, b, 2).length, 0);
+  }
   const built = queries;
   scene.updateMatrixWorld();
   scene.traverseVisible((mesh) => {
@@ -482,44 +496,61 @@ if (process.argv.includes('--lagoon')) {
     triangles += (g.index?.count ?? p.count) / 3 * (mesh.count ?? 1);
     draws++;
     if (mesh.material.uniforms.kind?.value === 5) hills += mesh.count;
-    if (g.attributes.rim) for (let i = 0; i < p.count; i++) {
-      if (g.attributes.rim.getX(i) !== 1) continue;
-      const point = new T.Vector3().fromBufferAttribute(p, i);
-      rim.push(point);
-      const world = point.clone().applyMatrix4(mesh.matrixWorld);
-      const dx = world.x + ox - mx, dy = oy - world.z - my;
-      assert(geo.waterDepth(mx + dx * .97, my + dy * .97) > 0);
-      assert.equal(geo.waterDepth(mx + dx * 1.03, my + dy * 1.03), 0);
+    if (mesh.material.uniforms.kind?.value === 2) {
+      const matrix = new T.Matrix4(), point = new T.Vector3();
+      for (let i = 0; i < mesh.count; i++) {
+        houses++;
+        mesh.getMatrixAt(i, matrix);
+        matrix.premultiply(mesh.matrixWorld);
+        for (let u = -10; u <= 10; u++) for (let v = -5; v <= 5; v++) {
+          point.set(u / 20, 0, v / 10).applyMatrix4(matrix);
+          assert.equal(geo.waterDepth(ox + point.x, oy - point.z), 0, '木屋地基入水');
+        }
+      }
+    }
+    if (g.attributes.rim) {
+      pool = g;
+      for (let i = 0; i < g.index.count; i += 3) {
+        const [a, b, c] = g.index.array.subarray(i, i + 3);
+        const cross = (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a));
+        assert(cross > 0, '水面三角形翻转');
+        area += cross / 2;
+      }
     }
     if (g.attributes.bank) {
-      // 硅砂内、外两圈分别潜入水面和埋入地表。
+      beach = g;
       const world = new T.Vector3();
-      for (let i = 0; i < p.count; i++) {
-        const d = g.attributes.bank.getX(i);
-        if (Math.abs(d - .65) < .001) crest.push(new T.Vector3().fromBufferAttribute(p, i));
-        if (d > -2 && d < 10) continue;
+      for (const i of new Set(g.index.array)) {
+        if (g.attributes.bank.getX(i) < 4) continue;
         world.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld);
-        const bed = ground.height(world.x + ox, oy - world.z);
-        assert(world.y < bed + (d < 0 ? .5 : 0), '硅砂层边缘悬空');
+        assert(world.y < ground.height(world.x + ox, oy - world.z), '硅砂层边缘悬空');
         shore++;
       }
     }
     if (mesh.isInstancedMesh) assert(mesh.instanceMatrix.array.every(Number.isFinite));
   });
-  assert(draws <= 16 && triangles < 300000 && hills > 3500 && shore === 768);
-  assert.equal(crest.length, 384);
-  assert.equal(rim.length, crest.length);
-  crest.forEach((p, i) => {
-    const q = rim[i];
-    assert(p.x === q.x && p.z === q.z && p.y > q.y + .16, '地热湖越过硅砂岸线');
-  });
+  assert.equal(houses, 4);
+  assert.equal(triangles, lagoonTriangles);
+  assert.equal(pool.index.count / 3, poolTriangles);
+  assert.equal(beach.index.count / 3, bankTriangles);
+  assert(Math.abs(area - 67466) < 30);
+  const wet = new Set(pool.index.array), dry = new Set(beach.index.array);
+  assert.equal(edges.length, 2494);
+  for (let i = 0; i < edges.length; i++) {
+    assert(wet.has(i) && dry.has(i));
+    const p = new T.Vector3().fromBufferAttribute(pool.attributes.position, i);
+    assert(p.equals(new T.Vector3().fromBufferAttribute(beach.attributes.position, i)));
+    assert(Math.abs(p.x - edges[i].x) < .001 && Math.abs(p.z + edges[i].y) < .001);
+  }
+  assert(draws <= 16 && triangles < 300000 && hills > 3500 && shore > 1000);
+  for (const [east, north] of solids) assert.equal(geo.waterDepth(east, north), 0);
   assert(solids.length > 3500 && solids.length <= hills + 24);
-  assert(built > 8500 && built < 14000 && peak <= 540, '地热湖构建未分摊到多帧');
+  assert(built > 15000 && built < 20000 && peak <= 540, '地热湖构建未分摊到多帧');
   geo.version++;
   for (let i = 0; i < 360; i++) update(x, y, ox + 192, oy - 192, true);
   assert(queries - built <= 9, '邻区地形到达时重建湖区');
   assert.deepEqual(lagoonSolids(source, x, y, 500), solids);
-  console.log('斯瓦特森吉地热湖', { draws, triangles, hills, shore, solids: solids.length, built, peak });
+  console.log('斯瓦特森吉地热湖', { draws, triangles, hills, shore, area, solids: solids.length, built, peak });
 }
 
 if (process.argv.includes('--craters')) {
@@ -621,7 +652,7 @@ if (process.argv.includes('--landforms')) {
   const scene = new T.Scene(), jobs = ground.jobs;
   const update = geothermal(scene, ground, { u: { winter: { value: 1 }, seconds: { value: 0 } } });
   for (const [label, lat, lon, minimum] of [
-    ['lagoon', 63.8792, -22.4488, 220000],
+    ['lagoon', 63.8792, -22.4488, lagoonTriangles],
     ['craters', 65.5714, -17.0333, 89000],
     ['rift', 64.2569, -21.127, 365000],
   ]) {
@@ -647,13 +678,13 @@ if (process.argv.includes('--landforms')) {
       assert.equal(pending(), 0, label + ' 传送结束仍有任务');
       let triangles = 0, rim = 0, bank = 0;
       scene.traverseVisible(m => {
-        if (m.geometry?.attributes.rim) rim += m.geometry.attributes.rim.count;
-        if (m.geometry?.attributes.bank) bank += m.geometry.attributes.bank.count;
+        if (m.geometry?.attributes.rim) rim += m.geometry.index.count / 3;
+        if (m.geometry?.attributes.bank) bank += m.geometry.index.count / 3;
         if (m.isMesh) triangles += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3 * (m.count ?? 1);
       });
-      if (label === 'lagoon') assert(rim >= 384 && bank === 384 * 7, '传送后缺失水面或硅砂台地');
+      if (label === 'lagoon') assert(rim === poolTriangles && bank === bankTriangles, '传送后缺失水面或硅砂台地');
       console.log('传送完成', { label, triangles });
-      assert(triangles > minimum, label + ' 实际入镜几何缺失');
+      assert(label === 'lagoon' ? triangles === minimum : triangles > minimum, label + ' 实际入镜几何缺失');
     } finally {
       if (image === undefined) delete globalThis.Image;
       else globalThis.Image = image;
