@@ -24,6 +24,7 @@
 - 采样器上限每程序 ≤ 14（手机 16）。
 - `geoMaps` 共 6 层，空位已分完：第四层右下角是米湖水格和辫流图，第五层左下 1024² 是远山高程、其余是河图，第六层 1024 列往右归机场和冰湖（按地点换入）。再借空位先查 `river-channels.js` 和 `local-places.js`，撞了不报错，只会画面和水深一起错。
 - 改了河网跑 `node tools/race-check.mjs`：越野赛线进水用 `race-lines.mjs <赛事号>` 挪（自动给 `rev` 加一），再 `race-tune.mjs all <赛事号>`。
+- 换入 `geoMaps` 的局部图只补传改动的矩形（`geo.fine.copy(层, x, y, w, h)`），别整层 `needsUpdate`，会卡一帧。行驶长帧用 `tools/long-frames.mjs` 量。
 - `photoGround`、`photoResponse` 的层号表在 `photo-textures.js`：地形、路面、水面共用，加层先看那里，别各自往后排。
 - 水（海、湖、河、涉水口、湿沙）画在地形着色器里：`water-shade.js` 定水色和反射，`shore-ground.js` 的 `surfAt` 管近岸浪，改之前看 `docs/水体.md`。
 - 草簇改颜色后要和裸地对色：同一机位有草、没草各拍一张，框内比值应在 0.94–1.06（`meadow-cards.js` 的 `away`）。
@@ -41,6 +42,7 @@
 - 地表颜色三档共用 `ground-cache.js`，别给低档另写配色。命令行画质参数是 `low|mid|high`，写错会落到自动档。
 - 熔岩用 Poly Haven 扫描岩（`lava-scans.js`），别换回程序生成的团块。
 - 带 `playwright` 的检查脚本要设 `CHROME_BIN` 和 `NODE_PATH`。
+- 量帧时前先看显卡占用（`ioreg -r -d 1 -c IOAccelerator`）：别的项目同时在跑会偏高 2–5 毫秒，这种数不作数。
 - 本机真 GPU 拍图、量不限帧的帧时用 `tools/gpu-look.mjs`（机位表 `tools/gpu-views.json`，全机一把锁）；codex 关沙箱后能直接用。改代码时开发页会不停刷新，测试改用 `vite build --mode m3 --outDir <scratch>` 加静态服务器。
 - Astra 曾把外壳和音乐从发行包排除，验收时检查。外壳要静态 import（动态 import 在 iife 输出下会出 EMPTY_IMPORT_META）。
 - 执行方的「数量清单」会交齐但质感不够：任务书要写清每个英雄地标的画面标准，并要求近景人眼截图。
