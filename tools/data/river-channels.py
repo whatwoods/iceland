@@ -125,7 +125,22 @@ def branches(points, distance, sides, normals):
                 yield sh.get_coordinates(curve), np.full(len(curve.coords), half)
 
 
+def estuary(banks):
+    # Eyjafjarðará 河口有数道没有独立中线的汊口，按实测边界填入同一套线宽数据。
+    mouth = sh.box(541900, 571150, 544500, 575100)
+    bed = sh.union_all([bank.intersection(mouth) for bank in banks if bank.intersects(mouth)])
+    for radius in (72, 24, 8):
+        inner = bed.buffer(-radius)
+        for y in range(571150 + radius, 575100, int(1.5*radius)):
+            cross = sh.LineString([(541900, y), (544500, y)])
+            for span in sh.get_parts(inner.intersection(cross)):
+                if span.length > 0:
+                    yield sh.get_coordinates(span), np.full(len(span.coords), radius)
+        bed = bed.difference(inner.buffer(.6*radius))
+
+
 def courses(lines, banks, bridges):
+    yield from estuary(banks)
     index, spans = sh.STRtree(banks), sh.STRtree(bridges)
     for tag, line in lines:
         small = tag['waterway'] == 'stream'
