@@ -694,7 +694,7 @@ void main(){
    // 高地河谷里，百米水域格与砾坡相交时会留下直而发黑的窄边。
    // 借已有岸边卵石和浅水反光把石滩连到水底，支流沙洲仍按原掩模露出。
    float upland=inland>.02?volcanicProvinces(xy).x*(1.-winter):0.;
-   if(!mappedRiver&&(inland>.02&&!lakeOnly||bars>.01)){
+   if(!mappedRiver&&(inland>.015&&!lakeOnly||bars>.01)){
      // 裸露的高地砾滩用大颗粒扫描，保留掠视时横向仍能分辨的石子。
      bool coarse=upland>.5&&bars>.01;
      float scale=coarse?.123:.51;
@@ -717,6 +717,15 @@ void main(){
      soaked*=1.-.45*bank;
      float gravel=max(edge*.86,(.30+.70*w.silt)*smoothstep(.05,.35,bars)*.94*smoothstep(.46,.52,water)*(1.-snowCover));
      if(!lakeOnly)gravel*=1.-.74*bankSlope*(1.-upland);
+     // 水域格的陆侧没有植被分类，缓存会补成草色。湖滩接续干砾，临水才浸暗。
+     if(w.channel<1.||lagoonShore>0.){
+       float strand=smoothstep(.16,.41,shore+.09*(pebbly.r-.5));
+       float lake=max(lagoonShore,strand*(1.-w.channel)*(1.-bars))*(1.-snowCover)*(1.-smoothstep(1500.,4000.,dist));
+       float grit=.52+1.25*grain+.28*(stones.r-.5)+.21*clods.a;
+       shingle=mix(shingle,vec3(.259,.254,.245)*grit,lake);
+       soaked=mix(soaked,smoothstep(.04,.61,shore+.17*(clods.a-.5)),lake);
+       gravel=max(gravel,lake);
+     }
      col=mix(col,illuminate(shingle*mix(vec3(.80,.80,.79),vec3(.52,.51,.47),soaked),diffuse,visibility),gravel);
    }
    float lagoonEdge=lagoonShore*smoothstep(.01,.14,inland)*(1.-smoothstep(1.3,1.9,altitude));
