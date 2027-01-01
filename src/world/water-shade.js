@@ -152,12 +152,21 @@ vec3 seaWind(vec2 xy,float px){
  vec2 flow=mat2(.912,.410,-.410,.912)*q;
  float lod=log2(max(.01,px));
  vec2 front=textureLod(field,(flow-vec2(windTravel,0.))*vec2(.00013,.00041),max(2.5,lod-3.)).ra-.5;
- vec2 uv=(windBasis*q-vec2(.64,-.17)*windTravel)*vec2(.00073,.00245);
+ vec2 uv=(windBasis*q-vec2(.39,-.08)*windTravel)*vec2(.00073,.00245);
  vec2 patchWind=textureLod(field,uv+.23*front.yx,max(1.5,lod-.5)).ra-.5;
  return vec3(.54*front.yx+.36*patchWind,clamp(.5+dot(front,vec2(.94,.32))+dot(patchWind,vec2(.68,.42)),0.,1.));
 }
 vec3 seaStrength(float gust){
- return vec3(.61,.79,.70)*(.46+.76*wind)*mix(vec3(.85,.47,.35),vec3(1.1,1.42,1.52),gust);
+ return vec3(.68,.79,.70)*(.46+.76*wind)*mix(vec3(.80,.36,.29),vec3(1.12,1.52,1.68),gust);
+}
+const vec3 seaAbsorb=vec3(.34,.095,.062),seaScatter=vec3(.003,.008,.010);
+// 波面映到的是一片天空。天顶与中空沿用天空的测光，只在低太阳方向保留大面积暖色。
+vec3 seaSky(vec3 R){
+ float facing=max(0.,dot(R,sun));
+ vec3 high=mix(skyK[2],skyK[4],.42+.5*R.y);
+ vec3 sky=mix(high,skyK[3],.46*facing*facing);
+ float rim=(.66+.12*gold)/(1.+3.2*R.y);
+ return mix(horizonColor(R),sky*vec3(.91,.99,1.),daylight*(1.-rim));
 }
 #if LOW_TERRAIN != 1
 // 外海没有可见的河床、拍岸浪和近岸倒影。保留风浪图的二阶矩，远处只剩未解析的粗糙度。
@@ -171,9 +180,9 @@ vec3 offshoreLight(vec3 V,float visibility){
  vec3 N=waveNormal(slope);
  float angle=clamp(mix(V.y,dot(V,N),.72),.02,1.);
  vec3 R=waveMirror(V,N,rough);
- vec3 k,deep=deepWater(vec3(.30,.080,.070),vec3(.0040,.0058,.0070),k);
+ vec3 k,deep=deepWater(seaAbsorb,seaScatter,k);
  vec3 body=illuminate(sqrt(deep),.30+.62*max(0.,sun.y),visibility);
- vec3 color=sqrt(mix(body*body,squared(horizonColor(R)),waterFresnel(angle,rough)));
+ vec3 color=sqrt(mix(body*body,squared(seaSky(R)),waterFresnel(angle,rough)));
  if(daylight>.01)color+=glitterTone()*visibility*sunGlitter(V,sun,slope,rough);
  if(daylight<.6&&moon.w>.01)color+=vec3(.62,.72,.88)*moon.w*(1.-daylight)*(1.-cloud*.9)*.55*sunGlitter(V,moon.xyz,slope,rough);
  float caps=3.84e-6*pow(max(0.,2.+15.*wind),3.41);
@@ -183,7 +192,7 @@ vec3 offshoreLight(vec3 V,float visibility){
    float froth=textureLod(photoGround,vec3(p*.18+fract(mod(origin,100.)*.18),10.),log2(max(.001,px)*96.)).r;
    white=mix(smoothstep(.96-white,1.1-white,froth),white,smoothstep(.12,2.,px));
  }
- color*=1.-.27*(1.-cloudShade(xy));
+ color*=1.+.46*(waves.crest-.5)-.27*(1.-cloudShade(xy));
  return white>.001?mix(color,foamLight(.5,visibility),white):color;
 }
 // 两遍使用同一判定，陆地通道就能在读取地表缓存前剔除整片外海。
@@ -289,8 +298,8 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  float turbid=0.,pool=0.;
  vec3 body;
  // 远离岸线时没有可见的沙底和卷入的气泡，深水反照率是常量。
- if(w.inland==0.&&w.fringe< -190.){
-   vec3 k,deep=deepWater(vec3(.30,.080,.070),vec3(.0040,.0058,.0070),k);
+ if(open==1.&&w.fringe< -190.){
+   vec3 k,deep=deepWater(seaAbsorb,seaScatter,k);
    waterGlow=deep*.6;
    body=illuminate(sqrt(deep),light,visibility);
  }else{
@@ -312,6 +321,11 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
      a=mix(a,vec3(.36,.45,1.10),turbid);
      pool=w.inland*${disc(silica)};
      a=mix(a,vec3(.95,.105,.030),pool);b=mix(b,vec3(2.),pool);
+   }
+   if(open>0.){
+     float shoal=open*(1.-smoothstep(8.,158.,-w.fringe));
+     a=mix(a,seaAbsorb,open);
+     b=mix(b,seaScatter,open)+shoal*vec3(.006,.033,.012);
    }
    // 破浪打进水里的气泡只散射不吸收，加进海水就是浪后那片青绿；离岸近的再混进翻起的黑沙。
    float stir=(1.-ocean)*open*exp(-max(0.,-w.fringe)*.055);
@@ -346,6 +360,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
  // 反射：天空按粗糙度抹匀，岸上的东西来自平面倒影。
  vec3 env=horizonColor(R);float lost=1.;
+ if(open>0.)env=mix(env,seaSky(R),open);
  float level=max(w.inland,max(w.calm,w.sea*(1.-smoothstep(.25,.55,w.fetch))));
  // 西角那片湾和潮滩连着，同样映着山。
  float bay=1.-smoothstep(3900.,4800.,length(xy-vec2(695263.,423172.)));level=max(level,bay);
@@ -436,7 +451,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
    c=mix(c,foamLight(grain,visibility),min(1.,max(lace,whiteWater)));
  }
 #if LOW_TERRAIN != 1
- if(open>.01)c*=1.-open*.27*(1.-cloudShade(xy));
+ if(open>.01)c*=1.+open*(.46*(waves.crest-.5)-.27*(1.-cloudShade(xy)));
 #endif
  return c;
 }
