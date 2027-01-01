@@ -23,6 +23,16 @@ function drain(gen) {
   do { item = gen.next(); } while (!item.done);
   return item.value;
 }
+// 遗车使用整车包，生成完应当只有一组实体网格。
+const { relicModels } = await import('../src/game/discovery-models.js');
+const relic = sites.find(s => s.type === 'relic');
+const bytes = fs.readFileSync(new URL('../public/cars/' + relicModels.get(relic.id) + '-far.bin', import.meta.url));
+const start = 4 + bytes.readUInt32LE(0);
+const file = { id: relicModels.get(relic.id), ...JSON.parse(bytes.subarray(4, start)), stream: bytes.subarray(start) };
+const wreck = drain(makeSite(relic, 1, geo, file)).geometry;
+assert(wreck.index.count > 0 && wreck.groups.length === 1 && wreck.groups[0].count === wreck.index.count);
+wreck.dispose();
+
 const supports = {
   // 每项是需要置于地面下的下沿。楼角、台基、塔和旗杆落点都测。
   hallgrimskirkja: [[0, -18.55, 18.1, 47.98], [-5, 42, 5.06, 6.06], [0, 17.85, 9.04, 4.54]],

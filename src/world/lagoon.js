@@ -4,78 +4,47 @@ import { airGLSL, shadowGLSL } from './climate.js';
 import { localSunlightGLSL } from './sunlight.js';
 import { noise } from './site-mesh.js';
 import { landformJobs } from './landform-jobs.js';
-import { project } from './projection.js';
+import { bankPoint, centre, lagoonArea, lagoonGeometry, lagoonInset } from './lagoon-bank.js';
 
-// 蓝湖：不透明的乳蓝水贴着黑熔岩岸，北边几间低矮的黑色木石房子。水面贴着地形铺（和地类里的水一致）。
-const centre = project(63.8796, -22.4481);
-const turn = -.45, cs = Math.cos(turn), sn = Math.sin(turn);
-const major = 112, minor = 66;
+export const inLagoon = (x, y, r) => lagoonArea(x, y) && lagoonInset(x, y) > -r;
 
-// 湖岸：椭圆叠两层起伏；返回值小于 1 在水里。
-function shore(x, y) {
-  const dx = x - centre[0] - 34, dy = y - centre[1] + 4;
-  const u = cs * dx + sn * dy, v = cs * dy - sn * dx, a = Math.atan2(v / minor, u / major);
-  const wobble = 1 + .13 * Math.sin(a * 3 + 1) + .09 * Math.sin(a * 7 + 2) + .05 * Math.sin(a * 17);
-  return Math.hypot(u / major, v / minor) / wobble;
-}
-export const inLagoon = (x, y, r) => Math.abs(x - centre[0]) < 260 && Math.abs(y - centre[1]) < 200 && shore(x, y) < 1 + r / minor;
+const lookout = (x, y, r) => (x - 330582.2) ** 2 + (y - 379673.5) ** 2 < (5 + r) ** 2 ||
+  (x - 330720) ** 2 + (y - 379744) ** 2 < (6 + r) ** 2;
 
-// [自湖心的方向, 离岸距离, 长, 宽, 层数]。西南岸那组在常用机位里看得见。
-const huts = [[-2.36, 13, 34, 11, 2], [-2.68, 11, 18, 9, 1], [-2.04, 17, 14, 8, 1], [2.55, 16, 20, 9, 1]];
-
-// 湖岸线、房子和岸外的熔岩丘：画面和碰撞用同一份。
+// 木屋平行于最近的岸段，屋基向陆侧退八米。
+const huts = [[330590,379645,34,11,2], [330581,379664,18,9,1], [330657,379636,14,8,1], [330638,379779,20,9,1]];
 function* layout(ground) {
-  const turns = 128, bank = [], mx = centre[0] + 34, my = centre[1] - 4;
-  for (let j = 0; j < turns; j++) {
-    if (j % 16 === 0) yield;
-    const a = j / turns * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
-    let r = 20;
-    // 地类里的水面比椭圆大的地方跟着地类走（容得下十几米的缺口），不露出底下另一种水。
-    for (let s = 20; s < 230 && s - r < 16; s += 1.5)
-      if (shore(mx + dx * s, my + dy * s) < 1 || ground.geo.type(mx + dx * s, my + dy * s) === 1) r = s + 1.5;
-    // 地面材质的水边比地类再宽几米。
-    bank.push([dx, dy, r + 9]);
-  }
-  // 缺角补圆。
-  const raw = bank.map((b) => b[2]);
-  bank.forEach((b, j) => { b[2] = Math.max(raw[j], (raw[(j + turns - 2) % turns] + raw[(j + 2) % turns]) / 2); });
-  const along = (a) => bank[((Math.round(a / 6.28319 * turns) % turns) + turns) % turns][2];
-  const houses = huts.map(([a, out, long, wide, floors]) => {
-    const r = along(a) + out;
-    return { x: mx + Math.cos(a) * r, y: my + Math.sin(a) * r, long, wide, floors, angle: Math.atan2(Math.cos(a), -Math.sin(a)) };
+  const { edges } = lagoonGeometry();
+  const houses = huts.map(([east, north, long, wide, floors]) => {
+    const dist = e => (e.x + centre[0] - east) ** 2 + (e.y + centre[1] - north) ** 2;
+    const e = edges.reduce((a, b) => dist(a) < dist(b) ? a : b);
+    const angle = Math.atan2(e.dy, e.dx);
+    const [x, y] = bankPoint((edges.indexOf(e) + .5) / edges.length, wide / 2 + 8);
+    return { x, y, long, wide, floors, angle };
   });
   // 熔岩带：离岸越远丘越高，让开公路和房子。[东, 北, 半径, 高, 种子]
   const mounds = [], hit = {};
-  for (let i = 0; i < 4200; i++) {
+  for (let i = 0; i < 5600; i++) {
     if (i % 96 === 0) yield;
-    const a = noise(i, 91) * 6.28319, out = 3 + noise(i, 92) ** 1.3 * 190, r = along(a) + out;
-    const x = mx + Math.cos(a) * r, y = my + Math.sin(a) * r;
-    if (ground.geo.type(x, y) === 1 || shore(x, y) < 1.04) continue;
+    const out = 2 + noise(i, 92) ** 1.3 * 140;
+    const [x, y] = bankPoint(noise(i, 91), out);
     const rise = Math.min(1, Math.max(0, (out - 8) / 45));
     const swell = .5 + .5 * Math.sin(x * .061 + 2 * Math.sin(y * .043)) * Math.sin(y * .074);
     const size = (1.4 + 3.4 * noise(i, 93) ** 2) * (.4 + .6 * Math.min(1, out / 30));
+    if (lookout(x, y, size) || inLagoon(x, y, size)) continue;
     const tall = .7 + size * (.45 + 1.9 * rise * (.3 + swell) * noise(i, 94));
     const q = ground.roads.nearest(x, y, 24, hit);
     if (q && q.d - q.s.half < size + 5) continue;
     if (houses.some((h) => Math.hypot(h.x - x, h.y - y) < h.long * .6 + size + 3)) continue;
     mounds.push([x, y, size, tall, i]);
   }
-  return { turns, bank, mx, my, houses, mounds };
+  return { houses, mounds };
 }
 
-// 岸线和碰撞只问静态的 100 米地类和道路，细地形分块到达时不必重跑几千次邻路查询。
-// 仅当初次远区数据补上并改变湖区水陆时替换。玩家直接传送到岸上时，碰撞可同步做完余下部分。
 const layouts = new WeakMap();
 function plan(ground) {
-  const prev = layouts.get(ground), { geo } = ground;
-  if (prev && prev.version === geo.version) return prev;
-  let water = '';
-  for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++)
-    water += geo.type(centre[0] + i * 100, centre[1] + j * 100) === 1 ? '1' : '0';
-  const entry = prev?.water === water ? prev : { water, task: layout(ground) };
-  entry.version = geo.version;
-  layouts.set(ground, entry);
-  return entry;
+  if (!layouts.has(ground)) layouts.set(ground, { task: layout(ground) });
+  return layouts.get(ground);
 }
 function advance(entry) {
   if (!entry.data) entry.data = entry.task.next().value;
@@ -83,11 +52,11 @@ function advance(entry) {
 }
 
 // 湖区的岩石全由这里摆，苔垫和散石让开。
-export const nearLagoon = (x, y) => Math.abs(x - centre[0]) < 330 && Math.abs(y - centre[1]) < 300 && Math.hypot(x - centre[0], y - centre[1]) < 300;
+export const nearLagoon = (x, y) => Math.abs(x - 330700) < 315 && Math.abs(y - 379730) < 310;
 
 // 房子和高过车轮的熔岩丘挡车 [东, 北, 半径, 高]。
 export function lagoonSolids(ground, x, y, radius) {
-  if (Math.abs(x - centre[0]) > 420 || Math.abs(y - centre[1]) > 380) return [];
+  if (Math.abs(x - centre[0]) > 650 + radius || Math.abs(y - centre[1]) > 475 + radius) return [];
   const entry = plan(ground);
   while (!entry.data) advance(entry);
   const { houses, mounds } = entry.data, out = [];
@@ -110,24 +79,23 @@ void main(){
  vec3 V=normalize(cameraPosition-pos);
  // 风顺着近岸吹，水面的小波比滞留的硅泥团快。用米坐标避免随世界原点跳动。
  vec2 flow=mat2(.91,-.414,.414,.91)*at;
- vec4 broad=texture(field,at*.009),mid=texture(field,at*.061+broad.ra*.18);
+ float broad=texture(field,at*.0023).r;
  vec2 drift=vec2(-windTravel*.044,seconds*.026);
  vec2 p=texture(field,(flow+drift)*vec2(.15,.19)).ra-.5;
  vec2 q=texture(field,(flow+drift*.67)*vec2(.57,.61)+p*.21).ra-.5;
  vec2 wave=(p+q*.65)*mix(.045,.108,wind);
  vec3 N=normalize(vec3(wave.x+.37*wave.y,1.,wave.y-.37*wave.x));
  // 乳浊层随水深变色。浅台的硅泥沿水波向池心拖出浅色絮带。
- float shoal=edge+.15*(broad.a-.5)+.085*(mid.r-.5);
- float depth=smoothstep(.27,.79,broad.r+.37*(mid.a-.5)+.15*edge);
- vec3 milk=mix(vec3(.212,.474,.621),vec3(.554,.794,.855),depth);
- float shelf=smoothstep(.74,.985,shoal);
- milk=mix(milk,vec3(.88,.905,.877),shelf);
+ float shoal=max(0.,edge+.35*wave.y);
+ float depth=smoothstep(0.,27.,shoal);
+ vec3 milk=mix(vec3(.54,.79,.86),vec3(.26,.57,.72),depth)+.055*(broad-.5);
+ milk=mix(vec3(.87,.91,.91),milk,smoothstep(0.,4.5,shoal));
  vec3 c=milk*(.18+.82*daylight)*mix(.73,1.,castVisibility(pos));
  vec3 ray=reflect(-V,N);ray.y=max(.022,ray.y);
  float fres=.082+.49*pow(1.-clamp(dot(V,N),0.,1.),3.);
  vec3 sky=skyColor(ray,1.);
  // 掠射角的近岸倒影会被黑色熔岩截断。
- float reflected=smoothstep(.80,.99,shoal+1.5*wave.x)*(1.-smoothstep(.16,.42,ray.y));
+ float reflected=(1.-smoothstep(0.,4.,shoal+1.5*wave.x))*(1.-smoothstep(.16,.42,ray.y));
  c=mix(c,mix(sky,vec3(.083,.105,.114)*daylight,reflected),fres);
  c+=vec3(.34,.31,.24)*pow(max(0.,dot(ray,sun)),390.)*(1.-cloud)*daylight;
  c=haze(c,-V,dist,pos.y);
@@ -253,74 +221,33 @@ void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.x
   });
   function* build(site, entry) {
     while (!advance(entry)) yield;
-    const { turns, bank, mx, my, houses, mounds } = entry.data;
+    const { houses, mounds } = entry.data;
     const height = (x, y) => ground.height(x, y) - site.position.y;
-    // 以轮廓线的实际线段插值。窄水道的内弯也让水、沉积层和碎石共享一条岸线。
-    const bankPoint = (s, d) => {
-      const j = Math.floor(s), f = s - j, a = bank[j], b = bank[(j + 1) % turns];
-      const u = (1 - f) * (a[2] + d), v = f * (b[2] + d);
-      return [mx + u * a[0] + v * b[0], my + u * a[1] + v * b[1]];
-    };
-    const scallop = (s) => {
-      const a = s * Math.PI * 2 / turns;
-      return -3.35 + 2.1 * Math.sin(a * 13 + .5) + 1.43 * Math.sin(a * 23 + .24) + .94 * Math.sin(a * 37);
-    };
-    const width = turns * 3, bankPos = [], metres = [], faces = [];
-    const margin = j => scallop(j / 3) + .96 * (noise(j, 203) - .5);
-    // 水只铺到硅砂脊的正下方。外三圈与岸坡共用折线，中间每三段合并一段。
-    const rings = 18, position = [mx - centre[0], height(mx, my) + .5, centre[1] - my], rim = [0], index = [];
-    let prev = 0;
-    for (let i = 1; i <= rings + 3; i++) {
-      const p = rim.length, outer = Math.max(0, (i - rings) / 3), count = outer ? width : turns;
-      const k = outer ? .77 + .23 * outer : .77 * i / rings;
-      for (let j = 0; j < count; j++) {
-        if (j % 128 === 0) yield;
-        const [a, b] = outer ? bankPoint(j / 3, (.65 + margin(j)) * outer) : bankPoint(j, 0);
-        const x = mx + (a - mx) * k, y = my + (b - my) * k;
-        position.push(x - centre[0], height(x, y) + .5, centre[1] - y);
-        rim.push(k);
-        const n = (j + 1) % count;
-        if (i === 1) index.push(0, p + j, p + n);
-        else if (i !== rings + 1) index.push(prev + j, p + j, p + n, prev + j, p + n, prev + n);
-        else if (j % 3 === 0) {
-          const left = prev + j / 3, right = prev + (j / 3 + 1) % turns;
-          index.push(left, p + j, p + j + 1, left, p + j + 1, p + j + 2,
-            left, p + j + 2, right, right, p + j + 2, p + (j + 3) % count);
-        }
-      }
-      prev = p;
+    const { vertices, water, bank } = lagoonGeometry();
+    const position = [], metres = [], wet = new Uint8Array(vertices.length / 3);
+    for (const i of water) wet[i] = 1;
+    // 水岸共用约束边和顶点。岸外硅砂先抬高，再埋入熔岩地面。
+    for (let i = 0; i < wet.length; i++) {
+      if (i % 128 === 0) yield;
+      const x = vertices[i * 3] / 50, y = vertices[i * 3 + 1] / 50, d = vertices[i * 3 + 2] / 50;
+      const up = wet[i] ? .5 : .5 + Math.min(.28 * d, .76 - .42 * d) + .13 * (noise(i, 207) - .5);
+      position.push(x, height(centre[0] + x, centre[1] + y) + up, -y);
+      metres.push(d);
     }
-    const pool = new T.BufferGeometry();
-    pool.setAttribute('position', new T.Float32BufferAttribute(position, 3));
-    pool.setAttribute('rim', new T.Float32BufferAttribute(rim, 1));
-    pool.setIndex(index);
-    site.add(new T.Mesh(pool, liquid));
-    // 潮湿的硅砂台地。内圈潜入乳蓝色湖面，外沿埋入熔岩下。离岸距离以米传给材质。
-    const layers = [[-2.7, -.15], [-1.25, .34], [-.28, .57], [.65, .82], [2.2, .64], [6., .34], [12, -.34]];
-    for (let i = 0; i < layers.length; i++) {
-      const [offset, up] = layers[i];
-      for (let j = 0; j < width; j++) {
-        if (j % 128 === 0) yield;
-        const d = offset + margin(j);
-        const [x, y] = bankPoint(j / 3, d), p = i * width, n = (j + 1) % width;
-        bankPos.push(x - centre[0], height(x, y) + up + .29 * (noise(j, i + 207) - .5), centre[1] - y);
-        metres.push(offset);
-        if (i) faces.push(p - width + j, p + j, p + n, p - width + j, p + n, p - width + n);
-      }
+    for (const [faces, name, mat] of [[water, 'rim', liquid], [bank, 'bank', solids[6]]]) {
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+      geo.setAttribute(name, new T.Float32BufferAttribute(metres, 1));
+      geo.setIndex(new T.BufferAttribute(faces, 1));
+      if (faces === bank) geo.computeVertexNormals();
+      site.add(new T.Mesh(geo, mat));
     }
-    const bankGeo = new T.BufferGeometry();
-    bankGeo.setAttribute('position', new T.Float32BufferAttribute(bankPos, 3));
-    bankGeo.setAttribute('bank', new T.Float32BufferAttribute(metres, 1));
-    bankGeo.setIndex(faces);
-    bankGeo.computeVertexNormals();
-    site.add(new T.Mesh(bankGeo, solids[6]));
     yield;
     const matrix = new T.Matrix4(), spin = new T.Quaternion(), euler = new T.Euler(), at = new T.Vector3(), scale = new T.Vector3();
     const jets = new T.InstancedMesh(new T.PlaneGeometry(), steam, 42);
     for (let i = 0; i < jets.count; i++) {
-      const j = (i * 47) % turns, [dx, dy, reach] = bank[j];
-      const r = reach * (.37 + .52 * noise(i, 207));
-      const x = mx + dx * r, y = my + dy * r;
+      const j = water[Math.floor(noise(i, 207) * water.length)] * 3;
+      const x = centre[0] + vertices[j] / 50, y = centre[1] + vertices[j + 1] / 50;
       matrix.makeScale(34 + 36 * noise(i, 208), 3.5 + 7.2 * noise(i, 209), 1);
       matrix.setPosition(x - centre[0], height(x, y) + .29, centre[1] - y);
       jets.setMatrixAt(i, matrix);
@@ -361,11 +288,12 @@ void main(){edge=rim;at=position.xz;vec4 w=modelMatrix*vec4(position,1.);pos=w.x
       const bin = size < 2.6 && tall < 4.3 ? 3 + id % 3 : 6 + id % 2;
       bins[bin].push([x, y, -tall * .035, size, tall, size * (.85 + .42 * noise(id, 96)), id]);
     }
-    for (let i = 0; i < 2480; i++) {
-      const d = -1.10 + (noise(i, 72) ** 1.27) * 8;
-      const s = noise(i, 71) * turns, [x, y] = bankPoint(s, d + scallop(s));
+    for (let i = 0; i < 3700; i++) {
+      const d = -.35 + noise(i, 72) ** 1.27 * 5;
+      const [x, y] = bankPoint(noise(i, 71), d);
       const r = .15 + .92 * noise(i, 75) ** 2.6, kind = r < .48 ? 2 : i % 2;
-      const up = Math.min(.61, .67 - .058 * d);
+      if (lookout(x, y, r) || lagoonInset(x, y) > .5) continue;
+      const up = Math.min(.57, 1.18 - .42 * d);
       bins[kind].push([x, y, Math.max(0, up) + r * .07, r, r * (.5 + .54 * noise(i, 81)), r * (.7 + .6 * noise(i, 82)), i]);
       if (i % 384 === 0) yield;
     }

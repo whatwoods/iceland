@@ -1,11 +1,18 @@
+import { lakeIslands } from './hero-myvatn.js';
 import layout from './imagery-layout.json';
 
 // 全岛真彩色和重点区域的高分辨率影像共用一张图。
+export const islandUVGLSL = `
+vec2 islandUV(vec2 p){
+ return (p-vec2(${layout.island[0]}.,${layout.island[1]}.))/vec2(${layout.island[2]-layout.island[0]}.,${layout.island[3]-layout.island[1]}.);
+}
+`;
 export const islandGLSL = `
 uniform sampler2D islandPhoto;
+${islandUVGLSL}
 vec3 islandColor(vec2 p,out vec2 detailUV){
  detailUV=vec2(-1.);
- vec2 worldUV=(p-vec2(${layout.island[0]}.,${layout.island[1]}.))/vec2(${layout.island[2]-layout.island[0]}.,${layout.island[3]-layout.island[1]}.);
+ vec2 worldUV=islandUV(p);
  vec2 uv=vec2(worldUV.x,(1.-worldUV.y)*.5);
  vec2 texel=1./vec2(textureSize(islandPhoto,0));
  vec3 wide=texture(islandPhoto,clamp(uv,texel,vec2(1.,.5)-texel)).rgb;
@@ -36,6 +43,7 @@ vec3 surveyColor(vec3 ground,vec3 aerial,float strength){
 `;
 export const lakeGLSL = `
 float lakeBoundary(vec2 point,vec2 base,ivec4 ids,float water,vec2 surveyUV,vec3 color,float distanceToEye){
+ ${lakeIslands}
  if(surveyUV.x<0.||distanceToEye<420.||water<=.005||water>=.995)return water;
  vec4 wet=vec4(equal(ids,ivec4(1)));
  float count=dot(wet,vec4(1.));

@@ -3,7 +3,7 @@ import { atDetail } from '../quality.js';
 import { junctionClearance } from './road-junction.js';
 import { profiledRoad } from './road-section.js';
 import { reliefSegments, useReliefGrid } from './local-relief.js';
-import { portBlend } from './harbours.js';
+import { portBlend, inHarbour } from './harbours.js';
 import { cellStep, gridHeight } from './terrain-grid.js';
 import { inParking } from './reynis-parking.js';
 import { inFallsAutumn, inFallsDesert, inFallsDry, inFallsMeadow, skogaField } from './falls-ground.js';
@@ -404,6 +404,7 @@ export function coverPatch(scene, ground, climate, jobs, dense, map) {
           skoga = skogaField(px, py, true),
           type = skoga || inFallsMeadow(px, py) || inFallsDry(px, py, () => ground.height(px, py)) ? 6 : ground.geo.type(px, py);
         if (type < 3 || type === 9 || cleared(px, py) || inParking(px, py) || inFallsDesert(px, py)) continue;
+        if (ground.geo.port && inHarbour(px, py)) continue;
         const plot = (type === 6 || type === 8) && ground.geo.townLand ? townPlanting(ground.geo.townLand, px, py, type === 6) : 0;
         if (plot < 0 || type === 8 && (!dense || !plot)) continue;
         // 水线以下、西角的潮滩上不撒碎石。

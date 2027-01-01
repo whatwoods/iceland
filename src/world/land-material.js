@@ -185,7 +185,7 @@ void main(){
 #endif
  vec2 uvLocal=vec2(local.x,-local.z);
  vec2 du=dFdx(uvLocal)*.29,dv=dFdy(uvLocal)*.29;
- Soil soil=soilAt(xy,n,uvLocal);
+ Soil soil=soilAt(xy,n,uvLocal,dist);
  float slope=1.-n.y;
  vec4 macro=vec4(.5),middle=vec4(.5),stones=vec4(.5),clods=vec4(.5);
  float coast=380.,port=0.,calm=0.,dryTown=0.,fringe=380.,sea=0.,surfZone=0.;
@@ -400,14 +400,16 @@ void main(){
      float blades=dot(lawn,vec3(.25,.63,.12));
      yard*=1.+clamp(2.6*(blades-.34),-.29,.36)*(1.-mapped.g-mapped.b)*(1.-smoothstep(48.,100.,dist));
    }
-   col=mix(col,yard,bare*urban);
+   // 远处的草坪和未标注庭院回到影像地块色，保留测绘的硬地和步道。
+   float hard=mapped.g+mapped.b;
+   col=mix(col,yard,bare*urban*mix(1.,hard,smoothstep(65.,520.,dist)));
    pressTownSnow(col,snowCover,mapped,1.,clods.r,dist);
  }
  col*=mix(vec3(1.),canopyShade(sun.y,cloud),plant*bare*(1.-urban));
  col*=1.-.092*plant*bare*(1.-urban)*smoothstep(.14,.54,V.y)*(1.-smoothstep(.35,.79,cloud));
  // 掠射光下草根在冠层里接收散射光，抑制碎法线造成的孤立亮斑。
  n=normalize(mix(n,landNormal,.44*plant*bare*(1.-smoothstep(.04,.32,sun.y))*(1.-smoothstep(15.,36.,dist))));
- col*=1.-.19*plant*bare*(1.-smoothstep(8.,16.,dist))*smoothstep(.21,.55,sun.y)*(1.-smoothstep(.38,.78,cloud));
+ col*=1.-.065*plant*bare*(1.-smoothstep(8.,16.,dist))*smoothstep(.21,.55,sun.y)*(1.-smoothstep(.38,.78,cloud));
 #if LOW_TERRAIN == 1
  // 没有密集苔垫遮住熔岩时，用扫描的高度和孔隙补出向阳苔冠与暗缝。
  if(detailLevel<.5&&moss>.01&&bare>.01&&dist<275.){
@@ -423,14 +425,16 @@ void main(){
  float damp=beachMoisture(fringe,altitude,wetEdge,clods.a)*(1.-port);
  float wet=max(wetness,damp*sandCover);
  sand=clamp(sandCover*bare*(1.-max(sea,inland))*(1.-carpark)*(1.-cliff),0.,1.);
- if(sand>.01){
+ float sandDetail=1.-smoothstep(190.,1450.,dist);
+ if(sand*sandDetail>.01){
+   vec3 bedColor=col;
    vec4 response=vec4(.5,.5,rough,1.);
    volcanicSand(col,response,uvLocal,origin,fringe,altitude,wet,sand,dist,middle,clods);
    rough=response.b;
    braidedPlain(col,xy,altitude,slope,sand,middle);
    float plain=sand*smoothstep(24.,90.,fringe)*(1.-smoothstep(150.,360.,altitude));
    if(plain>.01){
-     col+=vec3(.040,.031,.032)*plain;
+     col+=vec3(.014,.011,.008)*plain;
      if(dist<180.){
        vec3 gravel=textureGrad(photoGround,vec3(uvLocal*.46+fract(origin*.46),9.),px*.46,py*.46).rgb;
        float chips=dot(gravel,vec3(.27,.61,.12));
@@ -440,9 +444,10 @@ void main(){
        col*=1.+k*clamp(2.47*(chips-.29)+.61*(clods.r-.5),-.41,.81);
      }
    }
+   col=mix(bedColor,col*vec3(.93,.905,.87),sandDetail);
  }
  col*=1.-wet*(.31-.21*sand)*(1.-snowCover);
- if(port>0.)col=mix(col,quayPaving(xy,middle.r),port*(1.-smoothstep(14.,26.,fringe))*bare);
+ if(port>0.)col=mix(col,quayPaving(xy,middle.r),port*max(dryTown,1.-smoothstep(14.,26.,fringe))*bare);
  if(max(ice,snowCover)>.01){
    // 厚雪盖住岩土起伏，风蚀雪壳另用细颗粒法线。
    n=normalize(mix(n,normalize(landNormal),snowCover*.82));
@@ -562,7 +567,7 @@ void main(){
    col=mix(col,illuminate(bank,diffuse,visibility),creekBank*(1.-snowCover));
    inland*=1.-creekBank;
  }
- if(portWater>0.)col=mix(col,waterBed(visibility),portWater);
+ if(portWater>0.)col=mix(col,waterBed(visibility),port);
  }
  float water=max(inland,seaCover);
 #ifdef WATER_PASS

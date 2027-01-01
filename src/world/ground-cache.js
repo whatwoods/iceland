@@ -1,9 +1,9 @@
 import * as T from 'three';
 import { frameGLSL } from './mountain-light.js';
-import { islandGLSL, lakeGLSL } from './photo-ground.js';
-import { provincesGLSL } from './volcanic-ground.js';
+import { islandGLSL, lakeGLSL, islandUVGLSL } from './photo-ground.js';
+import { provincesGLSL, mossTint } from './volcanic-ground.js';
 import { turfGLSL, hayGLSL } from './meadow-ground.js';
-import { size, stride, steps, width, height, soilAddressGLSL } from './soil-layout.js';
+import { size, stride, steps, width, height, ringHeight, halfMap, soilAddressGLSL } from './soil-layout.js';
 
 const vertexShader = `
 in vec4 rect;
@@ -19,6 +19,15 @@ void main(){
   gl_Position=vec4((rect.xy+offset)*2./vec2(${width}.,${height}.)-1.,0.,1.);
 }`;
 
+// 抑制积雪、水边与阴影的偏色，亮度保留到地块尺度。冰面由独立的冰川材质着色。
+const baseGLSL = `
+vec3 soilBase(vec3 survey){
+ float value=dot(survey,vec3(.27,.60,.13));
+ vec3 hue=clamp(survey-value,vec3(-.065,-.045,-.12),vec3(.1,.065,.014));
+ return clamp(vec3(value*1.02)+.71*hue+vec3(.012,.012,.002),vec3(.095,.086,.073),vec3(.565,.55,.49));
+}
+`;
+
 const bake = `
 uniform sampler2D field;
 uniform highp sampler2DArray photoGround,photoResponse;
@@ -31,6 +40,7 @@ out vec4 result;
 ${frameGLSL}
 ${islandGLSL}
 ${lakeGLSL}
+${baseGLSL}
 ${provincesGLSL}
 ${turfGLSL}
 ${hayGLSL}
@@ -73,17 +83,25 @@ vec4 stoneSample(vec2 p,float period,float layer){
    if(w[i]<.002)continue;
    vec2 corner=cell+flip+(1.-2.*flip)*(i==0?vec2(0.):i==1?vec2(1.,0.):vec2(0.,1.));
    float id=parcelSeed(ivec2(corner));
-   vec2 st=uv+vec2(id,fract(id*47.));
+   float angle=6.283185*id;
+   vec2 axis=vec2(cos(angle),sin(angle));
+   mat2 turn=mat2(axis,vec2(-axis.y,axis.x));
+   vec2 st=turn*uv*(.82+.36*fract(id*71.))+fract(id*vec2(37.,113.));
    vec4 a=textureLod(photoGround,vec3(st,layer),lod);
    if(panel==1){
      vec4 b=textureLod(photoResponse,vec3(st,layer),lod);
-     a=vec4(b.rg,b.b,a.a);
+     a=vec4((b.rg-.5)*turn+.5,b.b,a.a);
    }
    v+=a*w[i];
  }
  return v;
 }
 void main(){
+ if(panel==3){
+   vec2 st=(world+.5)/vec2(${2*halfMap}.);
+   result=vec4(soilBase(textureLod(islandPhoto,st,0.).rgb),1.);
+   return;
+ }
  vec2 p=world;
  vec2 grid=(p-gridOrigin)/100.,cell=floor(grid),t=fract(grid);
  ivec4 ids=classQuad(ivec2(cell));
@@ -154,12 +172,14 @@ void main(){
    return;
  }
  float block=dot(chips.rgb,vec3(.27,.6,.13));
- float luma=dot(survey,vec3(.27,.6,.13));
- vec3 grass=mix(vec3(.305,.343,.17),vec3(.563,.478,.275),dry);
+ vec3 base=soilBase(survey);
+ // 同一块地里，卫星图偏绿的地方多留鲜草，坡肩保留原来的枯梢。
+ dry=clamp(dry+clamp(1.8*(survey.r-survey.g-.035),-.19,.16),0.,1.);
+ vec3 grass=mix(vec3(.285,.374,.18),vec3(.574,.512,.297),dry);
  // 新熔岩的凹陷露出深色碎石；苔面入秋后也比野草灰绿。
  float cushion=smoothstep(.62,.85,.67*turf.a+.33*hill.a+.09*shoulder);
  vec3 lichen=lichenTone(cushion);
- grass=mix(grass,lichen*(1.-.06*west),moss);
+ grass=mix(grass,lichen*${mossTint},moss);
  if(cover(ids,w,7)>.01)grass=mix(grass,pastureColor(grass,hayField(p,spacing),dry),.46*cover(ids,w,7));
  fieldGrass(grass,p,grade,h,cover(ids,w,6)+cover(ids,w,7),dry,spacing);
  vec3 stone=mix(vec3(.289,.294,.285),vec3(.45,.43,.385),.35+.65*hollow);
@@ -169,7 +189,7 @@ void main(){
  vec3 col=mix(grass,stone,ash*(1.-.39*incline*(1.-cliff)*(1.-channel)));
  col=mix(col,vec3(.248,.251,.253)*(.65+block+.15*band),.94*cliff);
  col=mix(col,vec3(.40,.33,.24),plant*path*.81);
- col=mix(col,vec3(.18,.19,.209)*(.73+block),sand);
+ col=mix(col,vec3(.19,.18,.165)*(.73+block),sand);
  if(zones.x>.001){
    // 流纹岩的倾斜层面被沟谷切开，沟底露出灰绿蚀变岩，坡脚堆积浅灰砾。
    vec2 offset=p-vec2(497063.,387405.);
@@ -191,22 +211,36 @@ void main(){
    col=mix(col,mix(plain,rhy,smoothstep(.23,.57,grade+.08*shoulder)),zones.x);
  }
  col=mix(col,vec3(.531,.32,.172),zones.y*.65);
- col*=clamp(1.09+.52*(luma-.28)+1.03*(turf.r-.44)+.74*(hill.r-.38)+.54*(chips.a-.75),.76,1.46);
- col*=1.+mountain*(.12*shoulder-.11*hollow-.14*channel);
+ // 细环保留草冠、苔垫和岩层间的相对反差，粗环只留地块色。
+ float detail=1.-smoothstep(2.5,20.,spacing);
+ float grain=clamp(1.045+.94*(turf.r-.39)+.68*(hill.r-.31)+.54*(chips.a-.75),.74,1.4);
+ col=mix(base,mix(base,col,.73+.18*max(zones.x,zones.y))*grain,detail);
+ col*=1.+detail*mountain*(.12*shoulder-.11*hollow-.14*channel);
  result=vec4(col,plant);
 }`;
 
 export const readCacheGLSL = `
 ${soilAddressGLSL}
+#if LOW_TERRAIN != 1
+${islandUVGLSL}
+#endif
+vec3 farSoil(vec2 p){
+ vec2 uv=clamp(islandUV(p),0.,1.);
+ float east=step(.5,uv.x);
+ vec2 st=vec2(2.*uv.x-east,1.-uv.y)*${halfMap}.;
+ st.y=clamp(st.y,.5,${halfMap}.-.5);
+ return texture(soilCache,(st+vec2(1.,${ringHeight}.+east*${halfMap}.))/vec2(${width}.,${height}.)).rgb;
+}
 uniform int firstSoil;
 struct Soil {vec4 color,response,mask;};
 Soil cachedSoil(int level,vec2 meters){
  vec2 uv=soilAddress(level,origin,meters);
  return Soil(texture(soilCache,uv),texture(soilCache,uv+vec2(1./3.,0.)),texture(soilCache,uv+vec2(2./3.,0.)));
 }
-Soil soilAt(vec2 p,vec3 N,vec2 meters){
+Soil soilAt(vec2 p,vec3 N,vec2 meters,float dist){
  vec2 delta=abs(p-center);
- float r=max(delta.x,delta.y);
+ // 高空俯视时细环也远离相机，避免草冠色在画面中心铺成整块。
+ float r=max(max(delta.x,delta.y),min(452.,.25*dist));
  int i=r<67.?0:r<452.?1:r<2900.?2:r<6500.?3:4;
  // 传送后先让已填好的外环覆盖中心，内环到齐再渐入。
  i=max(i,firstSoil);
@@ -218,7 +252,7 @@ Soil soilAt(vec2 p,vec3 N,vec2 meters){
    if(i<4&&soilReady[i+1]>.99)b=cachedSoil(i+1,meters);
    else{
      int id=int(classAt(p));
-     b=Soil(vec4(palette[id]*.8,float(id==6||id==7)),vec4(N.xz*.5+.5,.82,.93),vec4(float(id==1),float(id==2),float(id==9),id==4?1.:128./255.));
+     b=Soil(vec4(farSoil(p),float(id==5||id==6||id==7)),vec4(N.xz*.5+.5,.82,.93),vec4(float(id==1),float(id==2),float(id==9),id==4?1.:id==5?1./255.:128./255.));
    }
    a.color=mix(b.color,a.color,weight);
    a.response=mix(b.response,a.response,weight);
@@ -247,7 +281,7 @@ export function groundCache(uniforms, sampling) {
   const scene = new T.Scene(), camera = new T.Camera();
   const geometry = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1,1));
   // 每级两条新带、一条高程重采带。每个轴最多拆成两段加一条过滤边。
-  const capacity = steps.length * 3 * 3 * 3 * 3;
+  const capacity = steps.length * 3 * 3 * 3 * 3 + 2;
   const rect = new T.InstancedBufferAttribute(new Float32Array(capacity*4), 4);
   const address = new T.InstancedBufferAttribute(new Float32Array(capacity*4), 4);
   geometry.setAttribute('rect', rect);
@@ -272,6 +306,13 @@ export function groundCache(uniforms, sampling) {
   return function update(renderer, revision, low) {
     const c = uniforms.center.value;
     const map = uniforms.photoResponse.value;
+    count = 0;
+    if (survey !== uniforms.islandPhoto.value) {
+      for (let side=0; side<2; side++) {
+        rect.setXYZW(count, 0, ringHeight+side*halfMap, halfMap+2, halfMap);
+        address.setXYZW(count++, side*halfMap-1, 0, 1, 3);
+      }
+    }
     if (previous !== map || survey !== uniforms.islandPhoto.value) {
       for (const level of levels) level.rows = level.refresh = 0;
       previous = map;
@@ -282,7 +323,6 @@ export function groundCache(uniforms, sampling) {
       version = revision;
       for (const l of levels) l.refresh = l.rows;
     }
-    count = 0;
     let budget = 64;
     // 从外向内填充，全图共用一个就绪下限，避免每个片元循环查找。
     uniforms.firstSoil.value = levels.length-1;
