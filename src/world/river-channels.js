@@ -1,4 +1,4 @@
-import { Vector2 } from 'three';
+import { Vector2, Vector3 } from 'three';
 import channels from '../generated/channels.js';
 import { fineLayer, fineSlots } from './fine-relief.js';
 
@@ -39,9 +39,18 @@ export function riverChannels(geo) {
     ranges.set(id, [start, end]);
   }
 
-  function chart(left, bottom, width, height, step, snap) {
+  // 近图中心到最近的接管格。留出双线性插值的边，干地上的两遍地形都能跳过取样。
+  function dryRadius(x, y) {
+    const u = x-geo.x, v = y-geo.y, col = Math.floor(u/200), row = Math.floor(v/200);
+    let gap = 500;
+    for (let j=row-3; j<=row+3; j++) for (let i=col-3; i<=col+3; i++) {
+      if (!mask[j*stride+i]) continue;
+      gap = Math.min(gap, Math.max(Math.abs(i*200+100-u), Math.abs(j*200+100-v))-100);
+    }
+    return Math.max(0, gap-2);
+  }
+  function chart(left, bottom, width, height, step, snap, origin) {
     let x0, y0, leftEdge, rightEdge, lower, upper;
-    const origin = new Vector2();
     const offset = bottom * stride + left;
     function paint(x, y, r, u, v, s) {
       const pad = Math.max(r, s, .55*step) + 34;
@@ -73,6 +82,7 @@ export function riverChannels(geo) {
       x0 = west;
       y0 = south;
       origin.set(cx,cy);
+      if (origin.isVector3) origin.z = dryRadius(cx,cy);
       if (Math.abs(dx)<width && Math.abs(dy)<height) {
         // 坐标对齐世界格点，平移后只需补两条新带。按源行方向拷贝以免覆盖未读的行。
         const a = Math.max(0,-dx), b = Math.min(width,width-dx);
@@ -136,8 +146,8 @@ export function riverChannels(geo) {
     }
     return { move, distance, origin };
   }
-  const near = chart(0, side, side, side, 1.5, 300);
-  const far = chart(side, 0, stride-side, geo.h, 10, 1600);
+  const near = chart(0, side, side, side, 1.5, 300, new Vector3());
+  const far = chart(side, 0, stride-side, geo.h, 10, 1600, new Vector2());
   return { near, far };
 }
 
@@ -150,7 +160,8 @@ function bankRoughness(x,y) {
 }
 
 export const channelGLSL = `
-uniform vec2 riverNear,riverFar;
+uniform vec3 riverNear;
+uniform vec2 riverFar;
 float bankRoughness(vec2 p){
  vec2 q=p-vec2(500000.,400000.);
  return .83*sin(dot(q,vec2(.086,.113))+1.6*sin(.19*q.y))+
@@ -161,14 +172,15 @@ float channelEdge(vec2 p){
  float span=max(d.x,d.y);
  if(span>7700.)return 255.;
  vec2 size=vec2(textureSize(geoMaps,0).xy);
- float a=0.,b=0.;
+ float a=0.;
  if(span<590.){
-   vec2 uv=(p-riverNear)/1.5+vec2(${side/2}.,${side*1.5}.)+.5;
+   vec2 localP=p-riverNear.xy;
+   if(span<=335.&&max(abs(localP.x),abs(localP.y))<riverNear.z)return 255.;
+   vec2 uv=localP/1.5+vec2(${side/2}.,${side*1.5}.)+.5;
    a=textureLod(geoMaps,vec3(uv/size,${fineLayer}.),0.).r;
+   if(span<=335.)return 255.*a;
  }
- if(span>335.){
-   vec2 uv=(p-riverFar)*.1+(size+vec2(${side}.,0.))*.5+.5;
-   b=textureLod(geoMaps,vec3(uv/size,${fineLayer}.),0.).r;
- }
+ vec2 uv=(p-riverFar)*.1+(size+vec2(${side}.,0.))*.5+.5;
+ float b=textureLod(geoMaps,vec3(uv/size,${fineLayer}.),0.).r;
  return 255.*mix(a,b,smoothstep(335.,590.,span));
 }`;
