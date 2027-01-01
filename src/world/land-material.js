@@ -435,14 +435,16 @@ void main(){
  if(dist<1400.&&bare>.01&&nearSlope<.999){
    float level=smoothstep(55.,490.,dist);
    float footprint=.5*log2(max(.000001,max(dot(px,px),dot(py,py))))+log2(float(textureSize(photoGround,0).x))-.45;
-   vec2 turf=(uvLocal+vec2(ivec2(origin)%13))/13.;
-   vec2 stonesUV=mat2(.8,.6,-.6,.8)*(uvLocal+vec2(ivec2(origin)%360))/72.;
+   // 草甸扫描的亮斑每 13 米重复。两层用同一片不规则的地表起伏错开相位。
+   vec2 drift=textureGrad(field,q*.0017,px*.0017,py*.0017).ra-.5;
+   vec2 turf=mat2(.8,-.6,.6,.8)*(uvLocal+vec2(ivec2(origin)%65)+drift*12.)/13.;
+   vec2 stonesUV=mat2(.8,.6,-.6,.8)*(uvLocal+vec2(ivec2(origin)%360)+drift.yx*21.)/72.;
    vec4 dune=textureLod(photoGround,vec3(turf,20.),footprint-log2(13.));
    vec4 clast=textureLod(photoGround,vec3(stonesUV,17.),footprint-log2(72.));
    float speck=dot(clast.rgb,vec3(.27,.62,.11))-.289;
    float glint=dot(dune.rgb,vec3(.25,.65,.10))-.386;
-   float detail=clamp((glint*2.06+.45*(dune.a-.75))*(1.-level*.78)
-                +(speck*1.42+.67*(clast.a-.75))*(.35+.75*level),-.56,.71);
+   float detail=clamp((glint*1.72+.34*(dune.a-.75))*(1.-level*.78)
+                +(speck*1.16+.48*(clast.a-.75))*(.35+.75*level),-.49,.58);
    col*=1.+bare*detail*(1.-.52*hillside)*(1.-smoothstep(430.,1400.,dist));
  }
 #endif
