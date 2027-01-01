@@ -13,7 +13,7 @@ import { inParking } from './reynis-parking.js';
 import { houses } from './settlement-data.js';
 import { onTrail } from './wild-trails.js';
 import { raced } from './rocks.js';
-import { mossyLavaAt, nearLava, mossTint } from './volcanic-ground.js';
+import { mossyLavaAt, nearLava } from './volcanic-ground.js';
 import { westLava } from './projection.js';
 import { inRift } from './rift.js';
 import { inLagoon, nearLagoon } from './lagoon.js';
@@ -215,7 +215,7 @@ void main(){
  stoneP=m*local;
  #ifdef CLOSE
   float bed=textureLod(pillows,stoneP.xz/4.8+lavaTrait.z,0.).b;
-  stoneP.y-=(1.-bed)*.061*(1.-t)*smoothstep(.18,.73,N.y)*st.z*(1.-smoothstep(.97,1.1,local.y));
+  stoneP.y-=(1.-bed)*.094*(1.-t)*smoothstep(.18,.73,N.y)*st.z*(1.-smoothstep(.97,1.1,local.y));
  #endif
  vec3 p=stoneP*grow+ctr;p.y-=.1*(1.-grow);
  #ifdef CLOSE
@@ -276,23 +276,24 @@ vec4 detailAt(vec2 p){
 void main(){
  vec3 N=normalize(norm),flatN=N;
  float dist=length(pos-cameraPosition);
+ #ifdef DETAIL
+  vec3 p=stoneP*2.45+trait.z*vec3(14.,28.,7.);
+ #endif
+ #ifdef FLEECE
+  // 绒毛只在近处的轮廓上可辨，先剔掉正面和超出像素分辨率的绒片。
+  float facing=dot(flatN,(cameraPosition-pos)/max(.01,dist));
+  float tuft=detailAt(p.zx+shell*vec2(46.,73.)).b;
+  if(tuft<.31+shell*16.+smoothstep(.1,.62,facing)*.64+smoothstep(2.4,5.4,dist)*.72)discard;
+ #endif
  vec2 st=stoneP.xz+stoneP.y*vec2(.54,-.76)+trait.z*vec2(7.,13.);
  float ao=skin.x,above=skin.w;
  ao*=.76+.24*skin.y;
  // 中远景使用同一个底色，近处再沿折叠进度淡入烘焙结果。
  vec2 weather=texture2D(field,st*.12).rg-.5;
- // 留住跨过几何分档的苔斑和断面。投影坐标跟随岩石，避免行车时纹理游动。
- vec3 w=N*N;w*=w;w/=w.x+w.y+w.z;
- vec3 patchP=stoneP*.43+trait.z*vec3(7.,5.,13.);
- #ifdef DETAIL
- float detail=1.-smoothstep(13.,19.,dist);
- w=mix(vec3(0.,1.,0.),w,detail);
- vec4 crust=detailAt(patchP.xz)*w.y+detailAt(patchP.zy)*w.x+detailAt(patchP.xy)*w.z;
- vec3 pore=texture2D(rockMap,patchP.xz).rgb*w.y+texture2D(rockMap,patchP.zy).rgb*w.x+texture2D(rockMap,patchP.xy).rgb*w.z;
- #else
- vec4 crust=detailAt(patchP.xz);
- vec3 pore=texture2D(rockMap,patchP.xz).rgb;
- #endif
+ // 斜投影保留断面纹理，近景细绒仍用三个面的扫描细节。
+ vec2 patchUV=st*.43;
+ vec4 crust=detailAt(patchUV);
+ vec3 pore=texture2D(rockMap,patchUV).rgb;
  float fleck=dot(pore,vec3(.48,1.,.52))-.45;
  vec2 ridge=(crust.rg-.5)*stoneBlend.x;
  N=normalize(N+vec3(ridge.x,0.,ridge.y)*.84);
@@ -300,8 +301,9 @@ void main(){
  vec3 micro=vec3(.5);
  float fibre=.5;
  #ifdef DETAIL
+  float detail=1.-smoothstep(13.,19.,dist);
+  vec3 w=N*N;w*=w;w/=w.x+w.y+w.z;
   // 图集右下单元为扫描微表面，显式梯度避免重复边缘的 mip 接缝。
-  vec3 p=stoneP*1.5+trait.z*vec3(14.,28.,7.);
   vec4 grain=detailAt(p.xz)*w.y+detailAt(p.zy)*w.x+detailAt(p.xy)*w.z;
   micro=mix(micro,vec3(grain.rg,grain.b*(.68+.37*grain.a)),stoneBlend.x*detail);
   fibre=mix(.5,.45+fleck,stoneBlend.y*detail);
@@ -321,33 +323,37 @@ void main(){
  float seam=0.;
  #ifdef DETAIL
   vec3 pad=texture2D(pillows,stoneP.xz/4.8+trait.z).rgb;
-  float loft=smoothstep(.24,.76,flatN.y)*detail;
-  N=normalize(N+vec3(pad.r-.5,0.,pad.g-.5)*1.04*loft);
-  seam=(1.-smoothstep(.02,.62,pad.b))*loft*clamp(.66-2.*mottling,.08,1.);
+  float loft=smoothstep(.22,.75,flatN.y)*detail;
+  N=normalize(N+vec3(pad.r-.5,0.,pad.g-.5)*1.25*loft);
+  seam=(1.-smoothstep(.04,.64,pad.b))*loft*clamp(.66-2.*mottling,.08,1.);
  #endif
  float nap=micro.b-.5;
- float slope=.61*flatN.y+.39*N.y;
- float hold=slope*.71+.35*(above-.48)+.42*(mask-.35)+.28*nap+.14*(fibre-.5)+.34*mottling-.20*trait.x-.19*seam;
- float cover=smoothstep(.015,.39,hold);
+ // 苔厚受坡向和破碎程度控制，迎风的陡棱与裂底先露岩。
+ float slope=.72*flatN.y+.28*N.y;
+ float windward=max(0.,dot(flatN.xz,vec2(.8,-.6)));
+ float hold=slope*.68+.28*(above-.5)+.31*(mask-.35)+.21*nap+.12*(fibre-.5)+.5*mottling
+   -.235*trait.x-.26*seam-.17*windward+.15*(trait.z-.5);
+ float cover=smoothstep(.11,.49,hold);
  #ifdef DETAIL
   vec3 tx=normalize(cross(N,vec3(.13,.06,1.)));
-  vec2 bump=(micro.rg-.5)*mix(.93,.57,cover)*(1.-smoothstep(9.,19.,dist));
+  vec2 bump=(micro.rg-.5)*mix(1.12,.59,cover)*(1.-smoothstep(9.,19.,dist));
   N=normalize(N+tx*bump.x+cross(tx,N)*bump.y);
   #ifdef FLEECE
-   // 壳层密度与底面明度分开采样，正视时不出现重复的等高线。
-   float facing=dot(flatN,(cameraPosition-pos)/max(.01,dist));
-   float tuft=detailAt(p.zx+shell*vec2(46.,73.)).b;
-   if(cover<.6||tuft<.37+shell*18.+smoothstep(.07,.48,facing)*.6)discard;
+   if(cover<.66)discard;
   #endif
   #ifdef FADE
    ${groundDiscard}
   #endif
  #endif
- vec3 moss=${mossTint}*mix(vec3(.502,.510,.345),vec3(.361,.384,.204),wetness);
- moss*=mix(.73,.97,trait.y)*(.53+.84*albedo+.46*nap+.18*(fibre-.5));
- moss*=mix(vec3(.80,.94,1.11),vec3(.97,.96,.87),cloud)*(1.-.20*smoothstep(19.,82.,dist));
- vec3 rock=vec3(.239,.228,.204)*max(.23,.29+1.49*albedo+.66*nap+.38*fibre);
- vec3 c=mix(rock,moss,cover)*(1.-.32*seam);
+ // 砂苔干时灰白，湿时透出黄绿。成片的色差来自底层苔斑，细绒只改变明度。
+ float dry=clamp(.09+.64*trait.y+.78*weather.g+.32*(mask-.35),0.,1.);
+ vec3 moss=mix(vec3(.465,.477,.278),vec3(.658,.647,.521),dry);
+ moss=mix(moss,vec3(.413,.441,.231),wetness);
+ moss*=.68+.55*albedo+.60*nap+.16*(fibre-.5);
+ moss*=1.-vec3(.237,.077,.015)*grazingLight;
+ moss*=1.-.29*smoothstep(18.,96.,dist);
+ vec3 rock=vec3(.234,.228,.219)*max(.21,.29+1.32*albedo+.78*nap+.57*fibre);
+ vec3 c=mix(rock,moss,cover)*(1.-.41*seam);
  c*=mix(.33,1.,smoothstep(.17,.76,above))*mix(.28,1.,ao*ao);
  c*=1.-.27*wetness*(1.-cover);
  float snowed=winter*smoothstep(.08,.51,flatN.y+.18*nap);
@@ -362,14 +368,15 @@ void main(){
  visibility*=mix(castVisibility(pos),1.,smoothstep(12.,17.,dist));
  #endif
  moonDiffuse=max(0.,dot(N,moon.xyz));
- // 绒苔的漫反射绕到背面一点。
+ // 厚苔柔化扫描石面的硬法线，掠射角只保留微弱的逆光透绒。
+ N=normalize(mix(N,flatN,.32*cover));
  float diffuse=mix(max(0.,dot(N,sun)),max(0.,(dot(N,sun)+.18)/1.18),cover);
  vec3 lit=illuminate(c,diffuse,visibility)*mix(.70,1.,clamp(N.y*.7+.5,0.,1.));
  lit=mix(lit,dot(lit,vec3(.3,.6,.1))*vec3(1.04,1.,.94),.76*(1.-cover)*(1.-snowed));
  lit*=1.+cloud*.37*dot(N,vec3(.74,.31,-.56));
  vec3 V=normalize(cameraPosition-pos);
- float rim=1.-clamp(dot(N,V),0.,1.);
- lit+=lit*rim*rim*(.51+.84*visibility*max(0.,dot(-V,sun)))*(1.+nap)*cover*(1.-winter);
+ float rim=1.-clamp(dot(flatN,V),0.,1.);
+ lit+=lit*rim*rim*(.06+.19*visibility*max(0.,dot(-V,sun)))*(1.+nap)*cover*(1.-winter);
 
  if(snowed>0.)lit=mix(lit,snowLight(vec3(.93,.925,.91),lit,normalize(mix(flatN,N,.12)),visibility,1.),snowed);
  // 晴朗白天只画到两百余米，此时近地消光可用一阶近似。
@@ -573,7 +580,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
       return m;
     });
     // 绒毛沿用真实近景表面，两个绒片层只提交能看见的前缀。
-    const fur = !defines.DETAIL ? [] : [.003, .0065].flatMap(offset => {
+    const fur = !defines.CLOSE ? [] : [.003, .0065].flatMap(offset => {
       const strand = new T.ShaderMaterial({ defines: { ...defines, FADE: 1, FLEECE: 1 }, uniforms: { ...uniforms, shell: { value: offset } }, vertexShader, fragmentShader });
       return meshes.map(base => {
         const m = new T.InstancedMesh(base.geometry, strand, capacity);
@@ -591,7 +598,7 @@ export function lavaField(root, ground, climate, jobs, clear) {
   const middle = group(forms.map(f => f[2]), local, 1024, { MIDDLE: 1 });
   const outer = group(forms.map(f => f[3]), local, 1024);
   const far = group([forms[0][3].clone(),forms[2][3].clone()], remote, 1300);
-  const fur = [...macro.fur,...close.fur];
+  const fur = macro.fur;
   const meshes = [...macro.meshes,...close.meshes, ...middle.meshes, ...outer.meshes, ...far.meshes];
   // 让场景预热也编译贴近镜头的渐隐版本，首次裁剪时再按实际距离分配。
   macro.meshes[0].material = macro.fade;
