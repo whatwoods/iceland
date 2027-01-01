@@ -206,9 +206,8 @@ void main(){
  float channel=dryRiver?255.:channelEdge(xy);
  bool mappedRiver=channel<251.5;
  float bankEdge=(channel-80.)*.2;
- // 近岸砾石随水面绘制。远处旧河道仍与影像地表混合。
+ // 两遍只按水线附近分流，原百米格露出的地面仍走普通陆地材质。
  bool riverBed=mappedRiver&&bankEdge<clamp(.6*fwidth(bankEdge),2.,7.);
- bool riverShore=riverBed||(bankEdge<33.&&slope<.026&&dist<950.);
  if(mappedRiver)inland=0.;
 #ifdef WATER_PASS
  if(riverBed){
@@ -222,7 +221,7 @@ void main(){
  float sandCover=max(0.,groundType),moss=max(0.,-groundType);
 #ifdef WATER_PASS
  // 远离岸线、河床和涉水口的格子不需要第二次求地表。
- if(!coastalPixel&&inland<=.015&&!nearFord&&!riverShore)discard;
+ if(!coastalPixel&&inland<=.015&&!nearFord&&!riverBed)discard;
 #endif
  if(coastalPixel||inland>0.||sandCover>.01||winter>.01||soil.mask.g+soil.mask.b>0.){
    macro=texture(field,xy*.00039);
@@ -263,10 +262,14 @@ void main(){
  bool lakeOnly=inland>.995&&length(xy-vec2(474557.9,336455.6))>300.&&length(xy-vec2(296191.56,498726.18))>52.;
  float seaCover=sea*(1.-smoothstep(1.1,4.2,altitude)),portWater=port*seaCover;
  bool openWaterOnly=lakeOnly||portWater>=1.||(fringe<-max(7.,waterPixel.edge)&&altitude<1.1&&classAt(xy)<2.);
+ // 涉水带只扩展砾滩，不能扩展水面。水下仍用原岸距。
+ if(mappedRiver&&bankEdge>0.&&dot(toFord,toFord)<2500.){
+   bankEdge=min(bankEdge,length(max(abs(course)-vec2(34.,5.),vec2(0.))));
+ }
  // 湖面本身不进倒影图，否则远处的水域格在倒影里是一个个方块。
  if(reflecting&&lakeOnly)discard;
  // 混合岸线只在水面通道着色一次，普通陆地程序不带河床、浪和反射。
- bool wetPixel=!reflecting&&(inland>.015||seaCover>.015||riverShore);
+ bool wetPixel=!reflecting&&(inland>.015||seaCover>.015||riverBed);
 #ifdef WATER_PASS
  if(!wetPixel&&!nearFord)discard;
 #else
@@ -595,11 +598,7 @@ void main(){
  if(portWater>0.)col=mix(col,waterBed(visibility),port);
  }
  if(mappedRiver&&seaCover<.01&&inland<.999&&slope<.026){
-#ifdef WATER_PASS
-   float off=bankEdge;
-   if(dot(toFord,toFord)<2500.)off=min(off,length(vec2(max(0.,abs(course.x)-34.),max(0.,abs(course.y)-5.))));
-   if(off<33.&&dist<950.)col=channelBank(col,off,slope,uvLocal,dist,visibility,snowCover);
-#endif
+   if(bankEdge<33.&&dist<950.)col=channelBank(col,bankEdge,slope,uvLocal,dist,visibility,snowCover);
    // 冰川冲积扇上沿谷向的浅色旧河床。
    if(xy.x>510000.&&xy.x<682000.&&xy.y<400000.&&altitude<145.&&soil.mask.r>.01){
      vec2 valley=xy-vec2(600000.,360000.);
