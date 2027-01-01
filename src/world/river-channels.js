@@ -69,7 +69,7 @@ export function riverChannels(geo) {
       return field.subarray(row+Math.max(0,dx),row+width+Math.min(0,dx));
     }));
     function paint(x, y, r, u, v, s, start) {
-      const pad = Math.max(r, s, .72*step) + 34;
+      const pad = Math.max(r, s) + 34;
       const a = Math.max(leftEdge, Math.ceil((Math.min(x,u)-pad-x0)/step));
       const b = Math.min(rightEdge-1, Math.floor((Math.max(x,u)+pad-x0)/step));
       if (b < a) return -1;
@@ -85,8 +85,7 @@ export function riverChannels(geo) {
           const px = x0+i*step-x;
           const t = Math.min(1, Math.max(0, (px*dx+py*dy)*inv));
           const ex = px-dx*t, ey = py-dy*t;
-          // 远图至少跨一格，避免弯道两侧采样都落在干滩上。
-          const edge = Math.sqrt(ex*ex+ey*ey)-Math.max(.72*step, r+(s-r)*t);
+          const edge = Math.sqrt(ex*ex+ey*ey)-(r+(s-r)*t);
           next[k] = Math.min(next[k], Math.max(0, Math.round(80+5*edge)));
         }
       }
@@ -159,12 +158,8 @@ export function riverChannels(geo) {
             if (performance.now()>=deadline) yield;
             let n = paths.uint(), x = paths.uint()*3, y = paths.uint()*3, r = paths.uint();
             while (--n) {
-              let dx = paths.step(), dy = paths.step(), s = r;
-              if (!dx && !dy) {
-                s = paths.uint();
-                dx = paths.step();
-                dy = paths.step();
-              }
+              const code = paths.uint(), s = code & 1 ? paths.uint() : r;
+              const dx = (code >>> 2) ^ -((code >>> 1) & 1), dy = paths.step();
               let start=0;
               while ((start=paint(x,y,r,x+3*dx,y+3*dy,s,start))>=0) yield;
               x += 3*dx;
@@ -206,6 +201,26 @@ float bankRoughness(vec2 p){
  vec2 q=p-vec2(500000.,400000.);
  return .83*sin(dot(q,vec2(.086,.113))+1.6*sin(.19*q.y))+
    .36*sin(dot(q,vec2(.39,-.41)))+.15*sin(dot(q,vec2(1.47,1.12)));
+}
+// 十米格双线性插值会削平窄河的槽底。在中心两侧跨岸取样还原断面。
+// 沿两轴各走 15 米，距中线的投影平方和为 225；两端岸距之差给出离心距离。
+float sectionEdge(vec2 p,float edge,float blend,out float radius){
+ radius=16.;
+ if(blend==0.||edge< -10.)return edge;
+ vec2 size=vec2(textureSize(geoMaps,0).xy);
+ vec2 uv=(p-riverFar)*.1+(size+vec2(${side}.,0.))*.5+.5;
+ vec2 dx=vec2(1.5,0.);
+ vec2 a=vec2(textureLod(geoMaps,vec3((uv+dx)/size,${fineLayer}.),0.).r,
+             textureLod(geoMaps,vec3((uv+dx.yx)/size,${fineLayer}.),0.).r)*51.-16.;
+ vec2 b=vec2(textureLod(geoMaps,vec3((uv-dx)/size,${fineLayer}.),0.).r,
+             textureLod(geoMaps,vec3((uv-dx.yx)/size,${fineLayer}.),0.).r)*51.-16.;
+ vec2 m=.5*(a+b),h=.5*abs(a-b);
+ float r=.5*(sqrt(max(0.,450.-(m.x-m.y)*(m.x-m.y)))-m.x-m.y);
+ // 弯道内侧两次取样可能落在同一岸，修正限于半格。
+ r=max(1.35,r);
+ radius=mix(radius,r,blend);
+ float d=max(h.x,h.y)-r;
+ return edge-blend*clamp(edge-d,0.,5.);
 }
 float channelEdge(vec2 p){
  vec2 d=abs(p-center);

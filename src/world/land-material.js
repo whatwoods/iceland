@@ -209,20 +209,29 @@ void main(){
  float inland=soil.mask.r*(1.-smoothstep(.002,.048,slope));
  // 近处无水的陆地不取河图，也不用算河槽边缘的像素宽度。
  float bankEdge=35.;
+ float farWeight=0.;
  bool riverBed=false;
  if(!dryRiver){
    bankEdge=(channelEdge(xy)-80.)*.2;
    if(bankEdge<34.3){
      inland=0.;
-     riverBed=bankEdge<clamp(.6*fwidth(bankEdge),2.,7.);
+     farWeight=smoothstep(335.,510.,max(fromCenter.x,fromCenter.y));
+     riverBed=bankEdge<max(clamp(.6*fwidth(bankEdge),2.,7.),8.*farWeight);
    }
  }
 #ifdef WATER_PASS
  bool mappedRiver=bankEdge<34.3;
  if(riverBed){
-   float aa=clamp(.6*fwidth(bankEdge),.22,7.);
+   float radius;
+   bankEdge=sectionEdge(xy,bankEdge,farWeight,radius);
+   // 掠视时相邻两行可能跨过整条河，不能把一次跳过的岸距当成河宽。
+   float px=max(.1,length(du)/.29);
+   float footprint=mix(fwidth(bankEdge),clamp(fwidth(bankEdge),px,4.*px),farWeight);
+   float aa=clamp(.6*footprint,.22,7.);
    if(abs(bankEdge)<4.)bankEdge+=bankRoughness(xy)*(1.-smoothstep(.7,2.,aa));
-   inland=1.-smoothstep(-aa,aa,bankEdge);
+   float width=2.*radius;
+   float coverage=smoothstep(.3,1.9,width/px)*min(1.,width/max(.1,footprint));
+   inland=(1.-smoothstep(-aa,aa,bankEdge))*mix(1.,coverage,farWeight);
  }
 #endif
  if(iceBed)inland=max(inland,smoothstep(.94,1.,lakeCut(xy)));

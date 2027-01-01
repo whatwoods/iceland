@@ -1,8 +1,9 @@
-"""从 iceland.osm.pbf 生成实河槽。需 osmium、shapely 2、pyproj、numpy、rasterio。"""
+"""从 iceland.osm.pbf 生成实河槽。需 Node.js、osmium、shapely 2、pyproj、numpy、rasterio。"""
 import base64
 import json
 import math
 import os
+import subprocess
 from pathlib import Path
 
 os.environ.setdefault('OSMIUM_POOL_THREADS', '1')
@@ -146,7 +147,33 @@ def estuary(banks):
         bed = bed.difference(inner.buffer(.6*radius))
 
 
+def valley_paths(narrow, lines):
+    # 支流汇到主河中段时也要共用端点，避免横移后悬空。
+    ends = {p for _, line in lines for p in (line.coords[0], line.coords[-1])}
+    paths = []
+    for line, half in narrow:
+        points = list(line.coords)
+        start = 0
+        for i in range(1, len(points)):
+            if points[i] not in ends:
+                continue
+            part = sh.LineString(points[start:i+1]).simplify(1.6, preserve_topology=False)
+            start = i
+            # 削去稀疏折线的尖角，保留 OSM 原始河曲。
+            p = sh.get_coordinates(sh.segmentize(part, 58))
+            q = .78*p[:-1]+.22*p[1:]
+            r = .22*p[:-1]+.78*p[1:]
+            arc = sh.LineString(np.vstack([p[0], np.stack((q, r), axis=1).reshape(-1, 2), p[-1]]))
+            pts = sh.get_coordinates(sh.segmentize(arc.simplify(2.5, preserve_topology=False), 80))
+            paths.append((pts.tolist(), [half]*len(pts)))
+    result = subprocess.check_output(['node', root / 'tools/data/river-valleys.mjs'],
+                                     input=json.dumps(paths).encode(), cwd=root)
+    for pts, radii in json.loads(result):
+        yield np.array(pts), np.array(radii)
+
+
 def courses(lines, banks, bridges):
+    narrow = []
     yield from estuary(banks)
     index, spans = sh.STRtree(banks), sh.STRtree(bridges)
     for tag, line in lines:
@@ -158,7 +185,10 @@ def courses(lines, banks, bridges):
         if len(pts) < 2:
             continue
         if small:
-            yield pts, np.full(len(pts), half)
+            if half <= 8:
+                narrow.append((line, half))
+            else:
+                yield pts, np.full(len(pts), half)
             continue
         # 南岸冰水冲积平原，稀疏折线在长直段也要量到收窄的桥口。
         x, y, east, north = line.bounds
@@ -170,6 +200,13 @@ def courses(lines, banks, bridges):
             pts = sh.get_coordinates(sh.segmentize(sh.LineString(pts), spacing))
         sides, normals = transects(pts, banks, index)
         width = sides.sum(axis=1)
+        if not plain and half <= 8 and width.max() <= 10:
+            narrow.append((line, half))
+            continue
+        if not plain and width.max() <= 60:
+            pts = sh.get_coordinates(sh.segmentize(line.simplify(4, preserve_topology=False), 105))
+            sides, normals = transects(pts, banks, index)
+            width = sides.sum(axis=1)
         radius = np.maximum(half, np.minimum(.43*width, sides.min(axis=1)+.12*width))
         if plain and width.max() >= 70:
             dist = np.r_[0., np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
@@ -185,6 +222,8 @@ def courses(lines, banks, bridges):
                 yield from branches(pts, dist, sides, normals, sandur)
                 radius *= 1 + .29*np.sin(dist*.021)*np.clip((width-145)/220, 0, 1)
         yield pts, np.minimum(112, smooth(radius, 1))
+
+    yield from valley_paths(narrow, lines)
 
 
 def tiles(paths):
@@ -204,7 +243,7 @@ def tiles(paths):
 
 
 def encode(paths):
-    # 以 3 米为单位的有符号差分。等宽段不重复写宽度，0,0 表示换宽。
+    # 三米差分，横坐标的最低位表示紧跟一个新半宽。
     data = bytearray()
     for pts, radii in paths:
         coords = np.rint(pts/3).astype(int).tolist()
@@ -217,10 +256,11 @@ def encode(paths):
         data.append(last)
         for (u, v), r in zip(coords[1:], radii[1:]):
             dx, dy = u-x, v-y
-            if abs(last-r) > last*.23 or not (dx or dy):
-                data.extend((0, 0, r))
+            change = abs(last-r) > last*.23
+            put(data, (dx*2 if dx >= 0 else -dx*2-1)*2 + change)
+            if change:
+                data.append(r)
                 last = r
-            put(data, dx*2 if dx >= 0 else -dx*2-1)
             put(data, dy*2 if dy >= 0 else -dy*2-1)
             x, y = u, v
     return data
@@ -250,8 +290,8 @@ def bake(lines, areas, bridges):
     out = root / 'src/generated/channels.js'
     content = 'export default ' + json.dumps(table, separators=(',', ':')) + ';\n'
     print(len(lines), 'ways,', len(content), 'bytes')
-    if len(content) + (root / 'src/generated/rivers.js').stat().st_size > 1500000:
-        raise ValueError('河道数据超过 1.5 MB')
+    if len(content) + (root / 'src/generated/rivers.js').stat().st_size > 2480000:
+        raise ValueError('河道数据超过 2.48 MB')
     out.write_text(content)
 
 
