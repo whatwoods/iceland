@@ -209,31 +209,32 @@ void main(){
  float inland=soil.mask.r*(1.-smoothstep(.002,.048,slope));
  // 近处无水的陆地不取河图，也不用算河槽边缘的像素宽度。
  float bankEdge=35.;
- float farWeight=0.;
  bool riverBed=false;
  if(!dryRiver){
    bankEdge=(channelEdge(xy)-80.)*.2;
    if(bankEdge<34.3){
      inland=0.;
-     farWeight=smoothstep(335.,510.,max(fromCenter.x,fromCenter.y));
-     riverBed=bankEdge<max(clamp(.6*fwidth(bankEdge),2.,7.),8.*farWeight);
    }
  }
 #ifdef WATER_PASS
  bool mappedRiver=bankEdge<34.3;
- if(riverBed){
+#endif
+ // 两遍用同一断面判定水线，让远岸干地保留地表的光照、草和砾石。
+ if(bankEdge<8.){
+   float blend=smoothstep(335.,510.,max(fromCenter.x,fromCenter.y));
    float radius;
-   bankEdge=sectionEdge(xy,bankEdge,farWeight,radius);
+   bankEdge=sectionEdge(xy,bankEdge,blend,radius);
    // 掠视时相邻两行可能跨过整条河，不能把一次跳过的岸距当成河宽。
    float px=max(.1,length(du)/.29);
-   float footprint=mix(fwidth(bankEdge),clamp(fwidth(bankEdge),px,4.*px),farWeight);
+   float footprint=mix(fwidth(bankEdge),clamp(fwidth(bankEdge),px,4.*px),blend);
    float aa=clamp(.6*footprint,.22,7.);
    if(abs(bankEdge)<4.)bankEdge+=bankRoughness(xy)*(1.-smoothstep(.7,2.,aa));
    float width=2.*radius;
    float coverage=smoothstep(.3,1.9,width/px)*min(1.,width/max(.1,footprint));
-   inland=(1.-smoothstep(-aa,aa,bankEdge))*mix(1.,coverage,farWeight);
+   inland=(1.-smoothstep(-aa,aa,bankEdge))*mix(1.,coverage,blend);
+   if(inland<=.015)inland=0.;
+   riverBed=inland>0.;
  }
-#endif
  if(iceBed)inland=max(inland,smoothstep(.94,1.,lakeCut(xy)));
  ${myvatn}
  float groundType=(soil.mask.a*255.-128.)/127.;
@@ -630,7 +631,7 @@ void main(){
  }
  if(portWater>0.)col=mix(col,waterBed(visibility),port);
  }
- if(bankEdge<33.&&seaCover<.01&&inland<.999&&slope<.026&&dist<950.)
+ if(bankEdge<33.&&seaCover<.01&&inland<.999&&slope<.026&&dist<4600.)
    col=channelBank(col,bankEdge,slope,uvLocal,dist,visibility,snowCover);
  float water=max(inland,seaCover);
 #ifdef WATER_PASS
@@ -725,7 +726,7 @@ void main(){
        lean=swellDirection(xy)*clamp(-rise,-.75,.75)*(1.-calm);
        face=max(0.,rise)*(1.-foam);
      }
-     vec3 liquid=shadeWater(under,w,xy,V,dist,visibility,foam,bubbles,lean,macro);
+     vec3 liquid=shadeWater(under,w,xy,V,dist,visibility,foam,bubbles,lean,macro,riverBed?smoothstep(126.,360.,dist):0.);
      // 将破未破的前坡薄，光从背后透过来。
      // 立起来的前坡看不到天，比周围暗。
      liquid*=1.-.42*min(1.,face*1.3);
