@@ -1,3 +1,41 @@
+import islands from '../generated/myvatn.js';
+
+// 水文层右下角，和左侧的辫状河水道图共用留出的行。
+const west = 589200, south = 566064, step = 12, width = 512, height = 384;
+export function installMyvatn(geo) {
+  const bits = atob(islands);
+  const start = 4 * geo.w * geo.h - (height - 1) * geo.w - width;
+  for (let j = 0; j < height; j++) {
+    const row = start + j * geo.w;
+    for (let i = 0; i < width; i++) {
+      const bit = j * width + i;
+      geo.mapLayers[row + i] = bits.charCodeAt(bit >> 3) & (1 << (bit & 7)) ? 255 : 0;
+    }
+  }
+  return start;
+}
+
+export function lakeCover(geo, x, y, coarse) {
+  const u = (x - west) / step - .5, v = (y - south) / step - .5;
+  const edge = Math.min(u, v, width - 1 - u, height - 1 - v);
+  if (edge <= 0) return coarse;
+  const i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  const k = geo.myvatnStart + i + j * geo.w, map = geo.mapLayers;
+  const wet = ((map[k] * (1-a) + map[k+1] * a) * (1-b) +
+    (map[k+geo.w] * (1-a) + map[k+geo.w+1] * a) * b) / 255;
+  return coarse + (wet - coarse) * Math.min(1, edge / 10);
+}
+
+export const lakeIslands = `
+ vec2 tile=(point-vec2(${west}.,${south}.))/${step}.;
+ const vec2 span=vec2(${width}.,${height}.);
+ vec2 edge=min(tile,span-tile)-.5;
+ if(min(edge.x,edge.y)>0.){
+   vec2 size=vec2(textureSize(geoMaps,0).xy);
+   float wet=textureLod(geoMaps,vec3((size-span+tile)/size,3.),0.).r;
+   return mix(water,wet,min(1.,min(edge.x,edge.y)*.1));
+ }`;
+
 // 米湖南岸百米格内的浅湾与步道。陆地和水面通道共用同一条边界。
 export const myvatn = `
  vec2 shorePoint=xy-vec2(590974.,565134.);

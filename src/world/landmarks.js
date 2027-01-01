@@ -595,6 +595,7 @@ export function* makeSite(s, level, geo, model, ground) {
     m.box(7.1, 1.33, 0, 2.05, .38, 1.12, 0x1d1a17);
   } else if (s.type === 'relic') {
     yield* relic(m, yield* farGeometry(model));
+    model = null; // 车包已写入 m，不能再按地标网格拼接。
   } else if (s.kind === 'hotspring') {
     base = elev(0,0);
   } else if (s.id === 'svartsengi-geothermal-lagoon') { /* 蓝湖在 lagoon.js */ }
