@@ -480,22 +480,20 @@ void main(){
  float sandDetail=1.-smoothstep(190.,1450.,dist);
  if(sand*sandDetail>.01){
    vec3 bedColor=col;
-   vec4 response=vec4(.5,.5,rough,1.);
-   volcanicSand(col,response,uvLocal,origin,fringe,altitude,wet,sand,dist,middle,clods);
-   rough=response.b;
-   braidedPlain(col,xy,altitude,slope,sand,middle);
-   float plain=sand*smoothstep(24.,90.,fringe)*(1.-smoothstep(150.,360.,altitude));
-   if(plain>.01){
-     col+=vec3(.014,.011,.008)*plain;
-     if(dist<180.){
-       vec3 gravel=textureGrad(photoGround,vec3(uvLocal*.46+fract(origin*.46),9.),px*.46,py*.46).rgb;
-       float chips=dot(gravel,vec3(.27,.61,.12));
-       float hummock=smoothstep(.66,.82,.6*stones.a+.4*clods.a);
-       float k=plain*(1.-smoothstep(65.,180.,dist));
-       col=mix(col,vec3(.384,.365,.22),k*hummock*.76);
-       col*=1.+k*clamp(2.47*(chips-.29)+.61*(clods.r-.5),-.41,.81);
-     }
+   // 只有潮间带保留退浪纹，沙原上的细砂按风向成带积在碎石间。
+   float beach=(1.-smoothstep(20.,44.,fringe))*(1.-smoothstep(3.,12.,altitude));
+   if(beach>.001){
+     vec4 response=vec4(.5,.5,rough,1.);
+     volcanicSand(col,response,uvLocal,origin,fringe,altitude,wet,sand,dist,middle,clods);
+     rough=response.b;
    }
+   float plain=sand*(1.-beach);
+   if(plain>.001){
+     vec3 ash=driftGravel(bedColor,uvLocal,px,py,dist,wet,middle,stones,clods);
+     col=mix(col,mix(bedColor,ash,sand*(.90-.34*smoothstep(160.,1400.,dist))),1.-beach);
+     rough=mix(rough,mix(.87,.28,wet),plain);
+   }
+   braidedPlain(col,xy,altitude,slope,sand,middle);
    col=mix(bedColor,col*vec3(.93,.905,.87),sandDetail);
  }
  col*=1.-wet*(.31-.21*sand)*(1.-snowCover);

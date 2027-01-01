@@ -50,6 +50,26 @@ ${mossyGLSL}
 `;
 export const volcanicGLSL = `
 ${provincesGLSL}
+vec3 driftGravel(vec3 base,vec2 p,vec2 dx,vec2 dy,float dist,float wet,vec4 broad,vec4 stones,vec4 clods){
+  float tone=dot(base,vec3(.24,.60,.16));
+  vec3 ash=mix(vec3(.145,.148,.153),vec3(.253,.24,.218),.61*broad.r+.39*clods.a);
+  ash*=(.72+1.26*min(tone,.54))*(1.-.31*wet);
+  if(dist<210.){
+    mat2 wind=mat2(.012,-.039,.005,.094);
+    vec2 uv=wind*p+fract(wind*mod(origin,1000.))+.25*(stones.rr-.5)+.72*(broad.ra-.5);
+    vec4 drift=textureGrad(field,uv,wind*dx,wind*dy);
+    float fines=smoothstep(.38,.76,.68*drift.r+.32*stones.r+.16*(clods.a-.5));
+    vec4 grit=textureGrad(photoGround,vec3(p*.46+fract(mod(origin,50.)*.46),9.),dx*.46,dy*.46);
+    vec4 rubble=textureGrad(photoGround,vec3(p*.213+fract(mod(origin,1000.)*.213),2.),dx*.213,dy*.213);
+    float chips=dot(grit.rgb,vec3(.27,.61,.12));
+    float blocks=smoothstep(.45,.8,.49*stones.a+.31*clods.r+.20*rubble.a)*(1.-.53*fines);
+    float grain=mix(3.26*(chips-.27),2.60*(rubble.g-.36)+.92*(rubble.a-.75),blocks);
+    float close=1.-smoothstep(54.,210.,dist);
+    ash*=1.+close*clamp(grain*(1.-.49*fines)+.40*(fines-.42)+.27*(clods.r-.5),-.54,.95);
+    ash=mix(ash,vec3(.358,.344,.218)*(.52+1.4*chips),close*smoothstep(.72,.9,.6*stones.a+.4*clods.a)*.67);
+  }
+  return ash;
+}
 // 热泉和蓝湖周边地是暖的，不积雪。wobble 让雪线犬牙交错。
 float thawed(vec2 p,float wobble){
   float spring=min(length(p-vec2(437072.,424038.)),length(p-vec2(437133.,424148.))*.8);
