@@ -1,3 +1,4 @@
+import { lakeIslands } from './hero-myvatn.js';
 import { lagoonGLSL } from './lagoon-bank.js';
 import layout from './imagery-layout.json';
 
@@ -37,6 +38,7 @@ vec3 surveyColor(vec3 ground,vec3 aerial,float strength){
 `;
 export const lakeGLSL = `
 float lakeBoundary(vec2 point,vec2 base,ivec4 ids,float water,vec2 surveyUV,vec3 color,float distanceToEye){
+ ${lakeIslands}
  if(surveyUV.x<0.||distanceToEye<420.||water<=.005||water>=.995)return water;
  vec4 wet=vec4(equal(ids,ivec4(1)));
  float count=dot(wet,vec4(1.));

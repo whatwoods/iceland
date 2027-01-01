@@ -1,3 +1,4 @@
+import { installMyvatn, lakeCover } from './hero-myvatn.js';
 import { lagoonArea, lagoonInset } from './lagoon-bank.js';
 import { apronEdge } from './airport-apron.js';
 import { inFallsDry, inFallsRiver, skogaField } from './falls-ground.js';
@@ -75,6 +76,7 @@ export class Geography {
     this.mapLayers = new Uint8Array(layer * 5);
     // 流向格在 landscape.js 里填进第三层，解不出来之前当作没有河。
     this.riverCode = Object.assign(() => 0, { origin: [this.x, this.y] });
+    this.myvatnStart = installMyvatn(this);
     this.classes = this.mapLayers.subarray(0, layer * 2);
     this.coast = this.mapLayers.subarray(layer * 2, layer * 3);
     this.deltas = new Float32Array(atlasSize * atlasSize);
@@ -440,9 +442,9 @@ export class Geography {
       a = u - i,
       b = v - j;
     const wet = (ix, iy) => (this.cellType(this.x + ix * 100, this.y + iy * 100) < 2 ? 1 : 0);
-    const cover =
+    const cover = lakeCover(this, x, y,
       ((1 - a) * wet(i, j) + a * wet(i + 1, j)) * (1 - b) +
-      ((1 - a) * wet(i, j + 1) + a * wet(i + 1, j + 1)) * b;
+      ((1 - a) * wet(i, j + 1) + a * wet(i + 1, j + 1)) * b);
     if (cover <= 0.48) return 0;
     const deeper = cover > 0.99 && wet(i - 1, j) && wet(i + 2, j) && wet(i, j - 1) && wet(i, j + 2);
     const depth = (cover - 0.48) * 0.82 + (deeper ? 1.15 : 0);
