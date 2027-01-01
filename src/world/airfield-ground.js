@@ -4,7 +4,7 @@ float pavingDepth(vec2 p){
  vec2 uv=(p-vec2(320400.,389200.))*.4;
  if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1663.))))return -8.;
  vec2 st=(uv+vec2(1024.5,.5))/vec2(textureSize(geoMaps,0).xy);
- return textureLod(geoMaps,vec3(st,4.),0.).r*(255./16.)-8.;
+ return textureLod(geoMaps,vec3(st,5.),0.).r*(255./16.)-8.;
 }`;
 
 export const runwayGLSL = `

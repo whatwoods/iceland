@@ -5,7 +5,7 @@ import { loadSheet } from './png.js';
 import { residual } from './grid.js';
 
 const CELL = 30, CELLS = 128, SPAN = CELL * CELLS, SHEET = 8;
-export const fineSlots = 8, fineLayer = 4;
+export const fineSlots = 8, fineLayer = 4, placeLayer = 5;
 // 中心地块四周各三块，最近的缺口在 11.52 km 外。
 const REACH = 3, fadeIn = 9600, fadeOut = 11400;
 const meters = Float32Array.from({ length: 256 }, (_, i) => residual(i) * fine.step);
@@ -58,6 +58,8 @@ export class FineRelief {
     this.wide = geo.w;
     this.codes = geo.mapLayers.subarray(fineLayer * geo.w * geo.h, (fineLayer + 1) * geo.w * geo.h);
     this.codes.fill(128);
+    // 河图占满第五层余下的空位，机场和冰湖按地点换入第六层。
+    this.places = geo.mapLayers.subarray(placeLayer * geo.w * geo.h, (placeLayer + 1) * geo.w * geo.h);
     this.files = new Map();
     for (let i = 0; i < fine.tiles.length; i += 2) this.files.set(fine.tiles[i], fine.tiles[i + 1]);
     this.slots = new Int32Array(fineSlots * fineSlots).fill(-1);
@@ -111,11 +113,11 @@ export class FineRelief {
   slot(key) {
     return ((key % 1024) % fineSlots) + (Math.floor(key / 1024) % fineSlots) * fineSlots;
   }
-  upload() {
+  upload(layer = fineLayer) {
     const map = this.geo.mapTexture;
     if (!map) return;
     // 整张表还没上过显卡时不能只传一层，否则地类和海岸那几层永远是空的。
-    if (this.uploaded) map.addLayerUpdate(fineLayer);
+    if (this.uploaded) map.addLayerUpdate(layer);
     map.needsUpdate = true;
   }
   row(slot, j) {

@@ -96,6 +96,40 @@ vec3 barGravel(float broad,vec4 grit,float stone,float off){
  float damp=(1.-smoothstep(.0,1.8+1.7*grit.a,off))*(1.-.48*barRise);
  return c*mix(vec3(1.),vec3(.72,.74,.76),damp);
 }
+// 用岸距梯度回找最近水线。超过岸距图量程的旧水域格不再铺满河滩。
+vec3 channelBank(vec3 ground,float d,float slope,vec2 p,float dist,float visibility,float snow){
+ vec2 dx=dFdx(p),dy=dFdy(p);
+ vec2 grad=vec2(dFdx(d),dFdy(d))*mat2(dy.y,-dx.y,-dy.x,dx.x);
+ grad/=max(.00001,length(grad));
+ float off=max(0.,d);
+ // 用地形法线沿垂岸方向估计短距离高差，不在每个砾石像素重新解码整套高程。
+ float rise=abs(dot(grad,vec2(landNormal.x,-landNormal.z)))*off/max(.1,landNormal.y);
+ float valleyFloor=(1.-smoothstep(.003,.026,slope))*(1.-smoothstep(.72,2.8,rise));
+ vec2 broad=textureGrad(field,p*.008+fract(origin*.008),dx*.008,dy*.008).ra;
+ vec2 small=textureGrad(field,p*.06+fract(origin*.06),dx*.06,dy*.06).ra;
+ float grain=.55*small.y+.45*broad.x;
+ float edge=off+19.*(broad.y-.5)+8.*(small.x-.5);
+ float wet=1.-smoothstep(.4,3.4,off+1.5*(small.y-.5));
+ float upland=smoothstep(115.,260.,altitude);
+ float meadow=(1.-upland)*(1.-smoothstep(487000.,510000.,xy.x));
+ float dry=smoothstep(2.,21.,edge);
+ float grass=mix(.58*smoothstep(.52,.67,grain),.95,meadow)*dry;
+ vec3 stone=vec3(.29,.28,.26);
+ if(dist<240.){
+   vec3 coarse=textureGrad(photoGround,vec3(p*.123+fract(origin*.123),17.),dx*.123,dy*.123).rgb;
+   vec3 fine=textureGrad(photoGround,vec3(p*.29+fract(origin*.29),9.),dx*.29,dy*.29).rgb;
+   vec3 rock=mix(coarse,fine,smoothstep(.34,.68,grain));
+   float gray=dot(rock,vec3(.29,.58,.13));
+   vec3 gravel=vec3(1.02,1.,.96)*clamp(.345+1.82*(gray-.29),.064,.84)+.10*(rock-gray);
+   stone=mix(gravel,stone,smoothstep(110.,240.,dist));
+ }
+ stone*=mix(1.06,.56,wet)*(.78+.43*grain);
+ vec3 leaf=vec3(.30,.342,.178)*(.72+.57*small.x+.32*(broad.x-.5));
+ leaf*=.66+.92*textureGrad(photoGround,vec3(p*.29+fract(origin*.29),3.),dx*.29,dy*.29).g;
+ vec3 c=illuminate(mix(stone,leaf,grass),.31+.62*max(0.,sun.y),visibility);
+ c=mix(c,horizonColor(vec3(0.,.04,1.)),.095*wet);
+ return mix(ground,c,valleyFloor*(1.-snow)*(1.-smoothstep(20.,33.,off))*(1.-smoothstep(350.,950.,dist)));
+}
 // 沿岸的方向，归成十六个：逐点变的方向去转几十万米的坐标，图案会被拧成漩涡。
 vec2 shoreRun(vec2 xy){vec2 d=swellDirection(xy);float a=floor(atan(d.y,d.x)*2.5464791+.5)*.39269908;return vec2(-sin(a),cos(a));}
 vec3 squared(vec3 c){return c*c;}
@@ -252,6 +286,10 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
      a=mix(a,vec3(.31,.100,.092),w.inland*glacierAt.x);b=mix(b,vec3(.050),w.inland*glacierAt.x);
      a=mix(a,vec3(.43,.50,.78),w.inland*glacierAt.y);b=mix(b,vec3(.60),w.inland*glacierAt.y);
      a=mix(a,vec3(.95,.98,1.10),sqrt(w.silt));b=mix(b,vec3(1.60),w.silt);
+     // 冲积平原的冰川岩粉偏浅灰褐，河心比浅滩遮底。
+     float plain=river*w.silt*(1.-smoothstep(100.,160.,altitude));
+     a=mix(a,vec3(.69,.76,.92),plain);
+     b=mix(b,vec3(1.56,1.50,1.42),plain);
      // 瀑布上下游的浑水带土黄，和急流、水帘同色（rapidsWater 的底色）。
      turbid=w.inland*fallsSilt(xy);
      a=mix(a,vec3(.36,.45,1.10),turbid);
@@ -282,6 +320,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
          vec2 st=(p+tilt*depth*.46)*.24+fract(mod(anchor,100.)*.24);
          stone=mix(textureGrad(photoGround,vec3(st,2.),dx*.24,dy*.24).rgb*vec3(.76,.72,.61),stone,smoothstep(.12,.9,px));
        }
+       stone*=mix(vec3(1.),vec3(.61,.72,.74),river*(1.-w.silt));
        stone*=1.+(waves.crest-.5)*1.5*smoothstep(.02,.4,depth)*visibility*(1.-cloud)*(1.-smoothstep(.1,.6,px));
        bed=illuminate(stone,light,visibility);
      }else bed*=.86;
@@ -329,6 +368,10 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  float amount=max(foamy*(.86+.34*(waves.crest-.5)+.26*(gust-.5)),wake.z);
  if(open>.01){
    float worn=smoothstep(3.,30.,px),top=1.02-.62*sqrt(caps*2.);
+#if LOW_TERRAIN == 1
+   // 流畅档没有时间抗锯齿，小白帽在远处按覆盖率显示。
+   worn=smoothstep(.12,2.4,px);
+#endif
    amount=max(amount,open*w.fetch*mix(smoothstep(top-.05,top+.08,waves.crest+.10*(gust-.5))*.85,caps,worn));
  }
 #if LOW_TERRAIN != 1
@@ -344,7 +387,12 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
    mat2 F=mat2(run.x*.72,-run.y,run.y*.72,run.x);
    if(open<=.01&&river<=.24)F=mat2(1.);
    float grain,lace=foamLace(F*p,F*anchor,F*dx,F*dy,amount,grain);
+#if LOW_TERRAIN == 1
+   // 小于一个像素的泡沫网眼直接按面积混色，避免低分辨率下门槛图反复开关。
+   lace=mix(lace,amount*.92,smoothstep(.035,.32,px));
+#else
    lace=mix(lace,amount,.55*streamMix);
+#endif
    c=mix(c,foamLight(grain,visibility),min(1.,lace));
  }
 #if LOW_TERRAIN != 1
@@ -370,7 +418,8 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
  float inside=s.reach-coast;
  if(inside<-26.||amount<.01)return sand;
  vec2 p=vec2(local.x,-local.z),anchor=origin-vec2(500000.,400000.),dx=dFdx(p),dy=dFdy(p);
- float feather=min(.9,.4*max(length(dx),length(dy)));
+ float span=max(length(dx),length(dy));
+ float feather=LOW_TERRAIN==1?min(2.5,.65*span):min(.9,.4*span);
  vec2 rip=textureGrad(field,p*.17+fract(anchor*.17)+vec2(0.,seconds*.03),dx*.17,dy*.17).ra-.5;
  inside+=.58*rip.x+.23*rip.y;
  float film=smoothstep(-.05-feather,.12+feather,inside)*amount;
@@ -402,6 +451,9 @@ vec3 shadeSwash(vec3 sand,vec3 dryLit,Surf s,vec2 xy,float coast,vec3 V,float vi
    float cover=clamp(rim*mix(.90,.46,s.ebb)+sheet*mix(.36,.52,s.ebb)*(.25+.98*ribbon),0.,1.);
    float grain;cover*=film*(.10+.90*smoothstep(.10,.55,wave));
    float lace=foamLace(q,o,(M*dx)*stretch,(M*dy)*stretch,cover,grain);
+#if LOW_TERRAIN == 1
+   lace=mix(lace,cover*.92,smoothstep(.035,.32,span));
+#endif
    c=mix(c,foamLight(grain,visibility),lace*smoothstep(0.,.06,cover));
  }
  return c;

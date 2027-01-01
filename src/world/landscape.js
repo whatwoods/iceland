@@ -4,7 +4,7 @@ import { groundFrustum, ringExtent, selectPatch, selectTerrain, terrainGridGLSL 
 import { detailInner, detailOuter, baseHeightGLSL } from './grid.js';
 import { groundCache } from './ground-cache.js';
 import { landMaterial } from './land-material.js';
-import { fineGLSL, fineLayer } from './fine-relief.js';
+import { fineGLSL, placeLayer } from './fine-relief.js';
 import { coastalWavesGLSL, surfGLSL } from './shore-ground.js';
 import { waveOrigins } from './water-surface.js';
 import { airGLSL } from './climate.js';
@@ -449,7 +449,7 @@ function groundMesh(geometry, material, select, capacity = 7) {
 }
 
 export function landscape(scene, geo, ground, climate, geometry, multiDraw = true) {
-  const maps = new T.DataArrayTexture(geo.mapLayers, geo.w, geo.h, fineLayer + 1);
+  const maps = new T.DataArrayTexture(geo.mapLayers, geo.w, geo.h, placeLayer + 1);
   geo.mapTexture = maps;
   maps.onUpdate = () => { geo.fine.uploaded = true; };
   maps.format = T.RedFormat;
@@ -491,6 +491,8 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
   const uniforms = {
     ...climate.u,
     habitatOffset: {value: habitatStart-row},
+    riverNear: { value: geo.channels.near.origin },
+    riverFar: { value: geo.channels.far.origin },
     fineBraid: { value: false },
     patchPass: { value: false },
     patchVisible: { value: false },
@@ -640,6 +642,7 @@ export function landscape(scene, geo, ground, climate, geometry, multiDraw = tru
         }
         currentCover = cover;
       }
+      geo.channels.far.move(x, y);
       // 预览图阶段不生成河床。地表图集换好后复用其原始字节，一次填好，切换档位不再上传。
       const width = uniforms.photoResponse.value.image.width;
       uniforms.fineBraid.value = width > 32 && width < 512;

@@ -5,7 +5,8 @@ import { inFallsDry, inFallsRiver, skogaField } from './falls-ground.js';
 import { onHarpaQuay } from './harpa-quay.js';
 import { townDry, basinWater, portGrid } from './harbours.js';
 import { inStapiInlet } from './stapi-inlet.js';
-import { braidDepth } from './braids.js';
+import { riverChannels } from './river-channels.js';
+import { braidDepth, channelDepth } from './braids.js';
 import { inParking } from './reynis-parking.js';
 import { DataTexture, RedFormat, RedIntegerFormat, FloatType, UnsignedShortType, NearestFilter } from 'three';
 import { LocalRelief } from './local-relief.js';
@@ -72,8 +73,8 @@ export class Geography {
     this.h = (n - y) / 200;
     this.coarse = new Uint16Array(this.w * this.h).fill(heightBias * heightScale);
     const layer = this.w * this.h;
-    // 前四层是地类、海岸和水文，第五层是按地块换入的 30 米高程。
-    this.mapLayers = new Uint8Array(layer * 5);
+    // 前四层是地类、海岸和水文，第五层是按地块换入的 30 米高程和河道岸距，第六层按地点换入机场铺装和冰湖。
+    this.mapLayers = new Uint8Array(layer * 6);
     // 流向格在 landscape.js 里填进第三层，解不出来之前当作没有河。
     this.riverCode = Object.assign(() => 0, { origin: [this.x, this.y] });
     this.myvatnStart = installMyvatn(this);
@@ -92,6 +93,7 @@ export class Geography {
     this.heightScale = heightScale;
     this.verified = 0;
     this.fine = new FineRelief(this);
+    this.channels = riverChannels(this);
     this.base800 = new Float32Array((this.w * this.h) / 16);
     this.fallback = 0;
     this.focusX = this.focusY = 0;
@@ -328,6 +330,7 @@ export class Geography {
     this.port = portGrid(x,y);
     this.relief.stream(x, y);
     this.fine.stream(x, y);
+    this.channels.near.move(x, y);
     const tx = Math.floor(x / span),
       ty = Math.floor(y / span);
     if (this.tx === tx && this.ty === ty) return;
@@ -438,6 +441,8 @@ export class Geography {
       const d=this.relief.sample(x,y,260,1);
       if(d<120 && this.base(x,y)<1.2) return Math.min(1.65,Math.max(0,-.083*(d+.65)));
     }
+    const edge = this.channels.near.distance(x, y);
+    if (edge != null && this.cellType(x, y) !== 0) return channelDepth(edge);
     const u = (x - this.x) / 100,
       v = (y - this.y) / 100,
       i = Math.floor(u),

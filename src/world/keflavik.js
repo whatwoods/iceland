@@ -51,7 +51,7 @@ document.currentScript.createPlace = async function({T, SiteMesh, scene, ground,
   return {
     runways:true,
     install() {
-      geo.fine.upload();
+      geo.fine.upload(5);
       uniforms.atAirport.value=true;
     },
     type(x,y) { if (depth(x,y)>=0) return 8; },

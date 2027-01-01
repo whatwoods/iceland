@@ -125,6 +125,10 @@ function shoreOf(qx, qy, corners, scale) {
   }
   return total ? ((sum / total - 128) / 4 + swell(qx * scale, qy * scale)) / scale : -reach;
 }
+// 天然河槽沿用辫流的深度坡度。过水后有浅滩，主槽足够深才能触发救援。
+export function channelDepth(edge) {
+  return edge > 0 ? 0 : .06 - edge * .10;
+}
 /** 画面上这里是露出水面的石滩时返回 0，否则返回水道里的水深上限（米）。cover 是百米水域格的占比。 */
 export function braidDepth(x, y, cover, height, code) {
   const g = x / 400 - .5, h = y / 400 - .5, i = Math.floor(g), j = Math.floor(h), f = g - i, k = h - j;
@@ -137,7 +141,7 @@ export function braidDepth(x, y, cover, height, code) {
   if (wide + narrow < .05) return Infinity;
   const a = smooth(.3, .7, f), b = smooth(.3, .7, k), share = [(1 - a) * (1 - b), a * (1 - b), (1 - a) * b, a * b].map((v) => v + .002);
   const [cx, cy] = code.origin, shore = shoreOf(x + cx - 5e5, y + cy - 4e5, cells.map((c, n) => [c, share[n]]), wide > .5 ? 1 : 2.6) - 34 * (1 - Math.max(wide, narrow));
-  return shore > 0 ? 0 : .06 - shore * .10;
+  return channelDepth(shore);
 }
 
 // 交错浅滩和车轮水深用同一组百米水域格。植被材质会扰动格子，并用平滑曲线混色。

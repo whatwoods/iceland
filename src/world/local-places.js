@@ -40,7 +40,7 @@ function loadScript(url) {
   });
 }
 
-// geoMaps 第五层左上 1024² 给远山高程，右边空位按地点复用。CPU 同样双线性读取。
+// geoMaps 第六层 1024 列往右按地点复用。CPU 同样双线性读取。
 async function readMap(geo,url,current) {
   const image = new Image();
   image.src=url;
@@ -49,7 +49,7 @@ async function readMap(geo,url,current) {
   canvas.width=canvas.height=size;
   const ctx=canvas.getContext('2d');
   ctx.drawImage(image,0,0);
-  const bytes=geo.fine.codes, stride=geo.w;
+  const bytes=geo.fine.places, stride=geo.w;
   await geo.jobs.add((function*(){
     for(let j=0;j<size && current();j+=32) {
       const rows=ctx.getImageData(0,j,size,32).data;
