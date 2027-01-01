@@ -1,6 +1,7 @@
 import { tuffGLSL } from './coast-rocks.js';
 import { carContactGLSL } from './road-cars.js';
 import { parkingGLSL, reynisLot } from './reynis-parking.js';
+import { calvingReflectionGLSL } from './ice-bed.js';
 import { runwayGLSL } from './airfield-ground.js';
 import { apronPaintGLSL } from './airport-apron.js';
 import { fallsDesertGLSL } from './falls-ground.js';
@@ -138,6 +139,7 @@ ${waterShadeGLSL}
 ${stokksnesGLSL}
 ${apronPaintGLSL}
 ${runwayGLSL}
+${calvingReflectionGLSL}
 bool underPatch(){
  if(!patchVisible||reflecting||patchPass)return false;
  // 边缘和底层三角折线不完全重合，留一格重叠封住掠视像素缝。
@@ -661,6 +663,7 @@ void main(){
      // 立起来的前坡看不到天，比周围暗。
      liquid*=1.-.42*min(1.,face*1.3);
      if(face>.02)liquid=mix(liquid,illuminate(vec3(.20,.47,.43),.5+.5*max(0.,dot(-V,sun)),visibility),min(.55,face*1.1)*(1.-.75*cloud)*smoothstep(.7,1.6,surf.next));
+     if(iceBed)liquid=glacierEcho(liquid,xy,V,visibility);
      liquid=frozenWater(liquid,xy,V,w.flow,inland,w.channel,dist,visibility);
      col=mix(col,liquid,share);
    }
