@@ -1,3 +1,5 @@
+import { installMyvatn, lakeCover } from './hero-myvatn.js';
+import { lagoonArea, lagoonInset } from './lagoon-bank.js';
 import { apronEdge } from './airport-apron.js';
 import { inFallsDry, inFallsRiver, skogaField } from './falls-ground.js';
 import { onHarpaQuay } from './harpa-quay.js';
@@ -75,6 +77,7 @@ export class Geography {
     this.mapLayers = new Uint8Array(layer * 5);
     // 流向格在 landscape.js 里填进第三层，解不出来之前当作没有河。
     this.riverCode = Object.assign(() => 0, { origin: [this.x, this.y] });
+    this.myvatnStart = installMyvatn(this);
     this.classes = this.mapLayers.subarray(0, layer * 2);
     this.coast = this.mapLayers.subarray(layer * 2, layer * 3);
     this.deltas = new Float32Array(atlasSize * atlasSize);
@@ -225,6 +228,20 @@ export class Geography {
         count -= n;
       }
       if (j % 4 === 0) yield;
+    }
+    // 伊萨菲厄泽路堤和港区误标的孤立湖格。直接改解包结果，让车轮、房屋和地表缓存同读。
+    for (const [x, y, type] of [
+      [312600,625500,8], [312900,625700,8], [313300,625900,8], [313400,625900,8],
+      [313700,625900,8], [313300,625400,8], [313400,625400,8],
+      // 蓝湖和邻池由实测轮廓接管，百米水格还原为周围的熔岩。
+      [330600,379700,3], [330700,379700,3], [330600,380000,3],
+      [331000,379600,3], [331100,379600,3], [331200,379600,3],
+      [330600,379800,3], [330700,379800,3], [330800,379600,3], [330800,379700,3], [330900,379700,3],
+    ]) {
+      const i = (x - this.x) / 100, j = (y - this.y) / 100, col = i >> 1;
+      if (col < f.x || col >= f.x + f.sw || j < f.y || j >= f.y + f.sh) continue;
+      const at = j * this.w + col, shift = i % 2 ? 0 : 4;
+      if (((this.classes[at] >> shift) & 15) === 1) this.classes[at] ^= (1 ^ type) << shift;
     }
   }
   async start(progress, focus) {
@@ -416,6 +433,7 @@ export class Geography {
     return this.relief.sample(x,y,h);
   }
   waterDepth(x, y) {
+    if (lagoonArea(x, y)) return Math.max(0, Math.min(1.6, lagoonInset(x, y) * .18));
     if (onHarpaQuay(x, y) || townDry(x, y) || skogaField(x, y)) return 0;
     // 海拱下潮沟窄于百米水域格，直接取和破浪同一份十米岸距。超过退潮线后逐渐加深。
     if (this.relief.active?.name==='gatklettur' && inStapiInlet(x,y)) {
@@ -431,9 +449,9 @@ export class Geography {
       a = u - i,
       b = v - j;
     const wet = (ix, iy) => (this.cellType(this.x + ix * 100, this.y + iy * 100) < 2 ? 1 : 0);
-    const cover =
+    const cover = lakeCover(this, x, y,
       ((1 - a) * wet(i, j) + a * wet(i + 1, j)) * (1 - b) +
-      ((1 - a) * wet(i, j + 1) + a * wet(i + 1, j + 1)) * b;
+      ((1 - a) * wet(i, j + 1) + a * wet(i + 1, j + 1)) * b);
     if (cover <= 0.48) return 0;
     const deeper = cover > 0.99 && wet(i - 1, j) && wet(i + 2, j) && wet(i, j - 1) && wet(i, j + 2);
     const depth = (cover - 0.48) * 0.82 + (deeper ? 1.15 : 0);
