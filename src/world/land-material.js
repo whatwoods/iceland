@@ -404,7 +404,7 @@ void main(){
  col*=1.-.092*plant*bare*(1.-urban)*smoothstep(.14,.54,V.y)*(1.-smoothstep(.35,.79,cloud));
  // 掠射光下草根在冠层里接收散射光，抑制碎法线造成的孤立亮斑。
  n=normalize(mix(n,landNormal,.44*plant*bare*(1.-smoothstep(.04,.32,sun.y))*(1.-smoothstep(15.,36.,dist))));
- col*=1.-.19*plant*bare*(1.-smoothstep(8.,16.,dist))*smoothstep(.21,.55,sun.y)*(1.-smoothstep(.38,.78,cloud));
+ col*=1.-.065*plant*bare*(1.-smoothstep(8.,16.,dist))*smoothstep(.21,.55,sun.y)*(1.-smoothstep(.38,.78,cloud));
 #if LOW_TERRAIN == 1
  // 没有密集苔垫遮住熔岩时，用扫描的高度和孔隙补出向阳苔冠与暗缝。
  if(detailLevel<.5&&moss>.01&&bare>.01&&dist<275.){
