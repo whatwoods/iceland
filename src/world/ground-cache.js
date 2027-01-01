@@ -180,8 +180,8 @@ void main(){
  float cushion=smoothstep(.62,.85,.67*turf.a+.33*hill.a+.09*shoulder);
  vec3 lichen=lichenTone(cushion);
  grass=mix(grass,lichen*${mossTint},moss);
- if(cover(ids,w,7)>.01)grass=mix(grass,pastureColor(grass,hayField(p,spacing),dry),.46*cover(ids,w,7));
- fieldGrass(grass,p,grade,h,cover(ids,w,6)+cover(ids,w,7),dry,spacing);
+ if(hayOrigin.x==0.&&cover(ids,w,7)>.01)grass=mix(grass,pastureColor(grass,hayField(p,spacing),dry),.46*cover(ids,w,7));
+ fieldGrass(grass,base,p,grade,h,cover(ids,w,6)+cover(ids,w,7),surveyUV.x>0.,spacing);
  vec3 stone=mix(vec3(.289,.294,.285),vec3(.45,.43,.385),.35+.65*hollow);
  stone*=.62+1.3*block;
  stone*=1.+.23*fan-.24*channel;
