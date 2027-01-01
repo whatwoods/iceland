@@ -354,7 +354,9 @@ void main(){
  Footprint groundUV,rockUV;
  tileFootprints(uvLocal,origin,mat2(.8,.6,-.6,.8),macro,middle,dist,groundUV,rockUV);
  float hillside=smoothstep(.004,.055,slope)*(1.-smoothstep(4000.,9500.,dist))*bare;
- if(hillside>.002){
+ // 扫描已完全覆盖的近坡不再取百米级岩层、碎石和草甸，交接带内才混合两种尺度。
+ float nearSlope=smoothstep(.019,.037,slope)*(1.-smoothstep(24.,96.,dist))*bare;
+ if(hillside>.002&&nearSlope<.999){
    vec2 q=uvLocal+(origin-vec2(500000.,400000.));
    // 缓坡由水平投影主导，越陡越偏向两个立面，避免把崖壁纵纹平铺在草坡上。
    vec3 w=landNormal*landNormal;
@@ -393,49 +395,18 @@ void main(){
    col*=1.+hillside*clamp(1.16*pocket+1.56*grain+.64*cut-.15*seam+.81*grit,-.39,.51);
    vec2 perturb=vec2(grain+cut,pocket+grit)*(.83+.59*ledge);
    n=normalize(n+vec3(-perturb.x,0.,perturb.y)*hillside*(1.-smoothstep(3400.,7000.,dist)));
-   if(dist<112.){
-     // 50 米是两组扫描的共同周期。整米原点先取整余数，避免浮点重排丢掉厘米级细节。
-     vec3 p=vec3(uvLocal+vec2(ivec2(origin)%50),-altitude);
-     // 三个投影面的切线方向不同，先将法线扰动转回世界空间再混合。
-#if LOW_TERRAIN == 1
-     w.y=1.;
-#endif
-     vec2 tiltTop;
-     vec3 surface=slopeScan(p.xy,px,py,tiltTop)*w.y;
-     vec3 bump=vec3(tiltTop.x,0.,-tiltTop.y)*w.y;
-#if LOW_TERRAIN != 1
-     if(w.x>.01){
-       vec2 t;
-       surface+=slopeScan(p.yz,vec2(px.y,-dh.x),vec2(py.y,-dh.y),t)*w.x;
-       bump+=vec3(0.,-t.y,-t.x)*w.x;
-     }
-     if(w.z>.01){
-       vec2 t;
-       surface+=slopeScan(p.xz,vec2(px.x,-dh.x),vec2(py.x,-dh.y),t)*w.z;
-       bump+=vec3(t.x,-t.y,0.)*w.z;
-     }
-#endif
-     float nearSlope=hillside*(1.-smoothstep(24.,112.,dist));
-     float pad=smoothstep(-.17,.16,surface.y+.52*surface.x+.50*cut+.32*grain+.13*plant-.13*ledge);
-     vec3 earth=mix(vec3(.287,.235,.181),vec3(.251,.246,.227),smoothstep(-.09,.12,surface.z));
-     vec3 turf=mix(col,vec3(.338,.359,.215),.43*(1.-cliff));
-     vec3 cover=mix(earth,turf,.19+.81*pad);
-     float detail=mix(2.55*surface.z,1.83*surface.x+.60*surface.y,pad);
-     col=mix(col,cover*(1.+clamp(detail,-.61,.72)),nearSlope);
-     n=normalize(n+nearSlope*bump*(.67+.85*pad));
-   }
  }
  // 剪裁环负责地貌分布，采样足迹内的石屑与草根仍由扫描图提供。
 #if LOW_TERRAIN == 1
  // 近处连续的苔垫会完全盖住草床。
  bool matCover=detailLevel<.5&&moss>.99&&dist<120.&&bare>.99;
- if(dist<430.&&bare>.01&&!matCover&&dist>20.){
+ if(dist<430.&&bare>.01&&!matCover&&dist>20.&&nearSlope<.999){
    vec4 detail=scanFootprint(groundUV,20);
    col*=1.+smoothstep(20.,40.,dist)*bare*clamp(2.*(detail.g-.39)+.45*(detail.a-.75),-.52,.67)*(1.-.52*hillside)*(1.-smoothstep(55.,430.,dist));
  }
 #else
  const bool matCover=false;
- if(dist<1400.&&bare>.01){
+ if(dist<1400.&&bare>.01&&nearSlope<.999){
    float level=smoothstep(55.,490.,dist);
    vec4 dune=scanFootprint(groundUV,20);
    vec4 clast=scanFootprint(rockUV,17);
@@ -446,7 +417,7 @@ void main(){
    col*=1.+bare*detail*(1.-.52*hillside)*(1.-smoothstep(430.,1400.,dist));
  }
 #endif
- if(dist<170.&&bare>.01&&hillside<.999&&!matCover){
+ if(dist<170.&&bare>.01&&max(hillside,nearSlope)<.999&&!matCover){
    float layer=sandCover>.5?19.:plant>.5?(moss>.5?16.:15.):cliff>.5?18.:17.;
    vec2 uv=uvLocal*.29+fract(mod(origin,100.)*.29);
    vec4 grain=textureGrad(photoGround,vec3(uv,layer),du,dv);
@@ -473,6 +444,40 @@ void main(){
    }
 #endif
    rough=mix(rough,response.b,fine);
+ }
+ if(nearSlope>.001){
+   // 按 5 米周期对整米原点取余，避免浮点重排丢掉厘米级细节。
+   vec3 p=vec3(uvLocal+vec2(ivec2(origin)%5),-altitude);
+   // 三个投影面的切线方向不同，先将法线扰动转回世界空间再混合。
+#if LOW_TERRAIN == 1
+   vec3 w=vec3(0.,1.,0.);
+#else
+   vec3 w=landNormal*landNormal;
+   w*=w; w/=dot(w,vec3(1.));
+#endif
+   vec4 padTop=slopeScan(p.xy,px,py)*w.y;
+   vec2 surface=padTop.ba;
+   vec3 bump=vec3(padTop.x,0.,-padTop.y);
+#if LOW_TERRAIN != 1
+   if(w.x>.01){
+     vec4 t=slopeScan(p.yz,vec2(px.y,-dh.x),vec2(py.y,-dh.y))*w.x;
+     surface+=t.ba;
+     bump+=vec3(0.,-t.y,-t.x);
+   }
+   if(w.z>.01){
+     vec4 t=slopeScan(p.xz,vec2(px.x,-dh.x),vec2(py.x,-dh.y))*w.z;
+     surface+=t.ba;
+     bump+=vec3(t.x,-t.y,0.);
+   }
+#endif
+   float growth=.12*plant+.76*(soil.color.g-.325)-.10*cliff;
+   float pad=smoothstep(-.17,.16,surface.x+growth);
+   vec3 earth=mix(vec3(.287,.235,.181),vec3(.251,.246,.227),smoothstep(-.09,.12,surface.y));
+   vec3 turf=mix(soil.color.rgb,vec3(.358,.375,.213),.49*(1.-cliff));
+   vec3 cover=mix(earth,turf,.19+.81*pad);
+   float detail=mix(3.15*surface.y,1.29*surface.x,pad);
+   col=mix(col,cover*(1.+clamp(detail,-.61,.72)),nearSlope);
+   n=normalize(mix(n,measured+bump*(.67+.85*pad),nearSlope));
  }
  vec3 mapped;
  urban=residentialCover(xy,classAt(xy),mapped);
