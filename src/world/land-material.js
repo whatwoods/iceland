@@ -280,6 +280,19 @@ void main(){
 #else
  if(wetPixel)discard;
 #endif
+ // 冰川冲积扇上沿谷向的浅色旧河床。
+ if(bankEdge<34.3&&slope<.008&&xy.x>510000.&&xy.x<682000.&&xy.y<400000.&&altitude<145.&&soil.mask.r>.01){
+   vec2 valley=xy-vec2(600000.,360000.);
+   float across=valley.x-.27*valley.y;
+   float drift=textureLod(field,valley*.00023,2.).a-.5;
+   drift+=.15*(textureLod(field,valley*.00112,2.).r-.5);
+   vec2 old=textureLod(field,vec2(across+134.*drift,valley.y*.12)*.0017,1.).ra;
+   float bed=1.-smoothstep(.01,.14,abs(old.y-.56));
+   float k=(1.-smoothstep(.001,.008,slope))*smoothstep(.02,.88,soil.mask.r);
+   vec3 bar=vec3(.247,.24,.234)*(.92+.16*old.x+.13*bed);
+   soil.color.rgb=mix(soil.color.rgb,bar,k*smoothstep(18.,160.,dist));
+ }
+
  if(openWaterOnly){
   inland=float(lakeOnly);
   if(!reflecting)visibility=localSunlight(local);
@@ -602,21 +615,8 @@ void main(){
  }
  if(portWater>0.)col=mix(col,waterBed(visibility),port);
  }
- if(bankEdge<34.3&&seaCover<.01&&inland<.999&&slope<.026){
-   if(bankEdge<33.&&dist<950.)col=channelBank(col,bankEdge,slope,uvLocal,dist,visibility,snowCover);
-   // 冰川冲积扇上沿谷向的浅色旧河床。
-   if(xy.x>510000.&&xy.x<682000.&&xy.y<400000.&&altitude<145.&&soil.mask.r>.01){
-     vec2 valley=xy-vec2(600000.,360000.);
-     float across=valley.x-.27*valley.y;
-     float drift=textureLod(field,valley*.00023,2.).a-.5;
-     drift+=.15*(textureLod(field,valley*.00112,2.).r-.5);
-     vec2 old=textureLod(field,vec2(across+134.*drift,valley.y*.12)*.0017,1.).ra;
-     float bed=1.-smoothstep(.01,.14,abs(old.y-.56));
-     float k=(1.-smoothstep(.001,.008,slope))*smoothstep(.02,.88,soil.mask.r)*(1.-snowCover);
-     vec3 bar=vec3(.247,.24,.234)*(.92+.16*old.x+.13*bed);
-     col=mix(col,illuminate(bar,.46+.45*sun.y,visibility),k*smoothstep(18.,160.,dist));
-   }
- }
+ if(bankEdge<33.&&seaCover<.01&&inland<.999&&slope<.026&&dist<950.)
+   col=channelBank(col,bankEdge,slope,uvLocal,dist,visibility,snowCover);
  float water=max(inland,seaCover);
 #ifdef WATER_PASS
 #if LOW_TERRAIN == 1
