@@ -203,13 +203,18 @@ void main(){
  float lagDist=distance(xy,vec2(637702.,397165.));
  float lagoonShore=1.-smoothstep(1600.,4800.,lagDist);
  float inland=soil.mask.r*(1.-smoothstep(.002,.048,slope));
- float channel=dryRiver?255.:channelEdge(xy);
- bool mappedRiver=channel<251.5;
- float bankEdge=(channel-80.)*.2;
- // 两遍只按水线附近分流，原百米格露出的地面仍走普通陆地材质。
- bool riverBed=mappedRiver&&bankEdge<clamp(.6*fwidth(bankEdge),2.,7.);
- if(mappedRiver)inland=0.;
+ // 近处无水的陆地不取河图，也不用算河槽边缘的像素宽度。
+ float bankEdge=35.;
+ bool riverBed=false;
+ if(!dryRiver){
+   bankEdge=(channelEdge(xy)-80.)*.2;
+   if(bankEdge<34.3){
+     inland=0.;
+     riverBed=bankEdge<clamp(.6*fwidth(bankEdge),2.,7.);
+   }
+ }
 #ifdef WATER_PASS
+ bool mappedRiver=bankEdge<34.3;
  if(riverBed){
    float aa=clamp(.6*fwidth(bankEdge),.22,7.);
    if(abs(bankEdge)<4.)bankEdge+=bankRoughness(xy)*(1.-smoothstep(.7,2.,aa));
@@ -263,7 +268,7 @@ void main(){
  float seaCover=sea*(1.-smoothstep(1.1,4.2,altitude)),portWater=port*seaCover;
  bool openWaterOnly=lakeOnly||portWater>=1.||(fringe<-max(7.,waterPixel.edge)&&altitude<1.1&&classAt(xy)<2.);
  // 涉水带只扩展砾滩，不能扩展水面。水下仍用原岸距。
- if(mappedRiver&&bankEdge>0.&&dot(toFord,toFord)<2500.){
+ if(bankEdge<34.3&&bankEdge>0.&&dot(toFord,toFord)<2500.){
    bankEdge=min(bankEdge,length(max(abs(course)-vec2(34.,5.),vec2(0.))));
  }
  // 湖面本身不进倒影图，否则远处的水域格在倒影里是一个个方块。
@@ -597,7 +602,7 @@ void main(){
  }
  if(portWater>0.)col=mix(col,waterBed(visibility),port);
  }
- if(mappedRiver&&seaCover<.01&&inland<.999&&slope<.026){
+ if(bankEdge<34.3&&seaCover<.01&&inland<.999&&slope<.026){
    if(bankEdge<33.&&dist<950.)col=channelBank(col,bankEdge,slope,uvLocal,dist,visibility,snowCover);
    // 冰川冲积扇上沿谷向的浅色旧河床。
    if(xy.x>510000.&&xy.x<682000.&&xy.y<400000.&&altitude<145.&&soil.mask.r>.01){
