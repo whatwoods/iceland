@@ -439,7 +439,7 @@ void main(){
    }
  }
  col*=1.-wet*(.31-.21*sand)*(1.-snowCover);
- if(port>0.)col=mix(col,quayPaving(xy,middle.r),port*(1.-smoothstep(14.,26.,fringe))*bare);
+ if(port>0.)col=mix(col,quayPaving(xy,middle.r),port*max(dryTown,1.-smoothstep(14.,26.,fringe))*bare);
  if(max(ice,snowCover)>.01){
    // 厚雪盖住岩土起伏，风蚀雪壳另用细颗粒法线。
    n=normalize(mix(n,normalize(landNormal),snowCover*.82));

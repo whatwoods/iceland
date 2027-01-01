@@ -224,6 +224,14 @@ export class Geography {
       }
       if (j % 4 === 0) yield;
     }
+    // 伊萨菲厄泽路堤和港区误标的孤立湖格。直接改解包结果，让车轮、房屋和地表缓存同读。
+    for (const [x, y] of [[312600,625500], [312900,625700], [313300,625900], [313400,625900],
+      [313700,625900], [313300,625400], [313400,625400]]) {
+      const i = (x - this.x) / 100, j = (y - this.y) / 100, col = i >> 1;
+      if (col < f.x || col >= f.x + f.sw || j < f.y || j >= f.y + f.sh) continue;
+      const at = j * this.w + col, shift = i % 2 ? 0 : 4;
+      if (((this.classes[at] >> shift) & 15) === 1) this.classes[at] ^= (1 ^ 8) << shift;
+    }
   }
   async start(progress, focus) {
     let done = 0;
