@@ -739,7 +739,7 @@ void main(){
   vec3 HL=normalize(headP-local);
   extra+=frosted*.8*(vec3(1.,.93,.80)*iceSparkle(local,V,lampNormal,HL,dist)*min(1.,beamLobe(-HL)*2.)*step(.01,headK.x)+(daylight*visibility+moon.w*.5)*iceSparkle(local,V,lampNormal,keyDir,dist));
  }
- col=haze(col,-V,dist,altitude);
+ col=haze(col,-V,dist,altitude,slopeCloud(xy,altitude,dist));
  pixel=vec4(finishColor(col,extra*airTransmit),1);
 }
 #endif
