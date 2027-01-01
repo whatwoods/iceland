@@ -28,14 +28,14 @@ function blade(ctx, x, y, reach, rise, sag, width) {
   ctx.fill();
   return [tx, ty];
 }
-// 前层细叶横跨整张卡的下缘，长叶向两侧弯，旧叶夹在青叶之间。
+// 束心长叶直立，外层短叶向两边披散。
 function turf(ctx, r, count, tall, lean) {
   for (let i = 0; i < count; i++) {
-    const x = W*(.035+.93*r()), y = H*(.98-.19*r());
-    const height = tall*y*(.24+.73*r()), curve = (r()+r()-1)*lean;
-    const straw = r()<.25;
-    ink(ctx, straw ? .82+.18*r() : .16+.61*r(), straw ? .98 : .07*r());
-    blade(ctx, x, y, Math.max(PAD-x, Math.min(W-PAD-x, height*curve)), height, .15+.94*r(), .72+.64*r());
+    const side = 2*r()-1, x = W*(.5+.14*side), y = H*(.98-.19*r());
+    const height = tall*y*(.24+.76*r())*(1-.29*side*side), curve = (r()+r()-1)*lean+side*.98;
+    const straw = r()<.18;
+    ink(ctx, straw ? .70+.20*r() : .21+.54*r(), straw ? .98 : .07*r());
+    blade(ctx, x, y, Math.max(PAD-x, Math.min(W-PAD-x, height*curve)), height, .15+.94*r(), 1.04+1.12*r());
   }
 }
 function stalk(ctx, x, reach, rise, width) {
@@ -170,8 +170,8 @@ const painters = [
   (ctx, r) => {
     // 岩高兰、石楠：贴地的细枝，叶短而密。
     for (let i = 0; i < 360; i++) {
-      const depth = i / 360, side = (r() + r()) - 1, x = W * 0.5 + side * W * 0.45;
-      const rise = H * (0.18 + 0.5 * r()) * (1 - 0.5 * side * side), a = -Math.PI / 2 + side * 0.7 + (r() - 0.5) * 1.1;
+      const depth = i / 360, side = (r() + r()) - 1, x = W * 0.5 + side * W * 0.30;
+      const rise = H * (0.18 + 0.5 * r()) * (1 - 0.5 * side * side), a = -Math.PI / 2 + side * 1.16 + (r() - 0.5) * 1.1;
       const tone = 0.14 + 0.42 * depth + 0.18 * r(), dry = r() < 0.2 ? 0.8 : 0.2 * r();
       const ex = x + Math.cos(a) * rise * 0.7, ey = H - 3 + Math.sin(a) * rise;
       ink(ctx, tone * 0.6, 0.9);
@@ -238,9 +238,23 @@ export function meadowAtlas(half) {
     ctx.save();
     ctx.scale(k,k);
     ctx.globalCompositeOperation = 'destination-over';
-    ctx.drawImage(sheet, 0,95,1024,387, 0,0,W,H);
-    ctx.drawImage(sheet, 0,536,1024,452, 0,H,W,H);
-    ctx.drawImage(sheet, 85,135,848,347, 0,2*H,W,H);
+    // 照片只垫在束心，外沿保留细叶之间的空隙。
+    const core = document.createElement('canvas');
+    core.width = W*k;
+    core.height = H*k;
+    const c = core.getContext('2d');
+    c.scale(k,k);
+    const mask = c.createRadialGradient(W*.5,H*.67,52,W*.5,H*.67,H*.72);
+    mask.addColorStop(0,'#000');
+    mask.addColorStop(1,'transparent');
+    for (const [i, crop] of [[0,95,1024,387],[0,536,1024,452],[85,135,848,347]].entries()) {
+      c.globalCompositeOperation = 'copy';
+      c.drawImage(sheet,...crop, 0,0,W,H);
+      c.globalCompositeOperation = 'destination-in';
+      c.fillStyle = mask;
+      c.fillRect(0,0,W,H);
+      ctx.drawImage(core,0,i*H,W,H);
+    }
     ctx.restore();
     map.needsUpdate = true;
   };
