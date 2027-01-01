@@ -523,7 +523,8 @@ void main(){
    }
    // 远处的草坪和未标注庭院回到影像地块色，保留测绘的硬地和步道。
    float hard=mapped.g+mapped.b;
-   col=mix(col,yard,bare*urban*mix(1.,hard,smoothstep(65.,520.,dist)));
+   float yardFade=mix(smoothstep(32.,145.,dist),smoothstep(65.,520.,dist),mapped.r);
+   col=mix(col,yard,bare*urban*mix(1.,hard,yardFade));
    pressTownSnow(col,snowCover,mapped,1.,clods.r,dist);
  }
  col*=mix(vec3(1.),canopyShade(sun.y,cloud),plant*bare*(1.-urban));
