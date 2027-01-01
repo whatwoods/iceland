@@ -33,7 +33,7 @@ def paint(points):
 paint(map(local,shore.exterior.coords))
 front = sorted((round(u),round(v)) for u,v in map(local,edge))
 print(json.dumps(front))
-paint([(u,v+170) for u,v in front]+[(u,v-330) for u,v in reversed(front)])
+paint([(u,v+170) for u,v in front]+[(u,v-760) for u,v in reversed(front)])
 mask = mask.filter(ImageFilter.GaussianBlur(5))
 draw = ImageDraw.Draw(mask)
 for j in range(512):

@@ -27,16 +27,18 @@ function* tongue(T,geo,noise) {
       const x=u*.8+v*.6,y=u*.6-v*.8;
       const dem=geo.coarseHeight(x+632800,y+403200);
       // 崩口沿纵向裂隙塌落，尖齿保留到后面两三道冰脊。
-      const groove=Math.abs(Math.sin(.061*u+.012*r+.8*Math.sin(.018*u+.031*r)));
+      const groove=Math.abs(Math.sin(.061*u+.012*r+1.2*Math.sin(.018*u+.031*r)+.8*noise(i,j)));
       const split=(1-smooth(.02,.26,groove))*(.4+.6*noise(i,7));
       const shard=11*Math.sin(.026*u+.056*r)+6*Math.sin(.052*u-.062*r)+25*(noise(i,4)-.5);
       const top=64+12*Math.sin(u*.008)+shard*(1-smooth(45,350,r))+.095*r
         +10*(noise(i,j)-.5)-split*34;
       const lip=smooth(-3,7+6*noise(i,4),r);
-      const back=smooth(90,800,r);
+      const back=smooth(85,672,r+55*Math.sin(.011*u+.003*r));
       const side=smooth(1510,2210,Math.abs(u));
       const h=top*lip-9*(1-lip);
-      const z=h+(dem+5+noise(i,j)*9-h)*back;
+      // 压低旧冰面处的过渡带结束前，冰盖要越过原来的山脊。
+      const ridge=dem+12+noise(i,j)*11+9*Math.sin(.016*u+.023*r);
+      const z=h+(ridge-h)*back;
       const cap=z+(dem-15-z)*side-55*smooth(810,1420,r);
       positions.push(x,cap,-y);
       relief.push(u,r,split);
@@ -86,15 +88,21 @@ void main(){
   vec4 blocks=texture2D(field,uv*.021);
   vec4 grain=texture2D(field,uv*.37);
   float vein=q.x+q.y*.21+32.*sin(q.y*.004+q.x*.007)+24.*(blocks.g-.5);
-  float ash=texture2D(field,vec2(vein*.005,q.y*.00043)).a;
-  float moraine=smoothstep(.56,.76,ash+.13*(grain.r-.5)+.12*sin(.022*vein));
+  float ash=texture2D(field,vec2(vein*.005,q.y*.0011)).a;
+  float moraine=smoothstep(.43,.72,ash+.13*(grain.r-.5)+.13*sin(.022*vein));
+  // 接续上游两条纵碛，近崩口处分叉变窄。
+  float stream=q.x+51.*sin(.004*q.y)+74.*(blocks.g-.5)+23.*(grain.r-.5);
+  float width=40.+.13*max(0.,q.y);
+  float mainVein=1.-smoothstep(.37*width,width,abs(stream-125.-.07*q.y));
+  float westVein=1.-smoothstep(16.,62.,abs(stream+1420.+.29*q.y));
+  moraine=max(moraine,max(mainVein,westVein)*(.81+.19*cracks.g));
   float seam=smoothstep(.48,.92,q.z+.67*(cracks.r-.4)+.18*(blocks.g-.4));
   float face=1.-smoothstep(4.,28.,q.y);
   vec3 blue=mix(vec3(.19,.43,.56),vec3(.51,.72,.78),smoothstep(-3.,49.,p.y));
   vec3 ice=mix(vec3(.74,.82,.84),blue,max(.21,face));
   ice=mix(ice,vec3(.13,.28,.34),seam*.95);
   ice=mix(ice,vec3(.16,.175,.18),moraine*(.81-.48*winter)*(1.-.47*face));
-  ice*=.70+.3*blocks.r+.23*grain.a+.11*cracks.a;
+  ice*=(.70+.3*blocks.r+.23*grain.a+.11*cracks.a)*(1.-.2*smoothstep(90.,850.,q.y));
   vec3 lit=illuminate(ice,.26+.74*max(0.,dot(n,sun)),localSunlight(p));
   gl_FragColor=vec4(emitColor(haze(lit,normalize(v),length(v),p.y)),1.);
 }`;
