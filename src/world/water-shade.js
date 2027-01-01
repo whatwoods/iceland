@@ -96,24 +96,39 @@ vec3 barGravel(float broad,vec4 grit,float stone,float off){
  float damp=(1.-smoothstep(.0,1.8+1.7*grit.a,off))*(1.-.48*barRise);
  return c*mix(vec3(1.),vec3(.72,.74,.76),damp);
 }
-// 湿卵石向冲积滩和草根过渡，沿水线保留不规则的干湿斑。
-vec3 channelBank(vec3 ground,float d,float fan,vec2 p,float dist,float visibility,float snow){
+// 用岸距梯度回找最近水线。超过岸距图量程的旧水域格不再铺满河滩。
+vec3 channelBank(vec3 ground,float d,float slope,vec2 p,float dist,float visibility,float snow){
  vec2 dx=dFdx(p),dy=dFdy(p);
- vec2 beds=textureGrad(field,p*.008+fract(origin*.008),dx*.008,dy*.008).ra;
- float chips=.33;
- if(dist<300.){
-   vec3 stones=textureGrad(photoGround,vec3(p*.29+fract(origin*.29),17.),dx*.29,dy*.29).rgb;
-   chips=mix(dot(stones,vec3(.27,.61,.12)),chips,smoothstep(110.,300.,dist));
+ vec2 grad=vec2(dFdx(d),dFdy(d))*mat2(dy.y,-dx.y,-dy.x,dx.x);
+ grad/=max(.00001,length(grad));
+ float off=max(0.,d);
+ // 用地形法线沿垂岸方向估计短距离高差，不在每个砾石像素重新解码整套高程。
+ float rise=abs(dot(grad,vec2(landNormal.x,-landNormal.z)))*off/max(.1,landNormal.y);
+ float valleyFloor=(1.-smoothstep(.003,.026,slope))*(1.-smoothstep(.72,2.8,rise));
+ vec2 broad=textureGrad(field,p*.008+fract(origin*.008),dx*.008,dy*.008).ra;
+ vec2 small=textureGrad(field,p*.06+fract(origin*.06),dx*.06,dy*.06).ra;
+ float grain=.55*small.y+.45*broad.x;
+ float edge=off+19.*(broad.y-.5)+8.*(small.x-.5);
+ float wet=1.-smoothstep(.4,3.4,off+1.5*(small.y-.5));
+ float upland=smoothstep(115.,260.,altitude);
+ float meadow=(1.-upland)*(1.-smoothstep(487000.,510000.,xy.x));
+ float dry=smoothstep(2.,21.,edge);
+ float grass=mix(.58*smoothstep(.52,.67,grain),.95,meadow)*dry;
+ vec3 stone=vec3(.29,.28,.26);
+ if(dist<240.){
+   vec3 coarse=textureGrad(photoGround,vec3(p*.123+fract(origin*.123),17.),dx*.123,dy*.123).rgb;
+   vec3 fine=textureGrad(photoGround,vec3(p*.29+fract(origin*.29),9.),dx*.29,dy*.29).rgb;
+   vec3 rock=mix(coarse,fine,smoothstep(.34,.68,grain));
+   float gray=dot(rock,vec3(.29,.58,.13));
+   vec3 gravel=vec3(1.02,1.,.96)*clamp(.345+1.82*(gray-.29),.064,.84)+.10*(rock-gray);
+   stone=mix(gravel,stone,smoothstep(110.,240.,dist));
  }
- float spread=mix(2.2,17.,fan)*(.48+.95*beds.x);
- float share=1.-smoothstep(.1,spread,d+3.1*(chips-.33)+1.6*(beds.y-.5));
- share=max(share,smoothstep(.26,.88,fan+.41*(beds.y-.5)));
- vec3 gravel=mix(vec3(.186,.19,.19),vec3(.343,.327,.308),smoothstep(.24,.75,beds.x));
- gravel*=clamp(.06+3.35*chips,.44,1.92)*(.74+.26*smoothstep(0.,3.8,d));
- float wet=1.-smoothstep(.0,1.6+1.4*beds.x,d);
- vec3 stone=illuminate(gravel,.46+.45*sun.y,visibility);
- stone=mix(stone,horizonColor(vec3(0.,.04,1.)),.115*wet);
- return mix(ground,stone,share*(1.-snow));
+ stone*=mix(1.06,.56,wet)*(.78+.43*grain);
+ vec3 leaf=vec3(.30,.342,.178)*(.72+.57*small.x+.32*(broad.x-.5));
+ leaf*=.66+.92*textureGrad(photoGround,vec3(p*.29+fract(origin*.29),3.),dx*.29,dy*.29).g;
+ vec3 c=illuminate(mix(stone,leaf,grass),.31+.62*max(0.,sun.y),visibility);
+ c=mix(c,horizonColor(vec3(0.,.04,1.)),.095*wet);
+ return mix(ground,c,valleyFloor*(1.-snow)*(1.-smoothstep(20.,33.,off))*(1.-smoothstep(350.,950.,dist)));
 }
 // 沿岸的方向，归成十六个：逐点变的方向去转几十万米的坐标，图案会被拧成漩涡。
 vec2 shoreRun(vec2 xy){vec2 d=swellDirection(xy);float a=floor(atan(d.y,d.x)*2.5464791+.5)*.39269908;return vec2(-sin(a),cos(a));}

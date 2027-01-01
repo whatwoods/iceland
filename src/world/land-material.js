@@ -588,9 +588,22 @@ void main(){
  }
  if(portWater>0.)col=mix(col,waterBed(visibility),port);
  }
- if(mappedRiver&&seaCover<.01&&inland<.999){
-   float fan=soil.mask.r*smoothstep(.12,.68,sandCover+.62*float(xy.y<408000.));
-   if(bankEdge<5.||fan>.13)col=channelBank(col,bankEdge,fan,uvLocal,dist,visibility,snowCover);
+ if(mappedRiver&&seaCover<.01&&inland<.999&&slope<.026){
+   float off=bankEdge;
+   if(dot(toFord,toFord)<2500.)off=min(off,length(vec2(max(0.,abs(course.x)-34.),max(0.,abs(course.y)-5.))));
+   if(off<33.&&dist<950.)col=channelBank(col,off,slope,uvLocal,dist,visibility,snowCover);
+   // 冰川冲积扇上沿谷向的浅色旧河床。
+   if(xy.x>510000.&&xy.x<682000.&&xy.y<400000.&&altitude<145.&&soil.mask.r>.01){
+     vec2 valley=xy-vec2(600000.,360000.);
+     float across=valley.x-.27*valley.y;
+     float drift=textureLod(field,valley*.00023,2.).a-.5;
+     drift+=.15*(textureLod(field,valley*.00112,2.).r-.5);
+     vec2 old=textureLod(field,vec2(across+134.*drift,valley.y*.12)*.0017,1.).ra;
+     float bed=1.-smoothstep(.01,.14,abs(old.y-.56));
+     float k=(1.-smoothstep(.001,.008,slope))*smoothstep(.02,.88,soil.mask.r)*(1.-snowCover);
+     vec3 bar=vec3(.247,.24,.234)*(.92+.16*old.x+.13*bed);
+     col=mix(col,illuminate(bar,.46+.45*sun.y,visibility),k*smoothstep(18.,160.,dist));
+   }
  }
  float water=max(inland,seaCover);
 #ifdef WATER_PASS
