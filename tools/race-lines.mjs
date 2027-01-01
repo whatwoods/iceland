@@ -6,7 +6,7 @@ import { world, events as data, buildCourse, coursePoint } from './drive/island.
 const { nearBuildings, buildingHit } = await import('../src/world/objects.js'); // 要等 island.mjs 装好加载钩子
 
 // ===== 数字都在这里 =====
-const LINES = ['cross-02', 'cross-03', 'cross-06', 'cross-08', 'cross-09']; // P7-LIST 第 2、19 条点名的五场
+const LINES = ['cross-02', 'cross-03', 'cross-04', 'cross-06', 'cross-08', 'cross-09']; // P7-LIST 第 2、19 条点名的五场，加上改用真实河网后进水的 cross-04
 const DRY = 0.05; // 最矮的 Huracán 能涉 0.13 米，留一半多
 const SIDE = 5; // 车在线两边会晃多少米；上了路只看 1.5 米（桥就这么宽）
 const REACH = 140, GRID = 4; // 最多往旁边挪多少米、每格几米

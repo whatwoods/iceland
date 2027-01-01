@@ -155,7 +155,7 @@ for (const [e, models] of ordinary)
   ok('新跑的算个人最佳，奖牌不降', got.pb && p.finishes[e.id].seconds === 300 && p.finishes[e.id].medal === 3 && p.finishes[e.id].phys === PHYS);
   retire(p, all);
   ok('再读一次不重复作废', p.finishes[e.id].phys === PHYS);
-  ok('只有五场挪过', all.filter((v) => v.rev).map((v) => v.id).join() === 'cross-02,cross-03,cross-06,cross-08,cross-09');
+  ok('只有六场挪过', all.filter((v) => v.rev).map((v) => v.id).join() === 'cross-02,cross-03,cross-04,cross-06,cross-08,cross-09');
 }
 
 // ===== 牌线和首赛 =====
