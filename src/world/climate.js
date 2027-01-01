@@ -486,8 +486,10 @@ float airPath(float dist,float alt,float density,float cover){
  float eye=max(0.,cameraPosition.y),land=max(0.,alt);
  float valley=groundMist/((1.+.023*eye)*(1.+.023*land));
  float aerosol=density*(.36+.64/((1.+.0016*eye)*(1.+.0016*land)));
- float ceiling=smoothstep(.37,.81,cover)*smoothstep(320.,650.,land)*smoothstep(200.,1500.,dist);
- float tau=dist*(aerosol+.000027)+min(dist,1500.)*valley+ceiling*.68;
+ float ceiling=smoothstep(.37,.81,cover)*smoothstep(160.,920.,land)*smoothstep(350.,3800.,dist);
+ // 高处的散射主要来自山腰云层，长距离仰视时减少重复计算的均匀雾。
+ aerosol*=1.-.67*smoothstep(.43,.81,cover)*(1.-smoothstep(.0001,.00032,density))*smoothstep(160.,650.,land);
+ float tau=dist*(aerosol+.000027)+min(dist,1500.)*valley+ceiling*.14;
  return exp2(-1.442695*tau);
 }`;
 
@@ -585,8 +587,20 @@ vec3 skyColor(vec3 v,float sunDiscVisibility){
  return clamp(base,0.,1.);
 }
 vec3 skyColor(vec3 v){return skyColor(v,1.);}
-vec3 haze(vec3 color,vec3 v,float dist,float alt){
- float t=airPath(dist,alt,mist,cloud);
+// 山腰的碎云随风掠过。大团决定云底起伏，细絮沿山坡断续，远处仍以整段空气消光为主。
+float slopeCloud(vec2 point,float alt,float dist){
+ float amount=smoothstep(.42,.83,cloud)*smoothstep(450.,2750.,dist)*smoothstep(120.,360.,alt);
+ if(amount<.002)return 1.;
+ vec2 uv=weatherUV(point-vec2(500000.,400000.));
+ vec4 mass=textureLod(field,uv,1.6);
+ float wisp=textureLod(field,uv*3.7+alt*vec2(.00061,-.0015),1.3).r;
+ float depth=alt-495.+390.*(mass.r-.5)+142.*(wisp-.5)+65.*(mass.a-.5);
+ float strand=1.-smoothstep(0.,260.,abs(depth));
+ float cover=smoothstep(.25,.77,.73*mass.r+.46*wisp);
+ return 1.-amount*cover*(.21*strand+.055*smoothstep(-180.,330.,depth));
+}
+vec3 haze(vec3 color,vec3 v,float dist,float alt,float throughCloud){
+ float t=airPath(dist,alt,mist,cloud)*throughCloud;
  // 分子散射在蓝通道里衰减更快，雾浓时三个通道都收敛到天边。
  float shift=min(1.-t,t*min(.31,dist*.000017));
  airTransmit=vec3(t+shift,t,t-shift);
@@ -605,6 +619,7 @@ vec3 haze(vec3 color,vec3 v,float dist,float alt){
  }
  return seen;
 }
+vec3 haze(vec3 color,vec3 v,float dist,float alt){return haze(color,v,dist,alt,1.);}
 vec3 illuminate(vec3 col,float diffuse,float visibility){
  // 低太阳沿粗糙表面掠过，平缓处也能接光，正对太阳的陡坡不重复增亮。
  diffuse=mix(diffuse,min(3.15*diffuse,.31+.84*diffuse),grazingLight);
