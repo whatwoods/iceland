@@ -54,12 +54,12 @@ export function scannedRocks() {
   return (id, lod) => cluster(source, [[id, 0, 0, 1, 1, 1, 0]], lod)[lod];
 }
 
-// 每组的主脊决定碰撞高度，侧板和碎块共用同一实例。参数为编号、中心、半宽、半深、顶高、转角。
+// 主脊顶高统一，侧板沿局部 X 轴翻起。编号、中心、半宽、半深、顶高、转角、坡度。
 const clusters = [
-  [[7,-.18,.04,.86,.89,1.1,.4],[2,.33,-.28,.66,.81,.74,-.5],[5,.26,.33,.86,.86,.82,.95]],
-  [[5,.08,.08,.96,.93,1.1,-.7],[3,-.25,-.19,.82,.89,.71,.7],[6,.41,-.39,.69,.66,.69,1.8]],
-  [[4,-.08,-.08,.94,.92,1.1,-.59],[1,-.25,.26,.84,.78,.72,-.14],[6,.33,.14,.67,.82,.70,.91]],
-  [[2,-.09,-.09,.96,1.,1.1,1.9],[0,.22,.21,.82,.81,.66,-.83],[7,-.31,.32,.84,.8,.76,.32]],
+  [[7,0,0,1.04,.92,1.1,.4]],
+  [[5,.06,.13,.97,.78,1.1,-.34],[3,-.19,-.57,.82,.38,.56,-.46,.45]],
+  [[4,0,0,.98,.96,1.1,-.59]],
+  [[2,-.12,-.08,.80,.94,1.1,1.9],[0,.55,.30,.38,.54,.55,-.83,-.6],[6,-.46,.59,.46,.32,.45,.32,.54]],
 ];
 const aspect = [[2.1227, 2.3272, 3.0322],
   [1.9415, 1.9109, 2.0072],
@@ -75,27 +75,28 @@ function cluster(source, pieces, finest = 0) {
   for (let level=3;level>=finest;level--) {
     const faces=[], pos=[], normal=[], skin=[], shift=[], uv=[], tangents=[], parents=[];
     let offset=0;
-    for (const [id,x,z,w,d,h,angle] of pieces) {
+    for (const [id,x,z,w,d,h,angle,tilt=0] of pieces) {
       const {data,stride,faces:ix}=source[id][level], base=pos.length/3;
       for (const i of ix) faces.push(base+i);
       const cs=Math.cos(angle), sn=Math.sin(angle);
       const [ax,ay,az]=aspect[id], sx=2*w/ax, sy=(h+.52)/ay, sz=2*d/az;
       for (let k=0;k<data.length;k+=stride) {
         const u=data[k]/65535, v=data[k+1]/65535, b=data[k+2]/65535;
-        const dx=(u*2-1)*w, dz=(b*2-1)*d, y=v*(h+.52)-.52;
+        const dx=(u*2-1)*w, dz=(b*2-1)*d, y=v*(h+.52)-.52+tilt*dx;
         // 深埋下半面抵消坡地高差，保留可见断面的扫描比例。
         const foot=1-T.MathUtils.smoothstep(v,.04,.35);
         pos.push(x+cs*dx-sn*dz,y-.69*foot,z+sn*dx+cs*dz);
         // 每个侧块按实例种子沿接缝滑移，不移动碰撞中心或改变岩冠高度。
         shift.push(.27*x,0,.29*z);
         skin.push(data[k+6]/65535,h/1.1,T.MathUtils.smoothstep(y,-.14,.23),v);
-        const nx=(data[k+3]/32767.5-1)/sx, ny=(data[k+4]/32767.5-1)/sy, nz=(data[k+5]/32767.5-1)/sz;
+        const ny=(data[k+4]/32767.5-1)/sy;
+        const nx=(data[k+3]/32767.5-1)/sx-tilt*ny, nz=(data[k+5]/32767.5-1)/sz;
         const len=Math.hypot(nx,ny,nz);
         normal.push((cs*nx-sn*nz)/len,ny/len,(sn*nx+cs*nz)/len);
         if (!level) {
           uv.push(data[k+8]/65535,1-data[k+9]/65535);
           const tx=(data[k+10]/32767.5-1)*sx, ty=(data[k+11]/32767.5-1)*sy, tz=(data[k+12]/32767.5-1)*sz;
-          tangents.push(cs*tx-sn*tz,ty,sn*tx+cs*tz,data[k+13]?1:-1);
+          tangents.push(cs*tx-sn*tz,ty+tilt*tx,sn*tx+cs*tz,data[k+13]?1:-1);
         }
         parents.push(offset+data[k+7]);
       }
@@ -209,7 +210,7 @@ void main(){
  float lift=smoothstep(-.36,.51,local.y);
  local.y+=lift*(1.-cap)*(1.1-local.y);
  local.xz*=1.09-.085*st.w+(1.-cap)*(.44-.74*smoothstep(.15,.98,st.w));
- if(lavaTrait.x<=0. && band.x<0.)local.xz*=vec2(1.39,1.29);
+ if(lavaTrait.x<=0. && band.x<0.)local.xz*=vec2(1.41, .79+.53*lavaTrait.z);
  stoneP=m*local;
  #ifdef CLOSE
   float bed=textureLod(pillows,stoneP.xz/4.8+lavaTrait.z,0.).b;
@@ -502,6 +503,12 @@ function lumpAt(ground, clear, index, i, j, tile, contact) {
   let r = spacing * (.40 + .85 * hash(i, j, salt + 4) ** 2.4) * (.82 + .36 * swell);
   let tall = r * (.34 + .48 * hash(i, j, salt + 5) ** 1.5) * (.55 + .9 * swell) * (rocky ? 1.6 : 1);
   if (rocky) r *= .78;
+  else if (!index) {
+    // 塌陷带穿过相邻格，沟底只剩碎块。实心露岩和赛道退让半径不变。
+    const crack = Math.abs(Math.sin(px*.138 + py*.093 + 1.6*Math.sin(py*.12) + .54*Math.sin(px*.35)));
+    const bank = T.MathUtils.smoothstep(crack,.03,.51);
+    tall *= (.32+.68*bank)*(.68+.52*hash(i,j,salt+14));
+  }
   if (index) { tall = Math.min(1.36, tall*.28); r = Math.min(r, spacing*.85); }
   else if (glass) tall *= 1.15 + 1.5 * Math.max(0, Math.min(1, (flow - .66) / .24));
 
