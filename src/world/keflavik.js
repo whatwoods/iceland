@@ -55,6 +55,14 @@ document.currentScript.createPlace = async function({T, SiteMesh, scene, ground,
       uniforms.atAirport.value=true;
     },
     type(x,y) { if (depth(x,y)>=0) return 8; },
+    clearRocks(x,y,r) {
+      // 距离图只存外侧八米。大苔丘再探四个侧边，避免外缘伸进铺装。
+      if (depth(x,y)>-Math.min(7.99,2.55*r+1)) return true;
+      if (r<2.7) return false;
+      const d=1.8*r;
+      return depth(x+d,y)>-7.99 || depth(x-d,y)>-7.99 ||
+        depth(x,y+d)>-7.99 || depth(x,y-d)>-7.99;
+    },
     height(x,y,h,noise) {
       const t=Math.max(0,Math.min(1,1+depth(x,y)/6));
       return h+noise*(1-t*t*(3-2*t));
