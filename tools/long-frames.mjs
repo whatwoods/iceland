@@ -38,11 +38,11 @@ async function measure(seconds) {
     const links = f?.links;
     const result = direct.call(this,camera,scene,geometry,material,object,group);
     if (f && (!seen.has(material.id) || links !== f.links)) {
-      seen.add(material.id);
       const draw = [material.id,material.name || material.type,r.properties.get(material).currentProgram?.id,
         camera.layers.mask,Object.keys(geometry.attributes).join(','),{...material.defines},object.name];
       if (links !== f.links) (f.compiled ||= []).push(draw);
-      (f.first ||= []).push(draw);
+      if (!seen.has(material.id)) (f.first ||= []).push(draw);
+      seen.add(material.id);
     }
     return result;
   };
@@ -60,7 +60,7 @@ async function measure(seconds) {
           f = {start:value,cpu:{},texture:0,buffer:0,links:0};
         } else if (f) {
           const now = performance.now();
-          f.cpu[key] = round(now-last);
+          f.cpu[key] = round((f.cpu[key] || 0) + now-last);
           last = now;
           if (key === 'jobs') {
             if (jobs) for (const k in value) if (value[k] !== jobs[k]) (f.jobs ||= {})[k] = round(value[k]-(jobs[k]||0));
@@ -92,7 +92,7 @@ async function measure(seconds) {
 const [root,out,list='kef,airport,highland,rain,city,jokul,south',seconds='20'] = process.argv.slice(2);
 const views = JSON.parse(readFileSync(new URL('./gpu-views.json',import.meta.url)));
 views.kef = [64.000646,-22.561465,45,14,'clear','summer','photo,1.65,45,0,-8','D'];
-views.airport = [63.9971,-22.6237,70,14,'clear','summer','chase','D'];
+views.airport = [63.9978436,-22.6241443,91,14,'clear','summer','chase','D'];
 for (const name of list.split(',')) {
   const dir = out+'/'+name, script = dir+'/measure.js';
   mkdirSync(dir,{recursive:true});
@@ -104,4 +104,9 @@ for (const name of list.split(',')) {
   frames.sort((a,b)=>b.ms-a.ms);
   console.log(name, frames.length, (final.km-initial.km).toFixed(2), 'km', 'mean', (frames.reduce((s,f)=>s+f.ms,0)/frames.length).toFixed(2),
     'p99', frames[Math.floor(frames.length*.01)].ms, 'max', frames[0].ms, '>33',frames.filter(f=>f.ms>33).length,'peak texture',Math.max(...frames.map(f=>f.texture)));
+  for (const f of frames.slice(0,5)) {
+    if (f.ms <= 11) break;
+    const [phase,cost] = Object.entries({...f.cpu,wait:f.wait}).sort((a,b)=>b[1]-a[1])[0];
+    console.log(' ',f.ms,phase,cost,'ms',f.texture,'tex',f.buffer,'buf',f.compiled || f.first || f.jobs || '');
+  }
 }
