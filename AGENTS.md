@@ -22,6 +22,8 @@
 - 首屏要快：按地点、按车用到才下载，没到时先显示粗的，到了再换。
 - 换车、加车：`node tools/sync-cars.mjs [车模库目录] [车号]`，车单在脚本开头；尺寸写进 `src/generated/garage.js`，`src/drive/specs.js` 里的 `size` 要跟着改，再跑 `tools/drive/bench.mjs --sheet` 和 `tools/drive/parts-sheet.mjs` 更新车库性能表，用 `tools/p3-check.mjs --print` 换上新的出厂参数哈希。改装数字在 `src/drive/parts.js`，天赋在 `src/game/mastery.js`，改完跑 `tools/p3-check.mjs`。座舱和近景车身是 `public/cars/` 里的单独文件，切到车内视角才下载座舱。
 - 采样器上限每程序 ≤ 14（手机 16）。
+- `geoMaps` 共 6 层，空位已分完：第四层右下角是米湖水格和辫流图，第五层左下 1024² 是远山高程、其余是河图，第六层 1024 列往右归机场和冰湖（按地点换入）。再借空位先查 `river-channels.js` 和 `local-places.js`，撞了不报错，只会画面和水深一起错。
+- 改了河网跑 `node tools/race-check.mjs`：越野赛线进水用 `race-lines.mjs <赛事号>` 挪（自动给 `rev` 加一），再 `race-tune.mjs all <赛事号>`。
 - `photoGround`、`photoResponse` 的层号表在 `photo-textures.js`：地形、路面、水面共用，加层先看那里，别各自往后排。
 - 水（海、湖、河、涉水口、湿沙）画在地形着色器里：`water-shade.js` 定水色和反射，`shore-ground.js` 的 `surfAt` 管近岸浪，改之前看 `docs/水体.md`。
 - 草簇改颜色后要和裸地对色：同一机位有草、没草各拍一张，框内比值应在 0.94–1.06（`meadow-cards.js` 的 `away`）。
