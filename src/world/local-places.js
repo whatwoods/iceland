@@ -96,9 +96,11 @@ export function localPlaces(scene, ground, uniforms) {
     } finally { geo.pending.delete(id); }
   }
   return (x,y,ox,oy)=>{
+    // 南岸田块最高只画到 135 米。上山稍晚卸载，以免在坡顶反复申请两张田地图。
     const url=Math.abs(x-322600)<11500 && Math.abs(y-391500)<11500 ? air
       : Math.abs(x-633000)<18500 && Math.abs(y-403000)<18500 ? ice
-      : x>386000 && x<547000 && y>314000 && y<389000 ? fields : null;
+      : x>380000 && x<547000 && y>314000 && y<389000 &&
+        geo.coarseHeight(x,y)<(wanted===fields?260:185) ? fields : null;
     if(wanted!==url){
       request=Symbol(url);
       wanted=url;
