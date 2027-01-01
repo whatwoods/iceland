@@ -202,23 +202,23 @@ vec4 fadeWave(vec4 tile,float fade){
 // p 是离渲染原点的米数，wavePhase 是各尺度原点所在的相位。
 // 三个尺度各按自己主波长的色散关系走。
 // strength 三个分量是涌浪、风浪、细波的轻重。像素盖过半块贴图时只剩方差，不再取图。
-Waves waterWaves(vec2 p,vec2 dx,vec2 dy,vec3 strength,float t){
+Waves waterWaves(vec2 p,vec2 dx,vec2 dy,vec3 strength,float t,vec3 sea){
  const mat2 A=${rotation(patterns[0])},B=${rotation(patterns[1])};
  float px=max(length(dx),length(dy));
- // 三层浪共用屏幕足迹，在掠射角保留横向起伏。
- float lod=log2(max(.0001,max(min(length(dx),length(dy)),px*.39))*float(textureSize(photoResponse,0).x));
- vec4 a=px<90.?fadeWave(seaTile(A*p/211.+wavePhase[0]-vec2(fract(t*.047),0.),lod-7.72),smoothstep(57.,90.,px)):stillTile;
+ // 海上波组的相位随风场弯曲，掠视时按长轴过滤，以方差接住被抹去的浪坡。
+ float lod=log2(max(.0001,max(min(length(dx),length(dy)),px*mix(.39,.93,sea.z)))*float(textureSize(photoResponse,0).x));
+ vec4 a=px<90.?fadeWave(seaTile(A*p/211.+wavePhase[0]+sea.xy-vec2(fract(t*.047),0.),lod-7.72),smoothstep(57.,90.,px)):stillTile;
  vec2 tilt=(a.xy*A)*strength.x;
  float rough=a.z*strength.x*strength.x,crest=a.w*.55;
  vec4 b=stillTile;
  if(px<20.){
-   b=fadeWave(seaTile(B*p/43.+wavePhase[1]-vec2(fract(t*.105),.31),lod-5.43),smoothstep(12.,20.,px));
+   b=fadeWave(seaTile(B*p/43.+wavePhase[1]-.83*sea.yx-vec2(fract(t*.105),.31),lod-5.43),smoothstep(12.,20.,px));
    tilt+=(b.xy*B)*strength.y;
  }
  rough+=b.z*strength.y*strength.y;crest+=b.w*.45;
 #if LOW_TERRAIN != 1
  if(px<2.6){
-   vec4 c=seaTile(A*p/7.3+wavePhase[2]-vec2(fract(t*.23),.12),lod-2.87);
+   vec4 c=seaTile(A*p/7.3+wavePhase[2]+.62*sea.xy-vec2(fract(t*.23),.12),lod-2.87);
    vec4 fine=fadeWave(c,smoothstep(1.45,2.6,px));
    fine.xy=fine.xy*A;
    tilt+=fine.xy*strength.z;rough+=fine.z*strength.z*strength.z;
@@ -226,6 +226,9 @@ Waves waterWaves(vec2 p,vec2 dx,vec2 dy,vec3 strength,float t){
 #endif
  rough+=.0289*strength.z*strength.z;
  return Waves(tilt,rough,crest);
+}
+Waves waterWaves(vec2 p,vec2 dx,vec2 dy,vec3 strength,float t){
+ return waterWaves(p,dx,dy,strength,t,vec3(0.));
 }
 // 粗糙水面的平均反射率：掠射方向上浪坡互相遮挡，天边的海不会亮成一面镜子（Bruneton 2010 的拟合）。
 float waterFresnel(float c,float rough){

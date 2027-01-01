@@ -146,28 +146,43 @@ vec3 squared(vec3 c){return c*c;}
 #if LOW_TERRAIN != 1
 ${shoreMirrorGLSL}
 #endif
-#if LOW_TERRAIN != 1
-// 在掠视角只压低顺着视线的细节，保留横跨多个像素的风纹。整倍频使原点切换时相位连续。
-float windRoughness(vec2 p,float px,float across){
- vec2 uv=windBasis*p*.0037+wavePhase[4]-seconds*vec2(.00279,.00155);
- float lod=clamp(log2(max(.001,max(across*9.,px*1.4))),0.,7.);
- vec2 bands=textureLod(field,uv*vec2(9.,16.),lod).ra;
- return dot(bands-.5,vec2(.62,.92));
+// 大风带顺风拉长，短阵风斜穿其中。前两项偏移波组相位，第三项控制未解析的细皱。
+vec3 seaWind(vec2 xy,float px){
+ vec2 q=xy-vec2(500000.,400000.);
+ vec2 flow=mat2(.912,.410,-.410,.912)*q;
+ float lod=log2(max(.01,px));
+ vec2 front=textureLod(field,(flow-vec2(windTravel,0.))*vec2(.00013,.00041),max(2.5,lod-3.)).ra-.5;
+ vec2 uv=(windBasis*q-vec2(.39,-.08)*windTravel)*vec2(.00073,.00245);
+ vec2 patchWind=textureLod(field,uv+.23*front.yx,max(1.5,lod-.5)).ra-.5;
+ return vec3(.54*front.yx+.36*patchWind,clamp(.5+dot(front,vec2(.94,.32))+dot(patchWind,vec2(.68,.42)),0.,1.));
 }
+vec3 seaStrength(float gust){
+ return vec3(.68,.79,.70)*(.46+.76*wind)*mix(vec3(.80,.36,.29),vec3(1.12,1.52,1.68),gust);
+}
+const vec3 seaAbsorb=vec3(.34,.095,.062),seaScatter=vec3(.003,.008,.010);
+// 波面映到的是一片天空。天顶与中空沿用天空的测光，只在低太阳方向保留大面积暖色。
+vec3 seaSky(vec3 R){
+ float facing=max(0.,dot(R,sun));
+ vec3 high=mix(skyK[2],skyK[4],.42+.5*R.y);
+ vec3 sky=mix(high,skyK[3],.46*facing*facing);
+ float rim=(.66+.12*gold)/(1.+3.2*R.y);
+ return mix(horizonColor(R),sky*vec3(.91,.99,1.),daylight*(1.-rim));
+}
+#if LOW_TERRAIN != 1
 // 外海没有可见的河床、拍岸浪和近岸倒影。保留风浪图的二阶矩，远处只剩未解析的粗糙度。
 vec3 offshoreLight(vec3 V,float visibility){
  vec2 p=vec2(local.x,-local.z),dx=dFdx(p),dy=dFdy(p);
  float px=max(length(dx),length(dy));
- float breeze=.46+.76*wind;
- Waves waves=waterWaves(p,dx,dy,vec3(.61,.79,.70)*breeze,seconds);
+ vec3 breeze=seaWind(xy,px);
+ Waves waves=waterWaves(p,dx,dy,seaStrength(breeze.z),seconds,vec3(breeze.xy,1.));
  vec2 slope=waves.tilt;
  float rough=waves.rough+.0006+.01*rain;
  vec3 N=waveNormal(slope);
  float angle=clamp(mix(V.y,dot(V,N),.72),.02,1.);
  vec3 R=waveMirror(V,N,rough);
- vec3 k,deep=deepWater(vec3(.30,.080,.070),vec3(.0040,.0058,.0070),k);
+ vec3 k,deep=deepWater(seaAbsorb,seaScatter,k);
  vec3 body=illuminate(sqrt(deep),.30+.62*max(0.,sun.y),visibility);
- vec3 color=sqrt(mix(body*body,squared(horizonColor(R)),waterFresnel(angle,rough)));
+ vec3 color=sqrt(mix(body*body,squared(seaSky(R)),waterFresnel(angle,rough)));
  if(daylight>.01)color+=glitterTone()*visibility*sunGlitter(V,sun,slope,rough);
  if(daylight<.6&&moon.w>.01)color+=vec3(.62,.72,.88)*moon.w*(1.-daylight)*(1.-cloud*.9)*.55*sunGlitter(V,moon.xyz,slope,rough);
  float caps=3.84e-6*pow(max(0.,2.+15.*wind),3.41);
@@ -177,12 +192,7 @@ vec3 offshoreLight(vec3 V,float visibility){
    float froth=textureLod(photoGround,vec3(p*.18+fract(mod(origin,100.)*.18),10.),log2(max(.001,px)*96.)).r;
    white=mix(smoothstep(.96-white,1.1-white,froth),white,smoothstep(.12,2.,px));
  }
- // 远方的风带和云影无需在镜头下的近水重算。
- float dist=length(cameraPosition-local);
- if(dist>45.){
-   float gust=windRoughness(p,px,min(length(dx),length(dy)));
-   color*=1.+smoothstep(45.,300.,dist)*(.85*gust+.32*(waves.crest-.5)-.27*(1.-cloudShade(xy)));
- }
+ color*=1.+.46*(waves.crest-.5)-.27*(1.-cloudShade(xy));
  return white>.001?mix(color,foamLight(.5,visibility),white):color;
 }
 // 两遍使用同一判定，陆地通道就能在读取地表缓存前剔除整片外海。
@@ -243,24 +253,30 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  if(streamMix<.999){
    // 纯河道的波纹和白沫只随流速，省去两次阵风取样。
    vec3 strength=vec3(.055,.21,.51)*(.80+1.5*smoothstep(.004,.05,w.steep));
+   vec2 shift=vec2(0.);
    if(river<1.){
-     // 阵风：成片的皱面和镜面。湖和峡湾靠它有大小，外海只让浪轻重不一。
-     vec2 drift=vec2(.0009,.0005)*seconds;
-     // 大尺度阵风带动细皱，使用两种方向、速度和波长；远望湖面时不再每 588 米重复一块。
-     vec4 front=textureGrad(field,frontBasis*p*.00061+wavePhase[5]-drift,frontBasis*dx*.00061,frontBasis*dy*.00061);
-     vec2 streakUV=windBasis*p*.0037+wavePhase[4]-drift*3.1;
-     vec4 windlet=textureGrad(field,streakUV+(front.ar-.5)*.12,windBasis*dx*.0037,windBasis*dy*.0037);
-     gust=front.r*.49+front.a*.13+windlet.a*.25+windlet.r*.13;
+     if(open>.001){
+       vec3 band=seaWind(xy,px);
+       shift=band.xy*open;
+       gust=band.z;
+     }else{
+       vec2 drift=vec2(.0009,.0005)*seconds;
+       // 湖泊和港池保留小风时的细皱。
+       vec4 front=textureGrad(field,frontBasis*p*.00061+wavePhase[5]-drift,frontBasis*dx*.00061,frontBasis*dy*.00061);
+       vec2 streakUV=windBasis*p*.0037+wavePhase[4]-drift*3.1;
+       vec4 windlet=textureGrad(field,streakUV+(front.ar-.5)*.12,windBasis*dx*.0037,windBasis*dy*.0037);
+       gust=front.r*.49+front.a*.13+windlet.a*.25+windlet.r*.13;
+     }
      float ruffle=smoothstep(.34,.66,gust+.42*(wind-.28));
      // 湖和峡湾里头吹不出大浪：小风只剩一层看不出形状的细皱，倒影轮廓清楚；风过三级才一片片起皱。
      float breeze=smoothstep(.24,.56,wind);
      vec3 still=mix(vec3(0.,.030,.085)*(.45+.9*ruffle),vec3(.05,.32,.58)*(.22+1.02*ruffle)*(.55+.9*wind),breeze);
-     vec3 windStrength=mix(still,mix(still,vec3(.61,.79,.70)*(.46+.76*wind)*(.72+.42*ruffle),smoothstep(.02,.45,w.fetch)*.9+.1),open);
+     vec3 windStrength=mix(still,seaStrength(gust),open*(smoothstep(.02,.45,w.fetch)*.9+.1));
      float glacial=w.inland*max(glacierAt.x,glacierAt.y);
-     windStrength=mix(windStrength*(1.-.45*glacial),vec3(.61,.79,.70)*(.46+.76*wind),ocean);
+     windStrength*=1.-.45*glacial;
      strength=mix(windStrength,strength,river);
    }
-   Waves calm=waterWaves(p,dx,dy,strength,seconds);
+   Waves calm=waterWaves(p,dx,dy,strength,seconds,vec3(shift,open));
    if(streamMix>.001){
      waves.tilt=mix(calm.tilt,waves.tilt,streamMix);
      waves.rough=mix(calm.rough,waves.rough,streamMix);
@@ -282,8 +298,8 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  float turbid=0.,pool=0.;
  vec3 body;
  // 远离岸线时没有可见的沙底和卷入的气泡，深水反照率是常量。
- if(w.inland==0.&&w.fringe< -190.){
-   vec3 k,deep=deepWater(vec3(.30,.080,.070),vec3(.0040,.0058,.0070),k);
+ if(open==1.&&w.fringe< -190.){
+   vec3 k,deep=deepWater(seaAbsorb,seaScatter,k);
    waterGlow=deep*.6;
    body=illuminate(sqrt(deep),light,visibility);
  }else{
@@ -305,6 +321,11 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
      a=mix(a,vec3(.36,.45,1.10),turbid);
      pool=w.inland*${disc(silica)};
      a=mix(a,vec3(.95,.105,.030),pool);b=mix(b,vec3(2.),pool);
+   }
+   if(open>0.){
+     float shoal=open*(1.-smoothstep(8.,158.,-w.fringe));
+     a=mix(a,seaAbsorb,open);
+     b=mix(b,seaScatter,open)+shoal*vec3(.006,.033,.012);
    }
    // 破浪打进水里的气泡只散射不吸收，加进海水就是浪后那片青绿；离岸近的再混进翻起的黑沙。
    float stir=(1.-ocean)*open*exp(-max(0.,-w.fringe)*.055);
@@ -339,6 +360,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
  }
  // 反射：天空按粗糙度抹匀，岸上的东西来自平面倒影。
  vec3 env=horizonColor(R);float lost=1.;
+ if(open>0.)env=mix(env,seaSky(R),open);
  float level=max(w.inland,max(w.calm,w.sea*(1.-smoothstep(.25,.55,w.fetch))));
  // 西角那片湾和潮滩连着，同样映着山。
  float bay=1.-smoothstep(3900.,4800.,length(xy-vec2(695263.,423172.)));level=max(level,bay);
@@ -429,11 +451,7 @@ vec3 shadeWater(vec3 under,Water w,vec2 xy,vec3 V,float dist,float visibility,fl
    c=mix(c,foamLight(grain,visibility),min(1.,max(lace,whiteWater)));
  }
 #if LOW_TERRAIN != 1
- if(w.sea>.01&&dist>65.){
-   float breeze=w.sea*(1.-w.calm)*smoothstep(65.,240.,dist);
-   float bands=windRoughness(p,px,min(length(dx),length(dy)));
-   c*=1.+breeze*(.85*bands+.32*(waves.crest-.5)-.27*(1.-cloudShade(xy)));
- }
+ if(open>.01)c*=1.+open*(.46*(waves.crest-.5)-.27*(1.-cloudShade(xy)));
 #endif
  return c;
 }
