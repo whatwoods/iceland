@@ -13,8 +13,6 @@ const REACH = 140, GRID = 4; // 最多往旁边挪多少米、每格几米
 const COST = { off: 0.004, turn: 0.12, road: 0.25, wet: 1e6, house: 1e6, steep: 40, beside: 6, tilt: 400 }; // beside：桥两边、路肩外就是水，能离远一点就离远一点
 const TILT = 0.42; // 横着的坡超过这么陡，Hiace 会往下滑、爬不回来
 const GRIDS = 4; // 发车区前几段两边都要干，不行就把起点往前收
-/** 挪过的线记一个版本号：旧的个人最佳和幽灵不再拿来比，奖牌留着（progress.js 的 retire）。 */
-const REV = 1;
 
 const args = process.argv.slice(2), check = args.includes('--check'), only = args.find((a) => !a.startsWith('--'))?.split(',') || LINES;
 const { ground, focus } = await world(), road = {}, near = { nearest: {} };
@@ -96,7 +94,7 @@ for (const e of data.events.filter((e) => e.points && only.includes(e.id))) {
   const first = coursePoint(buildCourse(ground.roads, e), 0, road);
   e.start = [Math.round(first.x), Math.round(first.y)];
   e.length = Math.round(buildCourse(ground.roads, e).length);
-  e.rev = REV;
+  e.rev = (e.rev || 0) + 1; // 旧的个人最佳和幽灵不再拿来比，奖牌留着（progress.js 的 retire）。
   if (now.wet || now.house) left++;
   console.log(e.id, `起点收了 ${cut} 个点，挪了 ${moved}/${points.length} 个点`, JSON.stringify(was), '→', JSON.stringify(now), ((Date.now() - t) / 1000).toFixed(0) + ' 秒');
 }
