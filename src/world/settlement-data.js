@@ -285,6 +285,7 @@ function refresh() {
   }
 }
 export function* houses(x, y, r) {
+  if (terrain?.localPlace?.bales) yield* terrain.localPlace.bales(x,y,r);
   if (partial) refresh();
   for (const [i, j] of rings(x, y, r))
     for (const rows of [footprints(i, j), cells.get(i + j * 8192) || []])

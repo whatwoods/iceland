@@ -2,7 +2,7 @@ import * as T from 'three';
 import { frameGLSL } from './mountain-light.js';
 import { islandGLSL, lakeGLSL } from './photo-ground.js';
 import { provincesGLSL } from './volcanic-ground.js';
-import { turfGLSL } from './meadow-ground.js';
+import { turfGLSL, hayGLSL } from './meadow-ground.js';
 import { size, stride, steps, width, height, soilAddressGLSL } from './soil-layout.js';
 
 const vertexShader = `
@@ -33,6 +33,7 @@ ${islandGLSL}
 ${lakeGLSL}
 ${provincesGLSL}
 ${turfGLSL}
+${hayGLSL}
 // 在渲染地形使用的合成高程上分别量短坡和山脊，避免拼接处重复叠加残差。
 vec3 contour(vec2 p,float h,float r){
  vec2 dx=vec2(r,0.);
@@ -160,6 +161,7 @@ void main(){
  vec3 lichen=lichenTone(cushion);
  grass=mix(grass,lichen*(1.-.06*west),moss);
  if(cover(ids,w,7)>.01)grass=mix(grass,pastureColor(grass,hayField(p,spacing),dry),.46*cover(ids,w,7));
+ fieldGrass(grass,p,grade,h,cover(ids,w,6)+cover(ids,w,7),dry,spacing);
  vec3 stone=mix(vec3(.289,.294,.285),vec3(.45,.43,.385),.35+.65*hollow);
  stone*=.62+1.3*block;
  stone*=1.+.23*fan-.24*channel;
